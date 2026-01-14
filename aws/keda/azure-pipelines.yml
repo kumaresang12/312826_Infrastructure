@@ -1,0 +1,535 @@
+# Azure Pipeline for KEDA Deployment with OpenTofu
+# Deploys KEDA to AWS EKS using OpenTofu/Terraform
+
+trigger: none  # Manual trigger only
+
+parameters:
+  - name: environment
+    displayName: 'Environment'
+    type: string
+    default: 'devops03'
+    values:
+      - 'devops03'
+      - 'devops01'
+  - name: eksClusterName
+    displayName: 'EKS Cluster Name'
+    type: string
+    default: 'eks-devops03-sb-01'
+    values:
+      - 'eks-devops03-sb-01'
+      - 'eks-devops01-sb-01'
+      - 'eks-devops01-sb-02'
+
+variables:
+  - name: AWSConnector
+    value: 'AWS-Sandbox'
+  - name: AWSRegion
+    value: 'us-east-1'
+  - name: TofuVersion
+    value: '1.10.6'
+  - name: TfVarsFile
+    value: 'environments/${{ parameters.environment }}.tfvars'
+  - name: bucket
+    value: 'devops-ot-statefiles-sandbox'
+  - name: application
+    value: 'keda'
+  - name: environment
+    value: '${{ parameters.environment }}'
+  - name: WorkingDirectory
+    value: '$(Build.SourcesDirectory)/aws/keda'
+
+stages:
+  # ============================================
+  # STAGE 1: TOFU PLAN (Automatic)
+  # ============================================
+  - stage: TofuPlan
+    displayName: 'OpenTofu Plan'
+    jobs:
+      - job: Plan
+        displayName: 'Plan Infrastructure'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          # Install OpenTofu
+          - script: |
+              echo "=> Installing OpenTofu v$(TofuVersion)..."
+              curl -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh
+              chmod +x install-opentofu.sh
+              ./install-opentofu.sh --install-method standalone --opentofu-version $(TofuVersion)
+              tofu --version
+            displayName: 'Install OpenTofu v$(TofuVersion)'
+
+          # Open Agent IP to cluster
+          - task: AWSShellScript@1
+            displayName: 'Open Agent IP to cluster'
+            inputs:
+              awsCredentials: $(AWSConnector)
+              regionName: $(AWSRegion)
+              scriptType: 'inline'
+              inlineScript: |
+                # Configuration Variables
+                EKS_CLUSTER_NAME=${{ parameters.eksClusterName }}
+                AWS_REGION=$(AWSRegion)
+                IP_CIDR_SUFFIX="/32"
+
+                echo "Cluster: $EKS_CLUSTER_NAME"
+                echo "Region: $AWS_REGION"
+
+                # Get Agent's Public IP Address
+                echo "=> Getting Azure DevOps Hosted Agent's public IP..."
+                AGENT_IP=$(curl -s https://checkip.amazonaws.com)
+                AGENT_CIDR="${AGENT_IP}${IP_CIDR_SUFFIX}"
+                echo "Current Agent IP/CIDR: $AGENT_CIDR"
+
+                if [ -z "$AGENT_IP" ]; then
+                    echo "ERROR: Failed to retrieve agent IP."
+                    exit 1
+                fi
+
+                # Retrieve Existing EKS Public Access CIDRs
+                echo "=> Retrieving current EKS public access CIDRs..."
+                EXISTING_CIDRS=$(aws eks describe-cluster \
+                    --name "$EKS_CLUSTER_NAME" \
+                    --region "$AWS_REGION" \
+                    --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+                    --output text)
+
+                IFS=$'\t' read -r -a CIDR_ARRAY <<< "$EXISTING_CIDRS"
+
+                # Add agent IP to whitelist
+                echo "=> Adding agent IP to the whitelist..."
+                if [[ " ${CIDR_ARRAY[@]} " =~ " ${AGENT_CIDR} " ]]; then
+                    echo "Agent IP is already in the EKS whitelist. No update needed."
+                else
+                    NEW_CIDR_LIST="${EXISTING_CIDRS} ${AGENT_CIDR}"
+                    NEW_CIDR_LIST_CSV=$(echo $NEW_CIDR_LIST | tr ' ' ',')
+                    echo "New CIDR list to apply: $NEW_CIDR_LIST_CSV"
+
+                    UPDATE_ID=$(aws eks update-cluster-config \
+                        --name "$EKS_CLUSTER_NAME" \
+                        --region "$AWS_REGION" \
+                        --resources-vpc-config publicAccessCidrs="$NEW_CIDR_LIST_CSV" \
+                        --query 'update.id' \
+                        --output text)
+
+                    echo "EKS Update ID: $UPDATE_ID"
+                    echo "=> Waiting for EKS cluster update to complete..."
+                    sleep 10
+                    aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+                    echo "EKS update complete. Agent can now access the endpoint."
+                fi
+
+          # OpenTofu Init and Plan
+          - task: AWSShellScript@1
+            displayName: 'OpenTofu Init & Plan'
+            inputs:
+              awsCredentials: $(AWSConnector)
+              regionName: $(AWSRegion)
+              scriptType: 'inline'
+              inlineScript: |
+                cd $(WorkingDirectory)
+
+                # Update kubeconfig for EKS
+                echo "=> Updating kubeconfig for EKS cluster..."
+                aws eks --region $(AWSRegion) update-kubeconfig --name ${{ parameters.eksClusterName }}
+
+                # Initialize OpenTofu
+                echo "=> Running tofu init..."
+                tofu init -backend-config="bucket=$(bucket)" -backend-config="key=$(application)_$(environment).tfstate" -backend-config="region=$(AWSRegion)" -backend-config="encrypt=true"
+
+                # Run Plan
+                echo "=> Running tofu plan..."
+                tofu plan -var-file=$(TfVarsFile) -out=tfplan
+
+                echo "Plan completed successfully."
+
+          # Publish plan artifact
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish Plan Artifact'
+            inputs:
+              targetPath: '$(WorkingDirectory)'
+              artifact: 'tofu-plan'
+              publishLocation: 'pipeline'
+
+          # Restore cluster access (always run)
+          - task: AWSShellScript@1
+            displayName: 'Restore cluster access'
+            condition: always()
+            inputs:
+              awsCredentials: $(AWSConnector)
+              regionName: $(AWSRegion)
+              scriptType: 'inline'
+              inlineScript: |
+                # Configuration Variables
+                EKS_CLUSTER_NAME=${{ parameters.eksClusterName }}
+                AWS_REGION=$(AWSRegion)
+                IP_CIDR_SUFFIX="/32"
+
+                echo "Cluster: $EKS_CLUSTER_NAME"
+                echo "Region: $AWS_REGION"
+
+                # Get Agent's Public IP Address
+                AGENT_IP=$(curl -s https://checkip.amazonaws.com)
+                AGENT_CIDR="${AGENT_IP}${IP_CIDR_SUFFIX}"
+                echo "Current Agent IP/CIDR: $AGENT_CIDR"
+
+                if [ -z "$AGENT_IP" ]; then
+                    echo "ERROR: Failed to retrieve agent IP."
+                    exit 1
+                fi
+
+                # Retrieve Existing EKS Public Access CIDRs
+                echo "=> Retrieving current EKS public access CIDRs..."
+                EXISTING_CIDRS=$(aws eks describe-cluster \
+                    --name "$EKS_CLUSTER_NAME" \
+                    --region "$AWS_REGION" \
+                    --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+                    --output text)
+
+                # Remove agent IP from whitelist
+                echo "=> Starting cleanup: Removing agent IP from the whitelist..."
+                CLEANUP_CIDR_LIST=$(echo $EXISTING_CIDRS | tr ' ' '\n' | grep -v "$AGENT_CIDR" | tr '\n' ' ')
+
+                if [ -z "$CLEANUP_CIDR_LIST" ]; then
+                    echo "The cleanup list is empty. Setting to default."
+                    CLEANUP_CIDR_LIST="0.0.0.0/0"
+                fi
+
+                CLEANUP_CIDR_LIST_CSV=$(echo $CLEANUP_CIDR_LIST | tr ' ' ',')
+                echo "Cleanup CIDR list to apply: $CLEANUP_CIDR_LIST_CSV"
+
+                aws eks update-cluster-config \
+                    --name "$EKS_CLUSTER_NAME" \
+                    --region "$AWS_REGION" \
+                    --resources-vpc-config publicAccessCidrs="$CLEANUP_CIDR_LIST_CSV" \
+                    --no-cli-pager
+
+                echo "=> Waiting for cleanup update to complete..."
+                sleep 10
+                aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+                echo "Cleanup completed. Agent IP $AGENT_CIDR has been removed."
+
+  # ============================================
+  # STAGE 2: TOFU APPLY (Manual)
+  # ============================================
+  - stage: TofuApply
+    displayName: 'OpenTofu Apply'
+    trigger: manual
+    jobs:
+      - deployment: Apply
+        displayName: 'Apply Infrastructure'
+        pool:
+          vmImage: 'ubuntu-latest'
+        environment: 'dev'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  fetchDepth: 1
+
+                # Download plan artifact
+                - task: DownloadPipelineArtifact@2
+                  displayName: 'Download Plan Artifact'
+                  inputs:
+                    buildType: 'current'
+                    artifactName: 'tofu-plan'
+                    targetPath: '$(WorkingDirectory)'
+
+                # Install OpenTofu
+                - script: |
+                    echo "=> Installing OpenTofu v$(TofuVersion)..."
+                    curl -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh
+                    chmod +x install-opentofu.sh
+                    ./install-opentofu.sh --install-method standalone --opentofu-version $(TofuVersion)
+                    tofu --version
+                  displayName: 'Install OpenTofu v$(TofuVersion)'
+
+                # Open Agent IP to cluster
+                - task: AWSShellScript@1
+                  displayName: 'Open Agent IP to cluster'
+                  inputs:
+                    awsCredentials: $(AWSConnector)
+                    regionName: $(AWSRegion)
+                    scriptType: 'inline'
+                    inlineScript: |
+                      EKS_CLUSTER_NAME=${{ parameters.eksClusterName }}
+                      AWS_REGION=$(AWSRegion)
+                      IP_CIDR_SUFFIX="/32"
+
+                      echo "Cluster: $EKS_CLUSTER_NAME"
+                      echo "Region: $AWS_REGION"
+
+                      AGENT_IP=$(curl -s https://checkip.amazonaws.com)
+                      AGENT_CIDR="${AGENT_IP}${IP_CIDR_SUFFIX}"
+                      echo "Current Agent IP/CIDR: $AGENT_CIDR"
+
+                      if [ -z "$AGENT_IP" ]; then
+                          echo "ERROR: Failed to retrieve agent IP."
+                          exit 1
+                      fi
+
+                      EXISTING_CIDRS=$(aws eks describe-cluster \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION" \
+                          --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+                          --output text)
+
+                      IFS=$'\t' read -r -a CIDR_ARRAY <<< "$EXISTING_CIDRS"
+
+                      if [[ " ${CIDR_ARRAY[@]} " =~ " ${AGENT_CIDR} " ]]; then
+                          echo "Agent IP is already in the EKS whitelist. No update needed."
+                      else
+                          NEW_CIDR_LIST="${EXISTING_CIDRS} ${AGENT_CIDR}"
+                          NEW_CIDR_LIST_CSV=$(echo $NEW_CIDR_LIST | tr ' ' ',')
+                          echo "New CIDR list to apply: $NEW_CIDR_LIST_CSV"
+
+                          UPDATE_ID=$(aws eks update-cluster-config \
+                              --name "$EKS_CLUSTER_NAME" \
+                              --region "$AWS_REGION" \
+                              --resources-vpc-config publicAccessCidrs="$NEW_CIDR_LIST_CSV" \
+                              --query 'update.id' \
+                              --output text)
+
+                          echo "EKS Update ID: $UPDATE_ID"
+                          sleep 10
+                          aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+                          echo "EKS update complete."
+                      fi
+
+                # OpenTofu Apply
+                - task: AWSShellScript@1
+                  displayName: 'OpenTofu Apply'
+                  inputs:
+                    awsCredentials: $(AWSConnector)
+                    regionName: $(AWSRegion)
+                    scriptType: 'inline'
+                    inlineScript: |
+                      cd $(WorkingDirectory)
+
+                      # Fix permissions on provider binaries (lost during artifact download)
+                      echo "=> Fixing provider permissions..."
+                      if [ -d ".terraform/providers" ]; then
+                        find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+                      fi
+
+                      # Update kubeconfig for EKS
+                      echo "=> Updating kubeconfig for EKS cluster..."
+                      aws eks --region $(AWSRegion) update-kubeconfig --name ${{ parameters.eksClusterName }}
+
+                      # Initialize OpenTofu (required after artifact download)
+                      echo "=> Running tofu init..."
+                      tofu init -backend-config="bucket=$(bucket)" -backend-config="key=$(application)_$(environment).tfstate" -backend-config="region=$(AWSRegion)" -backend-config="encrypt=true"
+
+                      # Apply the saved plan
+                      echo "=> Running tofu apply..."
+                      tofu apply -auto-approve tfplan
+
+                      echo "Apply completed successfully."
+
+                      # Verify KEDA deployment
+                      echo "=> Verifying KEDA deployment..."
+                      kubectl get pods -n keda-sb
+                      kubectl get crd | grep keda || echo "CRDs may take a moment to appear"
+
+                # Restore cluster access
+                - task: AWSShellScript@1
+                  displayName: 'Restore cluster access'
+                  condition: always()
+                  inputs:
+                    awsCredentials: $(AWSConnector)
+                    regionName: $(AWSRegion)
+                    scriptType: 'inline'
+                    inlineScript: |
+                      EKS_CLUSTER_NAME=${{ parameters.eksClusterName }}
+                      AWS_REGION=$(AWSRegion)
+                      IP_CIDR_SUFFIX="/32"
+
+                      AGENT_IP=$(curl -s https://checkip.amazonaws.com)
+                      AGENT_CIDR="${AGENT_IP}${IP_CIDR_SUFFIX}"
+                      echo "Current Agent IP/CIDR: $AGENT_CIDR"
+
+                      if [ -z "$AGENT_IP" ]; then
+                          echo "ERROR: Failed to retrieve agent IP."
+                          exit 1
+                      fi
+
+                      EXISTING_CIDRS=$(aws eks describe-cluster \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION" \
+                          --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+                          --output text)
+
+                      CLEANUP_CIDR_LIST=$(echo $EXISTING_CIDRS | tr ' ' '\n' | grep -v "$AGENT_CIDR" | tr '\n' ' ')
+
+                      if [ -z "$CLEANUP_CIDR_LIST" ]; then
+                          CLEANUP_CIDR_LIST="0.0.0.0/0"
+                      fi
+
+                      CLEANUP_CIDR_LIST_CSV=$(echo $CLEANUP_CIDR_LIST | tr ' ' ',')
+                      echo "Cleanup CIDR list: $CLEANUP_CIDR_LIST_CSV"
+
+                      aws eks update-cluster-config \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION" \
+                          --resources-vpc-config publicAccessCidrs="$CLEANUP_CIDR_LIST_CSV" \
+                          --no-cli-pager
+
+                      sleep 10
+                      aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+                      echo "Cleanup completed. Agent IP removed."
+
+  # ============================================
+  # STAGE 3: TOFU DESTROY (Manual)
+  # ============================================
+  - stage: TofuDestroy
+    displayName: 'OpenTofu Destroy'
+    trigger: manual
+    jobs:
+      - deployment: Destroy
+        displayName: 'Destroy Infrastructure'
+        pool:
+          vmImage: 'ubuntu-latest'
+        environment: 'dev'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  fetchDepth: 1
+
+                # Install OpenTofu
+                - script: |
+                    echo "=> Installing OpenTofu v$(TofuVersion)..."
+                    curl -fsSL https://get.opentofu.org/install-opentofu.sh -o install-opentofu.sh
+                    chmod +x install-opentofu.sh
+                    ./install-opentofu.sh --install-method standalone --opentofu-version $(TofuVersion)
+                    tofu --version
+                  displayName: 'Install OpenTofu v$(TofuVersion)'
+
+                # Open Agent IP to cluster
+                - task: AWSShellScript@1
+                  displayName: 'Open Agent IP to cluster'
+                  inputs:
+                    awsCredentials: $(AWSConnector)
+                    regionName: $(AWSRegion)
+                    scriptType: 'inline'
+                    inlineScript: |
+                      EKS_CLUSTER_NAME=${{ parameters.eksClusterName }}
+                      AWS_REGION=$(AWSRegion)
+                      IP_CIDR_SUFFIX="/32"
+
+                      echo "Cluster: $EKS_CLUSTER_NAME"
+                      echo "Region: $AWS_REGION"
+
+                      AGENT_IP=$(curl -s https://checkip.amazonaws.com)
+                      AGENT_CIDR="${AGENT_IP}${IP_CIDR_SUFFIX}"
+                      echo "Current Agent IP/CIDR: $AGENT_CIDR"
+
+                      if [ -z "$AGENT_IP" ]; then
+                          echo "ERROR: Failed to retrieve agent IP."
+                          exit 1
+                      fi
+
+                      EXISTING_CIDRS=$(aws eks describe-cluster \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION" \
+                          --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+                          --output text)
+
+                      IFS=$'\t' read -r -a CIDR_ARRAY <<< "$EXISTING_CIDRS"
+
+                      if [[ " ${CIDR_ARRAY[@]} " =~ " ${AGENT_CIDR} " ]]; then
+                          echo "Agent IP is already in the EKS whitelist. No update needed."
+                      else
+                          NEW_CIDR_LIST="${EXISTING_CIDRS} ${AGENT_CIDR}"
+                          NEW_CIDR_LIST_CSV=$(echo $NEW_CIDR_LIST | tr ' ' ',')
+                          echo "New CIDR list to apply: $NEW_CIDR_LIST_CSV"
+
+                          UPDATE_ID=$(aws eks update-cluster-config \
+                              --name "$EKS_CLUSTER_NAME" \
+                              --region "$AWS_REGION" \
+                              --resources-vpc-config publicAccessCidrs="$NEW_CIDR_LIST_CSV" \
+                              --query 'update.id' \
+                              --output text)
+
+                          echo "EKS Update ID: $UPDATE_ID"
+                          sleep 10
+                          aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+                          echo "EKS update complete."
+                      fi
+
+                # OpenTofu Destroy
+                - task: AWSShellScript@1
+                  displayName: 'OpenTofu Destroy'
+                  inputs:
+                    awsCredentials: $(AWSConnector)
+                    regionName: $(AWSRegion)
+                    scriptType: 'inline'
+                    inlineScript: |
+                      cd $(WorkingDirectory)
+
+                      # Update kubeconfig for EKS
+                      echo "=> Updating kubeconfig for EKS cluster..."
+                      aws eks --region $(AWSRegion) update-kubeconfig --name ${{ parameters.eksClusterName }}
+
+                      # Initialize OpenTofu
+                      echo "=> Running tofu init..."
+                      tofu init -backend-config="bucket=$(bucket)" -backend-config="key=$(application)_$(environment).tfstate" -backend-config="region=$(AWSRegion)" -backend-config="encrypt=true"
+
+                      # Destroy infrastructure
+                      echo "=> Running tofu destroy..."
+                      echo "WARNING: This will destroy all KEDA resources!"
+                      tofu destroy -var-file=$(TfVarsFile) -auto-approve
+
+                      echo "Destroy completed successfully."
+
+                # Restore cluster access
+                - task: AWSShellScript@1
+                  displayName: 'Restore cluster access'
+                  condition: always()
+                  inputs:
+                    awsCredentials: $(AWSConnector)
+                    regionName: $(AWSRegion)
+                    scriptType: 'inline'
+                    inlineScript: |
+                      EKS_CLUSTER_NAME=${{ parameters.eksClusterName }}
+                      AWS_REGION=$(AWSRegion)
+                      IP_CIDR_SUFFIX="/32"
+
+                      AGENT_IP=$(curl -s https://checkip.amazonaws.com)
+                      AGENT_CIDR="${AGENT_IP}${IP_CIDR_SUFFIX}"
+                      echo "Current Agent IP/CIDR: $AGENT_CIDR"
+
+                      if [ -z "$AGENT_IP" ]; then
+                          echo "ERROR: Failed to retrieve agent IP."
+                          exit 1
+                      fi
+
+                      EXISTING_CIDRS=$(aws eks describe-cluster \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION" \
+                          --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+                          --output text)
+
+                      CLEANUP_CIDR_LIST=$(echo $EXISTING_CIDRS | tr ' ' '\n' | grep -v "$AGENT_CIDR" | tr '\n' ' ')
+
+                      if [ -z "$CLEANUP_CIDR_LIST" ]; then
+                          CLEANUP_CIDR_LIST="0.0.0.0/0"
+                      fi
+
+                      CLEANUP_CIDR_LIST_CSV=$(echo $CLEANUP_CIDR_LIST | tr ' ' ',')
+                      echo "Cleanup CIDR list: $CLEANUP_CIDR_LIST_CSV"
+
+                      aws eks update-cluster-config \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION" \
+                          --resources-vpc-config publicAccessCidrs="$CLEANUP_CIDR_LIST_CSV" \
+                          --no-cli-pager
+
+                      sleep 10
+                      aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+                      echo "Cleanup completed. Agent IP removed."

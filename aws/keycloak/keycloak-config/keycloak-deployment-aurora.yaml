@@ -1,0 +1,164 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: ${namespace}
+  labels:
+    app: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      automountServiceAccountToken: false
+      securityContext:  # Pod-level security context
+        runAsUser: 1000
+        runAsGroup: 3000
+        fsGroup: 2000        
+      initContainers:
+        - name: init-create-db
+          image: postgres:15-alpine
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Checking if database 'keycloak' exists..."
+              # Connect to 'postgres' database to check/create 'keycloak' database
+              PGPASSWORD="$POSTGRES_PASSWORD" psql -h "$POSTGRES_HOST" -U "$POSTGRES_USER" -d postgres -tc "SELECT 1 FROM pg_database WHERE datname = 'keycloak'" | grep -q 1
+              if [ $? -eq 0 ]; then
+                echo "Database 'keycloak' already exists."
+              else
+                echo "Creating database 'keycloak'..."
+                PGPASSWORD="$POSTGRES_PASSWORD" psql -h "$POSTGRES_HOST" -U "$POSTGRES_USER" -d postgres -c "CREATE DATABASE keycloak;"
+                if [ $? -eq 0 ]; then
+                  echo "Database 'keycloak' created successfully."
+                else
+                  echo "Failed to create database 'keycloak'."
+                  exit 1
+                fi
+              fi
+          env:
+            - name: POSTGRES_HOST
+              value: "${aurora_endpoint}"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-secret
+                  key: psqlusername
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-secret
+                  key: psqlpassword
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsUser: 1000
+            runAsGroup: 3000
+            seccompProfile:
+              type: RuntimeDefault
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.5.0
+          # args: ["start-dev", "--import-realm"]
+          # args: ["start-dev", "--features=token-exchange,admin-fine-grained-authz"]
+          args: ["start-dev"]
+          env:
+            - name: KEYCLOAK_ADMIN
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-secret
+                  key: keycloakuser
+            - name: KEYCLOAK_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-secret
+                  key: keycloakpassword
+            - name: KC_PROXY_HEADERS
+              value: "xforwarded"
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: AURORA_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: keycloak-config
+                  key: AURORA_ENDPOINT
+            - name: CLIENT_ALIAS
+              valueFrom:
+                configMapKeyRef:
+                  name: keycloak-config
+                  key: CLIENT_ALIAS
+            - name: SMTP_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: keycloak-config
+                  key: SMTP_HOST
+            - name: SMTP_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: keycloak-config
+                  key: SMTP_PORT
+            - name: SMTP_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: keycloak-config
+                  key: SMTP_USER
+            - name: SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-secret
+                  key: smtppassword
+            - name: KC_DB_URL
+              value: "jdbc:postgresql://${aurora_endpoint}:5432/keycloak"
+            - name: KC_DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-secret
+                  key: psqlusername
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-secret
+                  key: psqlpassword
+            - name: KC_DB
+              value: "postgres"
+            - name: KC_DB_URL_PORT
+              value: "5432"
+            - name: KC_DB_SCHEMA
+              value: "public"
+            - name: KC_DB_URL_DATABASE
+              value: "keycloak"
+            - name: KC_DB_URL_HOST
+              value: "${aurora_endpoint}"
+            - name: KC_HEALTH_ENABLED
+              value: 'true'
+            - name: KC_HTTP_MANAGEMENT_HEALTH_ENABLED
+              value: 'false'
+            - name: KC_HTTP_RELATIVE_PATH
+              value: '/keycloak'   
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: https
+              containerPort: 8443
+          readinessProbe:
+            httpGet:
+              path: /keycloak/realms/master
+              port: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsUser: 1000
+            runAsGroup: 3000      
+            seccompProfile:
+              type: RuntimeDefault             
+          volumeMounts:
+            - name: realm-config
+              mountPath: /opt/keycloak/data/import
+      volumes:
+        - name: realm-config
+          configMap:
+            name: keycloak-realm-config

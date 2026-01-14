@@ -1,0 +1,169 @@
+# Create the OPA namespace
+resource "kubernetes_namespace" "opa" {
+  metadata {
+    name = var.opa_namespace
+
+    labels = {
+      name        = var.opa_namespace
+      environment = var.environment
+      managed-by  = "terraform"
+    }
+  }
+}
+
+
+# Deploy opa-config ConfigMap
+resource "kubectl_manifest" "opa_config" {
+  yaml_body = templatefile("${path.module}/opa-config/opa-configmap.yaml", {
+    namespace       = kubernetes_namespace.opa.metadata[0].name
+  })
+
+  depends_on = [kubernetes_namespace.opa]
+}
+
+/*
+# Deploy keycloak-secret Secret
+resource "kubectl_manifest" "keycloak_secret" {
+  yaml_body = templatefile("${path.module}/keycloak-config/keycloak-secret.yaml", {
+    namespace         = kubernetes_namespace.keycloak.metadata[0].name
+    psql_username     = base64encode(var.postgresql_user)
+    psql_password     = base64encode(var.postgresql_password)
+    keycloak_user     = base64encode(var.keycloak_admin_user)
+    keycloak_password = base64encode(var.keycloak_admin_password)
+    smtp_password     = base64encode(var.smtp_password)
+  })
+
+  depends_on = [kubernetes_namespace.keycloak]
+}
+
+# Deploy keycloak-deployment-aurora (full deployment with realm config)
+resource "kubectl_manifest" "keycloak_config_realm" {
+  yaml_body = templatefile("${path.module}/keycloak-config/keycloak-config-realm.yaml", {
+    namespace = kubernetes_namespace.keycloak.metadata[0].name
+  })
+
+  depends_on = [
+    kubernetes_namespace.keycloak,
+    kubectl_manifest.keycloak_config,
+    kubectl_manifest.keycloak_secret
+  ]
+}
+
+# Deploy keycloak-deployment-aurora (full deployment with realm config)
+resource "kubectl_manifest" "keycloak_service" {
+  yaml_body = templatefile("${path.module}/keycloak-config/keycloak-service.yaml", {
+    namespace = kubernetes_namespace.keycloak.metadata[0].name
+  })
+
+  depends_on = [
+    kubernetes_namespace.keycloak,
+    kubectl_manifest.keycloak_config,
+    kubectl_manifest.keycloak_secret,
+    kubectl_manifest.keycloak_config_realm
+  ]
+}
+
+# Data source to retrieve the dynamically assigned NodePort
+data "kubernetes_service" "keycloak" {
+  metadata {
+    name      = "keycloak"
+    namespace = kubernetes_namespace.keycloak.metadata[0].name
+  }
+
+  depends_on = [kubectl_manifest.keycloak_service]
+}
+*/
+# Deploy opa-deployment
+resource "kubectl_manifest" "opa_deployment" {
+  yaml_body = templatefile("${path.module}/opa-config/opa-deploy.yaml", {
+    namespace = kubernetes_namespace.opa.metadata[0].name
+  })
+
+  depends_on = [
+    kubernetes_namespace.opa,
+    kubectl_manifest.opa_config
+  ]
+}
+
+
+# Deploy as a cluster service 
+resource "kubectl_manifest" "opa_deployment_cluster_service" {
+  yaml_body = templatefile("${path.module}/opa-config/opa-svc.yaml", {
+    namespace = kubernetes_namespace.opa.metadata[0].name
+  })
+
+  depends_on = [
+    kubernetes_namespace.opa,
+    kubectl_manifest.opa_config,
+    kubectl_manifest.opa_deployment
+  ]
+}
+
+
+
+/*
+# =============================================================================
+# ALB Integration for Keycloak
+# =============================================================================
+
+# Target Group for Keycloak NodePort
+resource "aws_lb_target_group" "keycloak" {
+  name     = "keycloak-${var.environment}-tg"
+  port     = data.kubernetes_service.keycloak.spec[0].port[0].node_port
+  protocol = "HTTP"
+  vpc_id   = var.vpc_id
+
+  target_type = "instance"
+
+  health_check {
+    enabled             = true
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    timeout             = 5
+    interval            = 30
+    path                = var.keycloak_health_check_path
+    port                = "traffic-port"
+    protocol            = "HTTP"
+    matcher             = "200-399"
+  }
+
+  tags = merge(var.tags, {
+    Name        = "keycloak-tg"
+    Environment = var.environment
+    ManagedBy   = "terraform"
+  })
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# ALB Listener Rule for /keycloak path
+resource "aws_lb_listener_rule" "keycloak" {
+  listener_arn = var.alb_https_listener_arn
+  priority     = var.alb_listener_rule_priority
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.keycloak.arn
+  }
+
+  condition {
+    path_pattern {
+      values = ["/keycloak", "/keycloak/*"]
+    }
+  }
+
+  tags = merge(var.tags, {
+    Name        = "keycloak-rule"
+    Environment = var.environment
+    ManagedBy   = "terraform"
+  })
+}
+
+# Auto-register EKS nodes to the Keycloak target group
+resource "aws_autoscaling_attachment" "keycloak" {
+  autoscaling_group_name = var.autoscaling_group_name
+  lb_target_group_arn    = aws_lb_target_group.keycloak.arn
+}
+*/

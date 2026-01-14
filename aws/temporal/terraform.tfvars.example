@@ -1,0 +1,19 @@
+# Example terraform.tfvars file
+# Copy this to terraform.tfvars and customize for your environment
+
+# AWS Configuration
+eks_cluster_name = "eks-cluster-dev"
+aws_region     = "us-east-1"
+environment    = "dev"
+
+# Temporal Configuration
+temporal_namespace      = "temporal"
+temporal_release_name   = "piab-temporal"
+
+# PostgreSQL SSL Configuration (required when Aurora force_ssl is enabled)
+# Set to true to enable SSL/TLS connections to Aurora PostgreSQL
+postgresql_ssl_enabled = false
+# SSL mode: "require" (encrypt only), "verify-ca" (verify CA), "verify-full" (verify CA + hostname)
+postgresql_ssl_mode    = "verify-full"
+# URL to download the RDS CA certificate bundle (default is the global bundle)
+# rds_ca_cert_url      = "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"

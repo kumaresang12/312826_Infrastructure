@@ -1,0 +1,96 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EKSFullAccess",
+      "Effect": "Allow",
+      "Action": "eks:*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "EC2NetworkingAccess",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:*Vpc*",
+        "ec2:*Subnet*",
+        "ec2:*Gateway*",
+        "ec2:*Address*",
+        "ec2:*Route*",
+        "ec2:*SecurityGroup*",
+        "ec2:*NetworkInterface*",
+        "ec2:*Tags",
+        "ec2:Describe*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "IAMAccess",
+      "Effect": "Allow",
+      "Action": [
+        "iam:*Role*",
+        "iam:*Policy*",
+        "iam:*OpenIDConnect*",
+        "iam:PassRole"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "S3StateAccess",
+      "Effect": "Allow",
+      "Action": "s3:*",
+      "Resource": [
+        "arn:aws:s3:::devops-ot-statefiles-*",
+        "arn:aws:s3:::devops-ot-statefiles-*/*"
+      ]
+    },
+    {
+      "Sid": "S3BucketAccess",
+      "Effect": "Allow",
+      "Action": "s3:*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "StorageAccess",
+      "Effect": "Allow",
+      "Action": [
+        "elasticfilesystem:*",
+        "elasticache:*",
+        "rds:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "LoadBalancerAccess",
+      "Effect": "Allow",
+      "Action": [
+        "elasticloadbalancing:*",
+        "autoscaling:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DNSAndCertificates",
+      "Effect": "Allow",
+      "Action": [
+        "route53:*",
+        "acm:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "MonitoringAndLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:*",
+        "cloudwatch:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "STSAccess",
+      "Effect": "Allow",
+      "Action": "sts:GetCallerIdentity",
+      "Resource": "*"
+    }
+  ]
+}
