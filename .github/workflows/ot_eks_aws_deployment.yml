@@ -36,11 +36,47 @@ env:
 
 jobs:
   # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Check Environment Exists
+        run: |
+          echo "Checking if environment '${{ inputs.environment }}' exists..."
+          
+          response=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/environments/${{ inputs.environment }}")
+          
+          http_code=$(echo "$response" | tail -n1)
+          
+          if [ "$http_code" != "200" ]; then
+            echo "❌ ERROR: Environment '${{ inputs.environment }}' does not exist in GitHub repository settings."
+            echo ""
+            echo "Please create the environment at:"
+            echo "https://github.com/${{ github.repository }}/settings/environments"
+            echo ""
+            echo "Required environment variables for '${{ inputs.environment }}':"
+            echo "  - AWS_ACCOUNT_TYPE (sandbox or engineering)"
+            echo "  - AWS_REGION"
+            echo "  - TF_APPLICATION"
+            echo "  - TF_ENVIRONMENT"
+            exit 1
+          fi
+          
+          echo "✅ Environment '${{ inputs.environment }}' exists and is valid."
+
+  # ============================================
   # JOB 1: OPENTOFU PLAN
   # ============================================
   opentofu-plan:
     name: OpenTofu Plan - ${{ inputs.environment }}
     runs-on: ubuntu-latest
+    needs: validate-environment
     environment: ${{ inputs.environment }}
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     
