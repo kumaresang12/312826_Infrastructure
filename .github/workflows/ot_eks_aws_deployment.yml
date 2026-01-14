@@ -34,6 +34,10 @@ env:
   TOFU_VERSION: '1.10.6'
   WORKING_DIRECTORY: aws/eks
 
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   # ============================================
   # JOB 0: VALIDATE ENVIRONMENT
