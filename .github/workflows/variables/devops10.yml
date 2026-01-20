@@ -1,0 +1,5 @@
+# Variables for devops10 environment
+variables:
+  # Add your variables here
+  AWS_REGION: us-west-2
+  VPC_ID: vpc-123456

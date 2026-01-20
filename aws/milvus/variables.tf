@@ -1,0 +1,448 @@
+# =============================================================================
+# AWS Configuration
+# =============================================================================
+
+variable "aws_region" {
+  description = "AWS region"
+  type        = string
+}
+
+variable "environment" {
+  description = "Environment name (e.g., dev, staging, prod)"
+  type        = string
+}
+
+variable "eks_cluster_name" {
+  description = "EKS Cluster name"
+  type        = string
+}
+
+# =============================================================================
+# Milvus Configuration
+# =============================================================================
+
+variable "milvus_namespace" {
+  description = "Kubernetes namespace for Milvus"
+  type        = string
+  default     = "milvus"
+}
+
+variable "milvus_release_name" {
+  description = "Helm release name for Milvus"
+  type        = string
+  default     = "milvus"
+}
+
+variable "milvus_chart_version" {
+  description = "Milvus Helm chart version"
+  type        = string
+  default     = ""  # Empty string uses latest version
+}
+
+# =============================================================================
+# S3 Configuration for Milvus Storage
+# =============================================================================
+
+variable "create_s3_bucket" {
+  description = "Whether to create a new S3 bucket for Milvus storage"
+  type        = bool
+  default     = true
+}
+
+variable "s3_bucket_name" {
+  description = "S3 bucket name for Milvus storage. If not provided, a name will be generated."
+  type        = string
+  default     = ""
+}
+
+variable "s3_bucket_force_destroy" {
+  description = "Allow Terraform to delete the S3 bucket even if it contains objects"
+  type        = bool
+  default     = false
+}
+
+# =============================================================================
+# S3 Authentication Method
+# =============================================================================
+
+variable "s3_use_iam_role" {
+  description = "Use IAM role (IRSA) for S3 access instead of access keys. Recommended for production."
+  type        = bool
+  default     = true
+}
+
+variable "s3_access_key" {
+  description = "S3 access key (only used if s3_use_iam_role is false)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "s3_secret_key" {
+  description = "S3 secret key (only used if s3_use_iam_role is false)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+# =============================================================================
+# Milvus Cluster Configuration
+# =============================================================================
+
+variable "milvus_cluster_enabled" {
+  description = "Enable Milvus cluster mode (distributed deployment)"
+  type        = bool
+  default     = true
+}
+
+variable "milvus_service_type" {
+  description = "Kubernetes service type for Milvus (LoadBalancer, NodePort, ClusterIP)"
+  type        = string
+  default     = "ClusterIP"
+}
+
+variable "milvus_service_port" {
+  description = "Milvus service port"
+  type        = number
+  default     = 19530
+}
+
+# =============================================================================
+# Milvus HA Configuration
+# =============================================================================
+
+variable "root_coordinator_replicas" {
+  description = "Number of root coordinator replicas"
+  type        = number
+  default     = 2
+}
+
+variable "index_coordinator_replicas" {
+  description = "Number of index coordinator replicas"
+  type        = number
+  default     = 2
+}
+
+variable "query_coordinator_replicas" {
+  description = "Number of query coordinator replicas"
+  type        = number
+  default     = 2
+}
+
+variable "data_coordinator_replicas" {
+  description = "Number of data coordinator replicas"
+  type        = number
+  default     = 2
+}
+
+variable "proxy_replicas" {
+  description = "Number of proxy replicas"
+  type        = number
+  default     = 2
+}
+
+variable "coordinator_active_standby" {
+  description = "Enable active standby mode for coordinators (HA)"
+  type        = bool
+  default     = true
+}
+
+# =============================================================================
+# Milvus Resource Configuration
+# =============================================================================
+
+variable "root_coordinator_cpu_limit" {
+  description = "CPU limit for root coordinator"
+  type        = string
+  default     = "1"
+}
+
+variable "root_coordinator_memory_limit" {
+  description = "Memory limit for root coordinator"
+  type        = string
+  default     = "2Gi"
+}
+
+variable "index_coordinator_cpu_limit" {
+  description = "CPU limit for index coordinator"
+  type        = string
+  default     = "0.5"
+}
+
+variable "index_coordinator_memory_limit" {
+  description = "Memory limit for index coordinator"
+  type        = string
+  default     = "0.5Gi"
+}
+
+variable "query_coordinator_cpu_limit" {
+  description = "CPU limit for query coordinator"
+  type        = string
+  default     = "0.5"
+}
+
+variable "query_coordinator_memory_limit" {
+  description = "Memory limit for query coordinator"
+  type        = string
+  default     = "0.5Gi"
+}
+
+variable "data_coordinator_cpu_limit" {
+  description = "CPU limit for data coordinator"
+  type        = string
+  default     = "0.5"
+}
+
+variable "data_coordinator_memory_limit" {
+  description = "Memory limit for data coordinator"
+  type        = string
+  default     = "0.5Gi"
+}
+
+variable "proxy_cpu_limit" {
+  description = "CPU limit for proxy"
+  type        = string
+  default     = "1"
+}
+
+variable "proxy_memory_limit" {
+  description = "Memory limit for proxy"
+  type        = string
+  default     = "2Gi"
+}
+
+# =============================================================================
+# Storage Class Configuration
+# =============================================================================
+
+variable "create_storage_class" {
+  description = "Whether to create gp3 storage class for Milvus etcd"
+  type        = bool
+  default     = true
+}
+
+variable "storage_class_name" {
+  description = "Name of the storage class for Milvus etcd"
+  type        = string
+  default     = "ebs-gp3-sc"
+}
+
+variable "set_storage_class_default" {
+  description = "Set the gp3 storage class as the default storage class"
+  type        = bool
+  default     = false
+}
+
+# =============================================================================
+# etcd Configuration
+# =============================================================================
+
+variable "etcd_replicas" {
+  description = "Number of etcd replicas"
+  type        = number
+  default     = 3
+}
+
+variable "etcd_storage_size" {
+  description = "Storage size for etcd PVC"
+  type        = string
+  default     = "10Gi"
+}
+
+# =============================================================================
+# Pulsar Configuration
+# =============================================================================
+
+variable "pulsar_enabled" {
+  description = "Enable Pulsar for message streaming"
+  type        = bool
+  default     = true
+}
+
+variable "pulsar_bookie_replicas" {
+  description = "Number of Pulsar bookie replicas"
+  type        = number
+  default     = 3
+}
+
+variable "pulsar_bookie_cpu_request" {
+  description = "CPU request for Pulsar bookie"
+  type        = string
+  default     = "0.1"
+}
+
+variable "pulsar_bookie_cpu_limit" {
+  description = "CPU limit for Pulsar bookie"
+  type        = string
+  default     = "1"
+}
+
+variable "pulsar_bookie_memory_request" {
+  description = "Memory request for Pulsar bookie"
+  type        = string
+  default     = "256Mi"
+}
+
+variable "pulsar_bookie_memory_limit" {
+  description = "Memory limit for Pulsar bookie"
+  type        = string
+  default     = "2Gi"
+}
+
+variable "pulsar_broker_cpu_request" {
+  description = "CPU request for Pulsar broker"
+  type        = string
+  default     = "0.1"
+}
+
+variable "pulsar_broker_cpu_limit" {
+  description = "CPU limit for Pulsar broker"
+  type        = string
+  default     = "1"
+}
+
+variable "pulsar_broker_memory_request" {
+  description = "Memory request for Pulsar broker"
+  type        = string
+  default     = "256Mi"
+}
+
+variable "pulsar_broker_memory_limit" {
+  description = "Memory limit for Pulsar broker"
+  type        = string
+  default     = "2Gi"
+}
+
+variable "pulsar_proxy_cpu_request" {
+  description = "CPU request for Pulsar proxy"
+  type        = string
+  default     = "0.1"
+}
+
+variable "pulsar_proxy_cpu_limit" {
+  description = "CPU limit for Pulsar proxy"
+  type        = string
+  default     = "0.5"
+}
+
+variable "pulsar_proxy_memory_request" {
+  description = "Memory request for Pulsar proxy"
+  type        = string
+  default     = "128Mi"
+}
+
+variable "pulsar_proxy_memory_limit" {
+  description = "Memory limit for Pulsar proxy"
+  type        = string
+  default     = "512Mi"
+}
+
+variable "pulsar_zookeeper_replicas" {
+  description = "Number of Pulsar Zookeeper replicas"
+  type        = number
+  default     = 3
+}
+
+variable "pulsar_zookeeper_cpu_request" {
+  description = "CPU request for Pulsar Zookeeper"
+  type        = string
+  default     = "0.1"
+}
+
+variable "pulsar_zookeeper_memory_request" {
+  description = "Memory request for Pulsar Zookeeper"
+  type        = string
+  default     = "256Mi"
+}
+
+variable "pulsar_autorecovery_cpu_request" {
+  description = "CPU request for Pulsar autorecovery"
+  type        = string
+  default     = "0.1"
+}
+
+variable "pulsar_autorecovery_memory_request" {
+  description = "Memory request for Pulsar autorecovery"
+  type        = string
+  default     = "256Mi"
+}
+
+variable "pulsar_broker_replicas" {
+  description = "Number of Pulsar broker replicas"
+  type        = number
+  default     = 1
+}
+
+variable "pulsar_proxy_replicas" {
+  description = "Number of Pulsar proxy replicas"
+  type        = number
+  default     = 1
+}
+
+variable "pulsarv3_enabled" {
+  description = "Enable Pulsar v3 for message streaming (newer Milvus versions). Set to false when using legacy pulsar."
+  type        = bool
+  default     = false
+}
+
+variable "streaming_node_replicas" {
+  description = "Number of streaming node replicas"
+  type        = number
+  default     = 1
+}
+
+variable "streaming_node_cpu_request" {
+  description = "CPU request for streaming node"
+  type        = string
+  default     = "0.05"
+}
+
+variable "streaming_node_memory_request" {
+  description = "Memory request for streaming node"
+  type        = string
+  default     = "128Mi"
+}
+
+# =============================================================================
+# ALB Integration (optional)
+# =============================================================================
+
+variable "enable_alb_integration" {
+  description = "Enable ALB integration for Milvus service"
+  type        = bool
+  default     = false
+}
+
+variable "alb_https_listener_arn" {
+  description = "ARN of the ALB HTTPS listener to add the Milvus rule"
+  type        = string
+  default     = ""
+}
+
+variable "autoscaling_group_name" {
+  description = "Name of the EKS node group autoscaling group for target group attachment"
+  type        = string
+  default     = ""
+}
+
+variable "vpc_id" {
+  description = "VPC ID where the target group will be created"
+  type        = string
+  default     = ""
+}
+
+variable "alb_listener_rule_priority" {
+  description = "Priority for the Milvus ALB listener rule"
+  type        = number
+  default     = 120
+}
+
+# =============================================================================
+# Tags
+# =============================================================================
+
+variable "tags" {
+  description = "Tags to apply to resources"
+  type        = map(string)
+  default     = {}
+}

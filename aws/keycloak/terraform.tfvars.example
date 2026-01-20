@@ -1,0 +1,24 @@
+# AWS Configuration
+aws_region       = "us-east-1"
+environment      = "dev"
+eks_cluster_name = "eks-01-test-01"
+
+# Keycloak Configuration
+keycloak_namespace = "keycloak"
+
+# Aurora/PostgreSQL Configuration
+aurora_endpoint = "your-aurora-endpoint.region.rds.amazonaws.com"
+postgresql_user = "postgres"
+# postgresql_password should be passed via environment variable TF_VAR_postgresql_password or pipeline secret
+
+# Keycloak Admin Configuration
+keycloak_admin_user = "admin"
+# keycloak_admin_password should be passed via environment variable TF_VAR_keycloak_admin_password or pipeline secret
+
+# Keycloak Client/Realm Configuration
+client_alias = "your-client-alias"
+
+# SMTP Configuration (optional)
+smtp_host = "smtp.example.com"
+smtp_port = "587"
+smtp_user = "your-smtp-user"

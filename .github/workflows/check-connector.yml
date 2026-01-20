@@ -1,0 +1,33 @@
+name: Check AWS Connector
+
+description: >
+  This workflow verifies the AWS credentials and region by running 'aws s3 ls'.
+
+on:
+  workflow_dispatch:
+    inputs:
+      aws-credentials:
+        description: 'Name of GitHub secret containing AWS credentials'
+        required: true
+        default: 'AWS_CREDENTIALS'
+      aws-region:
+        description: 'AWS region to test'
+        required: true
+        default: 'us-west-2'
+
+jobs:
+  ping-aws-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets[github.event.inputs.aws-credentials] || secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets[github.event.inputs.aws-credentials] || secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ github.event.inputs.aws-region }}
+
+      - name: Verify AWS connection (aws s3 ls)
+        run: aws s3 ls

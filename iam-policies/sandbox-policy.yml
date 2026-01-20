@@ -1,0 +1,9 @@
+# Example AWS IAM policy for sandbox account
+Version: '2012-10-17'
+Statement:
+  - Effect: Allow
+    Action:
+      - ec2:Describe*
+      - s3:ListBucket
+      - s3:GetObject
+    Resource: '*'
