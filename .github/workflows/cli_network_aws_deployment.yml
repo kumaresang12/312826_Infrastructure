@@ -8,12 +8,19 @@ on:
         description: 'Environment name (e.g., devops10)'
         required: true
         default: 'devops10'
+      tf_application:
+        description: 'Terraform application name'
+        required: true
+        default: 'my-app'
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      AWS_REGION: ${{ secrets.AWS_REGION }}
+      AWS_ACCOUNT_TYPE: ${{ vars.AWS_ACCOUNT_TYPE }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TF_APPLICATION: ${{ github.event.inputs.tf_application }}
+      TF_Environment: ${{ github.event.inputs.environment }}
       VPC_ID: ${{ secrets.VPC_ID }}
     steps:
       - name: Checkout code
@@ -63,11 +70,11 @@ jobs:
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_ROLE_ARN_SANDBOX || secrets.AWS_ROLE_ARN_ENGINEERING }}
+          role-to-assume: ${{ env.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_ROLE_ARN_SANDBOX || secrets.AWS_ROLE_ARN_ENGINEERING }}
           role-session-name: GitHubActions-OTPlan-${{ github.run_id }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
 
       - name: Deploy network
         run: |
           # Your deployment commands here, e.g.:
-          echo "Deploying to $AWS_REGION with VPC $VPC_ID"
+          echo "Deploying $TF_APPLICATION to $TF_Environment in $AWS_REGION with VPC $VPC_ID"
