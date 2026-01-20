@@ -1,0 +1,79 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EKSClusterManagement",
+      "Effect": "Allow",
+      "Action": [
+        "eks:CreateCluster",
+        "eks:DeleteCluster",
+        "eks:DescribeCluster",
+        "eks:ListClusters",
+        "eks:UpdateClusterConfig",
+        "eks:UpdateClusterVersion",
+        "eks:TagResource",
+        "eks:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:eks:*:*:cluster/*-riai-*",
+        "arn:aws:eks:*:*:cluster/*-devops*-*"
+      ]
+    },
+    {
+      "Sid": "EKSNodeGroupManagement",
+      "Effect": "Allow",
+      "Action": [
+        "eks:CreateNodegroup",
+        "eks:DeleteNodegroup",
+        "eks:DescribeNodegroup",
+        "eks:ListNodegroups",
+        "eks:UpdateNodegroupConfig",
+        "eks:UpdateNodegroupVersion"
+      ],
+      "Resource": [
+        "arn:aws:eks:*:*:cluster/*-riai-*",
+        "arn:aws:eks:*:*:cluster/*-devops*-*",
+        "arn:aws:eks:*:*:nodegroup/*-riai-*/*/*",
+        "arn:aws:eks:*:*:nodegroup/*-devops*-*/*/*"
+      ]
+    },
+    {
+      "Sid": "EKSAddonsManagement",
+      "Effect": "Allow",
+      "Action": [
+        "eks:CreateAddon",
+        "eks:DeleteAddon",
+        "eks:DescribeAddon",
+        "eks:DescribeAddonVersions",
+        "eks:ListAddons",
+        "eks:UpdateAddon"
+      ],
+      "Resource": [
+        "arn:aws:eks:*:*:cluster/*-riai-*",
+        "arn:aws:eks:*:*:cluster/*-devops*-*",
+        "arn:aws:eks:*:*:addon/*-riai-*/*/*",
+        "arn:aws:eks:*:*:addon/*-devops*-*/*/*"
+      ]
+    },
+    {
+      "Sid": "EKSAccessManagement",
+      "Effect": "Allow",
+      "Action": [
+        "eks:CreateAccessEntry",
+        "eks:DeleteAccessEntry",
+        "eks:DescribeAccessEntry",
+        "eks:ListAccessEntries",
+        "eks:UpdateAccessEntry",
+        "eks:AssociateAccessPolicy",
+        "eks:DisassociateAccessPolicy",
+        "eks:ListAssociatedAccessPolicies"
+      ],
+      "Resource": [
+        "arn:aws:eks:*:*:cluster/*-riai-*",
+        "arn:aws:eks:*:*:cluster/*-devops*-*",
+        "arn:aws:eks:*:*:access-entry/*-riai-*/*/*/*",
+        "arn:aws:eks:*:*:access-entry/*-devops*-*/*/*/*"
+      ]
+    }
+  ]
+}

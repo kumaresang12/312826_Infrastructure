@@ -8,7 +8,7 @@
       "Resource": "*"
     },
     {
-      "Sid": "EC2NetworkingAccess",
+      "Sid": "EC2Access",
       "Effect": "Allow",
       "Action": [
         "ec2:*Vpc*",
@@ -18,8 +18,12 @@
         "ec2:*Route*",
         "ec2:*SecurityGroup*",
         "ec2:*NetworkInterface*",
+        "ec2:*LaunchTemplate*",
         "ec2:*Tags",
-        "ec2:Describe*"
+        "ec2:Describe*",
+        "ec2:RunInstances",
+        "ec2:TerminateInstances",
+        "ec2:ModifyInstanceAttribute"
       ],
       "Resource": "*"
     },
@@ -30,7 +34,8 @@
         "iam:*Role*",
         "iam:*Policy*",
         "iam:*OpenIDConnect*",
-        "iam:PassRole"
+        "iam:PassRole",
+        "iam:CreateServiceLinkedRole"
       ],
       "Resource": "*"
     },
@@ -85,6 +90,40 @@
         "cloudwatch:*"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "KMSAccess",
+      "Effect": "Allow",
+      "Action": [
+        "kms:Create*",
+        "kms:Describe*",
+        "kms:Enable*",
+        "kms:List*",
+        "kms:Put*",
+        "kms:Update*",
+        "kms:Revoke*",
+        "kms:Disable*",
+        "kms:Get*",
+        "kms:Delete*",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:ScheduleKeyDeletion",
+        "kms:CancelKeyDeletion",
+        "kms:GenerateDataKey",
+        "kms:CreateGrant"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DynamoDBStateLock",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:DescribeTable",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem"
+      ],
+      "Resource": "arn:aws:dynamodb:*:*:table/terraform-state-lock-*"
     },
     {
       "Sid": "STSAccess",
