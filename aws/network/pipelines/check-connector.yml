@@ -1,0 +1,16 @@
+parameters:
+- name: Connector
+  default: ''
+- name: AWSRegion
+  default: ''
+
+jobs:
+  - job: PingAWSCLI
+    displayName: Verify Connection by calling aws s3 ls
+    steps:
+    - task: AWSCLI@1
+      inputs:
+        awsCredentials: '${{ parameters.Connector }}'
+        regionName: '${{ parameters.AWSRegion }}'
+        awsCommand: 's3'
+        awsSubCommand: 'ls'

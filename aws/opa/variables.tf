@@ -43,9 +43,14 @@ variable "opa_namespace" {
 variable "opa_configmap_bucket_name" {
   description = "S3 bucket for ConfigMap files"
   type        = string
-  default     = "opa_configmap"
+  default     = "opa-configmap"
 }
 
+variable "opa_sync_interval_seconds" {
+  description = "Interval in seconds for the sidecar to poll S3 for bundle updates."
+  type        = number
+  default     = 60
+}
 
 
 /*

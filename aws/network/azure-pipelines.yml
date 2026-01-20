@@ -1,0 +1,31 @@
+
+# azure-pipelines.yml
+trigger: none  # bewusst manuell
+pr: none
+
+variables:
+- template: pipelines/variables/devops10.yml 
+
+stages:
+- template: pipelines/infra-network.yml
+  parameters:
+    Connector: $(Connector)
+    HubConnector: $(HubConnector)
+    ClientAlias: $(ClientAlias)
+    AWSAccountId: $(AWSAccountId)
+    HubAccountID: $(HubAccountID)
+    AWSRegion: $(AWSRegion)
+    VpcBlock: $(VpcBlock)
+    PublicSubnet01Block: $(PublicSubnet01Block)
+    PublicSubnet02Block: $(PublicSubnet02Block)
+    PrivateSubnet01Block: $(PrivateSubnet01Block)
+    PrivateSubnet02Block: $(PrivateSubnet02Block)
+    PrivateSubnet03Block: $(PrivateSubnet03Block)
+    PrivateSubnet04Block: $(PrivateSubnet04Block)
+    HubVPCID: $(HubVPCID)
+    HubAWSRegion: $(HubAWSRegion)
+    HubTransitGwID: $(HubTransitGwID)
+    HubPublicRouteTableID: $(HubPublicRouteTableID)
+    HubPrivateRouteTableID: $(HubPrivateRouteTableID)
+    HubTransitGwRouteTableID: $(HubTransitGwRouteTableID)
+    HubVPCBlock: $(HubVPCBlock)

@@ -1,0 +1,510 @@
+# Network Infrastructure Pipeline
+# This file contains only network-related components (VPC, Transit Gateway, Route Tables)
+# Route53/Domain components have been excluded
+
+parameters:
+  - name: Connector
+    default: ''
+  - name: HubConnector
+    default: ''
+  - name: ClientAlias
+    default: ''
+  - name: AWSAccountId
+    default: ''
+  - name: HubAccountID
+    default: ''
+  - name: AWSRegion
+    default: ''
+  - name: VpcBlock
+    default: ''
+  - name: PublicSubnet01Block
+    default: ''
+  - name: PublicSubnet02Block
+    default: ''
+  - name: PrivateSubnet01Block
+    default: ''
+  - name: PrivateSubnet02Block
+    default: ''
+  - name: PrivateSubnet03Block
+    default: ''
+  - name: PrivateSubnet04Block
+    default: ''
+  - name: HubVPCID
+    default: ''
+  - name: HubAWSRegion
+    default: ''
+  - name: HubTransitGwID
+    default: ''
+  - name: HubPublicRouteTableID
+    default: ''
+  - name: HubPrivateRouteTableID
+    default: ''
+  - name: HubTransitGwRouteTableID
+    default: ''
+  - name: HubVPCBlock
+    default: ''
+  - name: OutputsBucket
+    default: 'riai-infrastructure-outputs'
+
+stages:
+  - stage: CheckConnector
+    displayName: Checking Connector
+    isSkippable: true
+    trigger: manual
+    jobs:
+      - template: check-connector.yml
+        parameters:
+          Connector: ${{ parameters.Connector }}
+          AWSRegion: ${{ parameters.AWSRegion }}
+
+  - stage: Network
+    displayName: Create Network Infrastructure
+    isSkippable: true
+    trigger: manual
+    jobs:
+      - deployment: VPC
+        displayName: VPC Creation
+        environment: ${{ parameters.ClientAlias }}
+        strategy:
+         runOnce:
+           deploy:
+            steps:
+            - checkout: self
+
+            - task: CloudFormationCreateOrUpdateStack@1
+              displayName: "VPC Stack for ${{parameters.ClientAlias}}"
+              inputs:
+                awsCredentials: '${{ parameters.Connector }}'
+                regionName: '${{ parameters.AWSRegion }}'
+                stackName: '${{ parameters.ClientAlias }}-VPC'
+                templateSource: 'file'
+                templateFile: 'aws/network/infra/cloudformation/riai-vpc.yaml'
+                templateParametersSource: 'inline'
+                templateParameters: |
+                  - ParameterKey: VpcBlock
+                    ParameterValue: ${{ parameters.VpcBlock}}
+                  - ParameterKey: PublicSubnet01Block
+                    ParameterValue: ${{ parameters.PublicSubnet01Block}}
+                  - ParameterKey: PublicSubnet02Block
+                    ParameterValue: ${{ parameters.PublicSubnet02Block}}
+                  - ParameterKey: PrivateSubnet01Block
+                    ParameterValue: ${{ parameters.PrivateSubnet01Block}}
+                  - ParameterKey: PrivateSubnet02Block
+                    ParameterValue: ${{ parameters.PrivateSubnet02Block}}
+                  - ParameterKey: PrivateSubnet03Block
+                    ParameterValue: ${{ parameters.PrivateSubnet03Block}}
+                  - ParameterKey: PrivateSubnet04Block
+                    ParameterValue: ${{ parameters.PrivateSubnet04Block}}
+                outputVariable: 'vpcstackid'
+                captureStackOutputs: 'asVariables'
+                captureAsSecuredVars: false         
+
+            - script: |         
+                echo StackId $(vpcstackid)
+                echo VpcId $(VpcId)
+                echo SecurityGroups $(SecurityGroups)
+                echo SubnetIds $(SubnetIds)
+                echo PublicRouteTableId $(PublicRouteTableId)
+                echo PrivateRouteTable01 $(PrivateRouteTable01)
+                echo PrivateRouteTable02 $(PrivateRouteTable02)
+
+                # Make variable available in other jobs
+                echo "##vso[task.setvariable variable=VpcId;isOutput=true]$(VpcId)"
+                echo "##vso[task.setvariable variable=SubnetIds;isOutput=true]$(SubnetIds)"
+                echo "##vso[task.setvariable variable=PublicRouteTableId;isOutput=true]$(PublicRouteTableId)"
+                echo "##vso[task.setvariable variable=PrivateRouteTable01;isOutput=true]$(PrivateRouteTable01)"
+                echo "##vso[task.setvariable variable=PrivateRouteTable02;isOutput=true]$(PrivateRouteTable02)"
+              displayName: 'Display Stack Output'
+              name: stackVars
+
+            # Verify if Transit Gateway Exist
+            - task: AWSShellScript@1
+              displayName: Checking Transit Gateway exists
+              inputs:
+                awsCredentials: '${{ parameters.Connector }}'
+                regionName: '${{ parameters.AWSRegion }}'
+                scriptType: 'inline'
+                inlineScript: | 
+                  output=$(aws ec2 describe-transit-gateways --filters "Name=tag:Name,Values=riai-${{ parameters.ClientAlias }}-transitgateway" "Name=state,Values=available" --output text)
+                  if [ -n "$output" ]; then
+                      echo Transit Gateway already exists in this account
+                      echo "##vso[task.setvariable variable=gatewayExists]true"
+                      # Get existing Transit Gateway ID
+                      TGW_ID=$(aws ec2 describe-transit-gateways --filters "Name=tag:Name,Values=riai-${{ parameters.ClientAlias }}-transitgateway" "Name=state,Values=available" --query 'TransitGateways[0].TransitGatewayId' --output text)
+                      echo "##vso[task.setvariable variable=TransitGatewayId]$TGW_ID"
+                  else
+                      echo Transit Gateway does not exists
+                      echo "##vso[task.setvariable variable=gatewayExists]false"
+                  fi
+
+            - bash: echo Transit Gateway exists, nothing to do
+              displayName: Transit Gateway already exists
+              condition: eq(variables['gatewayExists'], 'true')
+
+            # Create Transit Gateway
+            - task: AWSShellScript@1
+              displayName: 'Create Transit Gateway'
+              condition: eq(variables['gatewayExists'], 'false')
+              inputs:
+               awsCredentials: '${{ parameters.Connector }}'
+               regionName: '${{ parameters.AWSRegion }}'
+               scriptType: 'inline'
+               inlineScript: |
+                TGW_ID=$(aws ec2 create-transit-gateway \
+                  --description "riai-${{parameters.ClientAlias}}-transitgateway" \
+                  --options "AmazonSideAsn=64512,DefaultRouteTableAssociation=enable,DefaultRouteTablePropagation=enable,VpnEcmpSupport=enable" \
+                  --tag-specifications 'ResourceType=transit-gateway,Tags=[{Key=Name,Value=riai-${{parameters.ClientAlias}}-transitgateway}]' \
+                  --query 'TransitGateway.TransitGatewayId' \
+                  --output text)                
+                if [ $? -eq 0 ]; then
+                  echo "Transit Gateway ID: $TGW_ID"
+                  echo "##vso[task.setvariable variable=TransitGatewayId]$TGW_ID"                  
+                else
+                  echo "Failed to create Transit Gateway"
+                  exit 1
+                fi
+
+                # Wait for the Transit Gateway to be available
+                while true; do
+                  STATUS=$(aws ec2 describe-transit-gateways --transit-gateway-ids $TGW_ID --query 'TransitGateways[0].State' --output text)
+                  echo "Current status: $STATUS"
+                  if [ "$STATUS" == "available" ]; then
+                    echo "Transit Gateway is now available"
+                    break
+                  fi
+                  echo "Waiting for Transit Gateway to become available..."
+                  sleep 10
+                done
+                         
+            # Attach VPC to Transit Gateway
+            - task: AWSShellScript@1
+              displayName: 'Attach VPC to Transit Gateway'
+              condition: eq(variables['gatewayExists'], 'false')
+              inputs:
+                awsCredentials: '${{ parameters.Connector }}'
+                regionName: '${{ parameters.AWSRegion }}'
+                scriptType: 'inline'
+                inlineScript: |
+                  # Select the first two subnet IDs
+                  SUBNET_IDS=$(echo "$(SubnetIds)" | tr ',' ' ' | awk '{print $1, $2}')
+                  
+                  TGW_ATTACHMENT_ID=$(aws ec2 create-transit-gateway-vpc-attachment \
+                    --transit-gateway-id "$(TransitGatewayId)" \
+                    --vpc-id "$(VpcId)" \
+                    --subnet-ids $SUBNET_IDS \
+                    --tag-specifications 'ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=riai-${{parameters.ClientAlias}}-vpc-attachment}]' \
+                    --query 'TransitGatewayVpcAttachment.TransitGatewayAttachmentId' \
+                    --output text)
+                  
+                  if [ $? -eq 0 ]; then
+                    echo "Transit Gateway VPC Attachment ID: $TGW_ATTACHMENT_ID"
+                    echo "##vso[task.setvariable variable=TransitGatewayVpcAttachmentId]$TGW_ATTACHMENT_ID"
+                  else
+                    echo "Failed to attach VPC to Transit Gateway"
+                    exit 1
+                  fi
+
+            # Create the peering attachment with the remote hub account 
+            - task: AWSShellScript@1
+              displayName: 'Create the peering attachment with the remote hub account'
+              condition: eq(variables['gatewayExists'], 'false')
+              inputs:
+                awsCredentials: '${{ parameters.Connector }}'
+                regionName: '${{ parameters.AWSRegion }}'
+                scriptType: 'inline'
+                inlineScript: |
+                  echo "Creating peering attachment..."
+                  echo aws ec2 create-transit-gateway-peering-attachment  --transit-gateway-id $(TransitGatewayId) --peer-transit-gateway-id "${{ parameters.HubTransitGwID }}"  --peer-account-id "${{ parameters.HubAccountID }}"  --peer-region "${{ parameters.HubAWSRegion }}"  --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=PeeringHubto${{parameters.ClientAlias}}}]"  --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' --output text
+                  
+                  PEERING_ATTACHMENT=$(aws ec2 create-transit-gateway-peering-attachment \
+                    --transit-gateway-id $(TransitGatewayId) \
+                    --peer-transit-gateway-id "${{ parameters.HubTransitGwID }}" \
+                    --peer-account-id "${{ parameters.HubAccountID }}" \
+                    --peer-region "${{ parameters.HubAWSRegion }}" \
+                    --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=PeeringHubto${{parameters.ClientAlias}}}]" \
+                    --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' \
+                    --output text)
+
+                  if [ -z "$PEERING_ATTACHMENT" ]; then
+                      echo "Failed to create peering attachment"
+                      exit 1
+                    else
+                      echo "##vso[task.setvariable variable=TransitGatewayPeeringAttachmentId]$PEERING_ATTACHMENT"
+                    
+                  fi
+
+                  sleep 60 # Wait for the peering attachment to be available
+
+                  echo "Peering Attachment ID: $PEERING_ATTACHMENT"
+                    
+            # Get and Accept the peering attachment in the remote account
+            - task: AWSShellScript@1
+              displayName: 'Get and Accept the peering attachment in the remote account'
+              condition: eq(variables['gatewayExists'], 'false')
+              inputs:
+                awsCredentials: '${{ parameters.HubConnector }}'  
+                regionName: '${{ parameters.HubAWSRegion }}' 
+                scriptType: 'inline'
+                inlineScript: |
+                  echo "Getting peering attachment ID..."
+                  # Get the peering attachment ID
+                  REMOTE_PEERING_ATTACHMENT_ID=$(aws ec2 describe-transit-gateway-peering-attachments \
+                  --filters "Name=state,Values=pendingAcceptance" "Name=remote-owner-id,Values=${{ parameters.AWSAccountId }}" \
+                  --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" \
+                  --output text)
+    
+                  if [ -z "$REMOTE_PEERING_ATTACHMENT_ID" ]; then
+                    echo "No pending peering attachment found."
+                    exit 1
+                  fi
+      
+                  echo "Found peering attachment ID: $REMOTE_PEERING_ATTACHMENT_ID"
+                  echo "##vso[task.setvariable variable=RemoteTransitGatewayPeeringAttachmentId]$REMOTE_PEERING_ATTACHMENT_ID"
+                  echo "Accepting peering attachment..."
+
+                  PEERING_ACCEPTANCE=$(aws ec2 accept-transit-gateway-peering-attachment \
+                    --transit-gateway-attachment-id "$REMOTE_PEERING_ATTACHMENT_ID" \
+                    --output text)
+
+                  echo "Peering attachment $PEERING_ACCEPTANCE accepted in the remote account"
+                  
+            # Add route to remote transit gateway for local VPC CIDR
+            - task: AWSShellScript@1
+              displayName: 'Add route to remote transit gateway for local VPC CIDR'
+              condition: eq(variables['gatewayExists'], 'false')
+              inputs:
+                awsCredentials: '${{ parameters.HubConnector }}'
+                regionName: '${{ parameters.HubAWSRegion }}'
+                scriptType: 'inline'
+                inlineScript: |
+                  REMOTE_TGW_ROUTE_TABLE_ID="${{ parameters.HubTransitGwRouteTableID }}"
+                  LOCAL_VPC_CIDR="${{ parameters.VpcBlock }}"
+                  PEERING_ATTACHMENT_ID=$(RemoteTransitGatewayPeeringAttachmentId)
+
+                  echo "Adding route to remote transit gateway route table..."
+                  echo "Remote TGW Route Table ID: $REMOTE_TGW_ROUTE_TABLE_ID  $(HubTransitGwRouteTableID)"
+                  echo "Local VPC CIDR: $LOCAL_VPC_CIDR $(VpcBlock)"
+                  echo "Peering Attachment ID: $PEERING_ATTACHMENT_ID  $(RemoteTransitGatewayPeeringAttachmentId)"
+                  echo "Waiting for the Transit Gateway Peering Attachment to be available..."
+
+                  while true; do
+                    STATUS=$(aws ec2 describe-transit-gateway-peering-attachments \
+                      --transit-gateway-attachment-ids $PEERING_ATTACHMENT_ID \
+                      --query 'TransitGatewayPeeringAttachments[0].State' \
+                      --output text)
+                    echo "Current status: $STATUS"
+                    if [ "$STATUS" == "available" ]; then
+                      echo "Transit Gateway Peering Attachment is now available"
+                      break
+                    fi
+                    echo "Waiting for Transit Gateway Peering Attachment to become available..."
+                    sleep 10
+                  done
+
+                  aws ec2 create-transit-gateway-route \
+                    --transit-gateway-route-table-id $REMOTE_TGW_ROUTE_TABLE_ID \
+                    --destination-cidr-block $LOCAL_VPC_CIDR \
+                    --transit-gateway-attachment-id $PEERING_ATTACHMENT_ID
+
+            # Modify local route table transit gateway to add HUB VPC CIDR
+            - task: AWSShellScript@1
+              displayName: 'Modify local route table transit gateway to add HUB VPC CIDR'
+              condition: eq(variables['gatewayExists'], 'false')
+              inputs:
+                awsCredentials: '${{ parameters.Connector }}'
+                regionName: '${{ parameters.AWSRegion }}'
+                scriptType: 'inline'
+                inlineScript: |
+                  REMOTE_VPC_CIDR="${{ parameters.HubVPCBlock }}"
+                  PEERING_ATTACHMENT_ID=$(TransitGatewayPeeringAttachmentId)
+                  LOCAL_TGW_ROUTE_TABLE_ID=$(aws ec2 describe-transit-gateways --transit-gateway-ids $(TransitGatewayId) --query 'TransitGateways[].Options.AssociationDefaultRouteTableId' --output text)
+                  
+                  echo "Adding route to local transit gateway route table..."
+                  echo "Local TGW Route Table ID: $LOCAL_TGW_ROUTE_TABLE_ID" 
+                  echo "Remote VPC CIDR: $REMOTE_VPC_CIDR"
+                  echo "Peering Attachment ID: $PEERING_ATTACHMENT_ID"
+                                    
+                  aws ec2 create-transit-gateway-route \
+                    --transit-gateway-route-table-id $LOCAL_TGW_ROUTE_TABLE_ID \
+                    --destination-cidr-block $REMOTE_VPC_CIDR \
+                    --transit-gateway-attachment-id $PEERING_ATTACHMENT_ID
+                
+            # Add Route tables on Local VPC for Hub VPC
+            - task: AWSShellScript@1
+              displayName: 'Add Local VPC Routing tables from client to Hub'
+              condition: eq(variables['gatewayExists'], 'false')
+              inputs: 
+                awsCredentials: '${{ parameters.Connector }}'
+                regionName: '${{ parameters.AWSRegion }}' 
+                scriptType: 'inline'
+                inlineScript: |
+                  LOCAL_VPC_PRIVATE_ROUTE1=$(aws ec2 create-route --route-table-id $(PrivateRouteTable01) --destination-cidr-block ${{ parameters.HubVPCBlock }} --transit-gateway-id $(TransitGatewayId))
+                  if [ $? -eq 0 ]; then
+                    echo "Private Route 01 successfully added in local VPC" $LOCAL_VPC_PRIVATE_ROUTE1
+                  else
+                    echo "Failed to create route"
+                    exit 1
+                  fi
+
+                  LOCAL_VPC_PRIVATE_ROUTE2=$(aws ec2 create-route --route-table-id $(PrivateRouteTable02) --destination-cidr-block ${{ parameters.HubVPCBlock }} --transit-gateway-id $(TransitGatewayId))
+                  if [ $? -eq 0 ]; then
+                    echo "Private Route 02 successfully added in local VPC" $LOCAL_VPC_PRIVATE_ROUTE2
+                  else
+                    echo "Failed to create route"
+                    exit 1
+                  fi
+
+                  LOCAL_VPC_PUBLIC_ROUTE1=$(aws ec2 create-route --route-table-id $(PublicRouteTableId) --destination-cidr-block ${{ parameters.HubVPCBlock }} --transit-gateway-id $(TransitGatewayId))
+                  if [ $? -eq 0 ]; then
+                      echo "Public Route successfully added in local VPC" $LOCAL_PUBLIC_ROUTE1
+                  else
+                    echo "Failed to create route"
+                    exit 1
+                  fi
+
+            # Add Route tables on Hub VPC for Local VPC 
+            - task: AWSShellScript@1
+              displayName: 'Add Hub VPC Routing tables from client to Hub'
+              condition: eq(variables['gatewayExists'], 'false')
+              inputs: 
+                awsCredentials: '${{ parameters.HubConnector }}'
+                regionName: '${{ parameters.HubAWSRegion }}' 
+                scriptType: 'inline'
+                inlineScript: |
+                    REMOTE_VPC_PRIVATE_ROUTE1=$(aws ec2 create-route --route-table-id ${{ parameters.HubPrivateRouteTableID }} --destination-cidr-block ${{ parameters.VpcBlock }} --transit-gateway-id ${{ parameters.HubTransitGwID }}) 
+                    if [ $? -eq 0 ]; then
+                      echo "Private Route 01 successfully added in Hub VPC $REMOTE_VPC_PRIVATE_ROUTE1"
+                    else
+                      echo "Failed to create route"
+                      exit 1
+                    fi
+                   
+                    REMOTE_VPC_PUBLIC_ROUTE1=$(aws ec2 create-route --route-table-id ${{ parameters.HubPublicRouteTableID }} --destination-cidr-block ${{ parameters.VpcBlock }} --transit-gateway-id ${{ parameters.HubTransitGwID }}) 
+                    if [ $? -eq 0 ]; then
+                      echo "Public Route successfully added in Hub VPC" $REMOTE_VPC_PUBLIC_ROUTE1
+                    else
+                      echo "Failed to create route"
+                      exit 1
+                    fi
+
+            # ========== SAVE OUTPUTS TO S3 AS TFVARS ==========
+            - task: AWSShellScript@1
+              displayName: 'Save Network Outputs to S3 as tfvars'
+              inputs:
+                awsCredentials: '${{ parameters.Connector }}'
+                regionName: '${{ parameters.AWSRegion }}'
+                scriptType: 'inline'
+                inlineScript: |
+                  # Define S3 bucket and paths
+                  S3_BUCKET="${{ parameters.OutputsBucket }}-${{ parameters.AWSAccountId }}"
+                  S3_KEY="network/${{ parameters.ClientAlias }}/network.tfvars"
+                  S3_KEY_VERSIONED="network/${{ parameters.ClientAlias }}/history/network-$(date +%Y%m%d-%H%M%S).auto.tfvars"
+                  
+                  # Get individual subnet IDs from the comma-separated list
+                  IFS=',' read -ra SUBNET_ARRAY <<< "$(SubnetIds)"
+                  PUBLIC_SUBNET_01="${SUBNET_ARRAY[0]}"
+                  PUBLIC_SUBNET_02="${SUBNET_ARRAY[1]}"
+                  PRIVATE_SUBNET_01="${SUBNET_ARRAY[2]}"
+                  PRIVATE_SUBNET_02="${SUBNET_ARRAY[3]}"
+                  PRIVATE_SUBNET_03="${SUBNET_ARRAY[4]}"
+                  PRIVATE_SUBNET_04="${SUBNET_ARRAY[5]}"
+
+                  # Create tfvars file
+                  cat > network.tfvars << EOF
+                  # =============================================================================
+                  # RIAI Network Infrastructure Outputs
+                  # Auto-generated by Azure DevOps Pipeline
+                  # Client: ${{ parameters.ClientAlias }}
+                  # Region: ${{ parameters.AWSRegion }}
+                  # Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+                  # Pipeline Run ID: $(Build.BuildId)
+                  # =============================================================================
+
+                  # VPC Configuration
+                  vpc_id   = "$(VpcId)"
+                  vpc_cidr = "${{ parameters.VpcBlock }}"
+
+                  # Public Subnets
+                  public_subnet_01_id   = "${PUBLIC_SUBNET_01}"
+                  public_subnet_02_id   = "${PUBLIC_SUBNET_02}"
+                  public_subnet_ids     = ["${PUBLIC_SUBNET_01}", "${PUBLIC_SUBNET_02}"]
+                  public_subnet_01_cidr = "${{ parameters.PublicSubnet01Block }}"
+                  public_subnet_02_cidr = "${{ parameters.PublicSubnet02Block }}"
+
+                  # Private Subnets
+                  private_subnet_01_id   = "${PRIVATE_SUBNET_01}"
+                  private_subnet_02_id   = "${PRIVATE_SUBNET_02}"
+                  private_subnet_03_id   = "${PRIVATE_SUBNET_03}"
+                  private_subnet_04_id   = "${PRIVATE_SUBNET_04}"
+                  private_subnet_ids     = ["${PRIVATE_SUBNET_01}", "${PRIVATE_SUBNET_02}", "${PRIVATE_SUBNET_03}", "${PRIVATE_SUBNET_04}"]
+                  private_subnet_01_cidr = "${{ parameters.PrivateSubnet01Block }}"
+                  private_subnet_02_cidr = "${{ parameters.PrivateSubnet02Block }}"
+                  private_subnet_03_cidr = "${{ parameters.PrivateSubnet03Block }}"
+                  private_subnet_04_cidr = "${{ parameters.PrivateSubnet04Block }}"
+
+                  # All Subnets (for resources that need all)
+                  all_subnet_ids = ["${PUBLIC_SUBNET_01}", "${PUBLIC_SUBNET_02}", "${PRIVATE_SUBNET_01}", "${PRIVATE_SUBNET_02}", "${PRIVATE_SUBNET_03}", "${PRIVATE_SUBNET_04}"]
+
+                  # Route Tables
+                  public_route_table_id     = "$(PublicRouteTableId)"
+                  private_route_table_01_id = "$(PrivateRouteTable01)"
+                  private_route_table_02_id = "$(PrivateRouteTable02)"
+                  private_route_table_ids   = ["$(PrivateRouteTable01)", "$(PrivateRouteTable02)"]
+
+                  # Security Groups
+                  control_plane_security_group_id = "$(SecurityGroups)"
+
+                  # Transit Gateway (if created)
+                  transit_gateway_id                = "$(TransitGatewayId)"
+                  transit_gateway_vpc_attachment_id = "$(TransitGatewayVpcAttachmentId)"
+
+                  # Metadata
+                  client_alias   = "${{ parameters.ClientAlias }}"
+                  aws_region     = "${{ parameters.AWSRegion }}"
+                  aws_account_id = "${{ parameters.AWSAccountId }}"
+                  EOF
+
+                  # Display the tfvars content
+                  echo "========== Generated network.tfvars =========="
+                  cat network.tfvars
+                  echo "===================================================="
+
+                  # Create bucket if not exists
+                  if ! aws s3api head-bucket --bucket $S3_BUCKET 2>/dev/null; then
+                    echo "Creating S3 bucket: $S3_BUCKET"
+                    aws s3api create-bucket \
+                      --bucket $S3_BUCKET \
+                      --region ${{ parameters.AWSRegion }} \
+                      --create-bucket-configuration LocationConstraint=${{ parameters.AWSRegion }}
+                    
+                    # Enable versioning
+                    aws s3api put-bucket-versioning \
+                      --bucket $S3_BUCKET \
+                      --versioning-configuration Status=Enabled
+                    
+                    # Block public access
+                    aws s3api put-public-access-block \
+                      --bucket $S3_BUCKET \
+                      --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+                    
+                    # Add encryption
+                    aws s3api put-bucket-encryption \
+                      --bucket $S3_BUCKET \
+                      --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+                  fi
+
+                  # Upload current version
+                  aws s3 cp network.tfvars s3://$S3_BUCKET/$S3_KEY
+                  echo "Uploaded to: s3://$S3_BUCKET/$S3_KEY"
+
+                  # Upload versioned copy for history
+                  aws s3 cp network.tfvars s3://$S3_BUCKET/$S3_KEY_VERSIONED
+                  echo "Uploaded versioned copy to: s3://$S3_BUCKET/$S3_KEY_VERSIONED"
+
+                  echo ""
+                  echo "========== HOW TO USE IN TERRAFORM =========="
+                  echo "# Download the tfvars file before running terraform:"
+                  echo "aws s3 cp s3://$S3_BUCKET/$S3_KEY ./network.tfvars"
+                  echo ""
+                  echo "# Or reference directly in Terraform backend config"
+                  echo "================================================"
