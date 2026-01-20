@@ -1,4 +1,4 @@
-# GitHub Actions Workflow for OpenTofu EKS AWS Deployment
+# GitHub Actions Workflow for CLI Network AWS Deployment
 # Skeleton workflow for manual triggering
 
 name: CLI Network AWS Deployment
