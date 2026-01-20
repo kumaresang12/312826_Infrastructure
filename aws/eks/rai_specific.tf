@@ -10,9 +10,9 @@ terraform {
 
 /*
 resource "aws_s3_bucket" "s3_bucket_filestorage" {
-  bucket = "fpe-test-filestorage-eng"
+  bucket = var.filestorage_bucket_name
   tags = {
-    Environment = "fpe-test-ecnv-eng"
+    Environment = var.environment
   }
 }
 */
