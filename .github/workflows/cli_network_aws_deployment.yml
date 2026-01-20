@@ -1,0 +1,16 @@
+# GitHub Actions Workflow for OpenTofu EKS AWS Deployment
+# Skeleton workflow for manual triggering
+
+name: CLI Network AWS Deployment
+
+on:
+  workflow_dispatch:
+
+jobs:
+  hello-world:
+    name: Hello World
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Print Hello World
+        run: echo "Hello World via CLI!"
