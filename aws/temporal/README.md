@@ -1,6 +1,6 @@
 # Temporal Deployment with OpenTofu
 
-** Note ** To Be Updated after Postgress and Keycloak nstallation.
+** Note ** To Be Updated after Postgres and Keycloak nstallation.
 
 This directory contains OpenTofu (Terraform) scripts to automate the deployment of Temporal on AWS EKS, including:
 

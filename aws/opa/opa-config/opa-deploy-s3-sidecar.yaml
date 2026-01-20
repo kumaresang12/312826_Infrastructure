@@ -3,7 +3,6 @@ kind: Deployment
 metadata:
   name: opa
   namespace: ${namespace}
-  bucket_name: ${bucket_name}
 spec:
   replicas: 1
   selector:
@@ -32,7 +31,7 @@ spec:
            - name: SYNC_INTERVAL_SECONDS
              value: "60"
            - name: AWS_REGION
-             value: "<AWS_REGION>"
+             value: "${region}"
           command: ["sh", "-c"]
           args:
            - |
