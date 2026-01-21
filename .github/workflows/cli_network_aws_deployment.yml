@@ -220,7 +220,7 @@ jobs:
     name: Create / Manage Transit Gateway
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc]
-    if: ${{ github.event.inputs.execution_mode == 'full' }}
+    if: ${{ github.event.inputs.execution_mode == 'validate-only' }}
     outputs:
       transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
