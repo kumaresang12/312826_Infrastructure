@@ -237,13 +237,30 @@ jobs:
       - name: Get or create TGW
         id: create-or-get
         run: |
+          # Zentrale Funktion für Output-Anzeige (hier anpassen für globale Änderungen)
+          print_outputs() {
+            local title="$1"
+            shift
+            echo ""
+            echo "========== $title =========="
+            while [ $# -gt 0 ]; do
+              printf "  %-24s %s\n" "$1:" "$2"
+              shift 2
+            done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
           NAME="riai-${{ needs.load-variables.outputs.client_alias }}-transitgateway"
           TGW_ID=$(aws ec2 describe-transit-gateways \
             --filters "Name=tag:Name,Values=$NAME" "Name=state,Values=available" \
             --query 'TransitGateways[0].TransitGatewayId' --output text)
           if [ -n "$TGW_ID" ] && [ "$TGW_ID" != "None" ]; then
-            echo "gateway_exists=true" >> "$GITHUB_OUTPUT"
+            GATEWAY_EXISTS="true"
+            echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
             echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
+            print_outputs "Transit Gateway Outputs" \
+              "Gateway Exists" "$GATEWAY_EXISTS" \
+              "Transit Gateway ID" "$TGW_ID"
             exit 0
           fi
           TGW_ID=$(aws ec2 create-transit-gateway \
@@ -261,13 +278,24 @@ jobs:
             echo "Current state: $STATE - waiting..."
             sleep 10
           done
-          echo "gateway_exists=false" >> "$GITHUB_OUTPUT"
+          GATEWAY_EXISTS="false"
+          echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
           echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "Transit Gateway Outputs" \
+            "Gateway Exists" "$GATEWAY_EXISTS (newly created)" \
+            "Transit Gateway ID" "$TGW_ID"
 
       - name: Attach VPC to TGW
         id: attach-vpc
         if: ${{ steps.create-or-get.outputs.gateway_exists == 'false' }}
         run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
           TGW_ID="${{ steps.create-or-get.outputs.transit_gateway_id }}"
           VPC_ID="${{ needs.create-vpc.outputs.vpc_id }}"
           IFS=',' read -r -a SUBNET_ARR <<< "${{ needs.create-vpc.outputs.subnet_ids }}"
@@ -278,19 +306,36 @@ jobs:
             --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=riai-${{ needs.load-variables.outputs.client_alias }}-vpc-attachment}]" \
             --query 'TransitGatewayVpcAttachment.TransitGatewayAttachmentId' --output text)
           echo "tgw_attachment_id=$ATTACH_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "VPC Attachment Outputs" \
+            "TGW Attachment ID" "$ATTACH_ID" \
+            "Transit Gateway ID" "$TGW_ID" \
+            "VPC ID" "$VPC_ID"
 
       - name: Create TGW peering to Hub
         id: peer
         if: ${{ steps.create-or-get.outputs.gateway_exists == 'false' }}
         run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          LOCAL_TGW_ID="${{ steps.create-or-get.outputs.transit_gateway_id }}"
+          HUB_TGW_ID="${{ needs.load-variables.outputs.hub_transit_gw_id }}"
           PEER_ID=$(aws ec2 create-transit-gateway-peering-attachment \
-            --transit-gateway-id "${{ steps.create-or-get.outputs.transit_gateway_id }}" \
-            --peer-transit-gateway-id "${{ needs.load-variables.outputs.hub_transit_gw_id }}" \
+            --transit-gateway-id "$LOCAL_TGW_ID" \
+            --peer-transit-gateway-id "$HUB_TGW_ID" \
             --peer-account-id "${{ needs.load-variables.outputs.hub_account_id }}" \
             --peer-region "${{ needs.load-variables.outputs.hub_aws_region }}" \
             --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=PeeringHubto${{ needs.load-variables.outputs.client_alias }}}]" \
             --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' --output text)
           echo "peering_attachment_id=$PEER_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "Peering Attachment Outputs" \
+            "Peering Attachment ID" "$PEER_ID" \
+            "Local TGW ID" "$LOCAL_TGW_ID" \
+            "Hub TGW ID" "$HUB_TGW_ID"
 
   accept-peering:
     name: Accept peering in Hub account
@@ -310,6 +355,13 @@ jobs:
       - name: Accept peering request
         id: accept
         run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
           REMOTE_OWNER="${{ needs.create-vpc.outputs.aws_account_id }}"
           RID=$(aws ec2 describe-transit-gateway-peering-attachments \
             --filters "Name=state,Values=pendingAcceptance" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
@@ -317,6 +369,9 @@ jobs:
           test -n "$RID" && [ "$RID" != "None" ] || { echo "No pending peering from $REMOTE_OWNER"; exit 1; }
           aws ec2 accept-transit-gateway-peering-attachment --transit-gateway-attachment-id "$RID" >/dev/null
           echo "remote_peering_attachment_id=$RID" >> "$GITHUB_OUTPUT"
+          print_outputs "Accept Peering Outputs" \
+            "Remote Peering Att. ID" "$RID" \
+            "Remote Owner Account" "$REMOTE_OWNER"
 
   configure-routes:
     name: Configure routes (both accounts)
