@@ -16,7 +16,7 @@ resource "aws_ssm_parameter" "milvus_namespace" {
   value       = kubernetes_namespace.milvus.metadata[0].name
   description = "Kubernetes namespace where Milvus is deployed"
   
-  tags = var.tags
+  tags = local.common_tags
 }
 
 resource "aws_ssm_parameter" "milvus_endpoint" {
@@ -25,7 +25,7 @@ resource "aws_ssm_parameter" "milvus_endpoint" {
   value       = "${var.milvus_release_name}.${kubernetes_namespace.milvus.metadata[0].name}.svc.cluster.local:${var.milvus_service_port}"
   description = "Milvus internal service endpoint"
   
-  tags = var.tags
+  tags = local.common_tags
 }
 
 resource "aws_ssm_parameter" "milvus_host" {
@@ -34,7 +34,7 @@ resource "aws_ssm_parameter" "milvus_host" {
   value       = "${var.milvus_release_name}.${kubernetes_namespace.milvus.metadata[0].name}.svc.cluster.local"
   description = "Milvus internal service host"
   
-  tags = var.tags
+  tags = local.common_tags
 }
 
 resource "aws_ssm_parameter" "milvus_port" {
@@ -43,7 +43,7 @@ resource "aws_ssm_parameter" "milvus_port" {
   value       = tostring(var.milvus_service_port)
   description = "Milvus service port"
   
-  tags = var.tags
+  tags = local.common_tags
 }
 
 # -----------------------------------------------------------------------------
@@ -55,7 +55,7 @@ resource "aws_ssm_parameter" "milvus_s3_bucket" {
   value       = var.create_s3_bucket ? aws_s3_bucket.milvus[0].id : var.s3_bucket_name
   description = "S3 bucket used for Milvus storage"
   
-  tags = var.tags
+  tags = local.common_tags
 }
 
 resource "aws_ssm_parameter" "milvus_s3_bucket_arn" {
@@ -64,7 +64,7 @@ resource "aws_ssm_parameter" "milvus_s3_bucket_arn" {
   value       = var.create_s3_bucket ? aws_s3_bucket.milvus[0].arn : "arn:aws:s3:::${var.s3_bucket_name}"
   description = "ARN of S3 bucket used for Milvus storage"
   
-  tags = var.tags
+  tags = local.common_tags
 }
 
 # -----------------------------------------------------------------------------
@@ -78,7 +78,7 @@ resource "aws_ssm_parameter" "milvus_iam_role_arn" {
   value       = aws_iam_role.milvus[0].arn
   description = "IAM role ARN for Milvus service account (IRSA)"
   
-  tags = var.tags
+  tags = local.common_tags
 }
 
 # -----------------------------------------------------------------------------
@@ -90,7 +90,7 @@ resource "aws_ssm_parameter" "milvus_helm_version" {
   value       = helm_release.milvus.version
   description = "Deployed Milvus Helm chart version"
   
-  tags = var.tags
+  tags = local.common_tags
 }
 
 resource "aws_ssm_parameter" "milvus_helm_status" {
@@ -99,5 +99,5 @@ resource "aws_ssm_parameter" "milvus_helm_status" {
   value       = helm_release.milvus.status
   description = "Milvus Helm release status"
   
-  tags = var.tags
+  tags = local.common_tags
 }

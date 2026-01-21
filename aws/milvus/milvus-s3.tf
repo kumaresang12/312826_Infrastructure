@@ -22,10 +22,8 @@ resource "aws_s3_bucket" "milvus" {
 
   force_destroy = var.s3_bucket_force_destroy
 
-  tags = merge(var.tags, {
-    Name        = local.s3_bucket_name
-    Environment = var.environment_name
-    Application = "milvus"
+  tags = merge(local.common_tags, {
+    Name = local.s3_bucket_name
   })
 }
 

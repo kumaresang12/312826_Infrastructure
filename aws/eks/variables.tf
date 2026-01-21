@@ -5,121 +5,50 @@ variable "aws_region" {
   default     = "us-east-1"
 }
 
-# Environment Configuration
-variable "environment" {
-  description = "Environment name (dev, staging, prod)"
+# =============================================================================
+# Environment Configuration (SSM-based)
+# =============================================================================
+
+variable "environment_name" {
+  description = "Environment name used for SSM parameter paths and resource naming (e.g., devops03, prod01)"
   type        = string
-  default     = "dev"
+}
+
+variable "environment_type" {
+  description = "Environment type (sandbox, development, staging, production)"
+  type        = string
+  default     = "sandbox"
 }
 
 # Client Configuration
 variable "client_id" {
-  description = "Client identifier (e.g., cl5, cl6, cl7)"
+  description = "Client identifier (e.g., devops03, pesb01)"
   type        = string
-  default     = "cl5"
 }
 
-variable "client_name" {
-  description = "Client name for resource naming"
+variable "product" {
+  description = "Product name for resource tagging (e.g., common, tools, connectors)"
   type        = string
-  default     = "client5"
+  default     = "common"
+}
+
+variable "owner" {
+  description = "Owner team for resource tagging (e.g., SRE, PE)"
+  type        = string
+  default     = "SRE"
+}
+
+variable "managed_by" {
+  description = "Team managing this infrastructure (optional, defaults to 'SRE IAC DevOps')"
+  type        = string
+  default     = "SRE IAC DevOps"
 }
 
 # =============================================================================
-# Phase1 Network Infrastructure Outputs (from network.tfvars)
-# These values are required and come from Phase1 deployment
+# Network Configuration
+# NOTE: VPC and subnet information is read from SSM Parameter Store
+# populated by the network pipeline. See ssm-inputs.tf
 # =============================================================================
-
-# VPC Configuration
-variable "vpc_id" {
-  description = "VPC ID from Phase1"
-  type        = string
-}
-
-variable "vpc_cidr" {
-  description = "CIDR block of the VPC from Phase1"
-  type        = string
-}
-
-# Public Subnets (Gateway subnets)
-variable "public_subnet_01_id" {
-  description = "Public subnet 01 ID from Phase1 (Gateway AZ1)"
-  type        = string
-}
-
-variable "public_subnet_02_id" {
-  description = "Public subnet 02 ID from Phase1 (Gateway AZ2)"
-  type        = string
-}
-
-variable "public_subnet_ids" {
-  description = "List of public subnet IDs from Phase1"
-  type        = list(string)
-  default     = []
-}
-
-# Private Subnets (EKS + SQL subnets)
-variable "private_subnet_01_id" {
-  description = "Private subnet 01 ID from Phase1 (EKS AZ1)"
-  type        = string
-}
-
-variable "private_subnet_02_id" {
-  description = "Private subnet 02 ID from Phase1 (EKS AZ2)"
-  type        = string
-}
-
-variable "private_subnet_03_id" {
-  description = "Private subnet 03 ID from Phase1 (SQL AZ1)"
-  type        = string
-}
-
-variable "private_subnet_04_id" {
-  description = "Private subnet 04 ID from Phase1 (SQL AZ2)"
-  type        = string
-}
-
-variable "private_subnet_ids" {
-  description = "List of private subnet IDs from Phase1"
-  type        = list(string)
-  default     = []
-}
-
-# Route Tables from Phase1
-variable "public_route_table_id" {
-  description = "Public route table ID from Phase1"
-  type        = string
-  default     = ""
-}
-
-variable "private_route_table_01_id" {
-  description = "Private route table 01 ID from Phase1"
-  type        = string
-  default     = ""
-}
-
-variable "private_route_table_02_id" {
-  description = "Private route table 02 ID from Phase1"
-  type        = string
-  default     = ""
-}
-
-variable "private_route_table_ids" {
-  description = "List of private route table IDs from Phase1"
-  type        = list(string)
-  default     = []
-}
-
-# =============================================================================
-# End of Phase1 Network Infrastructure Variables
-# =============================================================================
-
-# Resource Naming Variables
-variable "project_name" {
-  description = "Name of the project for resource naming"
-  type        = string
-  default     = "ALIP-PaaS"
-}
 
 # EKS Configuration
 variable "kubernetes_version" {

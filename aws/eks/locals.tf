@@ -1,49 +1,40 @@
 # Local values for dynamic naming based on client and environment
 locals {
-  # Environment code mapping for database naming
-  environment_code = var.environment == "prod" ? "p" : var.environment == "test" ? "d" : substr(var.environment, 0, 1)
-  
-  # Base naming convention: project-client-environment
-  name_prefix = "${var.project_name}-${var.client_id}-${var.environment}"
-  
-  # Resource names
-  eks_cluster_name          = "eks-${lower(var.client_id)}-${var.environment}-01"
-  
-  # Aurora PostgreSQL naming convention: sql-{client_id}-{env_code}-01
-  aurora_cluster_name       = "sql-${lower(var.client_id)}-${local.environment_code}-01"
-  aurora_instance_name      = "${local.aurora_cluster_name}-instance-1"
-  aurora_db_subnet_group_name = "${local.aurora_cluster_name}-subnet-group"
-  aurora_final_snapshot_id  = "${local.aurora_cluster_name}-final-snapshot-${formatdate("YYYY-MM-DD-hhmm", timestamp())}"
-  
-  # EFS naming convention: {client_id}-{environment}-efs
-  efs_name = "${lower(var.client_id)}-${var.environment}-efs"
+  # Environment code mapping for database naming (used in some legacy contexts)
+  environment_code = var.environment_type == "production" ? "p" : var.environment_type == "staging" ? "s" : "d"
   
   # =============================================================================
-  # Subnet IDs from Phase1 network.tfvars
+  # Naming Convention: ${environment_name}-${client_id}[-${functional_id}][-${resource_type}]
+  # - functional_id: only needed if multiple resources of same type (keep short)
+  # - resource_type: 2-3 char code matching AWS standards (eks, sql, efs, alb, tg, etc.)
   # =============================================================================
   
-  # EKS Subnet IDs - For EKS control plane and worker nodes
-  # Phase1 mapping: private_subnet_01 = EKS AZ1, private_subnet_02 = EKS AZ2
-  eks_subnet_ids = [var.private_subnet_01_id, var.private_subnet_02_id]
+  # Base naming prefix
+  name_prefix = "${var.environment_name}-${lower(var.client_id)}"
   
-  # SQL Subnet IDs - For Aurora and other databases
-  # Phase1 mapping: private_subnet_03 = SQL AZ1, private_subnet_04 = SQL AZ2
-  sql_subnet_ids = [var.private_subnet_03_id, var.private_subnet_04_id]
+  # EKS cluster
+  eks_cluster_name = "${var.environment_name}-${lower(var.client_id)}-eks"
   
-  # Gateway Subnet IDs - For public-facing resources (ALB)
-  # Phase1 mapping: public_subnet_01 = Gateway AZ1, public_subnet_02 = Gateway AZ2
-  gateway_subnet_ids = [var.public_subnet_01_id, var.public_subnet_02_id]
+  # Aurora PostgreSQL
+  aurora_cluster_name         = "${var.environment_name}-${lower(var.client_id)}-sql"
+  aurora_instance_name        = "${local.aurora_cluster_name}-01"
+  aurora_db_subnet_group_name = "${var.environment_name}-${lower(var.client_id)}-sql-sng"
+  aurora_final_snapshot_id    = "${var.environment_name}-${lower(var.client_id)}-sql-final-${formatdate("YYYYMMDDhhmm", timestamp())}"
+  
+  # EFS
+  efs_name = "${var.environment_name}-${lower(var.client_id)}-efs"
   
   # =============================================================================
-  
   # Common tags for all resources
   # Note: CreatedDate is NOT included here because timestamp() changes on every apply
   # and causes resources to be replaced unnecessarily. Set CreatedDate manually if needed.
+  # =============================================================================
   common_tags = {
-    Environment  = var.environment
-    Project      = var.project_name
-    Client       = var.client_name
-    ClientId     = var.client_id
-    ManagedBy    = "APPCoE"
+    EnvironmentName = var.environment_name
+    EnvironmentType = var.environment_type
+    ClientId        = var.client_id
+    Product         = var.product
+    Owner           = var.owner
+    ManagedBy       = var.managed_by
   }
 }

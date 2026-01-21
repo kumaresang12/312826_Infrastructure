@@ -103,3 +103,21 @@ output "access_entry_created" {
   value       = true
   depends_on  = [aws_eks_access_policy_association.admin]
 }
+
+# Cluster Name
+output "cluster_name" {
+  description = "The name of the EKS cluster"
+  value       = aws_eks_cluster.main.name
+}
+
+# Node Group Name
+output "node_group_name" {
+  description = "The name of the EKS node group"
+  value       = aws_eks_node_group.main.node_group_name
+}
+
+# Autoscaling Group Name (for downstream services)
+output "node_group_autoscaling_group_name" {
+  description = "Name of the autoscaling group for the EKS node group"
+  value       = aws_eks_node_group.main.resources[0].autoscaling_groups[0].name
+}

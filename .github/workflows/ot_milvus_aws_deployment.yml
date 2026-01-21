@@ -64,7 +64,6 @@ jobs:
             echo "  - AWS_ACCOUNT_TYPE (sandbox or engineering)"
             echo "  - AWS_REGION"
             echo "  - TF_APPLICATION"
-            echo "  - TF_ENVIRONMENT"
             exit 1
           fi
           
@@ -168,7 +167,7 @@ jobs:
           echo "=> Running tofu init..."
           tofu init \
             -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
-            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
             -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
             -backend-config="encrypt=true"
           
@@ -176,12 +175,27 @@ jobs:
           echo "=> Running tofu validate..."
           tofu validate
           
+          # Build dynamic variables from GitHub environment
+          DYNAMIC_VARS=""
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          
           # Tofu Plan
           echo "=> Running tofu plan..."
           if [ "${{ inputs.stage }}" == "destroy" ]; then
-            tofu plan -destroy -var-file="tfvars/base.tfvars" -var-file="${TF_VARS_FILE}" -out=tfplan ${OT_ARGS}
+            tofu plan -destroy \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="${TF_VARS_FILE}" \
+              ${DYNAMIC_VARS} \
+              -out=tfplan ${OT_ARGS}
           else
-            tofu plan -var-file="tfvars/base.tfvars" -var-file="${TF_VARS_FILE}" -out=tfplan ${OT_ARGS}
+            tofu plan \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="${TF_VARS_FILE}" \
+              ${DYNAMIC_VARS} \
+              -out=tfplan ${OT_ARGS}
           fi
 
       - name: Upload Plan Artifact
@@ -212,7 +226,7 @@ jobs:
       url: https://console.aws.amazon.com/eks
     permissions:
       id-token: write
-      contents: read
+      contents: write
     
     steps:
       - name: Checkout Repository
@@ -292,16 +306,27 @@ jobs:
           echo "=> Running tofu init..."
           tofu init \
             -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
-            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
             -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
             -backend-config="encrypt=true"
           # Tofu Validate
           echo "=> Running tofu validate..."
           tofu validate
           
+          # Build dynamic variables from GitHub environment
+          DYNAMIC_VARS=""
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          
           # Tofu Plan (regenerate to ensure consistency)
           echo "=> Running tofu plan..."
-          tofu plan -var-file="tfvars/base.tfvars" -var-file="${TF_VARS_FILE}" -out=tfplan ${OT_ARGS}
+          tofu plan \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="${TF_VARS_FILE}" \
+            ${DYNAMIC_VARS} \
+            -out=tfplan ${OT_ARGS}
           
           # Tofu Apply
           echo "=> Running tofu apply..."
@@ -489,7 +514,7 @@ jobs:
           echo "=> Running tofu init..."
           tofu init \
             -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
-            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
             -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
             -backend-config="encrypt=true"
           
@@ -497,9 +522,20 @@ jobs:
           echo "=> Running tofu validate..."
           tofu validate
           
+          # Build dynamic variables from GitHub environment
+          DYNAMIC_VARS=""
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          
           # Tofu Plan Destroy
           echo "=> Running tofu plan -destroy..."
-          tofu plan -destroy -var-file="tfvars/base.tfvars" -var-file="${TF_VARS_FILE}" -out=tfplan ${OT_ARGS}
+          tofu plan -destroy \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="${TF_VARS_FILE}" \
+            ${DYNAMIC_VARS} \
+            -out=tfplan ${OT_ARGS}
           
           # Tofu Apply (to execute destroy)
           echo "=> Running tofu apply (destroy)..."

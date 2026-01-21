@@ -47,11 +47,11 @@ module "eks" {
   cluster_name       = local.eks_cluster_name
   kubernetes_version = var.kubernetes_version
   
-  # Use EKS subnets from Phase1 (private_subnet_01, private_subnet_02)
-  subnet_ids = local.eks_subnet_ids
+  # Use EKS subnets (resolved from SSM or variables)
+  subnet_ids = local.resolved_eks_subnet_ids
   
   # Use EKS subnets for worker nodes
-  node_subnet_ids = local.eks_subnet_ids
+  node_subnet_ids = local.resolved_eks_subnet_ids
 
   # Access configuration
   endpoint_private_access           = var.eks_endpoint_private_access
@@ -60,8 +60,8 @@ module "eks" {
   access_config_authentication_mode = var.eks_access_config_authentication_mode
 
   # Security Group configuration
-  vpc_id                              = var.vpc_id
-  vpc_cidr                            = var.vpc_cidr
+  vpc_id                              = local.resolved_vpc_id
+  vpc_cidr                            = local.resolved_vpc_cidr
   create_additional_security_group    = var.eks_create_additional_security_group
   additional_security_group_name      = var.eks_additional_security_group_name
   additional_security_group_rules     = var.eks_additional_security_group_rules
@@ -111,8 +111,8 @@ module "aurora" {
   master_username       = var.aurora_master_username
   master_password       = var.aurora_master_password
 
-  # Network configuration - Use SQL subnets from Phase1 (private_subnet_03, private_subnet_04)
-  subnet_ids = local.sql_subnet_ids
+  # Network configuration - Use SQL subnets (resolved from SSM or variables)
+  subnet_ids = local.resolved_sql_subnet_ids
 
   # Backup and maintenance configuration
   backup_retention_period        = var.aurora_backup_retention_period
@@ -142,10 +142,10 @@ module "efs" {
   efs_name = local.efs_name
 
   # Network configuration
-  vpc_id = var.vpc_id
+  vpc_id = local.resolved_vpc_id
   
   # Use EKS subnets for EFS mount targets (where the workloads will run)
-  subnet_ids = local.eks_subnet_ids
+  subnet_ids = local.resolved_eks_subnet_ids
 
   # EFS configuration
   performance_mode                 = var.efs_performance_mode
@@ -155,7 +155,7 @@ module "efs" {
   
   # Security configuration - allow access from VPC CIDR
   create_security_group = true
-  allowed_cidr_blocks   = [var.vpc_cidr]
+  allowed_cidr_blocks   = [local.resolved_vpc_cidr]
 
   # Backup and lifecycle configuration
   enable_backup_policy = var.efs_enable_backup_policy
@@ -174,7 +174,7 @@ module "helm_addons" {
   cluster_certificate_authority_data  = module.eks.cluster_certificate_authority_data
   oidc_provider_arn                   = module.eks.oidc_provider_arn
   oidc_provider_url                   = module.eks.oidc_provider_url
-  vpc_id                              = var.vpc_id
+  vpc_id                              = local.resolved_vpc_id
   aws_region                          = var.aws_region
 
   # AWS Load Balancer Controller

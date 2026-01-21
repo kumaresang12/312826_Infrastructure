@@ -447,11 +447,34 @@ variable "alb_listener_rule_priority" {
 }
 
 # =============================================================================
-# Tags
+# Tagging Configuration
 # =============================================================================
 
+variable "client_id" {
+  description = "Client identifier (e.g., devops03, pesb01)"
+  type        = string
+}
+
+variable "product" {
+  description = "Product name for resource tagging (e.g., common, tools, connectors)"
+  type        = string
+  default     = "common"
+}
+
+variable "owner" {
+  description = "Owner team for resource tagging (e.g., SRE, PE)"
+  type        = string
+  default     = "SRE"
+}
+
+variable "managed_by" {
+  description = "Team managing this infrastructure (optional, defaults to 'SRE IAC DevOps')"
+  type        = string
+  default     = "SRE IAC DevOps"
+}
+
 variable "tags" {
-  description = "Tags to apply to resources"
+  description = "Additional tags to apply to resources (merged with common_tags)"
   type        = map(string)
   default     = {}
 }

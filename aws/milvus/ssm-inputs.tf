@@ -5,12 +5,7 @@
 # (EKS, Aurora, ALB) to enable loose coupling between deployment stages.
 # =============================================================================
 
-# -----------------------------------------------------------------------------
-# Local Variables for SSM Paths
-# -----------------------------------------------------------------------------
-locals {
-  ssm_prefix = "/riai/${var.environment_name}"
-}
+# Note: ssm_prefix is defined in locals.tf
 
 # -----------------------------------------------------------------------------
 # EKS Cluster Configuration (from EKS pipeline)
