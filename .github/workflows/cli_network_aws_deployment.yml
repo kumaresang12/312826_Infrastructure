@@ -251,8 +251,16 @@ jobs:
             --options "AmazonSideAsn=64512,DefaultRouteTableAssociation=enable,DefaultRouteTablePropagation=enable,VpnEcmpSupport=enable" \
             --tag-specifications "ResourceType=transit-gateway,Tags=[{Key=Name,Value=$NAME}]" \
             --query 'TransitGateway.TransitGatewayId' --output text)
-          echo "Waiting for TGW $TGW_ID ..."
-          aws ec2 wait transit-gateway-available --transit-gateway-ids "$TGW_ID"
+          echo "Waiting for TGW $TGW_ID to become available..."
+          while true; do
+            STATE=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" --query 'TransitGateways[0].State' --output text)
+            if [ "$STATE" == "available" ]; then
+              echo "Transit Gateway is now available"
+              break
+            fi
+            echo "Current state: $STATE - waiting..."
+            sleep 10
+          done
           echo "gateway_exists=false" >> "$GITHUB_OUTPUT"
           echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
 
