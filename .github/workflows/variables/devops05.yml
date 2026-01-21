@@ -1,0 +1,5 @@
+# Variables for devops05 environment
+variables:
+  # Add your variables here
+  AWS_REGION: us-west-1
+  VPC_ID: vpc-654321
