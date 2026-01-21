@@ -82,6 +82,8 @@ jobs:
       id-token: write
       contents: read
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      eks_cluster_name: ${{ steps.read-ssm.outputs.eks_cluster_name }}
     
     steps:
       - name: Checkout Repository
@@ -183,7 +185,7 @@ jobs:
               ;;
           esac
           
-          echo "Using tfvars: tfvars/base.tfvars + $ENV_TFVARS"
+          echo "Using tfvars: tfvars/base.tfvars + $TF_VARS_FILE"
 
           echo "Environment: ${{ inputs.environment }}"
           echo "AWS Region: ${{ vars.AWS_REGION }}"
@@ -193,7 +195,7 @@ jobs:
           echo "=> Running tofu init..."
           tofu init \
             -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
-            -backend-config="key=${{ APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
             -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
             -backend-config="encrypt=true"
           
@@ -215,6 +217,45 @@ jobs:
           name: tofu-plan-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
           retention-days: 5
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        run: |
+          EKS_CLUSTER_NAME="${{ steps.read-ssm.outputs.eks_cluster_name }}"
+          RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+          RUNNER_CIDR="${RUNNER_IP}/32"
+          
+          echo "Removing runner IP from EKS whitelist: $RUNNER_CIDR"
+          
+          if [ -z "$RUNNER_IP" ]; then
+            echo "ERROR: Failed to retrieve runner IP."
+            exit 1
+          fi
+          
+          EXISTING_CIDRS=$(aws eks describe-cluster \
+            --name "$EKS_CLUSTER_NAME" \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output text)
+          
+          # Remove runner IP from the list
+          CLEANUP_CIDR_LIST=$(echo $EXISTING_CIDRS | tr '\t' '\n' | grep -v "$RUNNER_CIDR" | tr '\n' ',' | sed 's/,$//')
+          
+          if [ -z "$CLEANUP_CIDR_LIST" ]; then
+            echo "Cleanup list is empty, setting to default"
+            CLEANUP_CIDR_LIST="0.0.0.0/0"
+          fi
+          
+          echo "Cleanup CIDR list: $CLEANUP_CIDR_LIST"
+          
+          aws eks update-cluster-config \
+            --name "$EKS_CLUSTER_NAME" \
+            --resources-vpc-config publicAccessCidrs="$CLEANUP_CIDR_LIST" \
+            --no-cli-pager
+          
+          echo "Waiting for cleanup update to complete..."
+          sleep 10
+          aws eks wait cluster-active --name "$EKS_CLUSTER_NAME"
+          echo "✅ Cleanup completed. Runner IP removed."
 
   # ============================================
   # JOB 2: OPENTOFU APPLY
@@ -265,12 +306,12 @@ jobs:
       - name: Update kubeconfig for EKS
         run: |
           aws eks update-kubeconfig \
-            --name ${{ needs.tofu-plan.outputs.eks_cluster_name }} \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
         run: |
-          EKS_CLUSTER_NAME="${{ needs.tofu-plan.outputs.eks_cluster_name }}"
+          EKS_CLUSTER_NAME="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
           RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
           RUNNER_CIDR="${RUNNER_IP}/32"
           
@@ -322,7 +363,7 @@ jobs:
           echo "=> Running tofu init..."
           tofu init \
             -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
-            -backend-config="key=${{ APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
             -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
             -backend-config="encrypt=true"
           # Tofu Validate
@@ -338,6 +379,59 @@ jobs:
           tofu apply tfplan
           
           echo "Apply completed successfully."
+
+      - name: Verify Milvus Deployment
+        run: |
+          NAMESPACE="milvus-sb"
+          MAX_WAIT=300  # 5 minutes timeout
+          INTERVAL=10
+          
+          echo "=> Verifying Milvus deployment in namespace: $NAMESPACE"
+          echo "=> Waiting up to ${MAX_WAIT}s for pods to be ready..."
+          
+          # Wait for pods to exist
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            POD_COUNT=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | wc -l)
+            if [ "$POD_COUNT" -gt 0 ]; then
+              echo "Found $POD_COUNT pod(s) in namespace $NAMESPACE"
+              break
+            fi
+            echo "Waiting for pods to be created... (${elapsed}s elapsed)"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ "$POD_COUNT" -eq 0 ]; then
+            echo "❌ ERROR: No pods found in namespace $NAMESPACE after ${MAX_WAIT}s"
+            exit 1
+          fi
+          
+          # Wait for all pods to be Ready
+          echo "=> Waiting for all pods to be Ready..."
+          if ! kubectl wait --for=condition=Ready pods --all -n "$NAMESPACE" --timeout=${MAX_WAIT}s; then
+            echo "❌ ERROR: Not all pods became Ready within ${MAX_WAIT}s"
+            echo ""
+            echo "Pod status:"
+            kubectl get pods -n "$NAMESPACE" -o wide
+            echo ""
+            echo "Pod events:"
+            kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
+            exit 1
+          fi
+          
+          # Final verification - check for non-Running pods
+          echo "=> Final pod status check..."
+          kubectl get pods -n "$NAMESPACE" -o wide
+          
+          NOT_RUNNING=$(kubectl get pods -n "$NAMESPACE" --no-headers | grep -v "Running" | grep -v "Completed" || true)
+          if [ -n "$NOT_RUNNING" ]; then
+            echo "❌ ERROR: Some pods are not in Running/Completed state:"
+            echo "$NOT_RUNNING"
+            exit 1
+          fi
+          
+          echo "✅ All Milvus pods are running successfully!"
 
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -364,6 +458,46 @@ jobs:
           file_pattern: "environments/${{ inputs.environment }}/outputs/*.yaml"
           commit_user_name: "github-actions[bot]"
           commit_user_email: "github-actions[bot]@users.noreply.github.com"
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        run: |
+          EKS_CLUSTER_NAME="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
+          RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+          RUNNER_CIDR="${RUNNER_IP}/32"
+          
+          echo "Removing runner IP from EKS whitelist: $RUNNER_CIDR"
+          
+          if [ -z "$RUNNER_IP" ]; then
+            echo "ERROR: Failed to retrieve runner IP."
+            exit 1
+          fi
+          
+          EXISTING_CIDRS=$(aws eks describe-cluster \
+            --name "$EKS_CLUSTER_NAME" \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output text)
+          
+          # Remove runner IP from the list
+          CLEANUP_CIDR_LIST=$(echo $EXISTING_CIDRS | tr '\t' '\n' | grep -v "$RUNNER_CIDR" | tr '\n' ',' | sed 's/,$//')
+          
+          if [ -z "$CLEANUP_CIDR_LIST" ]; then
+            echo "Cleanup list is empty, setting to default"
+            CLEANUP_CIDR_LIST="0.0.0.0/0"
+          fi
+          
+          echo "Cleanup CIDR list: $CLEANUP_CIDR_LIST"
+          
+          aws eks update-cluster-config \
+            --name "$EKS_CLUSTER_NAME" \
+            --resources-vpc-config publicAccessCidrs="$CLEANUP_CIDR_LIST" \
+            --no-cli-pager
+          
+          echo "Waiting for cleanup update to complete..."
+          sleep 10
+          aws eks wait cluster-active --name "$EKS_CLUSTER_NAME"
+          echo "✅ Cleanup completed. Runner IP removed."
+
   # ============================================
   # JOB 3: OPENTOFU DESTROY
   # ============================================
@@ -413,12 +547,12 @@ jobs:
       - name: Update kubeconfig for EKS
         run: |
           aws eks update-kubeconfig \
-            --name ${{ needs.tofu-plan.outputs.eks_cluster_name }} \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
         run: |
-          EKS_CLUSTER_NAME="${{ needs.tofu-plan.outputs.eks_cluster_name }}"
+          EKS_CLUSTER_NAME="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
           RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
           RUNNER_CIDR="${RUNNER_IP}/32"
           
@@ -470,7 +604,7 @@ jobs:
           echo "=> Running tofu init..."
           tofu init \
             -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
-            -backend-config="key=${{ APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ vars.TF_ENVIRONMENT }}.tfstate" \
             -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
             -backend-config="encrypt=true"
           
@@ -488,3 +622,42 @@ jobs:
           tofu apply tfplan
           
           echo "Destroy completed successfully."
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        run: |
+          EKS_CLUSTER_NAME="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
+          RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+          RUNNER_CIDR="${RUNNER_IP}/32"
+          
+          echo "Removing runner IP from EKS whitelist: $RUNNER_CIDR"
+          
+          if [ -z "$RUNNER_IP" ]; then
+            echo "ERROR: Failed to retrieve runner IP."
+            exit 1
+          fi
+          
+          EXISTING_CIDRS=$(aws eks describe-cluster \
+            --name "$EKS_CLUSTER_NAME" \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output text)
+          
+          # Remove runner IP from the list
+          CLEANUP_CIDR_LIST=$(echo $EXISTING_CIDRS | tr '\t' '\n' | grep -v "$RUNNER_CIDR" | tr '\n' ',' | sed 's/,$//')
+          
+          if [ -z "$CLEANUP_CIDR_LIST" ]; then
+            echo "Cleanup list is empty, setting to default"
+            CLEANUP_CIDR_LIST="0.0.0.0/0"
+          fi
+          
+          echo "Cleanup CIDR list: $CLEANUP_CIDR_LIST"
+          
+          aws eks update-cluster-config \
+            --name "$EKS_CLUSTER_NAME" \
+            --resources-vpc-config publicAccessCidrs="$CLEANUP_CIDR_LIST" \
+            --no-cli-pager
+          
+          echo "Waiting for cleanup update to complete..."
+          sleep 10
+          aws eks wait cluster-active --name "$EKS_CLUSTER_NAME"
+          echo "✅ Cleanup completed. Runner IP removed."
