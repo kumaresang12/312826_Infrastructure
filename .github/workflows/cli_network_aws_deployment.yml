@@ -154,7 +154,7 @@ jobs:
     name: Create VPC Infrastructure
     runs-on: ubuntu-latest
     needs: [load-variables, check-connector]
-    if: ${{ github.event.inputs.execution_mode == 'validate-only' }}
+    if: ${{ github.event.inputs.execution_mode == 'full' }}
     outputs:
       vpc_id: ${{ steps.outputs-collect.outputs.vpc_id }}
       subnet_ids: ${{ steps.outputs-collect.outputs.subnet_ids }}
@@ -220,7 +220,7 @@ jobs:
     name: Create / Manage Transit Gateway
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc]
-    if: ${{ github.event.inputs.execution_mode == 'validate-only' }}
+    if: ${{ github.event.inputs.execution_mode == 'full' }}
     outputs:
       transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
@@ -341,7 +341,7 @@ jobs:
     name: Accept peering in Hub account
     runs-on: ubuntu-latest
     needs: [load-variables, create-transit-gateway, create-vpc]
-    if: ${{ github.event.inputs.execution_mode == 'validate-only' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
+    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
     outputs:
       remote_peering_attachment_id: ${{ steps.accept.outputs.remote_peering_attachment_id }}
     steps:
@@ -377,7 +377,7 @@ jobs:
     name: Configure routes (both accounts)
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway, accept-peering]
-    if: ${{ github.event.inputs.execution_mode == 'validate-only' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
+    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
     steps:
       - name: Configure AWS (Sandbox)
         uses: aws-actions/configure-aws-credentials@v4
@@ -447,7 +447,7 @@ jobs:
     name: Save network outputs to S3 (tfvars)
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway]
-    if: ${{ github.event.inputs.execution_mode == 'validate-only' }}
+    if: ${{ github.event.inputs.execution_mode == 'full' }}
     steps:
       - name: Configure AWS (Sandbox)
         uses: aws-actions/configure-aws-credentials@v4
