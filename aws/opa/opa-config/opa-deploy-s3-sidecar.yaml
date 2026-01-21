@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opa
+  namespace: ${namespace}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: opa
+  template:
+    metadata:
+      labels:
+        app: opa
+    spec:
+      serviceAccountName: ${service_account}
+      volumes:
+        - name: bundle-vol
+          emptyDir: {}
+        - name: opa-config
+          configMap:
+            name: opa-runtime-config
+
+      containers:
+        # Sidecar: sync bundle from S3 + serve it locally
+        - name: bundle-sync
+          image: amazonlinux:2023
+          env:
+           - name: BUNDLE_S3_URI
+             value: "s3://${bucket_name}/opa/bundles/poc/bundle.tar.gz"
+           - name: SYNC_INTERVAL_SECONDS
+             value: "60"
+           - name: AWS_REGION
+             value: "${region}"
+          command: ["sh", "-c"]
+          args:
+           - |
+             set -euo pipefail
+             dnf -y install awscli python3 >/dev/null
+             mkdir -p /bundle
+             echo "Starting bundle sync from ${BUNDLE_S3_URI}"
+              (
+               while true; do
+               aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz.tmp
+               mv /bundle/bundle.tar.gz.tmp /bundle/bundle.tar.gz
+               echo "Bundle updated at $(date -Iseconds)"
+               sleep "${SYNC_INTERVAL_SECONDS}"
+              done
+              ) &
+             cd /bundle
+             python3 -m http.server 8080
+          volumeMounts:
+           - name: bundle-vol
+             mountPath: /bundle
+          ports:
+           - containerPort: 8080
+             name: bundle-http
+          readinessProbe:
+           httpGet:
+             path: /bundle.tar.gz
+             port: 8080
+           initialDelaySeconds: 10
+           periodSeconds: 10
+
+        # OPA pulls bundle from the sidecar
+        - name: opa
+          image: openpolicyagent/opa:0.65.0
+          args:
+            - "run"
+            - "--server"
+            - "--addr=0.0.0.0:8181"
+            - "--config-file=/config/opa.yaml"
+          ports:
+            - containerPort: 8181
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: opa-config
+              mountPath: /config
+              readOnly: true
