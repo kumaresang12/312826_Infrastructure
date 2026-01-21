@@ -233,6 +233,7 @@ jobs:
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
       vpc_attachment_exists: ${{ steps.create-or-get.outputs.vpc_attachment_exists }}
       peering_exists: ${{ steps.create-or-get.outputs.peering_exists }}
+      routes_configured: ${{ steps.create-or-get.outputs.routes_configured }}
       tgw_attachment_id: ${{ steps.create-or-get.outputs.tgw_attachment_id || steps.attach-vpc.outputs.tgw_attachment_id }}
       peering_attachment_id: ${{ steps.create-or-get.outputs.peering_attachment_id || steps.peer.outputs.peering_attachment_id }}
     steps:
@@ -292,15 +293,31 @@ jobs:
               PEERING_EXISTS="false"
             fi
             
+            # Check if routes are already configured (check local TGW route table for 10.0.0.0/8 route)
+            ROUTES_CONFIGURED="false"
+            if [ "$PEERING_EXISTS" == "true" ]; then
+              LRT=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" \
+                --query 'TransitGateways[0].Options.AssociationDefaultRouteTableId' --output text)
+              EXISTING_ROUTE=$(aws ec2 search-transit-gateway-routes \
+                --transit-gateway-route-table-id "$LRT" \
+                --filters "Name=type,Values=static" \
+                --query "Routes[?DestinationCidrBlock=='10.0.0.0/8'].DestinationCidrBlock | [0]" --output text)
+              if [ -n "$EXISTING_ROUTE" ] && [ "$EXISTING_ROUTE" != "None" ]; then
+                ROUTES_CONFIGURED="true"
+              fi
+            fi
+            
             echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
             echo "vpc_attachment_exists=$VPC_ATTACHMENT_EXISTS" >> "$GITHUB_OUTPUT"
             echo "peering_exists=$PEERING_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "routes_configured=$ROUTES_CONFIGURED" >> "$GITHUB_OUTPUT"
             echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
             print_outputs "Transit Gateway Outputs" \
               "Gateway Exists" "$GATEWAY_EXISTS" \
               "Transit Gateway ID" "$TGW_ID" \
               "VPC Attachment Exists" "$VPC_ATTACHMENT_EXISTS" \
-              "Peering Exists" "$PEERING_EXISTS"
+              "Peering Exists" "$PEERING_EXISTS" \
+              "Routes Configured" "$ROUTES_CONFIGURED"
             exit 0
           fi
           TGW_ID=$(aws ec2 create-transit-gateway \
@@ -322,12 +339,14 @@ jobs:
           echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
           echo "vpc_attachment_exists=false" >> "$GITHUB_OUTPUT"
           echo "peering_exists=false" >> "$GITHUB_OUTPUT"
+          echo "routes_configured=false" >> "$GITHUB_OUTPUT"
           echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
           print_outputs "Transit Gateway Outputs" \
             "Gateway Exists" "$GATEWAY_EXISTS (newly created)" \
             "Transit Gateway ID" "$TGW_ID" \
             "VPC Attachment Exists" "false" \
-            "Peering Exists" "false"
+            "Peering Exists" "false" \
+            "Routes Configured" "false"
 
       - name: Attach VPC to TGW
         id: attach-vpc
@@ -421,7 +440,7 @@ jobs:
     name: Configure routes (both accounts)
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway, accept-peering]
-    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
+    if: ${{ always() && !cancelled() && !failure() && github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
     steps:
       - name: Configure AWS (Sandbox)
         uses: aws-actions/configure-aws-credentials@v4
@@ -432,7 +451,8 @@ jobs:
 
       - name: Wait for peering to be available
         run: |
-          PID="${{ needs.accept-peering.outputs.remote_peering_attachment_id }}"
+          # Use peering_attachment_id from create-transit-gateway (covers both new and existing peering)
+          PID="${{ needs.create-transit-gateway.outputs.peering_attachment_id }}"
           echo "Waiting for peering attachment $PID to become available..."
           while true; do
             STATE=$(aws ec2 describe-transit-gateway-peering-attachments \
@@ -485,11 +505,11 @@ jobs:
 
       - name: Hub TGW & VPC routes to local VPC CIDR
         run: |
-          # TGW route
+          # TGW route (use peering_attachment_id from create-transit-gateway)
           aws ec2 create-transit-gateway-route \
             --transit-gateway-route-table-id "${{ needs.load-variables.outputs.hub_transit_gw_route_table_id }}" \
             --destination-cidr-block "${{ needs.load-variables.outputs.vpc_block }}" \
-            --transit-gateway-attachment-id "${{ needs.accept-peering.outputs.remote_peering_attachment_id }}" >/dev/null || true
+            --transit-gateway-attachment-id "${{ needs.create-transit-gateway.outputs.peering_attachment_id }}" >/dev/null || true
 
           # Hub VPC public & private route tables
           for RT in "${{ needs.load-variables.outputs.hub_private_route_table_id }}" "${{ needs.load-variables.outputs.hub_public_route_table_id }}"; do
