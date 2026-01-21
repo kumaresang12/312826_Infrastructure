@@ -33,7 +33,7 @@ on:
 env:
   TOFU_VERSION: '1.10.6'
   APPLICATION_NAME: 'eks'
-  WORKING_DIRECTORY: 'aws/eks'
+  WORKING_DIRECTORY: 'aws/foundation'
 
 jobs:
   # ============================================
@@ -185,10 +185,6 @@ jobs:
             DYNAMIC_VARS="$DYNAMIC_VARS -var=eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"
           fi
           
-          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
-            DYNAMIC_VARS="$DYNAMIC_VARS -var=aurora_master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
-          fi
-          
           # Tofu Plan
           echo "=> Running tofu plan..."
           if [ "${{ inputs.stage }}" == "destroy" ]; then
@@ -316,10 +312,6 @@ jobs:
           
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             DYNAMIC_VARS="$DYNAMIC_VARS -var=eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"
-          fi
-          
-          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
-            DYNAMIC_VARS="$DYNAMIC_VARS -var=aurora_master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
           fi
           
           # Tofu Plan (regenerate to ensure consistency)
@@ -495,10 +487,6 @@ jobs:
           
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             DYNAMIC_VARS="$DYNAMIC_VARS -var=eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"
-          fi
-          
-          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
-            DYNAMIC_VARS="$DYNAMIC_VARS -var=aurora_master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
           fi
           
           # Tofu Plan Destroy

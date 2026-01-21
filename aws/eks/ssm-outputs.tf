@@ -111,97 +111,11 @@ resource "aws_ssm_parameter" "eks_subnet_ids" {
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "sql_subnet_ids" {
-  name        = "${local.ssm_prefix}/network/sql_subnet_ids"
-  type        = "String"
-  value       = join(",", local.resolved_sql_subnet_ids)
-  description = "Database subnet IDs (comma-separated)"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
-
 resource "aws_ssm_parameter" "gateway_subnet_ids" {
   name        = "${local.ssm_prefix}/network/gateway_subnet_ids"
   type        = "String"
   value       = join(",", local.resolved_gateway_subnet_ids)
   description = "Public/Gateway subnet IDs (comma-separated)"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
-
-# -----------------------------------------------------------------------------
-# Aurora Configuration Outputs (conditional)
-# -----------------------------------------------------------------------------
-resource "aws_ssm_parameter" "aurora_cluster_endpoint" {
-  count = var.aurora_enable ? 1 : 0
-  
-  name        = "${local.ssm_prefix}/aurora/cluster_endpoint"
-  type        = "String"
-  value       = module.aurora[0].cluster_endpoint
-  description = "Aurora cluster writer endpoint"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "aurora_reader_endpoint" {
-  count = var.aurora_enable ? 1 : 0
-  
-  name        = "${local.ssm_prefix}/aurora/reader_endpoint"
-  type        = "String"
-  value       = module.aurora[0].cluster_reader_endpoint
-  description = "Aurora cluster reader endpoint"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "aurora_cluster_name" {
-  count = var.aurora_enable ? 1 : 0
-  
-  name        = "${local.ssm_prefix}/aurora/cluster_name"
-  type        = "String"
-  value       = local.aurora_cluster_name
-  description = "Aurora cluster identifier"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "aurora_database_name" {
-  count = var.aurora_enable ? 1 : 0
-  
-  name        = "${local.ssm_prefix}/aurora/database_name"
-  type        = "String"
-  value       = var.aurora_database_name
-  description = "Aurora default database name"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "aurora_port" {
-  count = var.aurora_enable ? 1 : 0
-  
-  name        = "${local.ssm_prefix}/aurora/port"
-  type        = "String"
-  value       = "5432"
-  description = "Aurora PostgreSQL port"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
-
-# Store Aurora credentials in Secrets Manager (more secure)
-resource "aws_ssm_parameter" "aurora_master_username" {
-  count = var.aurora_enable ? 1 : 0
-  
-  name        = "${local.ssm_prefix}/aurora/master_username"
-  type        = "SecureString"
-  value       = var.aurora_master_username
-  description = "Aurora master username"
   overwrite   = true
   
   tags = local.common_tags

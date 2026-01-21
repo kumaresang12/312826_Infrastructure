@@ -32,11 +32,6 @@ data "aws_ssm_parameter" "eks_subnet_ids" {
   name = "${local.ssm_prefix}/network/eks_subnet_ids"
 }
 
-# SQL Subnets (private subnets for Aurora)
-data "aws_ssm_parameter" "sql_subnet_ids" {
-  name = "${local.ssm_prefix}/network/sql_subnet_ids"
-}
-
 # Gateway Subnets (public subnets)
 data "aws_ssm_parameter" "gateway_subnet_ids" {
   name = "${local.ssm_prefix}/network/gateway_subnet_ids"
@@ -52,6 +47,5 @@ locals {
   
   # Subnet IDs - Parse from SSM (comma-separated)
   resolved_eks_subnet_ids     = split(",", data.aws_ssm_parameter.eks_subnet_ids.value)
-  resolved_sql_subnet_ids     = split(",", data.aws_ssm_parameter.sql_subnet_ids.value)
   resolved_gateway_subnet_ids = split(",", data.aws_ssm_parameter.gateway_subnet_ids.value)
 }

@@ -79,38 +79,9 @@ output "eks_subnet_ids" {
   value       = local.resolved_eks_subnet_ids
 }
 
-output "sql_subnet_ids" {
-  description = "Subnet IDs used for databases"
-  value       = local.resolved_sql_subnet_ids
-}
-
 output "gateway_subnet_ids" {
   description = "Public subnet IDs"
   value       = local.resolved_gateway_subnet_ids
-}
-
-# =============================================================================
-# Aurora Outputs (conditional)
-# =============================================================================
-
-output "aurora_enabled" {
-  description = "Whether Aurora is enabled"
-  value       = var.aurora_enable
-}
-
-output "aurora_cluster_endpoint" {
-  description = "Aurora cluster writer endpoint"
-  value       = var.aurora_enable ? module.aurora[0].cluster_endpoint : null
-}
-
-output "aurora_reader_endpoint" {
-  description = "Aurora cluster reader endpoint"
-  value       = var.aurora_enable ? module.aurora[0].cluster_reader_endpoint : null
-}
-
-output "aurora_database_name" {
-  description = "Aurora default database name"
-  value       = var.aurora_enable ? var.aurora_database_name : null
 }
 
 # =============================================================================

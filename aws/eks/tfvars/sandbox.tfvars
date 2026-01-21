@@ -27,25 +27,6 @@ eks_kubernetes_labels = {
 }
 
 # =============================================================================
-# Aurora Configuration - Minimal for sandbox
-# =============================================================================
-
-aurora_enable          = true
-aurora_engine_version  = "16.6"
-aurora_instance_class  = "db.t4g.medium"
-
-# Aurora security and snapshot settings - relaxed for sandbox
-aurora_deletion_protection        = false
-aurora_skip_final_snapshot        = true
-aurora_apply_immediately          = true
-aurora_monitoring_interval        = 60
-aurora_performance_insights_enabled = true
-aurora_performance_insights_retention_period = 7
-
-# Serverless v2 - disabled for sandbox (use fixed instance instead)
-aurora_use_serverless_v2 = false
-
-# =============================================================================
 # EFS Configuration
 # =============================================================================
 

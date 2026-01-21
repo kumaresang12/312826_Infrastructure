@@ -31,29 +31,6 @@ eks_endpoint_private_access = true
 eks_endpoint_public_access  = false
 
 # =============================================================================
-# Aurora Configuration - Production sizing
-# =============================================================================
-
-aurora_enable          = true
-aurora_engine_version  = "16.6"
-aurora_instance_class  = "db.r6g.large"
-
-# Aurora security and snapshot settings - strict for production
-aurora_deletion_protection        = true
-aurora_skip_final_snapshot        = false
-aurora_apply_immediately          = false
-aurora_monitoring_interval        = 60
-aurora_performance_insights_enabled = true
-aurora_performance_insights_retention_period = 31
-
-# Serverless v2 - optional for production
-aurora_use_serverless_v2 = false
-aurora_serverless_v2_scaling_configuration = {
-  max_capacity = 4.0
-  min_capacity = 1.0
-}
-
-# =============================================================================
 # EFS Configuration
 # =============================================================================
 

@@ -40,18 +40,6 @@ eks_enable_efs_csi_driver = true
 eks_addons_versions = {}
 
 # =============================================================================
-# Aurora PostgreSQL Configuration
-# =============================================================================
-
-aurora_database_name   = "postgres"
-aurora_master_username = "admincoe"
-
-# Aurora backup and maintenance
-aurora_backup_retention_period      = 7
-aurora_preferred_backup_window      = "03:00-04:00"
-aurora_preferred_maintenance_window = "sun:04:00-sun:05:00"
-
-# =============================================================================
 # EFS Configuration
 # =============================================================================
 

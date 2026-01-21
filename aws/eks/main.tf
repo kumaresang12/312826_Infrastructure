@@ -88,51 +88,6 @@ module "eks" {
   tags = local.common_tags
 }
 
-# Aurora PostgreSQL Module
-module "aurora" {
-  count  = var.aurora_enable ? 1 : 0
-  source = "./modules/aurora"
-
-  # Naming configuration
-  cluster_identifier    = local.aurora_cluster_name
-  instance_identifier   = local.aurora_instance_name
-  db_subnet_group_name  = local.aurora_db_subnet_group_name
-
-  # Engine configuration
-  engine_version        = var.aurora_engine_version
-  instance_class        = var.aurora_instance_class
-  
-  # Serverless v2 configuration
-  use_serverless_v2                    = var.aurora_use_serverless_v2
-  serverless_v2_scaling_configuration  = var.aurora_serverless_v2_scaling_configuration
-
-  # Database configuration
-  database_name         = var.aurora_database_name
-  master_username       = var.aurora_master_username
-  master_password       = var.aurora_master_password
-
-  # Network configuration - Use SQL subnets (resolved from SSM or variables)
-  subnet_ids = local.resolved_sql_subnet_ids
-
-  # Backup and maintenance configuration
-  backup_retention_period        = var.aurora_backup_retention_period
-  preferred_backup_window        = var.aurora_preferred_backup_window
-  preferred_maintenance_window   = var.aurora_preferred_maintenance_window
-
-  # Snapshot configuration
-  skip_final_snapshot           = var.aurora_skip_final_snapshot
-  final_snapshot_identifier     = var.aurora_skip_final_snapshot ? null : local.aurora_final_snapshot_id
-  deletion_protection           = var.aurora_deletion_protection
-  apply_immediately             = var.aurora_apply_immediately
-
-  # Monitoring configuration
-  monitoring_interval                        = var.aurora_monitoring_interval
-  performance_insights_enabled              = var.aurora_performance_insights_enabled
-  performance_insights_retention_period     = var.aurora_performance_insights_retention_period
-
-  tags = local.common_tags
-}
-
 # EFS Module
 module "efs" {
   count  = var.efs_enable ? 1 : 0

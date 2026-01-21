@@ -15,12 +15,6 @@ locals {
   # EKS cluster
   eks_cluster_name = "${var.environment_name}-${lower(var.client_id)}-eks"
   
-  # Aurora PostgreSQL
-  aurora_cluster_name         = "${var.environment_name}-${lower(var.client_id)}-sql"
-  aurora_instance_name        = "${local.aurora_cluster_name}-01"
-  aurora_db_subnet_group_name = "${var.environment_name}-${lower(var.client_id)}-sql-sng"
-  aurora_final_snapshot_id    = "${var.environment_name}-${lower(var.client_id)}-sql-final-${formatdate("YYYYMMDDhhmm", timestamp())}"
-  
   # EFS
   efs_name = "${var.environment_name}-${lower(var.client_id)}-efs"
   

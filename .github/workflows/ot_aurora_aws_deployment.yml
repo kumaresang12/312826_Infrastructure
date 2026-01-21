@@ -1,0 +1,507 @@
+# =============================================================================
+# GitHub Actions Workflow for Aurora PostgreSQL Deployment
+# =============================================================================
+# Deploys Aurora PostgreSQL infrastructure to AWS using OpenTofu
+# Reads network configuration from SSM Parameter Store
+# Writes outputs to SSM Parameter Store for downstream pipelines
+# =============================================================================
+
+name: OT Aurora AWS Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, pesb01)'
+        required: true
+        type: string
+        default: 'devops03'
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'aurora'
+  WORKING_DIRECTORY: 'aws/aurora'
+
+jobs:
+  # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+       
+    steps:
+      - name: Check Environment Exists
+        run: |
+          echo "Checking if environment '${{ inputs.environment }}' exists..."
+          
+          response=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/environments/${{ inputs.environment }}")
+          
+          http_code=$(echo "$response" | tail -n1)
+          
+          if [ "$http_code" != "200" ]; then
+            echo "❌ ERROR: Environment '${{ inputs.environment }}' does not exist in GitHub repository settings."
+            echo ""
+            echo "Please create the environment at:"
+            echo "https://github.com/${{ github.repository }}/settings/environments"
+            echo ""
+            echo "Required environment variables for '${{ inputs.environment }}':"
+            echo "  - AWS_ACCOUNT_TYPE (sandbox or engineering)"
+            echo "  - AWS_REGION"
+            echo "  - ENVIRONMENT_TYPE (sandbox, development, or production)"
+            echo "  - CLIENT_ID"
+            echo "  - PRODUCT (common, tools, connectors, etc.)"
+            echo "  - OWNER (SRE, PE, etc.)"
+            echo ""
+            echo "Required secrets:"
+            echo "  - AURORA_MASTER_PASSWORD"
+            echo ""
+            echo "Note: VPC and subnet information is read from SSM Parameter Store."
+            echo "Ensure the network pipeline has run first to populate:"
+            echo "  /riai/${{ inputs.environment }}/network/vpc_id"
+            echo "  /riai/${{ inputs.environment }}/network/vpc_cidr"
+            echo "  /riai/${{ inputs.environment }}/network/sql_subnet_ids"
+            exit 1
+          fi
+          
+          echo "✅ Environment '${{ inputs.environment }}' exists and is valid."
+
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      aurora_cluster_name: ${{ steps.generate-names.outputs.aurora_cluster_name }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Display Directory Structure
+        run: tree -L 3 || ls -R
+        working-directory: ${{ github.workspace }}
+
+      - name: Install OpenTofu v${{ env.TOFU_VERSION }}
+        run: |
+          echo "=> Installing OpenTofu v${{ env.TOFU_VERSION }}..."
+          curl -L https://github.com/opentofu/opentofu/releases/download/v${{ env.TOFU_VERSION }}/tofu_${{ env.TOFU_VERSION }}_linux_amd64.zip -o opentofu.zip
+          unzip opentofu.zip -d /tmp
+          sudo mv /tmp/tofu /usr/local/bin/
+          sudo chmod +x /usr/local/bin/tofu
+          tofu --version
+          echo "World ready for OpenTofu"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_ROLE_ARN_SANDBOX || secrets.AWS_ROLE_ARN_ENGINEERING }}
+          role-session-name: GitHubActions-OTPlan-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Generate Resource Names
+        id: generate-names
+        run: |
+          CLIENT_ID="${{ vars.CLIENT_ID }}"
+          CLIENT_ID_LOWER=$(echo "$CLIENT_ID" | tr '[:upper:]' '[:lower:]')
+          AURORA_CLUSTER_NAME="${{ inputs.environment }}-${CLIENT_ID_LOWER}-sql"
+          echo "aurora_cluster_name=$AURORA_CLUSTER_NAME" >> $GITHUB_OUTPUT
+          echo "✅ Aurora Cluster Name: $AURORA_CLUSTER_NAME"
+
+      - name: OpenTofu Plan
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        env:
+          OT_ARGS: ${{ inputs.ot_command_arguments }}
+        run: |
+          # Determine which tfvars files to use based on environment type
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          
+          case "$ENV_TYPE" in
+            sandbox|development)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            production)
+              TF_VARS_FILE="tfvars/production.tfvars"
+              ;;
+            *)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+          esac
+          
+          echo "Using tfvars: tfvars/base.tfvars + $TF_VARS_FILE"
+          echo "Environment: ${{ inputs.environment }}"
+          echo "AWS Region: ${{ vars.AWS_REGION }}"
+          echo "TF Vars File: ${TF_VARS_FILE}"
+          
+          # Tofu Init
+          echo "=> Running tofu init..."
+          tofu init \
+            -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
+            -backend-config="encrypt=true"
+          
+          # Tofu Validate
+          echo "=> Running tofu validate..."
+          tofu validate
+          
+          # Build dynamic variables from GitHub environment
+          # Note: VPC and subnet info is read from SSM (populated by network pipeline)
+          DYNAMIC_VARS=""
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+          fi
+          
+          # Aurora master password (required)
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
+          else
+            echo "❌ ERROR: AURORA_MASTER_PASSWORD secret is required"
+            exit 1
+          fi
+          
+          # Tofu Plan
+          echo "=> Running tofu plan..."
+          if [ "${{ inputs.stage }}" == "destroy" ]; then
+            tofu plan -destroy \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="${TF_VARS_FILE}" \
+              ${DYNAMIC_VARS} \
+              -out=tfplan ${OT_ARGS}
+          else
+            tofu plan \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="${TF_VARS_FILE}" \
+              ${DYNAMIC_VARS} \
+              -out=tfplan ${OT_ARGS}
+          fi
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tofu-plan-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/rds
+    permissions:
+      id-token: write
+      contents: write
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Display Directory Structure
+        run: tree -L 3 || ls -R
+        working-directory: ${{ github.workspace }}
+
+      - name: Install OpenTofu v${{ env.TOFU_VERSION }}
+        run: |
+          echo "=> Installing OpenTofu v${{ env.TOFU_VERSION }}..."
+          curl -L https://github.com/opentofu/opentofu/releases/download/v${{ env.TOFU_VERSION }}/tofu_${{ env.TOFU_VERSION }}_linux_amd64.zip -o opentofu.zip
+          unzip opentofu.zip -d /tmp
+          sudo mv /tmp/tofu /usr/local/bin/
+          sudo chmod +x /usr/local/bin/tofu
+          tofu --version
+          echo "World ready for OpenTofu"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_ROLE_ARN_SANDBOX || secrets.AWS_ROLE_ARN_ENGINEERING }}
+          role-session-name: GitHubActions-OTApply-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Apply
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        env:
+          OT_ARGS: ${{ inputs.ot_command_arguments }}
+        run: |
+          # Determine which tfvars files to use based on environment type
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          
+          case "$ENV_TYPE" in
+            sandbox|development)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            production)
+              TF_VARS_FILE="tfvars/production.tfvars"
+              ;;
+            *)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+          esac
+          
+          echo "Environment: ${{ inputs.environment }}"
+          echo "AWS Region: ${{ vars.AWS_REGION }}"
+          echo "TF Vars File: ${TF_VARS_FILE}"
+          
+          # Fix provider permissions (lost during artifact download)
+          if [ -d ".terraform/providers" ]; then
+            echo "=> Fixing provider permissions..."
+            find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          fi
+          
+          # Tofu Init
+          echo "=> Running tofu init..."
+          tofu init \
+            -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
+            -backend-config="encrypt=true"
+          
+          # Tofu Validate
+          echo "=> Running tofu validate..."
+          tofu validate
+          
+          # Build dynamic variables from GitHub environment
+          DYNAMIC_VARS=""
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+          fi
+          
+          # Aurora master password (required)
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
+          
+          # Tofu Plan (regenerate to ensure consistency)
+          echo "=> Running tofu plan..."
+          tofu plan \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="${TF_VARS_FILE}" \
+            ${DYNAMIC_VARS} \
+            -out=tfplan ${OT_ARGS}
+          
+          # Tofu Apply
+          echo "=> Running tofu apply..."
+          tofu apply tfplan
+          
+          echo "Apply completed successfully."
+
+      - name: Verify Aurora Cluster
+        run: |
+          AURORA_CLUSTER="${{ needs.opentofu-plan.outputs.aurora_cluster_name }}"
+          MAX_WAIT=600  # 10 minutes timeout (Aurora takes longer to create)
+          INTERVAL=30
+          
+          echo "=> Verifying Aurora cluster: $AURORA_CLUSTER"
+          echo "=> Waiting up to ${MAX_WAIT}s for cluster to be available..."
+          
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            STATUS=$(aws rds describe-db-clusters --db-cluster-identifier "$AURORA_CLUSTER" --query 'DBClusters[0].Status' --output text 2>/dev/null || echo "creating")
+            
+            if [ "$STATUS" == "available" ]; then
+              echo "✅ Aurora cluster is AVAILABLE"
+              break
+            fi
+            
+            echo "Cluster status: $STATUS (${elapsed}s elapsed)"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ "$STATUS" != "available" ]; then
+            echo "⚠️ WARNING: Aurora cluster did not become available within ${MAX_WAIT}s"
+            echo "Current status: $STATUS"
+            echo "The cluster may still be creating. Check AWS Console for status."
+          fi
+          
+      - name: Export outputs to YAML
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          OUTPUT_DIR="../../environments/${ENV_NAME}/outputs"
+          
+          mkdir -p "$OUTPUT_DIR"
+          
+          # Generate YAML output file
+          echo "# Aurora Deployment Outputs" > "$OUTPUT_DIR/aurora.yaml"
+          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/aurora.yaml"
+          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/aurora.yaml"
+          echo "" >> "$OUTPUT_DIR/aurora.yaml"
+          
+          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/aurora.yaml"
+          
+          echo "Outputs exported to $OUTPUT_DIR/aurora.yaml"
+          cat "$OUTPUT_DIR/aurora.yaml"
+
+      - name: Commit outputs to repository
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore: Update Aurora outputs for ${{ inputs.environment }} [skip ci]"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/*.yaml"
+          commit_user_name: "github-actions[bot]"
+          commit_user_email: "github-actions[bot]@users.noreply.github.com"
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
+  opentofu-destroy:
+    name: OpenTofu Destroy - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'destroy'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/rds
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Display Directory Structure
+        run: tree -L 3 || ls -R
+        working-directory: ${{ github.workspace }}
+
+      - name: Install OpenTofu v${{ env.TOFU_VERSION }}
+        run: |
+          echo "=> Installing OpenTofu v${{ env.TOFU_VERSION }}..."
+          curl -L https://github.com/opentofu/opentofu/releases/download/v${{ env.TOFU_VERSION }}/tofu_${{ env.TOFU_VERSION }}_linux_amd64.zip -o opentofu.zip
+          unzip opentofu.zip -d /tmp
+          sudo mv /tmp/tofu /usr/local/bin/
+          sudo chmod +x /usr/local/bin/tofu
+          tofu --version
+          echo "World ready for OpenTofu"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_ROLE_ARN_SANDBOX || secrets.AWS_ROLE_ARN_ENGINEERING }}
+          role-session-name: GitHubActions-OTDestroy-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Destroy
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        env:
+          OT_ARGS: ${{ inputs.ot_command_arguments }}
+        run: |
+          # Determine which tfvars files to use based on environment type
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          
+          case "$ENV_TYPE" in
+            sandbox|development)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            production)
+              TF_VARS_FILE="tfvars/production.tfvars"
+              ;;
+            *)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+          esac
+
+          echo "Environment: ${{ inputs.environment }}"
+          echo "AWS Region: ${{ vars.AWS_REGION }}"
+          echo "TF Vars File: ${TF_VARS_FILE}"
+          
+          # Fix provider permissions (lost during artifact download)
+          if [ -d ".terraform/providers" ]; then
+            echo "=> Fixing provider permissions..."
+            find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          fi
+          
+          # Tofu Init
+          echo "=> Running tofu init..."
+          tofu init \
+            -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
+            -backend-config="encrypt=true"
+          
+          # Tofu Validate
+          echo "=> Running tofu validate..."
+          tofu validate
+          
+          # Build dynamic variables from GitHub environment
+          DYNAMIC_VARS=""
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+          fi
+          
+          # Aurora master password (required)
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
+          
+          # Tofu Plan Destroy
+          echo "=> Running tofu plan -destroy..."
+          tofu plan -destroy \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="${TF_VARS_FILE}" \
+            ${DYNAMIC_VARS} \
+            -out=tfplan ${OT_ARGS}
+          
+          # Tofu Apply (to execute destroy)
+          echo "=> Running tofu apply (destroy)..."
+          echo "WARNING: This will destroy Aurora PostgreSQL infrastructure!"
+          tofu apply tfplan
+          
+          echo "Destroy completed successfully."
