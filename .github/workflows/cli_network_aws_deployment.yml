@@ -231,8 +231,10 @@ jobs:
     outputs:
       transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
-      tgw_attachment_id: ${{ steps.attach-vpc.outputs.tgw_attachment_id }}
-      peering_attachment_id: ${{ steps.peer.outputs.peering_attachment_id }}
+      vpc_attachment_exists: ${{ steps.create-or-get.outputs.vpc_attachment_exists }}
+      peering_exists: ${{ steps.create-or-get.outputs.peering_exists }}
+      tgw_attachment_id: ${{ steps.create-or-get.outputs.tgw_attachment_id || steps.attach-vpc.outputs.tgw_attachment_id }}
+      peering_attachment_id: ${{ steps.create-or-get.outputs.peering_attachment_id || steps.peer.outputs.peering_attachment_id }}
     steps:
       - name: Configure AWS (Sandbox)
         uses: aws-actions/configure-aws-credentials@v4
@@ -258,16 +260,47 @@ jobs:
           }
 
           NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-tgw"
+          VPC_ID="${{ needs.create-vpc.outputs.vpc_id }}"
+          HUB_TGW_ID="${{ needs.load-variables.outputs.hub_transit_gw_id }}"
+          
           TGW_ID=$(aws ec2 describe-transit-gateways \
             --filters "Name=tag:Name,Values=$NAME" "Name=state,Values=available" \
             --query 'TransitGateways[0].TransitGatewayId' --output text)
           if [ -n "$TGW_ID" ] && [ "$TGW_ID" != "None" ]; then
             GATEWAY_EXISTS="true"
+            echo "Transit Gateway already exists: $TGW_ID"
+            
+            # Check for existing VPC attachment
+            EXISTING_VPC_ATTACH=$(aws ec2 describe-transit-gateway-vpc-attachments \
+              --filters "Name=transit-gateway-id,Values=$TGW_ID" "Name=vpc-id,Values=$VPC_ID" "Name=state,Values=available,pending" \
+              --query 'TransitGatewayVpcAttachments[0].TransitGatewayAttachmentId' --output text)
+            if [ -n "$EXISTING_VPC_ATTACH" ] && [ "$EXISTING_VPC_ATTACH" != "None" ]; then
+              VPC_ATTACHMENT_EXISTS="true"
+              echo "tgw_attachment_id=$EXISTING_VPC_ATTACH" >> "$GITHUB_OUTPUT"
+            else
+              VPC_ATTACHMENT_EXISTS="false"
+            fi
+            
+            # Check for existing peering to Hub
+            EXISTING_PEERING=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=transit-gateway-id,Values=$TGW_ID" "Name=state,Values=available,pending,pendingAcceptance" \
+              --query "TransitGatewayPeeringAttachments[?AccepterTgwInfo.TransitGatewayId=='$HUB_TGW_ID'].TransitGatewayAttachmentId | [0]" --output text)
+            if [ -n "$EXISTING_PEERING" ] && [ "$EXISTING_PEERING" != "None" ]; then
+              PEERING_EXISTS="true"
+              echo "peering_attachment_id=$EXISTING_PEERING" >> "$GITHUB_OUTPUT"
+            else
+              PEERING_EXISTS="false"
+            fi
+            
             echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "vpc_attachment_exists=$VPC_ATTACHMENT_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "peering_exists=$PEERING_EXISTS" >> "$GITHUB_OUTPUT"
             echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
             print_outputs "Transit Gateway Outputs" \
               "Gateway Exists" "$GATEWAY_EXISTS" \
-              "Transit Gateway ID" "$TGW_ID"
+              "Transit Gateway ID" "$TGW_ID" \
+              "VPC Attachment Exists" "$VPC_ATTACHMENT_EXISTS" \
+              "Peering Exists" "$PEERING_EXISTS"
             exit 0
           fi
           TGW_ID=$(aws ec2 create-transit-gateway \
@@ -287,14 +320,18 @@ jobs:
           done
           GATEWAY_EXISTS="false"
           echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
+          echo "vpc_attachment_exists=false" >> "$GITHUB_OUTPUT"
+          echo "peering_exists=false" >> "$GITHUB_OUTPUT"
           echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
           print_outputs "Transit Gateway Outputs" \
             "Gateway Exists" "$GATEWAY_EXISTS (newly created)" \
-            "Transit Gateway ID" "$TGW_ID"
+            "Transit Gateway ID" "$TGW_ID" \
+            "VPC Attachment Exists" "false" \
+            "Peering Exists" "false"
 
       - name: Attach VPC to TGW
         id: attach-vpc
-        if: ${{ steps.create-or-get.outputs.gateway_exists == 'false' }}
+        if: ${{ steps.create-or-get.outputs.vpc_attachment_exists == 'false' }}
         run: |
           print_outputs() {
             local title="$1"; shift
@@ -320,7 +357,7 @@ jobs:
 
       - name: Create TGW peering to Hub
         id: peer
-        if: ${{ steps.create-or-get.outputs.gateway_exists == 'false' }}
+        if: ${{ steps.create-or-get.outputs.peering_exists == 'false' }}
         run: |
           print_outputs() {
             local title="$1"; shift
@@ -348,7 +385,7 @@ jobs:
     name: Accept peering in Hub account
     runs-on: ubuntu-latest
     needs: [load-variables, create-transit-gateway, create-vpc]
-    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
+    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
     outputs:
       remote_peering_attachment_id: ${{ steps.accept.outputs.remote_peering_attachment_id }}
     steps:
@@ -384,7 +421,7 @@ jobs:
     name: Configure routes (both accounts)
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway, accept-peering]
-    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
+    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
     steps:
       - name: Configure AWS (Sandbox)
         uses: aws-actions/configure-aws-credentials@v4
@@ -396,7 +433,18 @@ jobs:
       - name: Wait for peering to be available
         run: |
           PID="${{ needs.accept-peering.outputs.remote_peering_attachment_id }}"
-          aws ec2 wait transit-gateway-peering-attachment-available --transit-gateway-attachment-ids "$PID"
+          echo "Waiting for peering attachment $PID to become available..."
+          while true; do
+            STATE=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --transit-gateway-attachment-ids "$PID" \
+              --query 'TransitGatewayPeeringAttachments[0].State' --output text)
+            if [ "$STATE" == "available" ]; then
+              echo "Peering attachment is now available"
+              break
+            fi
+            echo "Current state: $STATE - waiting..."
+            sleep 10
+          done
 
       - name: Add route in local TGW route table
         run: |
