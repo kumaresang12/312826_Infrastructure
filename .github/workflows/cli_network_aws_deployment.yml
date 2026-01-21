@@ -322,7 +322,7 @@ jobs:
     name: Configure routes (both accounts)
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway, accept-peering]
-    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
+    if: ${{ github.event.inputs.execution_mode == 'validate-only' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
     steps:
       - name: Configure AWS (Sandbox)
         uses: aws-actions/configure-aws-credentials@v4
