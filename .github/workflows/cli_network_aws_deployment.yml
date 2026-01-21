@@ -54,6 +54,11 @@ jobs:
         id: parse
         shell: bash
         run: |
+          echo "========== Execution Mode =========="
+          echo "  execution_mode: ${{ github.event.inputs.execution_mode }}"
+          echo "===================================="
+          echo ""
+          
           VARS_FILE=".github/variables/${{ github.event.inputs.variables_file }}"
           test -f "$VARS_FILE" || { echo "❌ Variables file not found: $VARS_FILE"; exit 1; }
           
