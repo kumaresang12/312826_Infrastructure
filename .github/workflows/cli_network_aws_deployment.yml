@@ -24,7 +24,7 @@ jobs:
     name: Load variables from file
     runs-on: ubuntu-latest
     outputs:
-      client_alias: ${{ steps.parse.outputs.client_alias }}
+      environment_name: ${{ steps.parse.outputs.environment_name }}
       aws_region: ${{ steps.parse.outputs.aws_region }}
       aws_account_id: ${{ steps.parse.outputs.aws_account_id }}
       vpc_block: ${{ steps.parse.outputs.vpc_block }}
@@ -61,7 +61,8 @@ jobs:
           echo ""
 
           # read values
-          CLIENT_ALIAS=$(yq '.ClientAlias' "$VARS_FILE")
+          ENVIRONMENT_NAME=$(yq '.EnvironmentName' "$VARS_FILE")
+          CLIENT_ID=$(yq '.ClientId' "$VARS_FILE")
           AWS_REGION=$(yq '.AWSRegion' "$VARS_FILE")
           AWS_ACCOUNT_ID=$(yq '.AWSAccountId' "$VARS_FILE")
           VPC_BLOCK=$(yq '.VpcBlock' "$VARS_FILE")
@@ -81,7 +82,8 @@ jobs:
           HUB_VPC_BLOCK=$(yq '.HubVPCBlock' "$VARS_FILE")
 
           # Write to GITHUB_OUTPUT
-          echo "client_alias=$CLIENT_ALIAS" >> "$GITHUB_OUTPUT"
+          echo "environment_name=$ENVIRONMENT_NAME" >> "$GITHUB_OUTPUT"
+          echo "client_id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
           echo "aws_region=$AWS_REGION" >> "$GITHUB_OUTPUT"
           echo "aws_account_id=$AWS_ACCOUNT_ID" >> "$GITHUB_OUTPUT"
           echo "vpc_block=$VPC_BLOCK" >> "$GITHUB_OUTPUT"
@@ -102,7 +104,7 @@ jobs:
           # Display loaded values
           echo ""
           echo "========== Loaded Configuration =========="
-          echo "Client Alias:            $CLIENT_ALIAS"
+          echo "Environment Name:        $ENVIRONMENT_NAME"
           echo "AWS Region:              $AWS_REGION"
           echo "AWS Account ID:          $AWS_ACCOUNT_ID"
           echo ""
@@ -182,7 +184,7 @@ jobs:
 
       - name: Deploy VPC stack
         run: |
-          STACK_NAME="${{ needs.load-variables.outputs.client_alias }}-VPC"
+          STACK_NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-VPC"
           aws cloudformation deploy \
             --stack-name "$STACK_NAME" \
             --template-file aws/network/infra/cloudformation/riai-vpc.yaml \
@@ -200,7 +202,7 @@ jobs:
       - name: Collect stack outputs
         id: outputs-collect
         run: |
-          STACK_NAME="${{ needs.load-variables.outputs.client_alias }}-VPC"
+          STACK_NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-VPC"
           query() { aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "$1" --output text; }
           VPC_ID=$(query "Stacks[0].Outputs[?OutputKey=='VpcId'].OutputValue")
           SUBNET_IDS=$(query "Stacks[0].Outputs[?OutputKey=='SubnetIds'].OutputValue")
@@ -250,7 +252,7 @@ jobs:
             echo "$(printf '=%.0s' {1..50})"
           }
 
-          NAME="riai-${{ needs.load-variables.outputs.client_alias }}-transitgateway"
+          NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-tgw"
           TGW_ID=$(aws ec2 describe-transit-gateways \
             --filters "Name=tag:Name,Values=$NAME" "Name=state,Values=available" \
             --query 'TransitGateways[0].TransitGatewayId' --output text)
@@ -303,7 +305,7 @@ jobs:
             --transit-gateway-id "$TGW_ID" \
             --vpc-id "$VPC_ID" \
             --subnet-ids "${SUBNET_ARR[0]}" "${SUBNET_ARR[1]}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=riai-${{ needs.load-variables.outputs.client_alias }}-vpc-attachment}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-vpc-attachment}]" \
             --query 'TransitGatewayVpcAttachment.TransitGatewayAttachmentId' --output text)
           echo "tgw_attachment_id=$ATTACH_ID" >> "$GITHUB_OUTPUT"
           print_outputs "VPC Attachment Outputs" \
@@ -329,7 +331,7 @@ jobs:
             --peer-transit-gateway-id "$HUB_TGW_ID" \
             --peer-account-id "${{ needs.load-variables.outputs.hub_account_id }}" \
             --peer-region "${{ needs.load-variables.outputs.hub_aws_region }}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=PeeringHubto${{ needs.load-variables.outputs.client_alias }}}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}--${{ needs.load-variables.outputs.client_id }}-PeeringHubto}]" \
             --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' --output text)
           echo "peering_attachment_id=$PEER_ID" >> "$GITHUB_OUTPUT"
           print_outputs "Peering Attachment Outputs" \
@@ -496,7 +498,7 @@ jobs:
           transit_gateway_id                = "${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
           transit_gateway_vpc_attachment_id = "${{ needs.create-transit-gateway.outputs.tgw_attachment_id }}"
 
-          client_alias   = "${{ needs.load-variables.outputs.client_alias }}"
+          environment_name   = "${{ needs.load-variables.outputs.environment_name }}"
           aws_region     = "${{ needs.load-variables.outputs.aws_region }}"
           aws_account_id = "${{ needs.create-vpc.outputs.aws_account_id }}"
           EOF
@@ -508,8 +510,8 @@ jobs:
         run: |
           ACCOUNT_ID="${{ needs.create-vpc.outputs.aws_account_id }}"
           BUCKET="${{ env.OUTPUTS_BUCKET }}-${ACCOUNT_ID}"
-          KEY="network/${{ needs.load-variables.outputs.client_alias }}/network.tfvars"
-          KEY_VER="network/${{ needs.load-variables.outputs.client_alias }}/history/network-$(date +%Y%m%d-%H%M%S).auto.tfvars"
+          KEY="network/${{ needs.load-variables.outputs.environment_name }}/network.tfvars"
+          KEY_VER="network/${{ needs.load-variables.outputs.environment_name }}/history/network-$(date +%Y%m%d-%H%M%S).auto.tfvars"
 
           if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
             if [ "${{ needs.load-variables.outputs.aws_region }}" = "us-east-1" ]; then

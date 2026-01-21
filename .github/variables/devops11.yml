@@ -7,7 +7,9 @@ Connector: AWS-Sandbox
 HubConnector: AWS-Hub
 
 # Client Configuration
-ClientAlias: devops11
+#ClientAlias: devops11
+EnvironmentName: devops11
+ClientId: riai
 AWSAccountId: "787673060237"
 AWSRegion: us-east-1
 
