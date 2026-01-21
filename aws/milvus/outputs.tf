@@ -7,6 +7,25 @@ output "namespace" {
   value       = kubernetes_namespace.milvus.metadata[0].name
 }
 
+output "environment_name" {
+  description = "Environment name"
+  value       = var.environment_name
+}
+
+output "environment_type" {
+  description = "Environment type (sandbox, development, production)"
+  value       = var.environment_type
+}
+
+# =============================================================================
+# EKS Cluster (from SSM)
+# =============================================================================
+
+output "eks_cluster_name" {
+  description = "EKS cluster name (resolved from SSM)"
+  value       = local.eks_cluster_name
+}
+
 # =============================================================================
 # Milvus Service Outputs
 # =============================================================================

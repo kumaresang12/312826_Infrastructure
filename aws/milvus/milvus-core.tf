@@ -8,10 +8,11 @@
 # Create Kubernetes namespace for Milvus
 resource "kubernetes_namespace" "milvus" {
   metadata {
-    name = "${var.milvus_namespace}-${var.environment}"
+    name = "${var.milvus_namespace}-${var.environment_name}"
     labels = {
-      name        = var.milvus_namespace
-      environment = var.environment
+      name             = var.milvus_namespace
+      environment      = var.environment_name
+      environment_type = var.environment_type
     }
   }
 }

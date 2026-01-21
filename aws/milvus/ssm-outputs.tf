@@ -1,0 +1,103 @@
+# =============================================================================
+# SSM Parameter Store - Write Outputs for Downstream Pipelines
+# =============================================================================
+# This file writes Milvus configuration to SSM for consumption by:
+# - Application deployments
+# - ConfigMap generation pipelines
+# - Other dependent services
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Milvus Service Outputs
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "milvus_namespace" {
+  name        = "${local.ssm_prefix}/milvus/namespace"
+  type        = "String"
+  value       = kubernetes_namespace.milvus.metadata[0].name
+  description = "Kubernetes namespace where Milvus is deployed"
+  
+  tags = var.tags
+}
+
+resource "aws_ssm_parameter" "milvus_endpoint" {
+  name        = "${local.ssm_prefix}/milvus/endpoint"
+  type        = "String"
+  value       = "${var.milvus_release_name}.${kubernetes_namespace.milvus.metadata[0].name}.svc.cluster.local:${var.milvus_service_port}"
+  description = "Milvus internal service endpoint"
+  
+  tags = var.tags
+}
+
+resource "aws_ssm_parameter" "milvus_host" {
+  name        = "${local.ssm_prefix}/milvus/host"
+  type        = "String"
+  value       = "${var.milvus_release_name}.${kubernetes_namespace.milvus.metadata[0].name}.svc.cluster.local"
+  description = "Milvus internal service host"
+  
+  tags = var.tags
+}
+
+resource "aws_ssm_parameter" "milvus_port" {
+  name        = "${local.ssm_prefix}/milvus/port"
+  type        = "String"
+  value       = tostring(var.milvus_service_port)
+  description = "Milvus service port"
+  
+  tags = var.tags
+}
+
+# -----------------------------------------------------------------------------
+# S3 Bucket Outputs
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "milvus_s3_bucket" {
+  name        = "${local.ssm_prefix}/milvus/s3_bucket"
+  type        = "String"
+  value       = var.create_s3_bucket ? aws_s3_bucket.milvus[0].id : var.s3_bucket_name
+  description = "S3 bucket used for Milvus storage"
+  
+  tags = var.tags
+}
+
+resource "aws_ssm_parameter" "milvus_s3_bucket_arn" {
+  name        = "${local.ssm_prefix}/milvus/s3_bucket_arn"
+  type        = "String"
+  value       = var.create_s3_bucket ? aws_s3_bucket.milvus[0].arn : "arn:aws:s3:::${var.s3_bucket_name}"
+  description = "ARN of S3 bucket used for Milvus storage"
+  
+  tags = var.tags
+}
+
+# -----------------------------------------------------------------------------
+# IAM Role Outputs (for IRSA)
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "milvus_iam_role_arn" {
+  count = var.s3_use_iam_role ? 1 : 0
+  
+  name        = "${local.ssm_prefix}/milvus/iam_role_arn"
+  type        = "String"
+  value       = aws_iam_role.milvus[0].arn
+  description = "IAM role ARN for Milvus service account (IRSA)"
+  
+  tags = var.tags
+}
+
+# -----------------------------------------------------------------------------
+# Helm Release Metadata
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "milvus_helm_version" {
+  name        = "${local.ssm_prefix}/milvus/helm_version"
+  type        = "String"
+  value       = helm_release.milvus.version
+  description = "Deployed Milvus Helm chart version"
+  
+  tags = var.tags
+}
+
+resource "aws_ssm_parameter" "milvus_helm_status" {
+  name        = "${local.ssm_prefix}/milvus/helm_status"
+  type        = "String"
+  value       = helm_release.milvus.status
+  description = "Milvus Helm release status"
+  
+  tags = var.tags
+}

@@ -7,14 +7,23 @@ variable "aws_region" {
   type        = string
 }
 
-variable "environment" {
-  description = "Environment name (e.g., dev, staging, prod)"
+variable "environment_name" {
+  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
   type        = string
 }
 
-variable "eks_cluster_name" {
-  description = "EKS Cluster name"
+variable "environment_type" {
+  description = "Environment type (sandbox, development, staging, production)"
   type        = string
+  default     = "sandbox"
+}
+
+# Note: eks_cluster_name is now read from SSM via ssm-inputs.tf
+# The variable below is kept for backward compatibility but deprecated
+variable "eks_cluster_name" {
+  description = "DEPRECATED: EKS Cluster name - now read from SSM. Keep empty to use SSM."
+  type        = string
+  default     = ""
 }
 
 # =============================================================================
