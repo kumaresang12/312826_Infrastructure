@@ -1,27 +1,11 @@
 # =============================================================================
-# Devops03 Environment Configuration for Milvus
+# Milvus Sandbox/Development Environment Configuration
+# =============================================================================
+# Minimal resources for development and testing.
+# Prioritizes cost savings over high availability.
 # =============================================================================
 
-# AWS Configuration
-eks_cluster_name = "eks-devops03-sb-01"
-aws_region       = "us-east-1"
-environment      = "sb"
-
-# Milvus Configuration
-milvus_namespace    = "milvus"
-milvus_release_name = "milvus"
-
-# S3 Configuration
-create_s3_bucket        = true
-s3_bucket_force_destroy = false
-s3_use_iam_role         = true
-
-# Cluster Configuration
-milvus_cluster_enabled = true
-milvus_service_type    = "ClusterIP"
-milvus_service_port    = 19530
-
-# HA Configuration - can be reduced for dev environment
+# HA Configuration - Single replicas for dev/sandbox
 root_coordinator_replicas  = 1
 index_coordinator_replicas = 1
 query_coordinator_replicas = 1
@@ -29,19 +13,27 @@ data_coordinator_replicas  = 1
 proxy_replicas             = 1
 coordinator_active_standby = false
 
-# Storage Configuration
-create_storage_class      = true
-storage_class_name        = "ebs-gp3-sc"
-set_storage_class_default = true
+# Resource Configuration - Minimal for sandbox
+root_coordinator_cpu_limit    = "0.5"
+root_coordinator_memory_limit = "1Gi"
 
-# etcd Configuration (reduced for single node)
+index_coordinator_cpu_limit    = "0.25"
+index_coordinator_memory_limit = "256Mi"
+
+query_coordinator_cpu_limit    = "0.25"
+query_coordinator_memory_limit = "256Mi"
+
+data_coordinator_cpu_limit    = "0.25"
+data_coordinator_memory_limit = "256Mi"
+
+proxy_cpu_limit    = "0.5"
+proxy_memory_limit = "1Gi"
+
+# etcd Configuration - Single replica for sandbox
 etcd_replicas     = 1
 etcd_storage_size = "10Gi"
 
-# Pulsar Configuration
-pulsar_enabled = true
-
-# Pulsar Resource Configuration (minimal for single-node cluster)
+# Pulsar Configuration - Minimal for sandbox
 pulsar_bookie_replicas       = 2
 pulsar_bookie_cpu_request    = "0.05"
 pulsar_bookie_cpu_limit      = "0.25"
@@ -67,17 +59,7 @@ pulsar_zookeeper_memory_request = "128Mi"
 pulsar_autorecovery_cpu_request    = "0.02"
 pulsar_autorecovery_memory_request = "64Mi"
 
-# Disable Pulsar v3 (use legacy pulsar only for single-node)
-pulsarv3_enabled = false
-
-# Streaming Node Configuration (minimal)
+# Streaming Node Configuration - Minimal
 streaming_node_replicas       = 1
 streaming_node_cpu_request    = "0.02"
 streaming_node_memory_request = "64Mi"
-
-# Tags
-tags = {
-  Application = "milvus"
-  Environment = "devops03"
-  ManagedBy   = "terraform"
-}
