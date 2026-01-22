@@ -31,7 +31,7 @@ managedBy: (optional, defaults to SRE IAC DevOps)
 ${environment_name}-${client_id}[-${functional identifier}][-${resource type short code}]
 
 * -${functional identifier} is only needed if you have more than one resource of the same type: no identifier means "common". Keep it short.
-** resource type short code is optional but highly recommended, aunless there is good reason for not having it (two/three characters, normally matching aws standards)
+** resource type short code is optional but highly recommended, unless there is good reason for not having it (two/three characters, normally matching aws standards)
 
 ## Examples:
 
