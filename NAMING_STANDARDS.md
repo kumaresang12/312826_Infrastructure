@@ -36,7 +36,7 @@ ${environment_name}-${client_id}[-${functional identifier}][-${resource type sho
 ## Examples:
 
 devops03-riai-marketplace-s3 (bucket)
-deops03-riai-canvas (bucket, but is accesible and visible from external tools, so it is justified to skip the resource type short code)
+deops03-riai-canvas (bucket, but is accessible and visible from external tools, so it is justified to skip the resource type short code)
 	
 devops3-keycloak-tg (target group)	
 devops03-temporal-tg (target group)	
