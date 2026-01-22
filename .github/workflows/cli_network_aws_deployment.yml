@@ -574,7 +574,7 @@ jobs:
           transit_gateway_vpc_attachment_id = "${{ needs.create-transit-gateway.outputs.tgw_attachment_id }}"
 
           environment_name   = "${{ needs.load-variables.outputs.environment_name }}"
-          aws_region     = "${{ needs.load-variables.outputs.aws_region }}"
+          aws_region        = "${{ needs.load-variables.outputs.aws_region }}"
           aws_account_id = "${{ needs.create-vpc.outputs.aws_account_id }}"
           EOF
 
