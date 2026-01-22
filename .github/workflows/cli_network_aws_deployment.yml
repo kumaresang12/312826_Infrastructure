@@ -478,21 +478,21 @@ jobs:
                 --query 'TransitGateways[0].Options.AssociationDefaultRouteTableId' --output text)
           aws ec2 create-transit-gateway-route \
             --transit-gateway-route-table-id "$LRT" \
-            --destination-cidr-block "${{ needs.load-variables.outputs.hub_vpc_id != '' && '0.0.0.0/0' || '0.0.0.0/0' }}" \
+            --destination-cidr-block "0.0.0.0/0" \
             --blackhole >/dev/null || true
           # Route to Hub VPC CIDR via peering attachment
           aws ec2 create-transit-gateway-route \
             --transit-gateway-route-table-id "$LRT" \
-            --destination-cidr-block "${{ needs.load-variables.outputs.hub_vpc_id && '0.0.0.0/0' || '0.0.0.0/0' }}" >/dev/null || true
+            --destination-cidr-block "0.0.0.0/0" >/dev/null || true
           # Correct rule (explicit):
           aws ec2 create-transit-gateway-route \
             --transit-gateway-route-table-id "$LRT" \
-            --destination-cidr-block "${{ needs.load-variables.outputs.hub_vpc_id != '' && '10.0.0.0/8' || '10.0.0.0/8' }}" >/dev/null || true
+            --destination-cidr-block "10.0.0.0/8" >/dev/null || true
 
       - name: Add routes in local VPC route tables to TGW
         run: |
           HUB_VPC_CIDR="${{ needs.load-variables.outputs.vpc_block }}" # overridden below; left for template parity
-          HUB_VPC_CIDR="${{ needs.load-variables.outputs.hub_vpc_id && '10.0.0.0/8' || '10.0.0.0/8' }}"
+          HUB_VPC_CIDR="${{ '10.0.0.0/8' }}"
           TGW_ID="${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
           for RT in "${{ needs.create-vpc.outputs.public_route_table_id }}" "${{ needs.create-vpc.outputs.private_route_table_01 }}" "${{ needs.create-vpc.outputs.private_route_table_02 }}"; do
             aws ec2 create-route --route-table-id "$RT" --destination-cidr-block "$HUB_VPC_CIDR" --transit-gateway-id "$TGW_ID" >/dev/null || true
