@@ -63,7 +63,20 @@ jobs:
             echo "Required environment variables for '${{ inputs.environment }}':"
             echo "  - AWS_ACCOUNT_TYPE (sandbox or engineering)"
             echo "  - AWS_REGION"
-            echo "  - TF_APPLICATION"
+            echo "  - ENVIRONMENT_TYPE (sandbox, development, or production)"
+            echo "  - CLIENT_ID"
+            echo "  - PRODUCT (common, tools, connectors, etc.)"
+            echo "  - OWNER (SRE, PE, etc.)"
+            echo ""
+            echo "Note: VPC, ALB and EKS information is read from SSM Parameter Store."
+            echo "Ensure the network pipeline has run first to populate:"
+            echo "  /riai/${{ inputs.environment }}/eks/cluster_name"
+            echo "  /riai/${{ inputs.environment }}/eks/cluster_endpoint"
+            echo "  /riai/${{ inputs.environment }}/eks/oidc_provider_arn"
+            echo "  /riai/${{ inputs.environment }}/eks/oidc_provider_url"
+            echo "  /riai/${{ inputs.environment }}/vpc/id"
+            echo "  /riai/${{ inputs.environment }}/alb/https_listener_arn"
+            echo "  /riai/${{ inputs.environment }}/autoscaling/group_name"
             exit 1
           fi
           
@@ -181,6 +194,12 @@ jobs:
           DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
           DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
           DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+          fi
           
           # Tofu Plan
           echo "=> Running tofu plan..."
@@ -319,6 +338,12 @@ jobs:
           DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
           DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
           DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+          fi
           
           # Tofu Plan (regenerate to ensure consistency)
           echo "=> Running tofu plan..."
@@ -528,6 +553,12 @@ jobs:
           DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
           DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
           DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
+          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+          fi
           
           # Tofu Plan Destroy
           echo "=> Running tofu plan -destroy..."
