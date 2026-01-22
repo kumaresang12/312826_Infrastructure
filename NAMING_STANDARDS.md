@@ -22,8 +22,8 @@ managedBy: (optional, defaults to SRE IAC DevOps)
 	EnvironmentName: ${environment_name}
 	EnvironmentType: ${environment_type}
 	ClientId: ${client_id}
-    Project: ${project}
-    Owner: ${owner}
+	Project: ${project}
+	Owner: ${owner}
 	ManagedBy: ${managedBy}
 
 # Resource Names:
