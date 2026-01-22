@@ -41,6 +41,8 @@ jobs:
   validate-environment:
     name: Validate Environment
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
        
     steps:
       - name: Check Environment Exists
