@@ -11,14 +11,42 @@ Milvus is an open-source vector database built for scalable similarity search. T
 - **GP3 Storage Class**: High-performance EBS storage for etcd metadata
 - **HA Configuration**: Multi-replica deployment with active standby for coordinators
 - **Pulsar**: Message streaming for distributed deployment
+- **SSM Integration**: Reads configuration from SSM Parameter Store (populated by EKS pipeline)
 
 ## Prerequisites
 
 - An existing EKS cluster (deployed via the `eks` module)
+- SSM parameters populated by the EKS pipeline (see SSM Dependencies below)
 - AWS EBS CSI Driver installed on the cluster
 - OIDC provider configured for the EKS cluster (required for IRSA)
 - Helm 3.x
 - kubectl configured to access the cluster
+
+## SSM Dependencies
+
+This module reads the following SSM parameters (written by the EKS pipeline):
+
+| SSM Path | Description |
+|----------|-------------|
+| `/riai/{env}/eks/cluster_name` | EKS cluster name |
+| `/riai/{env}/eks/cluster_endpoint` | EKS API endpoint |
+| `/riai/{env}/eks/oidc_provider_arn` | OIDC provider ARN for IRSA |
+| `/riai/{env}/eks/oidc_provider_url` | OIDC provider URL |
+| `/riai/{env}/vpc/id` | VPC ID |
+| `/riai/{env}/alb/https_listener_arn` | ALB listener ARN (optional) |
+| `/riai/{env}/autoscaling/group_name` | ASG name (optional) |
+
+## SSM Outputs
+
+This module writes the following SSM parameters for downstream consumers:
+
+| SSM Path | Description |
+|----------|-------------|
+| `/riai/{env}/milvus/endpoint` | Milvus service endpoint |
+| `/riai/{env}/milvus/host` | Milvus host |
+| `/riai/{env}/milvus/port` | Milvus port |
+| `/riai/{env}/milvus/namespace` | Kubernetes namespace |
+| `/riai/{env}/milvus/s3_bucket` | S3 bucket name |
 
 ## Architecture
 
@@ -54,35 +82,61 @@ Milvus is an open-source vector database built for scalable similarity search. T
 
 ## Usage
 
-### Quick Start
+### GitHub Actions (Recommended)
+
+Use the GitHub Actions workflow to deploy Milvus:
+
+1. Go to **Actions** → **Deploy Milvus**
+2. Select the environment: `sandbox`, `development`, or `production`
+3. Choose the action: `plan`, `apply`, or `destroy`
+4. Click **Run workflow**
+
+### tfvars Structure
+
+Configuration is split into layered tfvars files:
+
+```
+aws/milvus/tfvars/
+├── base.tfvars       # Shared settings (namespaces, service config)
+├── sandbox.tfvars    # Sandbox/dev settings (minimal resources)
+└── production.tfvars # Production settings (HA, full resources)
+```
+
+### Local Development
 
 1. Navigate to the milvus directory:
    ```bash
    cd aws/milvus
    ```
 
-2. Initialize Terraform:
+2. Initialize OpenTofu:
    ```bash
-   terraform init -backend-config="key=milvus/dev/terraform.tfstate"
+   tofu init \
+     -backend-config="bucket=devops-ot-statefiles-sandbox" \
+     -backend-config="key=milvus_devops03.tfstate" \
+     -backend-config="region=us-east-1" \
+     -backend-config="encrypt=true"
    ```
 
 3. Plan the deployment:
    ```bash
-   terraform plan -var-file="environments/terraform.tfvars"
+   tofu plan \
+     -var="aws_region=us-east-1" \
+     -var="environment_name=devops03" \
+     -var="environment_type=sandbox" \
+     -var-file="tfvars/base.tfvars" \
+     -var-file="tfvars/sandbox.tfvars"
    ```
 
 4. Apply the configuration:
    ```bash
-   terraform apply -var-file="environments/terraform.tfvars"
+   tofu apply \
+     -var="aws_region=us-east-1" \
+     -var="environment_name=devops03" \
+     -var="environment_type=sandbox" \
+     -var-file="tfvars/base.tfvars" \
+     -var-file="tfvars/sandbox.tfvars"
    ```
-
-### Using Different Environments
-
-For devops03 environment:
-```bash
-terraform init -backend-config="key=milvus/devops03/terraform.tfstate"
-terraform apply -var-file="environments/devops03.tfvars"
-```
 
 ## Configuration
 
@@ -91,8 +145,8 @@ terraform apply -var-file="environments/devops03.tfvars"
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `aws_region` | AWS region | `us-east-1` |
-| `environment` | Environment name | `dev` |
-| `eks_cluster_name` | EKS cluster name | `eks-devops03-sb-01` |
+| `environment_name` | Environment name (for SSM paths) | `devops03` |
+| `environment_type` | Environment type | `sandbox` |
 
 ### Optional Variables
 

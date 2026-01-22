@@ -29,11 +29,11 @@ provider "aws" {
 
 # Configure Kubernetes provider to connect to EKS
 data "aws_eks_cluster" "cluster" {
-  name = var.eks_cluster_name
+  name = local.eks_cluster_name  # From ssm-inputs.tf
 }
 
 data "aws_eks_cluster_auth" "cluster" {
-  name = var.eks_cluster_name
+  name = local.eks_cluster_name  # From ssm-inputs.tf
 }
 
 provider "kubernetes" {

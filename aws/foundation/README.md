@@ -1,0 +1,191 @@
+# AWS EKS Infrastructure with OpenTofu
+
+This project deploys Amazon EKS infrastructure using OpenTofu (Terraform-compatible) with a modular architecture. The infrastructure is designed to support CoE applications with Amazon EKS, Aurora PostgreSQL, and EFS storage.
+
+## Architecture Overview
+
+### Deployment Pipeline Chain
+
+```
+Network Pipeline → EKS Pipeline → Keycloak Pipeline → Milvus Pipeline
+       ↓               ↓               ↓                   ↓
+   SSM Params      SSM Params      SSM Params          SSM Params
+   (network)        (eks)          (keycloak)           (milvus)
+```
+
+Each pipeline reads configuration from SSM parameters written by upstream pipelines.
+
+### Core Infrastructure (Deployed by EKS Pipeline)
+- **Amazon EKS**: Managed Kubernetes cluster with:
+  - Private control plane endpoints
+  - Managed node groups with auto-scaling
+  - Essential add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI, EFS CSI)
+  - Helm addons (AWS Load Balancer Controller, External DNS, cert-manager, Cluster Autoscaler)
+  - Custom security groups and access controls
+
+### Database Services
+- **Aurora PostgreSQL**: Serverless v2 compatible cluster with:
+  - Multi-AZ deployment for high availability
+  - Automated backups and maintenance windows
+  - Performance Insights and monitoring
+
+### Storage Services
+- **Amazon EFS**: Elastic File System for persistent storage with:
+  - Mount targets across multiple AZs
+  - Encryption at rest and in transit
+
+## Project Structure
+
+```
+├── main.tf                 # Main configuration - backend and providers
+├── rai_specific.tf         # RAI-specific resources (EKS, Aurora, EFS, Helm)
+├── variables.tf            # Variable definitions
+├── locals.tf              # Local values and computed names
+├── ssm-inputs.tf          # SSM parameters read from network pipeline
+├── ssm-outputs.tf         # SSM parameters written for downstream pipelines
+├── outputs.tf             # YAML export outputs
+├── versions.tf            # Provider version constraints
+├── tfvars/                # Environment-type configurations
+│   ├── base.tfvars        # Common defaults for all environments
+│   ├── sandbox.tfvars     # Sandbox/development sizing
+│   └── production.tfvars  # Production sizing
+├── environments/          # Deprecated - kept for reference
+│   └── deprecated/        # Old environment-specific tfvars
+└── modules/               # Reusable Terraform modules
+    ├── aurora/            # Aurora PostgreSQL cluster
+    ├── efs/               # Elastic File System
+    ├── eks/               # Elastic Kubernetes Service
+    ├── helm_addons/       # Helm chart deployments
+    └── deprecated/        # Unused modules (alb, redis, vpc, etc.)
+```
+
+## SSM Parameter Store Integration
+
+### Inputs (Read from Network Pipeline)
+
+The EKS pipeline reads network configuration from SSM:
+
+| SSM Path | Description |
+|----------|-------------|
+| `/riai/${env}/network/vpc_id` | VPC ID |
+| `/riai/${env}/network/vpc_cidr` | VPC CIDR block |
+| `/riai/${env}/network/subnet_ids/eks/az1` | EKS subnet AZ1 |
+| `/riai/${env}/network/subnet_ids/eks/az2` | EKS subnet AZ2 |
+| `/riai/${env}/network/subnet_ids/sql/az1` | SQL subnet AZ1 |
+| `/riai/${env}/network/subnet_ids/sql/az2` | SQL subnet AZ2 |
+| `/riai/${env}/network/subnet_ids/gateway/az1` | Gateway subnet AZ1 |
+| `/riai/${env}/network/subnet_ids/gateway/az2` | Gateway subnet AZ2 |
+
+### Outputs (Written for Downstream Pipelines)
+
+| SSM Path | Description |
+|----------|-------------|
+| `/riai/${env}/eks/cluster_name` | EKS cluster name |
+| `/riai/${env}/eks/cluster_endpoint` | EKS API endpoint |
+| `/riai/${env}/eks/cluster_certificate_authority` | EKS CA certificate |
+| `/riai/${env}/eks/oidc_provider_arn` | OIDC provider ARN for IRSA |
+| `/riai/${env}/aurora/cluster_endpoint` | Aurora writer endpoint |
+| `/riai/${env}/aurora/reader_endpoint` | Aurora reader endpoint |
+| `/riai/${env}/aurora/database_name` | Default database name |
+| `/riai/${env}/aurora/port` | Database port |
+| `/riai/${env}/efs/file_system_id` | EFS file system ID |
+| `/riai/${env}/efs/dns_name` | EFS DNS name |
+
+## Prerequisites
+
+### Software Requirements
+- [OpenTofu](https://opentofu.org/) >= 1.10.6
+- [AWS CLI](https://aws.amazon.com/cli/) configured with appropriate credentials
+- Access to an AWS account with sufficient permissions
+
+### AWS Permissions
+The deployment requires permissions for:
+- EKS (Cluster, Node Groups, Add-ons)
+- RDS (Aurora clusters and instances)
+- EFS (File systems and mount targets)
+- SSM (Parameter Store read/write)
+- IAM (Roles and policies for EKS)
+
+### Network Pipeline Must Run First
+**IMPORTANT**: The network pipeline must be executed before the EKS pipeline to populate SSM parameters with VPC and subnet information.
+
+## GitHub Actions Deployment
+
+### Required GitHub Environment Variables
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `AWS_ACCOUNT_TYPE` | sandbox or engineering | sandbox |
+| `AWS_REGION` | AWS region | us-east-1 |
+| `ENVIRONMENT_TYPE` | sandbox, development, or production | sandbox |
+| `CLIENT_ID` | Client identifier | devops03 |
+| `PRODUCT` | Product name for tagging | common, tools, connectors |
+| `OWNER` | Owner team for tagging | SRE, PE |
+| `MANAGED_BY` | (Optional) Managing team, defaults to "SRE IAC DevOps" | SRE IAC DevOps |
+| `EKS_PUBLIC_ACCESS_CIDRS` | (Optional) CIDRs for EKS API access | 10.0.0.0/8 |
+
+### Required GitHub Environment Secrets
+
+| Secret | Description |
+|--------|-------------|
+| `AURORA_MASTER_PASSWORD` | Aurora database master password |
+
+### Running the Pipeline
+
+1. Go to Actions → "OpenTofu EKS AWS Deployment"
+2. Click "Run workflow"
+3. Select the environment
+4. Choose action: plan, apply, or destroy
+5. Select environment type: sandbox, development, or production
+
+## Configuration Options
+
+### Environment Type Variables (tfvars)
+
+Configuration is split by environment type, not by individual environment:
+
+| File | Purpose |
+|------|---------|
+| `tfvars/base.tfvars` | Common settings for all environments |
+| `tfvars/sandbox.tfvars` | Smaller sizing for sandbox/dev |
+| `tfvars/production.tfvars` | Production-grade sizing |
+
+### Key Configuration Options
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `aurora_enable` | Enable Aurora PostgreSQL | true |
+| `efs_enable` | Enable EFS storage | true |
+| `kubernetes_version` | EKS cluster version | "1.30" |
+| `node_desired_size` | Default node count | 2 |
+| `node_max_size` | Maximum node count | 5 |
+
+### EKS Configuration
+The EKS cluster is configured with:
+- Managed node groups with configurable sizing
+- AWS add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI, EFS CSI)
+- Helm addons for additional functionality
+- Private endpoint access with optional public CIDR restrictions
+
+## Accessing the EKS Cluster
+
+After deployment, configure kubectl access:
+
+```bash
+aws eks update-kubeconfig --region <aws-region> --name <cluster-name>
+kubectl get nodes
+```
+
+## Cleanup
+
+To destroy the infrastructure, run the pipeline with action `destroy`.
+
+**Warning**: This will permanently delete all resources including databases and storage. Ensure you have backed up any important data.
+
+## Downstream Pipelines
+
+After EKS deployment, the following pipelines can use the SSM outputs:
+- **Keycloak**: Uses EKS cluster info and Aurora connection details
+- **Milvus**: Uses EKS cluster info and EFS storage
+
+Each downstream pipeline reads from SSM parameters populated by this EKS pipeline.

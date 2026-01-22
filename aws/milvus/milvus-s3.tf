@@ -7,7 +7,7 @@
 
 # Generate a unique bucket name if not provided
 locals {
-  s3_bucket_name = var.s3_bucket_name != "" ? var.s3_bucket_name : "milvus-${var.environment}-${random_id.bucket_suffix[0].hex}"
+  s3_bucket_name = var.s3_bucket_name != "" ? var.s3_bucket_name : "milvus-${var.environment_name}-${random_id.bucket_suffix[0].hex}"
 }
 
 resource "random_id" "bucket_suffix" {
@@ -22,10 +22,8 @@ resource "aws_s3_bucket" "milvus" {
 
   force_destroy = var.s3_bucket_force_destroy
 
-  tags = merge(var.tags, {
-    Name        = local.s3_bucket_name
-    Environment = var.environment
-    Application = "milvus"
+  tags = merge(local.common_tags, {
+    Name = local.s3_bucket_name
   })
 }
 
@@ -97,7 +95,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "milvus" {
 # =============================================================================
 
 resource "aws_iam_policy" "milvus_s3" {
-  name        = "MilvusS3ReadWrite-${var.environment}"
+  name        = "MilvusS3ReadWrite-${var.environment_name}"
   description = "IAM policy for Milvus to access S3 bucket"
   path        = "/"
 
@@ -123,7 +121,7 @@ resource "aws_iam_policy" "milvus_s3" {
   })
 
   tags = merge(var.tags, {
-    Environment = var.environment
+    Environment = var.environment_name
     Application = "milvus"
   })
 }
@@ -132,16 +130,16 @@ resource "aws_iam_policy" "milvus_s3" {
 # IAM Role for Milvus Service Account (IRSA)
 # =============================================================================
 
-# Get OIDC provider for EKS cluster
+# Get OIDC provider for EKS cluster (uses ARN from SSM)
 data "aws_iam_openid_connect_provider" "eks" {
   count = var.s3_use_iam_role ? 1 : 0
-  url   = data.aws_eks_cluster.cluster.identity[0].oidc[0].issuer
+  arn   = local.eks_oidc_provider_arn
 }
 
 # IAM role for Milvus service account
 resource "aws_iam_role" "milvus" {
   count = var.s3_use_iam_role ? 1 : 0
-  name  = "milvus-s3-role-${var.environment}"
+  name  = "milvus-s3-role-${var.environment_name}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -149,13 +147,13 @@ resource "aws_iam_role" "milvus" {
       {
         Effect = "Allow"
         Principal = {
-          Federated = data.aws_iam_openid_connect_provider.eks[0].arn
+          Federated = local.eks_oidc_provider_arn
         }
         Action = "sts:AssumeRoleWithWebIdentity"
         Condition = {
           StringEquals = {
-            "${replace(data.aws_iam_openid_connect_provider.eks[0].url, "https://", "")}:sub" = "system:serviceaccount:${var.milvus_namespace}-${var.environment}:milvus"
-            "${replace(data.aws_iam_openid_connect_provider.eks[0].url, "https://", "")}:aud" = "sts.amazonaws.com"
+            "${local.oidc_issuer_id}:sub" = "system:serviceaccount:${var.milvus_namespace}-${var.environment_name}:milvus"
+            "${local.oidc_issuer_id}:aud" = "sts.amazonaws.com"
           }
         }
       }
@@ -163,7 +161,7 @@ resource "aws_iam_role" "milvus" {
   })
 
   tags = merge(var.tags, {
-    Environment = var.environment
+    Environment = var.environment_name
     Application = "milvus"
   })
 }
