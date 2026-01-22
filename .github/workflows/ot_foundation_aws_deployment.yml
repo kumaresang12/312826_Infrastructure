@@ -192,13 +192,13 @@ jobs:
               -var-file="tfvars/base.tfvars" \
               -var-file="${TF_VARS_FILE}" \
               ${DYNAMIC_VARS} \
-              -out=tfplan ${OT_ARGS}
+              -out=tfplan ${OT_ARGS:+$OT_ARGS}
           else
             tofu plan \
               -var-file="tfvars/base.tfvars" \
               -var-file="${TF_VARS_FILE}" \
               ${DYNAMIC_VARS} \
-              -out=tfplan ${OT_ARGS}
+              -out=tfplan ${OT_ARGS:+$OT_ARGS}
           fi
 
       - name: Upload Plan Artifact
@@ -320,7 +320,7 @@ jobs:
             -var-file="tfvars/base.tfvars" \
             -var-file="${TF_VARS_FILE}" \
             ${DYNAMIC_VARS} \
-            -out=tfplan ${OT_ARGS}
+            -out=tfplan ${OT_ARGS:+$OT_ARGS}
           
           # Tofu Apply
           echo "=> Running tofu apply..."
@@ -495,7 +495,7 @@ jobs:
             -var-file="tfvars/base.tfvars" \
             -var-file="${TF_VARS_FILE}" \
             ${DYNAMIC_VARS} \
-            -out=tfplan ${OT_ARGS}
+            -out=tfplan ${OT_ARGS:+$OT_ARGS}
           
           # Tofu Apply (to execute destroy)
           echo "=> Running tofu apply (destroy)..."
