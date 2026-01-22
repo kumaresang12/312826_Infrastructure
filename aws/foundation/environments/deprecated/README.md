@@ -65,4 +65,4 @@ The old files are kept here for reference during migration. Once all environment
 
 ## Deprecation Date
 
-These files were deprecated on 2025-01-21 as part of the SSM parameter store migration.
+These files were deprecated on 2026-01-21 as part of the SSM parameter store migration.
