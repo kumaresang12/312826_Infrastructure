@@ -39,7 +39,7 @@ devops03-riai-marketplace-s3 (bucket)
 deops03-riai-canvas (bucket, but is accesible and visible from external tools, so it is justified to skip the resource type short code)
 	
 devops3-keycloak-tg (target group)	
-devops3-temporal-tg (target group)	
+devops03-temporal-tg (target group)	
 
 devops03-riai-eks (eks)
 devops03-riai-marketplace-eks (future additional no common eks for marketplace, if needed)
