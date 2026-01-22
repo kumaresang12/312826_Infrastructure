@@ -394,7 +394,7 @@ jobs:
             --peer-transit-gateway-id "$HUB_TGW_ID" \
             --peer-account-id "${{ needs.load-variables.outputs.hub_account_id }}" \
             --peer-region "${{ needs.load-variables.outputs.hub_aws_region }}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}--${{ needs.load-variables.outputs.client_id }}-PeeringHubto}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-PeeringToHub}]" \
             --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' --output text)
           echo "peering_attachment_id=$PEER_ID" >> "$GITHUB_OUTPUT"
           print_outputs "Peering Attachment Outputs" \
