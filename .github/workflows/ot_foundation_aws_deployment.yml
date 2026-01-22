@@ -74,11 +74,11 @@ jobs:
             echo ""
             echo "Note: VPC and subnet information is read from SSM Parameter Store."
             echo "Ensure the network pipeline has run first to populate:"
-            echo "  /riai/${{ inputs.environment }}/network/vpc_id"
-            echo "  /riai/${{ inputs.environment }}/network/vpc_cidr"
-            echo "  /riai/${{ inputs.environment }}/network/eks_subnet_ids"
-            echo "  /riai/${{ inputs.environment }}/network/sql_subnet_ids"
-            echo "  /riai/${{ inputs.environment }}/network/gateway_subnet_ids"
+            echo "  /${{ inputs.environment }}/riai/network/vpc_id"
+            echo "  /${{ inputs.environment }}/riai/network/vpc_cidr"
+            echo "  /${{ inputs.environment }}/riai/network/eks_subnet_ids"
+            echo "  /${{ inputs.environment }}/riai/network/sql_subnet_ids"
+            echo "  /${{ inputs.environment }}/riai/network/gateway_subnet_ids"
             exit 1
           fi
           
