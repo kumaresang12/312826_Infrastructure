@@ -42,6 +42,7 @@ jobs:
     name: Validate Environment
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       contents: read
        
     steps:
@@ -190,33 +191,36 @@ jobs:
           echo "=> Running tofu validate..."
           tofu validate
           
-          # Build dynamic variables from GitHub environment
-          DYNAMIC_VARS=""
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          # Build plan arguments array
+          PLAN_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="${TF_VARS_FILE}"
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
           
           # Optional variables
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
-            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+            PLAN_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          fi
+          
+          # Add output file
+          PLAN_ARGS+=(-out=tfplan)
+          
+          # Add optional extra arguments
+          if [ -n "${OT_ARGS}" ]; then
+            PLAN_ARGS+=(${OT_ARGS})
           fi
           
           # Tofu Plan
           echo "=> Running tofu plan..."
           if [ "${{ inputs.stage }}" == "destroy" ]; then
-            tofu plan -destroy \
-              -var-file="tfvars/base.tfvars" \
-              -var-file="${TF_VARS_FILE}" \
-              ${DYNAMIC_VARS} \
-              -out=tfplan ${OT_ARGS}
+            tofu plan -destroy "${PLAN_ARGS[@]}"
           else
-            tofu plan \
-              -var-file="tfvars/base.tfvars" \
-              -var-file="${TF_VARS_FILE}" \
-              ${DYNAMIC_VARS} \
-              -out=tfplan ${OT_ARGS}
+            tofu plan "${PLAN_ARGS[@]}"
           fi
 
       - name: Upload Plan Artifact
@@ -334,26 +338,33 @@ jobs:
           echo "=> Running tofu validate..."
           tofu validate
           
-          # Build dynamic variables from GitHub environment
-          DYNAMIC_VARS=""
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          # Build plan arguments array
+          PLAN_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="${TF_VARS_FILE}"
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
           
           # Optional variables
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
-            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+            PLAN_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          fi
+          
+          # Add output file
+          PLAN_ARGS+=(-out=tfplan)
+          
+          # Add optional extra arguments
+          if [ -n "${OT_ARGS}" ]; then
+            PLAN_ARGS+=(${OT_ARGS})
           fi
           
           # Tofu Plan (regenerate to ensure consistency)
           echo "=> Running tofu plan..."
-          tofu plan \
-            -var-file="tfvars/base.tfvars" \
-            -var-file="${TF_VARS_FILE}" \
-            ${DYNAMIC_VARS} \
-            -out=tfplan ${OT_ARGS}
+          tofu plan "${PLAN_ARGS[@]}"
           
           # Tofu Apply
           echo "=> Running tofu apply..."
@@ -549,26 +560,33 @@ jobs:
           echo "=> Running tofu validate..."
           tofu validate
           
-          # Build dynamic variables from GitHub environment
-          DYNAMIC_VARS=""
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=environment_name=${{ inputs.environment }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=aws_region=${{ vars.AWS_REGION }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=client_id=${{ vars.CLIENT_ID }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=product=${{ vars.PRODUCT }}"
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=owner=${{ vars.OWNER }}"
+          # Build plan arguments array
+          PLAN_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="${TF_VARS_FILE}"
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
           
           # Optional variables
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
-            DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
+            PLAN_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          fi
+          
+          # Add output file
+          PLAN_ARGS+=(-out=tfplan)
+          
+          # Add optional extra arguments
+          if [ -n "${OT_ARGS}" ]; then
+            PLAN_ARGS+=(${OT_ARGS})
           fi
           
           # Tofu Plan Destroy
           echo "=> Running tofu plan -destroy..."
-          tofu plan -destroy \
-            -var-file="tfvars/base.tfvars" \
-            -var-file="${TF_VARS_FILE}" \
-            ${DYNAMIC_VARS} \
-            -out=tfplan ${OT_ARGS}
+          tofu plan -destroy "${PLAN_ARGS[@]}"
           
           # Tofu Apply (to execute destroy)
           echo "=> Running tofu apply (destroy)..."
