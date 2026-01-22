@@ -127,7 +127,7 @@ jobs:
       - name: Read EKS cluster name from SSM
         id: read-ssm
         run: |
-          SSM_PREFIX="riai/${{ inputs.environment }}"
+          SSM_PREFIX="/riai/${{ inputs.environment }}"
           
           echo "Reading EKS cluster configuration from SSM..."
           
