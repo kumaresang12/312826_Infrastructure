@@ -20,7 +20,7 @@ Each pipeline reads configuration from SSM parameters written by upstream pipeli
   - Private control plane endpoints
   - Managed node groups with auto-scaling
   - Essential add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI, EFS CSI)
-  - Helm addons (metrics-server, secrets-store-csi-driver, external-secrets)
+  - Helm addons (AWS Load Balancer Controller, External DNS, cert-manager, Cluster Autoscaler)
   - Custom security groups and access controls
 
 ### Database Services
