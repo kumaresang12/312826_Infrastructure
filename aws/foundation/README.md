@@ -156,7 +156,7 @@ Configuration is split by environment type, not by individual environment:
 |----------|-------------|---------|
 | `aurora_enable` | Enable Aurora PostgreSQL | true |
 | `efs_enable` | Enable EFS storage | true |
-| `kubernetes_version` | EKS cluster version | "1.31" |
+| `kubernetes_version` | EKS cluster version | "1.30" |
 | `node_desired_size` | Default node count | 2 |
 | `node_max_size` | Maximum node count | 5 |
 
