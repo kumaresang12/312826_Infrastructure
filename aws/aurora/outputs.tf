@@ -145,9 +145,11 @@ output "security_group_arn" {
 output "vpc_id" {
   description = "VPC ID where Aurora is deployed"
   value       = local.resolved_vpc_id
+  sensitive   = true
 }
 
 output "sql_subnet_ids" {
   description = "Subnet IDs used for Aurora"
   value       = local.resolved_sql_subnet_ids
+  sensitive   = true
 }

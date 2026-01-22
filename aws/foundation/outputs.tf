@@ -67,21 +67,25 @@ output "eks_node_group_name" {
 output "vpc_id" {
   description = "VPC ID"
   value       = local.resolved_vpc_id
+  sensitive   = true
 }
 
 output "vpc_cidr" {
   description = "VPC CIDR block"
   value       = local.resolved_vpc_cidr
+  sensitive   = true
 }
 
 output "eks_subnet_ids" {
   description = "Subnet IDs used for EKS worker nodes"
   value       = local.resolved_eks_subnet_ids
+  sensitive   = true
 }
 
 output "gateway_subnet_ids" {
   description = "Public subnet IDs"
   value       = local.resolved_gateway_subnet_ids
+  sensitive   = true
 }
 
 # =============================================================================
