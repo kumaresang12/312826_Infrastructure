@@ -110,6 +110,7 @@ jobs:
           echo ""
           echo "========== Loaded Configuration =========="
           echo "Environment Name:        $ENVIRONMENT_NAME"
+          echo "Client ID:               $CLIENT_ID"
           echo "AWS Region:              $AWS_REGION"
           echo "AWS Account ID:          $AWS_ACCOUNT_ID"
           echo ""
