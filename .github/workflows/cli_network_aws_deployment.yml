@@ -1,5 +1,7 @@
 
 name: CLI Network AWS Deployment
+permissions:
+  contents: read
 
 on:
   workflow_dispatch:
