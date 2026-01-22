@@ -24,7 +24,8 @@ jobs:
     name: Load variables from file
     runs-on: ubuntu-latest
     outputs:
-      client_alias: ${{ steps.parse.outputs.client_alias }}
+      environment_name: ${{ steps.parse.outputs.environment_name }}
+      client_id: ${{ steps.parse.outputs.client_id }}
       aws_region: ${{ steps.parse.outputs.aws_region }}
       aws_account_id: ${{ steps.parse.outputs.aws_account_id }}
       vpc_block: ${{ steps.parse.outputs.vpc_block }}
@@ -54,6 +55,11 @@ jobs:
         id: parse
         shell: bash
         run: |
+          echo "========== Execution Mode =========="
+          echo "  execution_mode: ${{ github.event.inputs.execution_mode }}"
+          echo "===================================="
+          echo ""
+          
           VARS_FILE=".github/variables/${{ github.event.inputs.variables_file }}"
           test -f "$VARS_FILE" || { echo "❌ Variables file not found: $VARS_FILE"; exit 1; }
           
@@ -61,7 +67,8 @@ jobs:
           echo ""
 
           # read values
-          CLIENT_ALIAS=$(yq '.ClientAlias' "$VARS_FILE")
+          ENVIRONMENT_NAME=$(yq '.EnvironmentName' "$VARS_FILE")
+          CLIENT_ID=$(yq '.ClientId' "$VARS_FILE")
           AWS_REGION=$(yq '.AWSRegion' "$VARS_FILE")
           AWS_ACCOUNT_ID=$(yq '.AWSAccountId' "$VARS_FILE")
           VPC_BLOCK=$(yq '.VpcBlock' "$VARS_FILE")
@@ -81,7 +88,8 @@ jobs:
           HUB_VPC_BLOCK=$(yq '.HubVPCBlock' "$VARS_FILE")
 
           # Write to GITHUB_OUTPUT
-          echo "client_alias=$CLIENT_ALIAS" >> "$GITHUB_OUTPUT"
+          echo "environment_name=$ENVIRONMENT_NAME" >> "$GITHUB_OUTPUT"
+          echo "client_id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
           echo "aws_region=$AWS_REGION" >> "$GITHUB_OUTPUT"
           echo "aws_account_id=$AWS_ACCOUNT_ID" >> "$GITHUB_OUTPUT"
           echo "vpc_block=$VPC_BLOCK" >> "$GITHUB_OUTPUT"
@@ -102,7 +110,8 @@ jobs:
           # Display loaded values
           echo ""
           echo "========== Loaded Configuration =========="
-          echo "Client Alias:            $CLIENT_ALIAS"
+          echo "Environment Name:        $ENVIRONMENT_NAME"
+          echo "Client ID:               $CLIENT_ID"
           echo "AWS Region:              $AWS_REGION"
           echo "AWS Account ID:          $AWS_ACCOUNT_ID"
           echo ""
@@ -153,8 +162,8 @@ jobs:
   create-vpc:
     name: Create VPC Infrastructure
     runs-on: ubuntu-latest
-    needs: [load-variables, check-connector]
-    if: ${{ github.event.inputs.execution_mode == 'validate-only' }}
+    needs: [load-variables]
+    if: ${{ github.event.inputs.execution_mode == 'full' }}
     outputs:
       vpc_id: ${{ steps.outputs-collect.outputs.vpc_id }}
       subnet_ids: ${{ steps.outputs-collect.outputs.subnet_ids }}
@@ -182,7 +191,7 @@ jobs:
 
       - name: Deploy VPC stack
         run: |
-          STACK_NAME="${{ needs.load-variables.outputs.client_alias }}-VPC"
+          STACK_NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-VPC"
           aws cloudformation deploy \
             --stack-name "$STACK_NAME" \
             --template-file aws/network/infra/cloudformation/riai-vpc.yaml \
@@ -200,7 +209,7 @@ jobs:
       - name: Collect stack outputs
         id: outputs-collect
         run: |
-          STACK_NAME="${{ needs.load-variables.outputs.client_alias }}-VPC"
+          STACK_NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-VPC"
           query() { aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "$1" --output text; }
           VPC_ID=$(query "Stacks[0].Outputs[?OutputKey=='VpcId'].OutputValue")
           SUBNET_IDS=$(query "Stacks[0].Outputs[?OutputKey=='SubnetIds'].OutputValue")
@@ -224,8 +233,11 @@ jobs:
     outputs:
       transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
-      tgw_attachment_id: ${{ steps.attach-vpc.outputs.tgw_attachment_id }}
-      peering_attachment_id: ${{ steps.peer.outputs.peering_attachment_id }}
+      vpc_attachment_exists: ${{ steps.create-or-get.outputs.vpc_attachment_exists }}
+      peering_exists: ${{ steps.create-or-get.outputs.peering_exists }}
+      routes_configured: ${{ steps.create-or-get.outputs.routes_configured }}
+      tgw_attachment_id: ${{ steps.create-or-get.outputs.tgw_attachment_id || steps.attach-vpc.outputs.tgw_attachment_id }}
+      peering_attachment_id: ${{ steps.create-or-get.outputs.peering_attachment_id || steps.peer.outputs.peering_attachment_id }}
     steps:
       - name: Configure AWS (Sandbox)
         uses: aws-actions/configure-aws-credentials@v4
@@ -237,13 +249,77 @@ jobs:
       - name: Get or create TGW
         id: create-or-get
         run: |
-          NAME="riai-${{ needs.load-variables.outputs.client_alias }}-transitgateway"
+          # Zentrale Funktion für Output-Anzeige (hier anpassen für globale Änderungen)
+          print_outputs() {
+            local title="$1"
+            shift
+            echo ""
+            echo "========== $title =========="
+            while [ $# -gt 0 ]; do
+              printf "  %-24s %s\n" "$1:" "$2"
+              shift 2
+            done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-tgw"
+          VPC_ID="${{ needs.create-vpc.outputs.vpc_id }}"
+          HUB_TGW_ID="${{ needs.load-variables.outputs.hub_transit_gw_id }}"
+          
           TGW_ID=$(aws ec2 describe-transit-gateways \
             --filters "Name=tag:Name,Values=$NAME" "Name=state,Values=available" \
             --query 'TransitGateways[0].TransitGatewayId' --output text)
           if [ -n "$TGW_ID" ] && [ "$TGW_ID" != "None" ]; then
-            echo "gateway_exists=true" >> "$GITHUB_OUTPUT"
+            GATEWAY_EXISTS="true"
+            echo "Transit Gateway already exists: $TGW_ID"
+            
+            # Check for existing VPC attachment
+            EXISTING_VPC_ATTACH=$(aws ec2 describe-transit-gateway-vpc-attachments \
+              --filters "Name=transit-gateway-id,Values=$TGW_ID" "Name=vpc-id,Values=$VPC_ID" "Name=state,Values=available,pending" \
+              --query 'TransitGatewayVpcAttachments[0].TransitGatewayAttachmentId' --output text)
+            if [ -n "$EXISTING_VPC_ATTACH" ] && [ "$EXISTING_VPC_ATTACH" != "None" ]; then
+              VPC_ATTACHMENT_EXISTS="true"
+              echo "tgw_attachment_id=$EXISTING_VPC_ATTACH" >> "$GITHUB_OUTPUT"
+            else
+              VPC_ATTACHMENT_EXISTS="false"
+            fi
+            
+            # Check for existing peering to Hub
+            EXISTING_PEERING=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=transit-gateway-id,Values=$TGW_ID" "Name=state,Values=available,pending,pendingAcceptance" \
+              --query "TransitGatewayPeeringAttachments[?AccepterTgwInfo.TransitGatewayId=='$HUB_TGW_ID'].TransitGatewayAttachmentId | [0]" --output text)
+            if [ -n "$EXISTING_PEERING" ] && [ "$EXISTING_PEERING" != "None" ]; then
+              PEERING_EXISTS="true"
+              echo "peering_attachment_id=$EXISTING_PEERING" >> "$GITHUB_OUTPUT"
+            else
+              PEERING_EXISTS="false"
+            fi
+            
+            # Check if routes are already configured (check local TGW route table for 10.0.0.0/8 route)
+            ROUTES_CONFIGURED="false"
+            if [ "$PEERING_EXISTS" == "true" ]; then
+              LRT=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" \
+                --query 'TransitGateways[0].Options.AssociationDefaultRouteTableId' --output text)
+              EXISTING_ROUTE=$(aws ec2 search-transit-gateway-routes \
+                --transit-gateway-route-table-id "$LRT" \
+                --filters "Name=type,Values=static" \
+                --query "Routes[?DestinationCidrBlock=='10.0.0.0/8'].DestinationCidrBlock | [0]" --output text)
+              if [ -n "$EXISTING_ROUTE" ] && [ "$EXISTING_ROUTE" != "None" ]; then
+                ROUTES_CONFIGURED="true"
+              fi
+            fi
+            
+            echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "vpc_attachment_exists=$VPC_ATTACHMENT_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "peering_exists=$PEERING_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "routes_configured=$ROUTES_CONFIGURED" >> "$GITHUB_OUTPUT"
             echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
+            print_outputs "Transit Gateway Outputs" \
+              "Gateway Exists" "$GATEWAY_EXISTS" \
+              "Transit Gateway ID" "$TGW_ID" \
+              "VPC Attachment Exists" "$VPC_ATTACHMENT_EXISTS" \
+              "Peering Exists" "$PEERING_EXISTS" \
+              "Routes Configured" "$ROUTES_CONFIGURED"
             exit 0
           fi
           TGW_ID=$(aws ec2 create-transit-gateway \
@@ -251,15 +327,40 @@ jobs:
             --options "AmazonSideAsn=64512,DefaultRouteTableAssociation=enable,DefaultRouteTablePropagation=enable,VpnEcmpSupport=enable" \
             --tag-specifications "ResourceType=transit-gateway,Tags=[{Key=Name,Value=$NAME}]" \
             --query 'TransitGateway.TransitGatewayId' --output text)
-          echo "Waiting for TGW $TGW_ID ..."
-          aws ec2 wait transit-gateway-available --transit-gateway-ids "$TGW_ID"
-          echo "gateway_exists=false" >> "$GITHUB_OUTPUT"
+          echo "Waiting for TGW $TGW_ID to become available..."
+          while true; do
+            STATE=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" --query 'TransitGateways[0].State' --output text)
+            if [ "$STATE" == "available" ]; then
+              echo "Transit Gateway is now available"
+              break
+            fi
+            echo "Current state: $STATE - waiting..."
+            sleep 10
+          done
+          GATEWAY_EXISTS="false"
+          echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
+          echo "vpc_attachment_exists=false" >> "$GITHUB_OUTPUT"
+          echo "peering_exists=false" >> "$GITHUB_OUTPUT"
+          echo "routes_configured=false" >> "$GITHUB_OUTPUT"
           echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "Transit Gateway Outputs" \
+            "Gateway Exists" "$GATEWAY_EXISTS (newly created)" \
+            "Transit Gateway ID" "$TGW_ID" \
+            "VPC Attachment Exists" "false" \
+            "Peering Exists" "false" \
+            "Routes Configured" "false"
 
       - name: Attach VPC to TGW
         id: attach-vpc
-        if: ${{ steps.create-or-get.outputs.gateway_exists == 'false' }}
+        if: ${{ steps.create-or-get.outputs.vpc_attachment_exists == 'false' }}
         run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
           TGW_ID="${{ steps.create-or-get.outputs.transit_gateway_id }}"
           VPC_ID="${{ needs.create-vpc.outputs.vpc_id }}"
           IFS=',' read -r -a SUBNET_ARR <<< "${{ needs.create-vpc.outputs.subnet_ids }}"
@@ -267,28 +368,45 @@ jobs:
             --transit-gateway-id "$TGW_ID" \
             --vpc-id "$VPC_ID" \
             --subnet-ids "${SUBNET_ARR[0]}" "${SUBNET_ARR[1]}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=riai-${{ needs.load-variables.outputs.client_alias }}-vpc-attachment}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-vpc-attachment}]" \
             --query 'TransitGatewayVpcAttachment.TransitGatewayAttachmentId' --output text)
           echo "tgw_attachment_id=$ATTACH_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "VPC Attachment Outputs" \
+            "TGW Attachment ID" "$ATTACH_ID" \
+            "Transit Gateway ID" "$TGW_ID" \
+            "VPC ID" "$VPC_ID"
 
       - name: Create TGW peering to Hub
         id: peer
-        if: ${{ steps.create-or-get.outputs.gateway_exists == 'false' }}
+        if: ${{ steps.create-or-get.outputs.peering_exists == 'false' }}
         run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          LOCAL_TGW_ID="${{ steps.create-or-get.outputs.transit_gateway_id }}"
+          HUB_TGW_ID="${{ needs.load-variables.outputs.hub_transit_gw_id }}"
           PEER_ID=$(aws ec2 create-transit-gateway-peering-attachment \
-            --transit-gateway-id "${{ steps.create-or-get.outputs.transit_gateway_id }}" \
-            --peer-transit-gateway-id "${{ needs.load-variables.outputs.hub_transit_gw_id }}" \
+            --transit-gateway-id "$LOCAL_TGW_ID" \
+            --peer-transit-gateway-id "$HUB_TGW_ID" \
             --peer-account-id "${{ needs.load-variables.outputs.hub_account_id }}" \
             --peer-region "${{ needs.load-variables.outputs.hub_aws_region }}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=PeeringHubto${{ needs.load-variables.outputs.client_alias }}}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}--${{ needs.load-variables.outputs.client_id }}-PeeringHubto}]" \
             --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' --output text)
           echo "peering_attachment_id=$PEER_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "Peering Attachment Outputs" \
+            "Peering Attachment ID" "$PEER_ID" \
+            "Local TGW ID" "$LOCAL_TGW_ID" \
+            "Hub TGW ID" "$HUB_TGW_ID"
 
   accept-peering:
     name: Accept peering in Hub account
     runs-on: ubuntu-latest
     needs: [load-variables, create-transit-gateway, create-vpc]
-    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
+    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
     outputs:
       remote_peering_attachment_id: ${{ steps.accept.outputs.remote_peering_attachment_id }}
     steps:
@@ -302,6 +420,13 @@ jobs:
       - name: Accept peering request
         id: accept
         run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
           REMOTE_OWNER="${{ needs.create-vpc.outputs.aws_account_id }}"
           RID=$(aws ec2 describe-transit-gateway-peering-attachments \
             --filters "Name=state,Values=pendingAcceptance" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
@@ -309,12 +434,15 @@ jobs:
           test -n "$RID" && [ "$RID" != "None" ] || { echo "No pending peering from $REMOTE_OWNER"; exit 1; }
           aws ec2 accept-transit-gateway-peering-attachment --transit-gateway-attachment-id "$RID" >/dev/null
           echo "remote_peering_attachment_id=$RID" >> "$GITHUB_OUTPUT"
+          print_outputs "Accept Peering Outputs" \
+            "Remote Peering Att. ID" "$RID" \
+            "Remote Owner Account" "$REMOTE_OWNER"
 
   configure-routes:
     name: Configure routes (both accounts)
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway, accept-peering]
-    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.gateway_exists == 'false' }}
+    if: ${{ always() && !cancelled() && !failure() && github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
     steps:
       - name: Configure AWS (Sandbox)
         uses: aws-actions/configure-aws-credentials@v4
@@ -325,8 +453,20 @@ jobs:
 
       - name: Wait for peering to be available
         run: |
-          PID="${{ needs.accept-peering.outputs.remote_peering_attachment_id }}"
-          aws ec2 wait transit-gateway-peering-attachment-available --transit-gateway-attachment-ids "$PID"
+          # Use peering_attachment_id from create-transit-gateway (covers both new and existing peering)
+          PID="${{ needs.create-transit-gateway.outputs.peering_attachment_id }}"
+          echo "Waiting for peering attachment $PID to become available..."
+          while true; do
+            STATE=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --transit-gateway-attachment-ids "$PID" \
+              --query 'TransitGatewayPeeringAttachments[0].State' --output text)
+            if [ "$STATE" == "available" ]; then
+              echo "Peering attachment is now available"
+              break
+            fi
+            echo "Current state: $STATE - waiting..."
+            sleep 10
+          done
 
       - name: Add route in local TGW route table
         run: |
@@ -367,11 +507,11 @@ jobs:
 
       - name: Hub TGW & VPC routes to local VPC CIDR
         run: |
-          # TGW route
+          # TGW route (use peering_attachment_id from create-transit-gateway)
           aws ec2 create-transit-gateway-route \
             --transit-gateway-route-table-id "${{ needs.load-variables.outputs.hub_transit_gw_route_table_id }}" \
             --destination-cidr-block "${{ needs.load-variables.outputs.vpc_block }}" \
-            --transit-gateway-attachment-id "${{ needs.accept-peering.outputs.remote_peering_attachment_id }}" >/dev/null || true
+            --transit-gateway-attachment-id "${{ needs.create-transit-gateway.outputs.peering_attachment_id }}" >/dev/null || true
 
           # Hub VPC public & private route tables
           for RT in "${{ needs.load-variables.outputs.hub_private_route_table_id }}" "${{ needs.load-variables.outputs.hub_public_route_table_id }}"; do
@@ -433,7 +573,7 @@ jobs:
           transit_gateway_id                = "${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
           transit_gateway_vpc_attachment_id = "${{ needs.create-transit-gateway.outputs.tgw_attachment_id }}"
 
-          client_alias   = "${{ needs.load-variables.outputs.client_alias }}"
+          environment_name   = "${{ needs.load-variables.outputs.environment_name }}"
           aws_region     = "${{ needs.load-variables.outputs.aws_region }}"
           aws_account_id = "${{ needs.create-vpc.outputs.aws_account_id }}"
           EOF
@@ -445,8 +585,8 @@ jobs:
         run: |
           ACCOUNT_ID="${{ needs.create-vpc.outputs.aws_account_id }}"
           BUCKET="${{ env.OUTPUTS_BUCKET }}-${ACCOUNT_ID}"
-          KEY="network/${{ needs.load-variables.outputs.client_alias }}/network.tfvars"
-          KEY_VER="network/${{ needs.load-variables.outputs.client_alias }}/history/network-$(date +%Y%m%d-%H%M%S).auto.tfvars"
+          KEY="network/${{ needs.load-variables.outputs.environment_name }}/network.tfvars"
+          KEY_VER="network/${{ needs.load-variables.outputs.environment_name }}/history/network-$(date +%Y%m%d-%H%M%S).auto.tfvars"
 
           if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
             if [ "${{ needs.load-variables.outputs.aws_region }}" = "us-east-1" ]; then
@@ -466,3 +606,68 @@ jobs:
           aws s3 cp network.tfvars "s3://$BUCKET/$KEY"
           aws s3 cp network.tfvars "s3://$BUCKET/$KEY_VER"
           echo "✓ Uploaded tfvars to s3://$BUCKET/$KEY"
+
+  write-ssm-parameters:
+    name: Write network parameters to SSM
+    runs-on: ubuntu-latest
+    needs: [load-variables, create-vpc, create-transit-gateway]
+    if: ${{ github.event.inputs.execution_mode == 'full' }}
+    steps:
+      - name: Configure AWS (Sandbox)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+          aws-region: ${{ needs.load-variables.outputs.aws_region }}
+
+      - name: Write SSM Parameters
+        run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          SSM_PREFIX="/${{ needs.load-variables.outputs.environment_name }}/${{ needs.load-variables.outputs.client_id }}/network"
+          
+          # Parse subnet IDs
+          IFS=',' read -r -a SUBNETS <<< "${{ needs.create-vpc.outputs.subnet_ids }}"
+          PUBLIC_01="${SUBNETS[0]}"
+          PUBLIC_02="${SUBNETS[1]}"
+          PRIVATE_01="${SUBNETS[2]}"
+          PRIVATE_02="${SUBNETS[3]}"
+          PRIVATE_03="${SUBNETS[4]}"
+          PRIVATE_04="${SUBNETS[5]}"
+          
+          # Build comma-separated lists
+          EKS_SUBNETS="${PRIVATE_01},${PRIVATE_02}"
+          SQL_SUBNETS="${PRIVATE_03},${PRIVATE_04}"
+          GATEWAY_SUBNETS="${PUBLIC_01},${PUBLIC_02}"
+          
+          # Function to write SSM parameter
+          write_param() {
+            aws ssm put-parameter \
+              --name "$1" \
+              --value "$2" \
+              --type String \
+              --overwrite
+            echo "✓ Written: $1"
+          }
+          
+          echo "Writing SSM parameters to prefix: $SSM_PREFIX"
+          echo ""
+          
+          write_param "${SSM_PREFIX}/vpc_id" "${{ needs.create-vpc.outputs.vpc_id }}"
+          write_param "${SSM_PREFIX}/vpc_cidr" "${{ needs.load-variables.outputs.vpc_block }}"
+          write_param "${SSM_PREFIX}/eks_subnet_ids" "$EKS_SUBNETS"
+          write_param "${SSM_PREFIX}/sql_subnet_ids" "$SQL_SUBNETS"
+          write_param "${SSM_PREFIX}/gateway_subnet_ids" "$GATEWAY_SUBNETS"
+          
+          print_outputs "SSM Parameters Written" \
+            "SSM Prefix" "$SSM_PREFIX" \
+            "vpc_id" "${{ needs.create-vpc.outputs.vpc_id }}" \
+            "vpc_cidr" "${{ needs.load-variables.outputs.vpc_block }}" \
+            "eks_subnet_ids" "$EKS_SUBNETS" \
+            "sql_subnet_ids" "$SQL_SUBNETS" \
+            "gateway_subnet_ids" "$GATEWAY_SUBNETS"
