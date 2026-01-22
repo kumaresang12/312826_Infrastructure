@@ -249,7 +249,7 @@ jobs:
       - name: Get or create TGW
         id: create-or-get
         run: |
-          # Zentrale Funktion für Output-Anzeige (hier anpassen für globale Änderungen)
+          # Central function for output display (adjust here for global changes)
           print_outputs() {
             local title="$1"
             shift
