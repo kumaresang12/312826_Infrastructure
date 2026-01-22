@@ -8,6 +8,9 @@
 
 name: OT EKS AWS Deployment
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
