@@ -604,3 +604,68 @@ jobs:
           aws s3 cp network.tfvars "s3://$BUCKET/$KEY"
           aws s3 cp network.tfvars "s3://$BUCKET/$KEY_VER"
           echo "✓ Uploaded tfvars to s3://$BUCKET/$KEY"
+
+  write-ssm-parameters:
+    name: Write network parameters to SSM
+    runs-on: ubuntu-latest
+    needs: [load-variables, create-vpc, create-transit-gateway]
+    if: ${{ github.event.inputs.execution_mode == 'full' }}
+    steps:
+      - name: Configure AWS (Sandbox)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+          aws-region: ${{ needs.load-variables.outputs.aws_region }}
+
+      - name: Write SSM Parameters
+        run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          SSM_PREFIX="/${{ needs.load-variables.outputs.environment_name }}/network"
+          
+          # Parse subnet IDs
+          IFS=',' read -r -a SUBNETS <<< "${{ needs.create-vpc.outputs.subnet_ids }}"
+          PUBLIC_01="${SUBNETS[0]}"
+          PUBLIC_02="${SUBNETS[1]}"
+          PRIVATE_01="${SUBNETS[2]}"
+          PRIVATE_02="${SUBNETS[3]}"
+          PRIVATE_03="${SUBNETS[4]}"
+          PRIVATE_04="${SUBNETS[5]}"
+          
+          # Build comma-separated lists
+          EKS_SUBNETS="${PRIVATE_01},${PRIVATE_02}"
+          SQL_SUBNETS="${PRIVATE_03},${PRIVATE_04}"
+          GATEWAY_SUBNETS="${PUBLIC_01},${PUBLIC_02}"
+          
+          # Function to write SSM parameter
+          write_param() {
+            aws ssm put-parameter \
+              --name "$1" \
+              --value "$2" \
+              --type String \
+              --overwrite
+            echo "✓ Written: $1"
+          }
+          
+          echo "Writing SSM parameters to prefix: $SSM_PREFIX"
+          echo ""
+          
+          write_param "${SSM_PREFIX}/vpc_id" "${{ needs.create-vpc.outputs.vpc_id }}"
+          write_param "${SSM_PREFIX}/vpc_cidr" "${{ needs.load-variables.outputs.vpc_block }}"
+          write_param "${SSM_PREFIX}/eks_subnet_ids" "$EKS_SUBNETS"
+          write_param "${SSM_PREFIX}/sql_subnet_ids" "$SQL_SUBNETS"
+          write_param "${SSM_PREFIX}/gateway_subnet_ids" "$GATEWAY_SUBNETS"
+          
+          print_outputs "SSM Parameters Written" \
+            "SSM Prefix" "$SSM_PREFIX" \
+            "vpc_id" "${{ needs.create-vpc.outputs.vpc_id }}" \
+            "vpc_cidr" "${{ needs.load-variables.outputs.vpc_block }}" \
+            "eks_subnet_ids" "$EKS_SUBNETS" \
+            "sql_subnet_ids" "$SQL_SUBNETS" \
+            "gateway_subnet_ids" "$GATEWAY_SUBNETS"
