@@ -128,11 +128,9 @@ jobs:
         id: generate-names
         run: |
           CLIENT_ID="${{ vars.CLIENT_ID }}"
-          CLIENT_ID_LOWER=$(echo "$CLIENT_ID" | tr '[:upper:]' '[:lower:]')
-          EKS_CLUSTER_NAME="eks-${CLIENT_ID_LOWER}-${{ inputs.environment }}-01"
+          EKS_CLUSTER_NAME="${{ inputs.environment }}-${CLIENT_ID}-eks"
           echo "eks_cluster_name=$EKS_CLUSTER_NAME" >> $GITHUB_OUTPUT
           echo "✅ EKS Cluster Name: $EKS_CLUSTER_NAME"
-
       - name: OpenTofu Plan
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
