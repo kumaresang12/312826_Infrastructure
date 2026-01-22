@@ -361,7 +361,7 @@ jobs:
 
       - name: Verify Milvus Deployment
         run: |
-          NAMESPACE="milvus-sb"
+          NAMESPACE="milvus"
           MAX_WAIT=300  # 5 minutes timeout
           INTERVAL=10
           
