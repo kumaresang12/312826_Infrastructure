@@ -7,7 +7,7 @@ environment_name (keep it short, maybe maximum 8 characters)
 	devops03, devops11
 	
 client_id (keep it short, maybe maximum 4 characters)
-	riai, bankofireland
+	riai, boi
 	
 product
 	riai
