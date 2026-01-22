@@ -627,7 +627,7 @@ jobs:
             echo "$(printf '=%.0s' {1..50})"
           }
 
-          SSM_PREFIX="/${{ needs.load-variables.outputs.environment_name }}/network"
+          SSM_PREFIX="/${{ needs.load-variables.outputs.environment_name }}/${{ needs.load-variables.outputs.client_id }}/network"
           
           # Parse subnet IDs
           IFS=',' read -r -a SUBNETS <<< "${{ needs.create-vpc.outputs.subnet_ids }}"
