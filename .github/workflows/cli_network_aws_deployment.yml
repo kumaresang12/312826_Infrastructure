@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       environment_name: ${{ steps.parse.outputs.environment_name }}
+      client_id: ${{ steps.parse.outputs.client_id }}
       aws_region: ${{ steps.parse.outputs.aws_region }}
       aws_account_id: ${{ steps.parse.outputs.aws_account_id }}
       vpc_block: ${{ steps.parse.outputs.vpc_block }}
