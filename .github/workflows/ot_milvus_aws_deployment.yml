@@ -70,13 +70,13 @@ jobs:
             echo ""
             echo "Note: VPC, ALB and EKS information is read from SSM Parameter Store."
             echo "Ensure the network pipeline has run first to populate:"
-            echo "  ${{ inputs.environment }}/riai/eks/cluster_name"
-            echo "  ${{ inputs.environment }}/riai/eks/cluster_endpoint"
-            echo "  ${{ inputs.environment }}/riai/eks/oidc_provider_arn"
-            echo "  ${{ inputs.environment }}/riai/eks/oidc_provider_url"
-            echo "  ${{ inputs.environment }}/riai/vpc/id"
-            echo "  ${{ inputs.environment }}/riai/alb/https_listener_arn"
-            echo "  ${{ inputs.environment }}/riai/autoscaling/group_name"
+            echo "  /${{ inputs.environment }}/riai/eks/cluster_name"
+            echo "  /${{ inputs.environment }}/riai/eks/cluster_endpoint"
+            echo "  /${{ inputs.environment }}/riai/eks/oidc_provider_arn"
+            echo "  /${{ inputs.environment }}/riai/eks/oidc_provider_url"
+            echo "  /${{ inputs.environment }}/riai/vpc/id"
+            echo "  /${{ inputs.environment }}/riai/alb/https_listener_arn"
+            echo "  /${{ inputs.environment }}/riai/autoscaling/group_name"
             exit 1
           fi
           
