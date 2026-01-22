@@ -36,7 +36,7 @@ resource "aws_efs_backup_policy" "policy" {
 resource "aws_security_group" "efs" {
   count = var.create_security_group ? 1 : 0
 
-  name_prefix = "${var.efs_name}-efs-sg"
+  name_prefix = "${var.efs_name}-sg"
   description = "Security group for EFS ${var.efs_name}"
   vpc_id      = var.vpc_id
 
