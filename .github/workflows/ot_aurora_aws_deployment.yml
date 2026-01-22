@@ -313,10 +313,15 @@ jobs:
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
             DYNAMIC_VARS="$DYNAMIC_VARS -var=managed_by=${{ vars.MANAGED_BY }}"
           fi
-          
+
           # Aurora master password (required)
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
-          
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
+          else
+            echo "❌ ERROR: AURORA_MASTER_PASSWORD secret is required"
+            exit 1
+          fi
+
           # Tofu Plan (regenerate to ensure consistency)
           echo "=> Running tofu plan..."
           tofu plan \
@@ -489,7 +494,12 @@ jobs:
           fi
           
           # Aurora master password (required)
-          DYNAMIC_VARS="$DYNAMIC_VARS -var=master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            DYNAMIC_VARS="$DYNAMIC_VARS -var=master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"
+          else
+            echo "❌ ERROR: AURORA_MASTER_PASSWORD secret is required"
+            exit 1
+          fi
           
           # Tofu Plan Destroy
           echo "=> Running tofu plan -destroy..."
