@@ -1,4 +1,4 @@
-# Environment Settings (defined in github): 
+# Environment Settings (defined in GitHub): 
 
 environment_type
 	production, test, sandbox, development
