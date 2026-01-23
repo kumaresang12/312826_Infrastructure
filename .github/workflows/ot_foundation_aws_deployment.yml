@@ -192,6 +192,10 @@ jobs:
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             PLAN_ARGS+=(-var="eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}")
           fi
+
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            PLAN_ARGS+=(-var="alb_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}")
+          fi
           
           # Add output file
           PLAN_ARGS+=(-out=tfplan)
@@ -330,6 +334,10 @@ jobs:
           
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             PLAN_ARGS+=(-var="eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}")
+          fi
+
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            PLAN_ARGS+=(-var="alb_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}")
           fi
           
           # Add output file
@@ -519,6 +527,10 @@ jobs:
           
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             PLAN_ARGS+=(-var="eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}")
+          fi
+
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            PLAN_ARGS+=(-var="alb_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}")
           fi
           
           # Add output file

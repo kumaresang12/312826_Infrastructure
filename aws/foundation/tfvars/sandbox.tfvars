@@ -50,3 +50,13 @@ external_dns_domain_filters = []
 # cert-manager configuration
 cert_manager_email           = ""
 cert_manager_enable_route53  = false
+
+# =============================================================================
+# ALB Configuration
+# =============================================================================
+
+# Disable deletion protection for ALB in sandbox
+alb_enable_deletion_protection = false
+
+# Disable access logs for ALB in sandbox
+alb_enable_access_logs = false

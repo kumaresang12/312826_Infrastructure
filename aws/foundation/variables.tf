@@ -256,6 +256,69 @@ variable "efs_lifecycle_policy" {
 }
 
 # ===================================
+# ALB Configuration Variables
+# ===================================
+variable "alb_enable" {
+  description = "Enable Application Load Balancer"
+  type        = bool
+  default     = false
+}
+
+variable "alb_internal" {
+  description = "Whether the ALB is internal or internet-facing"
+  type        = bool
+  default     = false
+}
+
+variable "alb_enable_deletion_protection" {
+  description = "Enable deletion protection for the ALB"
+  type        = bool
+  default     = false
+}
+
+variable "alb_create_security_group" {
+  description = "Whether to create a security group for the ALB"
+  type        = bool
+  default     = true
+}
+
+variable "alb_ingress_cidr_blocks" {
+  description = "List of CIDR blocks to allow ingress traffic to ALB"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "alb_certificate_arn" {
+  description = "ARN of the SSL certificate to use for HTTPS listener"
+  type        = string
+  default     = ""
+}
+
+variable "alb_ssl_policy" {
+  description = "SSL policy for HTTPS listener"
+  type        = string
+  default     = "ELBSecurityPolicy-TLS-1-2-2017-01"
+}
+
+variable "alb_enable_access_logs" {
+  description = "Enable access logs for the ALB"
+  type        = bool
+  default     = false
+}
+
+variable "alb_access_logs_bucket" {
+  description = "S3 bucket name for ALB access logs"
+  type        = string
+  default     = ""
+}
+
+variable "alb_access_logs_prefix" {
+  description = "S3 bucket prefix for ALB access logs"
+  type        = string
+  default     = ""
+}
+
+# ===================================
 # Helm Add-ons Variables
 # ===================================
 

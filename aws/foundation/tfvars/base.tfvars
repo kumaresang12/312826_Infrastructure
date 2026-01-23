@@ -50,6 +50,13 @@ efs_enable_backup_policy = true
 efs_lifecycle_policy     = null
 
 # =============================================================================
+# ALB Configuration
+# =============================================================================
+
+alb_enable = true
+# alb_certificate_arn is passed from GitHub environment settings via pipeline
+
+# =============================================================================
 # Helm Add-ons Configuration
 # =============================================================================
 

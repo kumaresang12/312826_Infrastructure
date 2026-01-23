@@ -108,6 +108,40 @@ output "efs_dns_name" {
 }
 
 # =============================================================================
+# ALB Outputs (conditional)
+# =============================================================================
+
+output "alb_enabled" {
+  description = "Whether ALB is enabled"
+  value       = var.alb_enable
+}
+
+output "alb_arn" {
+  description = "ARN of the Application Load Balancer"
+  value       = var.alb_enable ? module.alb[0].alb_arn : null
+}
+
+output "alb_dns_name" {
+  description = "DNS name of the Application Load Balancer"
+  value       = var.alb_enable ? module.alb[0].alb_dns_name : null
+}
+
+output "alb_zone_id" {
+  description = "Canonical hosted zone ID of the ALB"
+  value       = var.alb_enable ? module.alb[0].alb_zone_id : null
+}
+
+output "alb_https_listener_arn" {
+  description = "ARN of the HTTPS listener"
+  value       = var.alb_enable ? module.alb[0].https_listener_arn : null
+}
+
+output "alb_security_group_id" {
+  description = "ID of the ALB security group"
+  value       = var.alb_enable ? module.alb[0].security_group_id : null
+}
+
+# =============================================================================
 # Helm Addons Status
 # =============================================================================
 
