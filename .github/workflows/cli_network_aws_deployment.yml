@@ -7,16 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       variables_file:
-        description: 'Variables file name (e.g., devops11.yml)'
+        description: 'Variables file name (e.g., dev01.yml)'
         required: true
-        default: 'devops11.yml'
+        default: 'dev01.yml'
         type: string
       execution_mode:
         description: 'Execution Mode'
         required: true
-        default: 'full'
+        default: 'validate-only'
         type: choice
-        options: [full, validate-only]
+        options: [validate-only, full]
 
 env:
   OUTPUTS_BUCKET: 'riai-infrastructure-outputs'
@@ -27,9 +27,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       environment_name: ${{ steps.parse.outputs.environment_name }}
+      environment_type: ${{ steps.parse.outputs.environment_type }}
       client_id: ${{ steps.parse.outputs.client_id }}
+      product: ${{ steps.parse.outputs.product }}
+      managed_by: ${{ steps.parse.outputs.managed_by }}
       aws_region: ${{ steps.parse.outputs.aws_region }}
       aws_account_id: ${{ steps.parse.outputs.aws_account_id }}
+      aws_account_name: ${{ steps.parse.outputs.aws_account_name }}
+      hub_account_name: ${{ steps.parse.outputs.hub_account_name }}
       vpc_block: ${{ steps.parse.outputs.vpc_block }}
       public_subnet_01_block: ${{ steps.parse.outputs.public_subnet_01_block }}
       public_subnet_02_block: ${{ steps.parse.outputs.public_subnet_02_block }}
@@ -44,6 +49,7 @@ jobs:
       hub_public_route_table_id: ${{ steps.parse.outputs.hub_public_route_table_id }}
       hub_private_route_table_id: ${{ steps.parse.outputs.hub_private_route_table_id }}
       hub_transit_gw_route_table_id: ${{ steps.parse.outputs.hub_transit_gw_route_table_id }}
+      hub_vpc_block: ${{ steps.parse.outputs.hub_vpc_block }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -70,9 +76,14 @@ jobs:
 
           # read values
           ENVIRONMENT_NAME=$(yq '.EnvironmentName' "$VARS_FILE")
+          ENVIRONMENT_TYPE=$(yq '.EnvironmentType' "$VARS_FILE")
           CLIENT_ID=$(yq '.ClientId' "$VARS_FILE")
+          PRODUCT=$(yq '.Product' "$VARS_FILE")
+          MANAGED_BY=$(yq '.ManagedBy' "$VARS_FILE")
           AWS_REGION=$(yq '.AWSRegion' "$VARS_FILE")
           AWS_ACCOUNT_ID=$(yq '.AWSAccountId' "$VARS_FILE")
+          AWS_ACCOUNT_NAME=$(yq '.AWSAccountName' "$VARS_FILE")
+          HUB_ACCOUNT_NAME=$(yq '.HubAccountName' "$VARS_FILE")
           VPC_BLOCK=$(yq '.VpcBlock' "$VARS_FILE")
           PUBLIC_SUBNET_01=$(yq '.PublicSubnet01Block' "$VARS_FILE")
           PUBLIC_SUBNET_02=$(yq '.PublicSubnet02Block' "$VARS_FILE")
@@ -91,9 +102,14 @@ jobs:
 
           # Write to GITHUB_OUTPUT
           echo "environment_name=$ENVIRONMENT_NAME" >> "$GITHUB_OUTPUT"
+          echo "environment_type=$ENVIRONMENT_TYPE" >> "$GITHUB_OUTPUT"
           echo "client_id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+          echo "product=$PRODUCT" >> "$GITHUB_OUTPUT"
+          echo "managed_by=$MANAGED_BY" >> "$GITHUB_OUTPUT"
           echo "aws_region=$AWS_REGION" >> "$GITHUB_OUTPUT"
           echo "aws_account_id=$AWS_ACCOUNT_ID" >> "$GITHUB_OUTPUT"
+          echo "aws_account_name=$AWS_ACCOUNT_NAME" >> "$GITHUB_OUTPUT"
+          echo "hub_account_name=$HUB_ACCOUNT_NAME" >> "$GITHUB_OUTPUT"
           echo "vpc_block=$VPC_BLOCK" >> "$GITHUB_OUTPUT"
           echo "public_subnet_01_block=$PUBLIC_SUBNET_01" >> "$GITHUB_OUTPUT"
           echo "public_subnet_02_block=$PUBLIC_SUBNET_02" >> "$GITHUB_OUTPUT"
@@ -108,6 +124,7 @@ jobs:
           echo "hub_public_route_table_id=$HUB_PUBLIC_RT" >> "$GITHUB_OUTPUT"
           echo "hub_private_route_table_id=$HUB_PRIVATE_RT" >> "$GITHUB_OUTPUT"
           echo "hub_transit_gw_route_table_id=$HUB_TRANSIT_GW_RT" >> "$GITHUB_OUTPUT"
+          echo "hub_vpc_block=$HUB_VPC_BLOCK" >> "$GITHUB_OUTPUT"
 
           # Display loaded values
           echo ""
@@ -142,16 +159,43 @@ jobs:
           echo "Execution mode: validate-only – stopping after variable load."
 
   check-connector:
-    name: Check AWS connection (Sandbox)
+    name: Check AWS connection (Target)
     runs-on: ubuntu-latest
     needs: load-variables
     if: ${{ github.event.inputs.execution_mode == 'validate-only' }}
+    env:
+      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
+      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     steps:
-      - name: Configure AWS (Sandbox)
+      - name: Set AWS Credentials
+        id: set-creds
+        run: |
+          ACCOUNT_NAME="${{ needs.load-variables.outputs.aws_account_name }}"
+          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME}_ACCESS_KEY_ID"
+          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME}_SECRET_ACCESS_KEY"
+          
+          ACCESS_KEY="${!ACCESS_KEY_VAR}"
+          SECRET_KEY="${!SECRET_KEY_VAR}"
+          
+          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
+            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
+            echo "Please ensure AWS access key and secret key secrets are configured for this account in GitHub Secrets."
+            exit 1
+          fi
+          
+          echo "✓ Found credentials for account: $ACCOUNT_NAME"
+          echo "::add-mask::$ACCESS_KEY"
+          echo "::add-mask::$SECRET_KEY"
+          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
+          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
+      
+      - name: Configure AWS (Target)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
+          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
           aws-region: ${{ needs.load-variables.outputs.aws_region }}
 
       - name: Verify AWS CLI
@@ -166,6 +210,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [load-variables]
     if: ${{ github.event.inputs.execution_mode == 'full' }}
+    env:
+      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
+      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     outputs:
       vpc_id: ${{ steps.outputs-collect.outputs.vpc_id }}
       subnet_ids: ${{ steps.outputs-collect.outputs.subnet_ids }}
@@ -177,11 +226,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure AWS (Sandbox)
+      - name: Set AWS Credentials
+        id: set-creds
+        run: |
+          ACCOUNT_NAME="${{ needs.load-variables.outputs.aws_account_name }}"
+          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME}_ACCESS_KEY_ID"
+          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME}_SECRET_ACCESS_KEY"
+          
+          ACCESS_KEY="${!ACCESS_KEY_VAR}"
+          SECRET_KEY="${!SECRET_KEY_VAR}"
+          
+          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
+            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
+            echo "Expected secrets: $ACCESS_KEY_VAR and $SECRET_KEY_VAR"
+            exit 1
+          fi
+          
+          echo "✓ Using credentials for account: $ACCOUNT_NAME"
+          echo "::add-mask::$ACCESS_KEY"
+          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
+          echo "::add-mask::$SECRET_KEY"
+          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
+      
+      - name: Configure AWS (Target)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
+          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
           aws-region: ${{ needs.load-variables.outputs.aws_region }}
 
       - name: Get AWS Account ID
@@ -193,7 +264,7 @@ jobs:
 
       - name: Deploy VPC stack
         run: |
-          STACK_NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-VPC"
+          STACK_NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}"
           aws cloudformation deploy \
             --stack-name "$STACK_NAME" \
             --template-file aws/network/infra/cloudformation/riai-vpc.yaml \
@@ -205,13 +276,19 @@ jobs:
               PrivateSubnet02Block="${{ needs.load-variables.outputs.private_subnet_02_block }}" \
               PrivateSubnet03Block="${{ needs.load-variables.outputs.private_subnet_03_block }}" \
               PrivateSubnet04Block="${{ needs.load-variables.outputs.private_subnet_04_block }}" \
+            --tags \
+              EnvironmentType="${{ needs.load-variables.outputs.environment_type }}" \
+              EnvironmentName="${{ needs.load-variables.outputs.environment_name }}" \
+              ClientId="${{ needs.load-variables.outputs.client_id }}" \
+              Product="${{ needs.load-variables.outputs.product }}" \
+              ManagedBy="${{ needs.load-variables.outputs.managed_by }}" \
             --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
             --no-fail-on-empty-changeset
 
       - name: Collect stack outputs
         id: outputs-collect
         run: |
-          STACK_NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-VPC"
+          STACK_NAME="${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}"
           query() { aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "$1" --output text; }
           VPC_ID=$(query "Stacks[0].Outputs[?OutputKey=='VpcId'].OutputValue")
           SUBNET_IDS=$(query "Stacks[0].Outputs[?OutputKey=='SubnetIds'].OutputValue")
@@ -226,12 +303,43 @@ jobs:
           echo "private_route_table_01=$PRT01" >> "$GITHUB_OUTPUT"
           echo "private_route_table_02=$PRT02" >> "$GITHUB_OUTPUT"
           echo "security_groups=$SG_IDS" >> "$GITHUB_OUTPUT"
+          
+          # Parse subnet IDs for display
+          IFS=',' read -r -a SUBNET_ARR <<< "$SUBNET_IDS"
+          
+          echo ""
+          echo "========== VPC Stack Outputs =========="
+          echo "  VPC ID:                ${VPC_ID}"
+          echo "  VPC CIDR:              ${{ needs.load-variables.outputs.vpc_block }}"
+          echo ""
+          echo "  Public Subnets:"
+          echo "    Subnet 01:           ${SUBNET_ARR[0]}"
+          echo "    Subnet 02:           ${SUBNET_ARR[1]}"
+          echo "    Route Table:         ${PUBLIC_RT}"
+          echo ""
+          echo "  Private Subnets (EKS):"
+          echo "    Subnet 01:           ${SUBNET_ARR[2]}"
+          echo "    Subnet 02:           ${SUBNET_ARR[3]}"
+          echo "    Route Table 01:      ${PRT01}"
+          echo ""
+          echo "  Private Subnets (SQL):"
+          echo "    Subnet 03:           ${SUBNET_ARR[4]}"
+          echo "    Subnet 04:           ${SUBNET_ARR[5]}"
+          echo "    Route Table 02:      ${PRT02}"
+          echo ""
+          echo "  Security Groups:       ${SG_IDS}"
+          echo "======================================="
 
   create-transit-gateway:
     name: Create / Manage Transit Gateway
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc]
     if: ${{ github.event.inputs.execution_mode == 'full' }}
+    env:
+      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
+      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     outputs:
       transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
@@ -241,11 +349,32 @@ jobs:
       tgw_attachment_id: ${{ steps.create-or-get.outputs.tgw_attachment_id || steps.attach-vpc.outputs.tgw_attachment_id }}
       peering_attachment_id: ${{ steps.create-or-get.outputs.peering_attachment_id || steps.peer.outputs.peering_attachment_id }}
     steps:
-      - name: Configure AWS (Sandbox)
+      - name: Set AWS Credentials
+        id: set-creds
+        run: |
+          ACCOUNT_NAME="${{ needs.load-variables.outputs.aws_account_name }}"
+          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME}_ACCESS_KEY_ID"
+          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME}_SECRET_ACCESS_KEY"
+          
+          ACCESS_KEY="${!ACCESS_KEY_VAR}"
+          SECRET_KEY="${!SECRET_KEY_VAR}"
+          
+          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
+            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
+            exit 1
+          fi
+          
+          echo "✓ Using credentials for account: $ACCOUNT_NAME"
+          echo "::add-mask::$ACCESS_KEY"
+          echo "::add-mask::$SECRET_KEY"
+          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
+          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
+      
+      - name: Configure AWS (Target)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
+          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
           aws-region: ${{ needs.load-variables.outputs.aws_region }}
 
       - name: Get or create TGW
@@ -286,26 +415,31 @@ jobs:
               VPC_ATTACHMENT_EXISTS="false"
             fi
             
-            # Check for existing peering to Hub
+            # Check for existing peering to Hub (exclude deleted/deleting/rejected/failing states)
             EXISTING_PEERING=$(aws ec2 describe-transit-gateway-peering-attachments \
               --filters "Name=transit-gateway-id,Values=$TGW_ID" "Name=state,Values=available,pending,pendingAcceptance" \
-              --query "TransitGatewayPeeringAttachments[?AccepterTgwInfo.TransitGatewayId=='$HUB_TGW_ID'].TransitGatewayAttachmentId | [0]" --output text)
-            if [ -n "$EXISTING_PEERING" ] && [ "$EXISTING_PEERING" != "None" ]; then
+              --query "TransitGatewayPeeringAttachments[?AccepterTgwInfo.TransitGatewayId=='$HUB_TGW_ID'] | [0].{Id:TransitGatewayAttachmentId,State:State}" --output json)
+            EXISTING_PEERING_ID=$(echo "$EXISTING_PEERING" | jq -r '.Id // empty')
+            EXISTING_PEERING_STATE=$(echo "$EXISTING_PEERING" | jq -r '.State // empty')
+            
+            if [ -n "$EXISTING_PEERING_ID" ]; then
               PEERING_EXISTS="true"
-              echo "peering_attachment_id=$EXISTING_PEERING" >> "$GITHUB_OUTPUT"
+              echo "Found existing peering: $EXISTING_PEERING_ID (state: $EXISTING_PEERING_STATE)"
+              echo "peering_attachment_id=$EXISTING_PEERING_ID" >> "$GITHUB_OUTPUT"
             else
               PEERING_EXISTS="false"
             fi
             
-            # Check if routes are already configured (check local TGW route table for 10.0.0.0/8 route)
+            # Check if routes are already configured (check local TGW route table for Hub VPC CIDR route)
             ROUTES_CONFIGURED="false"
+            HUB_VPC_CIDR="${{ needs.load-variables.outputs.hub_vpc_block }}"
             if [ "$PEERING_EXISTS" == "true" ]; then
               LRT=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" \
                 --query 'TransitGateways[0].Options.AssociationDefaultRouteTableId' --output text)
               EXISTING_ROUTE=$(aws ec2 search-transit-gateway-routes \
                 --transit-gateway-route-table-id "$LRT" \
                 --filters "Name=type,Values=static" \
-                --query "Routes[?DestinationCidrBlock=='10.0.0.0/8'].DestinationCidrBlock | [0]" --output text)
+                --query "Routes[?DestinationCidrBlock=='$HUB_VPC_CIDR'].DestinationCidrBlock | [0]" --output text)
               if [ -n "$EXISTING_ROUTE" ] && [ "$EXISTING_ROUTE" != "None" ]; then
                 ROUTES_CONFIGURED="true"
               fi
@@ -327,7 +461,7 @@ jobs:
           TGW_ID=$(aws ec2 create-transit-gateway \
             --description "$NAME" \
             --options "AmazonSideAsn=64512,DefaultRouteTableAssociation=enable,DefaultRouteTablePropagation=enable,VpnEcmpSupport=enable" \
-            --tag-specifications "ResourceType=transit-gateway,Tags=[{Key=Name,Value=$NAME}]" \
+            --tag-specifications "ResourceType=transit-gateway,Tags=[{Key=Name,Value=$NAME},{Key=EnvironmentType,Value=${{ needs.load-variables.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ needs.load-variables.outputs.environment_name }}},{Key=ClientId,Value=${{ needs.load-variables.outputs.client_id }}},{Key=Product,Value=${{ needs.load-variables.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-variables.outputs.managed_by }}}]" \
             --query 'TransitGateway.TransitGatewayId' --output text)
           echo "Waiting for TGW $TGW_ID to become available..."
           while true; do
@@ -370,7 +504,7 @@ jobs:
             --transit-gateway-id "$TGW_ID" \
             --vpc-id "$VPC_ID" \
             --subnet-ids "${SUBNET_ARR[0]}" "${SUBNET_ARR[1]}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-vpc-attachment}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-vpc-attachment},{Key=EnvironmentType,Value=${{ needs.load-variables.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ needs.load-variables.outputs.environment_name }}},{Key=ClientId,Value=${{ needs.load-variables.outputs.client_id }}},{Key=Product,Value=${{ needs.load-variables.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-variables.outputs.managed_by }}}]" \
             --query 'TransitGatewayVpcAttachment.TransitGatewayAttachmentId' --output text)
           echo "tgw_attachment_id=$ATTACH_ID" >> "$GITHUB_OUTPUT"
           print_outputs "VPC Attachment Outputs" \
@@ -396,7 +530,7 @@ jobs:
             --peer-transit-gateway-id "$HUB_TGW_ID" \
             --peer-account-id "${{ needs.load-variables.outputs.hub_account_id }}" \
             --peer-region "${{ needs.load-variables.outputs.hub_aws_region }}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-PeeringToHub}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ needs.load-variables.outputs.environment_name }}-${{ needs.load-variables.outputs.client_id }}-PeeringToHub},{Key=EnvironmentType,Value=${{ needs.load-variables.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ needs.load-variables.outputs.environment_name }}},{Key=ClientId,Value=${{ needs.load-variables.outputs.client_id }}},{Key=Product,Value=${{ needs.load-variables.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-variables.outputs.managed_by }}}]" \
             --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' --output text)
           echo "peering_attachment_id=$PEER_ID" >> "$GITHUB_OUTPUT"
           print_outputs "Peering Attachment Outputs" \
@@ -409,14 +543,38 @@ jobs:
     runs-on: ubuntu-latest
     needs: [load-variables, create-transit-gateway, create-vpc]
     if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
+    env:
+      AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+      AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
     outputs:
       remote_peering_attachment_id: ${{ steps.accept.outputs.remote_peering_attachment_id }}
     steps:
+      - name: Set AWS Credentials
+        id: set-creds
+        run: |
+          ACCOUNT_NAME="${{ needs.load-variables.outputs.hub_account_name }}"
+          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME}_ACCESS_KEY_ID"
+          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME}_SECRET_ACCESS_KEY"
+          
+          ACCESS_KEY="${!ACCESS_KEY_VAR}"
+          SECRET_KEY="${!SECRET_KEY_VAR}"
+          
+          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
+            echo "❌ ERROR: Secrets not found for Hub account: $ACCOUNT_NAME"
+            exit 1
+          fi
+          
+          echo "✓ Using Hub credentials for account: $ACCOUNT_NAME"
+          echo "::add-mask::$ACCESS_KEY"
+          echo "::add-mask::$SECRET_KEY"
+          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
+          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
+      
       - name: Configure AWS (Hub)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
+          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
           aws-region: ${{ needs.load-variables.outputs.hub_aws_region }}
 
       - name: Accept peering request
@@ -445,12 +603,40 @@ jobs:
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway, accept-peering]
     if: ${{ always() && !cancelled() && !failure() && github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
+    env:
+      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
+      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+      AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+      AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
     steps:
-      - name: Configure AWS (Sandbox)
+      - name: Set Target AWS Credentials
+        id: set-target-creds
+        run: |
+          ACCOUNT_NAME="${{ needs.load-variables.outputs.aws_account_name }}"
+          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME}_ACCESS_KEY_ID"
+          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME}_SECRET_ACCESS_KEY"
+          
+          ACCESS_KEY="${!ACCESS_KEY_VAR}"
+          SECRET_KEY="${!SECRET_KEY_VAR}"
+          
+          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
+            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
+            exit 1
+          fi
+          
+          echo "✓ Using credentials for account: $ACCOUNT_NAME"
+          echo "::add-mask::$ACCESS_KEY"
+          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
+          echo "::add-mask::$SECRET_KEY"
+          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
+      
+      - name: Configure AWS (Target)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+          aws-access-key-id: ${{ steps.set-target-creds.outputs.access_key_id }}
+          aws-secret-access-key: ${{ steps.set-target-creds.outputs.secret_access_key }}
           aws-region: ${{ needs.load-variables.outputs.aws_region }}
 
       - name: Wait for peering to be available
@@ -458,15 +644,32 @@ jobs:
           # Use peering_attachment_id from create-transit-gateway (covers both new and existing peering)
           PID="${{ needs.create-transit-gateway.outputs.peering_attachment_id }}"
           echo "Waiting for peering attachment $PID to become available..."
-          while true; do
+          echo "Timeout: 10 minutes (checking every 10 seconds)"
+          
+          MAX_ATTEMPTS=60
+          ATTEMPT=0
+          
+          while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            ELAPSED=$((ATTEMPT * 10))
+            
             STATE=$(aws ec2 describe-transit-gateway-peering-attachments \
               --transit-gateway-attachment-ids "$PID" \
-              --query 'TransitGatewayPeeringAttachments[0].State' --output text)
+              --query 'TransitGatewayPeeringAttachments[0].State' --output text 2>/dev/null || echo "not-found")
+            
             if [ "$STATE" == "available" ]; then
-              echo "Peering attachment is now available"
+              echo "✓ Peering attachment is now available (after ${ELAPSED} seconds)"
               break
             fi
-            echo "Current state: $STATE - waiting..."
+            
+            echo "  [${ATTEMPT}/${MAX_ATTEMPTS}] Current state: $STATE (elapsed: ${ELAPSED}s)"
+            
+            if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
+              echo "❌ ERROR: Peering attachment $PID is not available after 10 minutes (state: $STATE)"
+              echo "This attachment may have been deleted or is in an invalid state."
+              exit 1
+            fi
+            
             sleep 10
           done
 
@@ -474,65 +677,180 @@ jobs:
         run: |
           TGW_ID="${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
           PID="${{ needs.create-transit-gateway.outputs.peering_attachment_id }}"
-          REMOTE_VPC_CIDR="${{ needs.load-variables.outputs.vpc_block }}" # will be used on Hub
+          
           # get local TGW default association route table
           LRT=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" \
                 --query 'TransitGateways[0].Options.AssociationDefaultRouteTableId' --output text)
+          
+          # Route to Hub VPC via peering attachment
+          HUB_VPC_CIDR="${{ needs.load-variables.outputs.hub_vpc_block }}"
           aws ec2 create-transit-gateway-route \
             --transit-gateway-route-table-id "$LRT" \
-            --destination-cidr-block "0.0.0.0/0" \
-            --blackhole >/dev/null || true
-          # Route to Hub VPC CIDR via peering attachment
-          aws ec2 create-transit-gateway-route \
-            --transit-gateway-route-table-id "$LRT" \
-            --destination-cidr-block "0.0.0.0/0" >/dev/null || true
-          # Correct rule (explicit):
-          aws ec2 create-transit-gateway-route \
-            --transit-gateway-route-table-id "$LRT" \
-            --destination-cidr-block "10.0.0.0/8" >/dev/null || true
+            --destination-cidr-block "$HUB_VPC_CIDR" \
+            --transit-gateway-attachment-id "$PID" >/dev/null || true
+          
+          echo "✓ Added TGW route: $HUB_VPC_CIDR → $PID"
 
       - name: Add routes in local VPC route tables to TGW
         run: |
-          HUB_VPC_CIDR="${{ needs.load-variables.outputs.vpc_block }}" # overridden below; left for template parity
-          HUB_VPC_CIDR="${{ '10.0.0.0/8' }}"
+          HUB_VPC_CIDR="${{ needs.load-variables.outputs.hub_vpc_block }}"
           TGW_ID="${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
           for RT in "${{ needs.create-vpc.outputs.public_route_table_id }}" "${{ needs.create-vpc.outputs.private_route_table_01 }}" "${{ needs.create-vpc.outputs.private_route_table_02 }}"; do
             aws ec2 create-route --route-table-id "$RT" --destination-cidr-block "$HUB_VPC_CIDR" --transit-gateway-id "$TGW_ID" >/dev/null || true
+            echo "✓ Added VPC route: $HUB_VPC_CIDR → $TGW_ID in $RT"
           done
 
+      - name: Set Hub AWS Credentials
+        id: set-hub-creds
+        run: |
+          ACCOUNT_NAME="${{ needs.load-variables.outputs.hub_account_name }}"
+          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME}_ACCESS_KEY_ID"
+          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME}_SECRET_ACCESS_KEY"
+          
+          ACCESS_KEY="${!ACCESS_KEY_VAR}"
+          SECRET_KEY="${!SECRET_KEY_VAR}"
+          
+          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
+            echo "❌ ERROR: Secrets not found for Hub account: $ACCOUNT_NAME"
+            exit 1
+          fi
+          
+          echo "✓ Using Hub credentials for account: $ACCOUNT_NAME"
+          echo "::add-mask::$ACCESS_KEY"
+          echo "::add-mask::$SECRET_KEY"
+          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
+          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
+      
       - name: Configure AWS (Hub)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+          aws-access-key-id: ${{ steps.set-hub-creds.outputs.access_key_id }}
+          aws-secret-access-key: ${{ steps.set-hub-creds.outputs.secret_access_key }}
           aws-region: ${{ needs.load-variables.outputs.hub_aws_region }}
+
+      - name: Verify and get Hub peering attachment ID
+        id: hub-attachment
+        run: |
+          REQUESTER_TGW="${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
+          HUB_TGW="${{ needs.load-variables.outputs.hub_transit_gw_id }}"
+          REMOTE_ACCOUNT="${{ needs.create-vpc.outputs.aws_account_id }}"
+          
+          echo "Looking for peering from Requester TGW: $REQUESTER_TGW"
+          echo "To Hub TGW: $HUB_TGW"
+          echo "From Account: $REMOTE_ACCOUNT"
+          
+          # Search for peering attachments by remote account and filter in JMESPath query
+          ATTACHMENT_INFO=$(aws ec2 describe-transit-gateway-peering-attachments \
+            --filters \
+              "Name=state,Values=available" \
+              "Name=remote-owner-id,Values=$REMOTE_ACCOUNT" \
+            --query "TransitGatewayPeeringAttachments[?RequesterTgwInfo.TransitGatewayId=='$REQUESTER_TGW' && AccepterTgwInfo.TransitGatewayId=='$HUB_TGW'] | [0].{Id:TransitGatewayAttachmentId,State:State,RequesterTgwId:RequesterTgwInfo.TransitGatewayId,AccepterTgwId:AccepterTgwInfo.TransitGatewayId}" \
+            --output json)
+          
+          HUB_ATTACHMENT_ID=$(echo "$ATTACHMENT_INFO" | jq -r '.Id // empty')
+          STATE=$(echo "$ATTACHMENT_INFO" | jq -r '.State // "not-found"')
+          REQUESTER=$(echo "$ATTACHMENT_INFO" | jq -r '.RequesterTgwId // "unknown"')
+          ACCEPTER=$(echo "$ATTACHMENT_INFO" | jq -r '.AccepterTgwId // "unknown"')
+          
+          echo ""
+          echo "Hub Account View:"
+          echo "  Attachment ID:   $HUB_ATTACHMENT_ID"
+          echo "  State:           $STATE"
+          echo "  Requester TGW:   $REQUESTER"
+          echo "  Accepter TGW:    $ACCEPTER"
+          
+          if [ -z "$HUB_ATTACHMENT_ID" ]; then
+            echo ""
+            echo "❌ ERROR: Could not find peering attachment in Hub account"
+            echo "Expected peering from TGW $REQUESTER_TGW to Hub TGW $HUB_TGW"
+            exit 1
+          fi
+          
+          if [ "$STATE" != "available" ]; then
+            echo ""
+            echo "❌ ERROR: Peering attachment is not available (state: $STATE)"
+            exit 1
+          fi
+          
+          echo ""
+          echo "✓ Peering attachment verified and available in Hub account"
+          echo "hub_attachment_id=$HUB_ATTACHMENT_ID" >> "$GITHUB_OUTPUT"
 
       - name: Hub TGW & VPC routes to local VPC CIDR
         run: |
-          # TGW route (use peering_attachment_id from create-transit-gateway)
-          aws ec2 create-transit-gateway-route \
-            --transit-gateway-route-table-id "${{ needs.load-variables.outputs.hub_transit_gw_route_table_id }}" \
-            --destination-cidr-block "${{ needs.load-variables.outputs.vpc_block }}" \
-            --transit-gateway-attachment-id "${{ needs.create-transit-gateway.outputs.peering_attachment_id }}" >/dev/null || true
+          VPC_CIDR="${{ needs.load-variables.outputs.vpc_block }}"
+          HUB_ATTACHMENT_ID="${{ steps.hub-attachment.outputs.hub_attachment_id }}"
+          HUB_TGW_RT="${{ needs.load-variables.outputs.hub_transit_gw_route_table_id }}"
+          HUB_TGW_ID="${{ needs.load-variables.outputs.hub_transit_gw_id }}"
+          
+          echo "Creating routes in Hub account for VPC CIDR: $VPC_CIDR"
+          echo "Using Hub-side attachment ID: $HUB_ATTACHMENT_ID"
+          echo ""
+          
+          # TGW route (use Hub-side attachment ID)
+          echo "Creating TGW route: $VPC_CIDR → $HUB_ATTACHMENT_ID in route table $HUB_TGW_RT"
+          if aws ec2 create-transit-gateway-route \
+            --transit-gateway-route-table-id "$HUB_TGW_RT" \
+            --destination-cidr-block "$VPC_CIDR" \
+            --transit-gateway-attachment-id "$HUB_ATTACHMENT_ID" 2>&1 | grep -q "RouteAlreadyExists\|DuplicateTransitGatewayRouteTableRoute"; then
+            echo "  ℹ Route already exists (skipped)"
+          else
+            echo "  ✓ TGW route created successfully"
+          fi
+          echo ""
 
           # Hub VPC public & private route tables
           for RT in "${{ needs.load-variables.outputs.hub_private_route_table_id }}" "${{ needs.load-variables.outputs.hub_public_route_table_id }}"; do
-            aws ec2 create-route --route-table-id "$RT" \
-              --destination-cidr-block "${{ needs.load-variables.outputs.vpc_block }}" \
-              --transit-gateway-id "${{ needs.load-variables.outputs.hub_transit_gw_id }}" >/dev/null || true
+            echo "Creating VPC route: $VPC_CIDR → $HUB_TGW_ID in route table $RT"
+            if aws ec2 create-route --route-table-id "$RT" \
+              --destination-cidr-block "$VPC_CIDR" \
+              --transit-gateway-id "$HUB_TGW_ID" 2>&1 | grep -q "RouteAlreadyExists"; then
+              echo "  ℹ Route already exists (skipped)"
+            else
+              echo "  ✓ VPC route created successfully"
+            fi
           done
+          
+          echo ""
+          echo "✓ All Hub account routes configured"
 
   save-outputs:
     name: Save network outputs to S3 (tfvars)
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway]
     if: ${{ github.event.inputs.execution_mode == 'full' }}
+    env:
+      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
+      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     steps:
-      - name: Configure AWS (Sandbox)
+      - name: Set AWS Credentials
+        id: set-creds
+        run: |
+          ACCOUNT_NAME="${{ needs.load-variables.outputs.aws_account_name }}"
+          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME}_ACCESS_KEY_ID"
+          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME}_SECRET_ACCESS_KEY"
+          
+          ACCESS_KEY="${!ACCESS_KEY_VAR}"
+          SECRET_KEY="${!SECRET_KEY_VAR}"
+          
+          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
+            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
+            exit 1
+          fi
+          
+          echo "::add-mask::$ACCESS_KEY"
+          echo "::add-mask::$SECRET_KEY"
+          echo "✓ Using credentials for account: $ACCOUNT_NAME"
+          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
+          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
+      
+      - name: Configure AWS (Target)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
+          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
           aws-region: ${{ needs.load-variables.outputs.aws_region }}
 
       - name: Generate tfvars
@@ -576,7 +894,7 @@ jobs:
           transit_gateway_vpc_attachment_id = "${{ needs.create-transit-gateway.outputs.tgw_attachment_id }}"
 
           environment_name   = "${{ needs.load-variables.outputs.environment_name }}"
-          aws_region        = "${{ needs.load-variables.outputs.aws_region }}"
+          aws_region     = "${{ needs.load-variables.outputs.aws_region }}"
           aws_account_id = "${{ needs.create-vpc.outputs.aws_account_id }}"
           EOF
 
@@ -614,12 +932,38 @@ jobs:
     runs-on: ubuntu-latest
     needs: [load-variables, create-vpc, create-transit-gateway]
     if: ${{ github.event.inputs.execution_mode == 'full' }}
+    env:
+      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
+      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     steps:
-      - name: Configure AWS (Sandbox)
+      - name: Set AWS Credentials
+        id: set-creds
+        run: |
+          ACCOUNT_NAME="${{ needs.load-variables.outputs.aws_account_name }}"
+          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME}_ACCESS_KEY_ID"
+          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME}_SECRET_ACCESS_KEY"
+          
+          ACCESS_KEY="${!ACCESS_KEY_VAR}"
+          SECRET_KEY="${!SECRET_KEY_VAR}"
+          
+          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
+            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
+            exit 1
+          fi
+          
+          echo "✓ Using credentials for account: $ACCOUNT_NAME"
+          echo "::add-mask::$ACCESS_KEY"
+          echo "::add-mask::$SECRET_KEY"
+          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
+          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
+      
+      - name: Configure AWS (Target)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
+          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
           aws-region: ${{ needs.load-variables.outputs.aws_region }}
 
       - name: Write SSM Parameters

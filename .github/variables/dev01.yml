@@ -1,0 +1,37 @@
+# =============================================================================
+# Network Infrastructure Variables - dev01
+# =============================================================================
+
+# AWS Connection Configuration
+Connector: AWS-Engineering
+HubConnector: AWS-Hub
+AWSAccountName: ENGINEERING
+HubAccountName: HUB
+
+# Client Configuration
+EnvironmentName: dev01
+EnvironmentType: development
+ClientId: riai
+Product: network
+ManagedBy: RI.AI SRE Devops Team
+AWSAccountId: "952787156724"
+AWSRegion: us-east-1
+
+# Hub Account Configuration
+HubAccountID: "262578989018"
+HubAWSRegion: us-east-1
+HubVPCID: vpc-0b699d19d0b99b9d6
+HubTransitGwID: tgw-0575030734f8bdfcc
+HubPublicRouteTableID: rtb-0ad007637c185aad9
+HubPrivateRouteTableID: rtb-0aa0aa84baf62ea7d
+HubTransitGwRouteTableID: tgw-rtb-07a768b540a393216
+HubVPCBlock: 172.16.0.0/21
+
+# VPC Network Configuration
+VpcBlock: 10.11.0.0/21
+PublicSubnet01Block: 10.11.0.0/24
+PublicSubnet02Block: 10.11.1.0/24
+PrivateSubnet01Block: 10.11.2.0/24
+PrivateSubnet02Block: 10.11.3.0/24
+PrivateSubnet03Block: 10.11.4.0/24
+PrivateSubnet04Block: 10.11.5.0/24
