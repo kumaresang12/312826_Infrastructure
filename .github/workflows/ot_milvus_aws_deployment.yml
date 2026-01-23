@@ -388,10 +388,10 @@ jobs:
         run: |
           NAMESPACE="milvus"
           MAX_WAIT=300  # 5 minutes timeout
-          INTERVAL=10
+          INTERVAL=15
           
           echo "=> Verifying Milvus deployment in namespace: $NAMESPACE"
-          echo "=> Waiting up to ${MAX_WAIT}s for pods to be ready..."
+          echo "=> Waiting up to ${MAX_WAIT}s for pods to stabilize..."
           
           # Wait for pods to exist
           elapsed=0
@@ -411,31 +411,48 @@ jobs:
             exit 1
           fi
           
-          # Wait for all pods to be Ready
-          echo "=> Waiting for all pods to be Ready..."
-          if ! kubectl wait --for=condition=Ready pods --all -n "$NAMESPACE" --timeout=${MAX_WAIT}s; then
-            echo "❌ ERROR: Not all pods became Ready within ${MAX_WAIT}s"
-            echo ""
-            echo "Pod status:"
+          # Wait for all pods to reach a stable state (Running or Completed)
+          # Note: We don't use --for=condition=Ready as Job pods move to Completed state
+          echo "=> Waiting for pods to reach stable state (Running/Completed)..."
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            # Get pods that are NOT in a stable state (exclude Running, Completed, and Succeeded)
+            UNSTABLE=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v -E "Running|Completed|Succeeded" || true)
+            
+            if [ -z "$UNSTABLE" ]; then
+              echo "All pods are in stable state!"
+              break
+            fi
+            
+            # Check for crash loops or errors
+            FAILED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -E "Error|CrashLoopBackOff|ImagePullBackOff" || true)
+            if [ -n "$FAILED" ]; then
+              echo "❌ ERROR: Some pods are in failed state:"
+              echo "$FAILED"
+              echo ""
+              echo "Pod events:"
+              kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
+              exit 1
+            fi
+            
+            echo "Waiting for pods to stabilize... (${elapsed}s elapsed)"
+            echo "Pending pods:"
+            echo "$UNSTABLE"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ $elapsed -ge $MAX_WAIT ]; then
+            echo "❌ ERROR: Pods did not stabilize within ${MAX_WAIT}s"
             kubectl get pods -n "$NAMESPACE" -o wide
-            echo ""
-            echo "Pod events:"
-            kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
             exit 1
           fi
           
-          # Final verification - check for non-Running pods
-          echo "=> Final pod status check..."
+          # Final verification
+          echo "=> Final pod status:"
           kubectl get pods -n "$NAMESPACE" -o wide
           
-          NOT_RUNNING=$(kubectl get pods -n "$NAMESPACE" --no-headers | grep -v "Running" | grep -v "Completed" || true)
-          if [ -n "$NOT_RUNNING" ]; then
-            echo "❌ ERROR: Some pods are not in Running/Completed state:"
-            echo "$NOT_RUNNING"
-            exit 1
-          fi
-          
-          echo "✅ All Milvus pods are running successfully!"
+          echo "✅ All Milvus pods are in stable state!"
 
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
