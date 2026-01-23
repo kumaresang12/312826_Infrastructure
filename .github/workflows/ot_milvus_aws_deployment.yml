@@ -132,7 +132,7 @@ jobs:
       - name: Read EKS cluster name from SSM
         id: read-ssm
         run: |
-          SSM_PREFIX="/riai/${{ inputs.environment }}"
+          SSM_PREFIX="/${{ inputs.environment }}/riai"
           
           echo "Reading EKS cluster configuration from SSM..."
           
@@ -157,6 +157,7 @@ jobs:
           action: add
           eks_cluster_name: ${{ steps.read-ssm.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
+          
       - name: OpenTofu Plan
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
