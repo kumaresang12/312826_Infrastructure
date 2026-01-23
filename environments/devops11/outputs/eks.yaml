@@ -1,7 +1,13 @@
 # EKS Deployment Outputs
-# Generated: 2026-01-23T10:10:08Z
+# Generated: 2026-01-23T12:22:16Z
 # Environment: devops11
 
+alb_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:loadbalancer/app/devops11-riai-alb/4b4a05436cc73817
+alb_dns_name: devops11-riai-alb-1109459638.us-east-1.elb.amazonaws.com
+alb_enabled: true
+alb_https_listener_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener/app/devops11-riai-alb/4b4a05436cc73817/55eb8e7d87b5353a
+alb_security_group_id: sg-099d546133c8f6884
+alb_zone_id: Z35SXDOTRQ7X7K
 aws_region: us-east-1
 efs_dns_name: fs-0d6d5191ce942aea9.efs.us-east-1.amazonaws.com
 efs_enabled: true
