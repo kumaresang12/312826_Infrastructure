@@ -78,7 +78,7 @@ resource "aws_security_group" "aurora" {
     from_port   = 5432
     to_port     = 5432
     protocol    = "tcp"
-    cidr_blocks = [172.16.0.0/21]
+    cidr_blocks = ["172.16.0.0/21"]
   }
 
   egress {
