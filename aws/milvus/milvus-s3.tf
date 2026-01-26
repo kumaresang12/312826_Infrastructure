@@ -152,7 +152,7 @@ resource "aws_iam_role" "milvus" {
         Action = "sts:AssumeRoleWithWebIdentity"
         Condition = {
           StringEquals = {
-            "${local.oidc_issuer_id}:sub" = "system:serviceaccount:${var.milvus_namespace}-${var.environment_name}:milvus"
+            "${local.oidc_issuer_id}:sub" = "system:serviceaccount:${var.milvus_namespace}:milvus"
             "${local.oidc_issuer_id}:aud" = "sts.amazonaws.com"
           }
         }

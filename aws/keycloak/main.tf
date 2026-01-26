@@ -21,11 +21,11 @@ provider "aws" {
 
 # Configure Kubernetes provider to connect to EKS
 data "aws_eks_cluster" "cluster" {
-  name = var.eks_cluster_name
+  name = local.eks_cluster_name  # From ssm-inputs.tf
 }
 
 data "aws_eks_cluster_auth" "cluster" {
-  name = var.eks_cluster_name
+  name = local.eks_cluster_name  # From ssm-inputs.tf
 }
 
 provider "kubernetes" {
@@ -40,3 +40,7 @@ provider "kubectl" {
   token                  = data.aws_eks_cluster_auth.cluster.token
   load_config_file       = false
 }
+
+# Get current AWS account ID and region for IAM resources
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}

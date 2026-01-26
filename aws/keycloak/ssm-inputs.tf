@@ -1,0 +1,81 @@
+# =============================================================================
+# SSM Parameter Store - Read Dependencies from Previous Pipelines
+# =============================================================================
+# This file reads configuration values that were written by upstream pipelines
+# (EKS, Aurora, ALB) to enable loose coupling between deployment stages.
+# =============================================================================
+
+# Note: ssm_prefix is defined in locals.tf
+
+# -----------------------------------------------------------------------------
+# EKS Cluster Configuration (from EKS pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "eks_cluster_name" {
+  name = "${local.ssm_prefix}/eks/cluster_name"
+}
+
+data "aws_ssm_parameter" "eks_cluster_endpoint" {
+  name = "${local.ssm_prefix}/eks/cluster_endpoint"
+}
+
+data "aws_ssm_parameter" "eks_oidc_provider_arn" {
+  name = "${local.ssm_prefix}/eks/oidc_provider_arn"
+}
+
+data "aws_ssm_parameter" "eks_oidc_provider_url" {
+  name = "${local.ssm_prefix}/eks/oidc_provider_url"
+}
+
+# -----------------------------------------------------------------------------
+# VPC Configuration (from EKS pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "vpc_id" {
+  name = "${local.ssm_prefix}/vpc/id"
+}
+
+# -----------------------------------------------------------------------------
+# ALB Configuration (from EKS pipeline) - Required for Keycloak
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "alb_https_listener_arn" {
+  name = "${local.ssm_prefix}/alb/https_listener_arn"
+}
+
+data "aws_ssm_parameter" "autoscaling_group_name" {
+  name = "${local.ssm_prefix}/autoscaling/group_name"
+}
+
+# -----------------------------------------------------------------------------
+# Aurora/PostgreSQL Configuration (from Aurora pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "aurora_endpoint" {
+  name = "${local.ssm_prefix}/aurora/endpoint"
+}
+
+data "aws_ssm_parameter" "aurora_database_name" {
+  count = var.use_aurora_ssm ? 1 : 0
+  name  = "${local.ssm_prefix}/aurora/database_name"
+}
+
+# -----------------------------------------------------------------------------
+# Local Variables - Resolved Values from SSM
+# -----------------------------------------------------------------------------
+locals {
+  # EKS Configuration
+  eks_cluster_name      = data.aws_ssm_parameter.eks_cluster_name.value
+  eks_cluster_endpoint  = data.aws_ssm_parameter.eks_cluster_endpoint.value
+  eks_oidc_provider_arn = data.aws_ssm_parameter.eks_oidc_provider_arn.value
+  eks_oidc_provider_url = data.aws_ssm_parameter.eks_oidc_provider_url.value
+
+  # Extract OIDC issuer ID from the ARN for IAM role trust policy
+  oidc_issuer_id = replace(local.eks_oidc_provider_url, "https://", "")
+
+  # VPC Configuration
+  vpc_id = data.aws_ssm_parameter.vpc_id.value
+
+  # ALB Configuration
+  alb_https_listener_arn = data.aws_ssm_parameter.alb_https_listener_arn.value
+  autoscaling_group_name = data.aws_ssm_parameter.autoscaling_group_name.value
+
+  # Aurora Configuration (optional SSM override)
+  aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.aurora_endpoint
+}

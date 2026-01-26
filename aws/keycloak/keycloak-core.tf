@@ -5,7 +5,7 @@ resource "kubernetes_namespace" "keycloak" {
 
     labels = {
       name        = var.keycloak_namespace
-      environment = var.environment
+      environment = var.environment_name
       managed-by  = "terraform"
     }
   }
@@ -15,7 +15,7 @@ resource "kubernetes_namespace" "keycloak" {
 resource "kubectl_manifest" "keycloak_config" {
   yaml_body = templatefile("${path.module}/keycloak-config/keycloak-config.yaml", {
     namespace       = kubernetes_namespace.keycloak.metadata[0].name
-    aurora_endpoint = var.aurora_endpoint
+    aurora_endpoint = local.aurora_endpoint
     client_alias    = var.client_alias
     smtp_host       = var.smtp_host
     smtp_port       = var.smtp_port
@@ -79,8 +79,8 @@ data "kubernetes_service" "keycloak" {
 # Deploy keycloak-deployment-aurora (full deployment with realm config)
 resource "kubectl_manifest" "keycloak_deployment" {
   yaml_body = templatefile("${path.module}/keycloak-config/keycloak-deployment-aurora.yaml", {
-    namespace = kubernetes_namespace.keycloak.metadata[0].name,
-    aurora_endpoint = var.aurora_endpoint
+    namespace       = kubernetes_namespace.keycloak.metadata[0].name,
+    aurora_endpoint = local.aurora_endpoint
   })
 
   depends_on = [
@@ -98,10 +98,10 @@ resource "kubectl_manifest" "keycloak_deployment" {
 
 # Target Group for Keycloak NodePort
 resource "aws_lb_target_group" "keycloak" {
-  name     = "keycloak-${var.environment}-tg"
+  name     = "keycloak-${var.environment_name}-tg"
   port     = data.kubernetes_service.keycloak.spec[0].port[0].node_port
   protocol = "HTTP"
-  vpc_id   = var.vpc_id
+  vpc_id   = local.vpc_id
 
   target_type = "instance"
 
@@ -109,18 +109,16 @@ resource "aws_lb_target_group" "keycloak" {
     enabled             = true
     healthy_threshold   = 2
     unhealthy_threshold = 3
-    timeout             = 5
-    interval            = 30
+    timeout             = var.keycloak_health_check_timeout
+    interval            = var.keycloak_health_check_interval
     path                = var.keycloak_health_check_path
     port                = "traffic-port"
     protocol            = "HTTP"
     matcher             = "200-399"
   }
 
-  tags = merge(var.tags, {
-    Name        = "keycloak-tg"
-    Environment = var.environment
-    ManagedBy   = "terraform"
+  tags = merge(local.common_tags, {
+    Name = "keycloak-${var.environment_name}-tg"
   })
 
   lifecycle {
@@ -130,7 +128,7 @@ resource "aws_lb_target_group" "keycloak" {
 
 # ALB Listener Rule for /keycloak path
 resource "aws_lb_listener_rule" "keycloak" {
-  listener_arn = var.alb_https_listener_arn
+  listener_arn = local.alb_https_listener_arn
   priority     = var.alb_listener_rule_priority
 
   action {
@@ -144,15 +142,13 @@ resource "aws_lb_listener_rule" "keycloak" {
     }
   }
 
-  tags = merge(var.tags, {
-    Name        = "keycloak-rule"
-    Environment = var.environment
-    ManagedBy   = "terraform"
+  tags = merge(local.common_tags, {
+    Name = "keycloak-${var.environment_name}-rule"
   })
 }
 
 # Auto-register EKS nodes to the Keycloak target group
 resource "aws_autoscaling_attachment" "keycloak" {
-  autoscaling_group_name = var.autoscaling_group_name
+  autoscaling_group_name = local.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.keycloak.arn
 }

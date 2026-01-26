@@ -17,7 +17,10 @@ locals {
   
   # EFS
   efs_name = "${var.environment_name}-${lower(var.client_id)}-efs"
-  
+
+  # ALB naming convention: {environment_name}-{client_id}-alb
+  alb_name = "${var.environment_name}-${lower(var.client_id)}-alb"
+
   # =============================================================================
   # Common tags for all resources
   # Note: CreatedDate is NOT included here because timestamp() changes on every apply

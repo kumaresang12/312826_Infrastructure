@@ -101,6 +101,12 @@ resource "aws_eks_cluster" "main" {
   tags = merge(var.tags, {
     isto_containers = "aws_eks"
   })
+
+  lifecycle {
+    ignore_changes = [
+      vpc_config[0].public_access_cidrs
+    ]
+  }
 }
 
 # Cluster Security Group Rules - Manage the EKS-created security group

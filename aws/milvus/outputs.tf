@@ -24,6 +24,7 @@ output "environment_type" {
 output "eks_cluster_name" {
   description = "EKS cluster name (resolved from SSM)"
   value       = local.eks_cluster_name
+  sensitive   = true
 }
 
 # =============================================================================

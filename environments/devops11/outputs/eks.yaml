@@ -1,0 +1,35 @@
+# EKS Deployment Outputs
+# Generated: 2026-01-23T12:22:16Z
+# Environment: devops11
+
+alb_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:loadbalancer/app/devops11-riai-alb/4b4a05436cc73817
+alb_dns_name: devops11-riai-alb-1109459638.us-east-1.elb.amazonaws.com
+alb_enabled: true
+alb_https_listener_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener/app/devops11-riai-alb/4b4a05436cc73817/55eb8e7d87b5353a
+alb_security_group_id: sg-099d546133c8f6884
+alb_zone_id: Z35SXDOTRQ7X7K
+aws_region: us-east-1
+efs_dns_name: fs-0d6d5191ce942aea9.efs.us-east-1.amazonaws.com
+efs_enabled: true
+efs_file_system_id: fs-0d6d5191ce942aea9
+eks_cluster_endpoint: https://6EC4BFEC81B79B36970FB408779A326F.gr7.us-east-1.eks.amazonaws.com
+eks_cluster_name: devops11-riai-eks
+eks_cluster_version: "1.34"
+eks_node_group_name: devops11-riai-eks-nodes
+eks_oidc_provider_arn: arn:aws:iam::787673060237:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/6EC4BFEC81B79B36970FB408779A326F
+eks_oidc_provider_url: oidc.eks.us-east-1.amazonaws.com/id/6EC4BFEC81B79B36970FB408779A326F
+eks_subnet_ids:
+  - subnet-0f4f2e28cae3a5436
+  - subnet-0913a4ade9c821f78
+environment_name: devops11
+environment_type: sandbox
+gateway_subnet_ids:
+  - subnet-06c918a4eaa9f5c56
+  - subnet-0c0244decdd3ce874
+helm_addons_enabled:
+  aws_load_balancer_controller: true
+  cert_manager: true
+  cluster_autoscaler: true
+  external_dns: false
+vpc_cidr: 10.111.0.0/21
+vpc_id: vpc-080a5ee022a593ca0

@@ -4,7 +4,7 @@
 
 locals {
   # SSM Parameter Store prefix
-  ssm_prefix = "/riai/${var.environment_name}"
+  ssm_prefix = "/${var.environment_name}/riai"
 
   # =============================================================================
   # Common tags for all resources

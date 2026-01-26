@@ -119,6 +119,43 @@ module "efs" {
   tags = local.common_tags
 }
 
+# Application Load Balancer Module
+module "alb" {
+  count  = var.alb_enable ? 1 : 0
+  source = "./modules/alb"
+
+  # Naming configuration
+  name = local.alb_name
+
+  # Network configuration
+  vpc_id     = local.resolved_vpc_id
+  subnet_ids = local.resolved_eks_subnet_ids
+
+  # ALB configuration
+  internal                   = var.alb_internal
+  enable_deletion_protection = var.alb_enable_deletion_protection
+
+  # Security configuration
+  create_security_group         = var.alb_create_security_group
+  ingress_cidr_blocks           = var.alb_ingress_cidr_blocks
+  security_group_ids            = [module.eks.cluster_security_group_id]
+
+  # SSL/TLS configuration
+  certificate_arn = var.alb_certificate_arn
+  ssl_policy      = var.alb_ssl_policy
+
+  # Access logs configuration
+  enable_access_logs = var.alb_enable_access_logs
+  access_logs_bucket = var.alb_access_logs_bucket
+  access_logs_prefix = var.alb_access_logs_prefix
+
+  tags = local.common_tags
+
+  depends_on = [
+    module.eks
+  ]
+}
+
 # Helm Add-ons Module
 module "helm_addons" {
   source = "./modules/helm_addons"

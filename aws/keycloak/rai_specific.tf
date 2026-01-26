@@ -1,8 +1,15 @@
+# =============================================================================
+# RAI Specific Configuration - Keycloak Backend
+# =============================================================================
+# This file configures the OpenTofu/Terraform backend for state storage.
+# The backend is configured dynamically via CLI arguments in the pipeline.
+# =============================================================================
 
 terraform {
-  # Bucket for the terraform state file
-  backend "s3" {
-    bucket = "s3-c4a-terraform-remote-state"
-    region = "us-east-1"
-  }
+  # Backend configured dynamically via CLI:
+  # -backend-config="bucket=<bucket-name>"
+  # -backend-config="key=keycloak_<environment>.tfstate"
+  # -backend-config="region=<region>"
+  # -backend-config="encrypt=true"
+  backend "s3" {}
 }

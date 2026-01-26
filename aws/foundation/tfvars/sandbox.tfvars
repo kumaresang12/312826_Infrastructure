@@ -13,7 +13,7 @@ environment_type = "sandbox"
 # =============================================================================
 
 kubernetes_version = "1.34"
-eks_instance_types = ["t3.medium"]
+eks_instance_types = ["r6i.2xlarge"]
 eks_desired_size   = 1
 eks_max_size       = 2
 eks_min_size       = 1
@@ -50,3 +50,13 @@ external_dns_domain_filters = []
 # cert-manager configuration
 cert_manager_email           = ""
 cert_manager_enable_route53  = false
+
+# =============================================================================
+# ALB Configuration
+# =============================================================================
+
+# Disable deletion protection for ALB in sandbox
+alb_enable_deletion_protection = false
+
+# Disable access logs for ALB in sandbox
+alb_enable_access_logs = false

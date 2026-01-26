@@ -9,7 +9,7 @@
 # Local Variables for SSM Paths
 # -----------------------------------------------------------------------------
 locals {
-  ssm_prefix = "/riai/${var.environment_name}"
+  ssm_prefix = "/${var.environment_name}/riai"
 }
 
 # -----------------------------------------------------------------------------

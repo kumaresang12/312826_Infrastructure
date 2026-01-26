@@ -54,3 +54,15 @@ external_dns_domain_filters = []  # Add your domain(s) here
 # cert-manager configuration
 cert_manager_email           = ""  # Add your email for Let's Encrypt notifications
 cert_manager_enable_route53  = true
+
+# =============================================================================
+# ALB Configuration
+# =============================================================================
+
+# Enable deletion protection for ALB in production
+alb_enable_deletion_protection = true
+
+# Enable access logs for ALB in production
+alb_enable_access_logs   = true
+alb_access_logs_bucket   = ""  # TODO: Set the S3 bucket name for ALB access logs
+alb_access_logs_prefix   = "alb-logs"

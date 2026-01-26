@@ -203,3 +203,42 @@ resource "aws_ssm_parameter" "aws_region" {
   
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# ALB Configuration Outputs (conditional)
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "alb_https_listener_arn" {
+  count = var.alb_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/alb/https_listener_arn"
+  type        = "String"
+  value       = module.alb[0].https_listener_arn
+  description = "ARN of the HTTPS listener for the ALB"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "alb_arn" {
+  count = var.alb_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/alb/arn"
+  type        = "String"
+  value       = module.alb[0].alb_arn
+  description = "ARN of the Application Load Balancer"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "alb_dns_name" {
+  count = var.alb_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/alb/dns_name"
+  type        = "String"
+  value       = module.alb[0].alb_dns_name
+  description = "DNS name of the Application Load Balancer"
+  overwrite   = true
+
+  tags = local.common_tags
+}
