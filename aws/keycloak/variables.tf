@@ -1,21 +1,34 @@
+# =============================================================================
 # AWS Configuration
+# =============================================================================
 
 variable "aws_region" {
   description = "AWS region"
   type        = string
 }
 
-variable "environment" {
-  description = "Environment name (e.g., dev, staging, prod)"
+variable "environment_name" {
+  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
   type        = string
 }
 
+variable "environment_type" {
+  description = "Environment type (sandbox, development, staging, production)"
+  type        = string
+  default     = "sandbox"
+}
+
+# Note: eks_cluster_name is now read from SSM via ssm-inputs.tf
+# The variable below is kept for backward compatibility but deprecated
 variable "eks_cluster_name" {
-  description = "EKS Cluster name"
+  description = "DEPRECATED: EKS Cluster name - now read from SSM. Keep empty to use SSM."
   type        = string
+  default     = ""
 }
 
+# =============================================================================
 # Keycloak Configuration
+# =============================================================================
 
 variable "keycloak_namespace" {
   description = "Kubernetes namespace for Keycloak"
@@ -23,16 +36,72 @@ variable "keycloak_namespace" {
   default     = "keycloak"
 }
 
+variable "keycloak_service_port" {
+  description = "Keycloak service port"
+  type        = number
+  default     = 8080
+}
+
+variable "keycloak_replicas" {
+  description = "Number of Keycloak replicas"
+  type        = number
+  default     = 1
+}
+
+# =============================================================================
+# Keycloak Resource Configuration
+# =============================================================================
+
+variable "keycloak_cpu_request" {
+  description = "CPU request for Keycloak pods"
+  type        = string
+  default     = "500m"
+}
+
+variable "keycloak_cpu_limit" {
+  description = "CPU limit for Keycloak pods"
+  type        = string
+  default     = "2"
+}
+
+variable "keycloak_memory_request" {
+  description = "Memory request for Keycloak pods"
+  type        = string
+  default     = "1Gi"
+}
+
+variable "keycloak_memory_limit" {
+  description = "Memory limit for Keycloak pods"
+  type        = string
+  default     = "2Gi"
+}
+
+variable "keycloak_log_level" {
+  description = "Keycloak log level (DEBUG, INFO, WARN, ERROR)"
+  type        = string
+  default     = "INFO"
+}
+
+# =============================================================================
 # Aurora/PostgreSQL Configuration
+# =============================================================================
+
+variable "use_aurora_ssm" {
+  description = "Whether to read Aurora endpoint from SSM Parameter Store"
+  type        = bool
+  default     = true
+}
 
 variable "aurora_endpoint" {
-  description = "Aurora PostgreSQL endpoint for Keycloak database"
+  description = "Aurora PostgreSQL endpoint for Keycloak database (only used if use_aurora_ssm is false)"
   type        = string
+  default     = ""
 }
 
 variable "postgresql_user" {
   description = "PostgreSQL admin user"
   type        = string
+  default     = "postgres"
 }
 
 variable "postgresql_password" {
@@ -41,7 +110,9 @@ variable "postgresql_password" {
   sensitive   = true
 }
 
+# =============================================================================
 # Keycloak Admin Configuration
+# =============================================================================
 
 variable "keycloak_admin_user" {
   description = "Keycloak admin username"
@@ -55,7 +126,9 @@ variable "keycloak_admin_password" {
   sensitive   = true
 }
 
+# =============================================================================
 # Keycloak Client/Realm Configuration
+# =============================================================================
 
 variable "client_alias" {
   description = "Client alias for Keycloak realm"
@@ -65,9 +138,12 @@ variable "client_alias" {
 variable "client_display_name" {
   description = "Client Display Name for Keycloak realm"
   type        = string
+  default     = ""
 }
 
+# =============================================================================
 # SMTP Configuration
+# =============================================================================
 
 variable "smtp_host" {
   description = "SMTP server host for email notifications"
@@ -90,24 +166,30 @@ variable "smtp_user" {
 variable "smtp_password" {
   description = "SMTP password for authentication"
   type        = string
+  default     = ""
   sensitive   = true
 }
 
-# ALB Integration
+# =============================================================================
+# ALB Integration (read from SSM but can be overridden)
+# =============================================================================
 
 variable "alb_https_listener_arn" {
-  description = "ARN of the ALB HTTPS listener to add the Keycloak rule"
+  description = "DEPRECATED: ARN of the ALB HTTPS listener - now read from SSM"
   type        = string
+  default     = ""
 }
 
 variable "autoscaling_group_name" {
-  description = "Name of the EKS node group autoscaling group for target group attachment"
+  description = "DEPRECATED: Name of the EKS node group autoscaling group - now read from SSM"
   type        = string
+  default     = ""
 }
 
 variable "vpc_id" {
-  description = "VPC ID where the target group will be created"
+  description = "DEPRECATED: VPC ID - now read from SSM"
   type        = string
+  default     = ""
 }
 
 variable "keycloak_health_check_path" {
@@ -116,14 +198,53 @@ variable "keycloak_health_check_path" {
   default     = "/keycloak/realms/master"
 }
 
+variable "keycloak_health_check_interval" {
+  description = "Health check interval in seconds"
+  type        = number
+  default     = 30
+}
+
+variable "keycloak_health_check_timeout" {
+  description = "Health check timeout in seconds"
+  type        = number
+  default     = 5
+}
+
 variable "alb_listener_rule_priority" {
   description = "Priority for the Keycloak ALB listener rule"
   type        = number
   default     = 100
 }
 
+# =============================================================================
+# Tagging Configuration
+# =============================================================================
+
+variable "client_id" {
+  description = "Client identifier (e.g., devops03, pesb01)"
+  type        = string
+}
+
+variable "product" {
+  description = "Product name for resource tagging (e.g., common, tools, connectors)"
+  type        = string
+  default     = "common"
+}
+
+variable "owner" {
+  description = "Owner team for resource tagging (e.g., SRE, PE)"
+  type        = string
+  default     = "SRE"
+}
+
+variable "managed_by" {
+  description = "Team managing this infrastructure (optional, defaults to 'SRE IAC DevOps')"
+  type        = string
+  default     = "SRE IAC DevOps"
+}
+
 variable "tags" {
-  description = "Tags to apply to resources"
+  description = "Additional tags to apply to resources (merged with common_tags)"
   type        = map(string)
   default     = {}
 }
