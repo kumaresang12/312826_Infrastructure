@@ -164,9 +164,9 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
           OT_ARGS: ${{ inputs.ot_command_arguments }}
-          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
-          TF_VAR_keycloak_admin_password: ${{ secrets.TF_VAR_KEYCLOAK_ADMIN_PASSWORD }}
-          TF_VAR_smtp_password: ${{ secrets.TF_VAR_SMTP_PASSWORD }}
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_smtp_password: ${{ secrets.SMTP_PASSWORD }}
         run: |
           # Determine which tfvars files to use based on environment type
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
@@ -322,9 +322,9 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
           OT_ARGS: ${{ inputs.ot_command_arguments }}
-          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
-          TF_VAR_keycloak_admin_password: ${{ secrets.TF_VAR_KEYCLOAK_ADMIN_PASSWORD }}
-          TF_VAR_smtp_password: ${{ secrets.TF_VAR_SMTP_PASSWORD }}
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_smtp_password: ${{ secrets.SMTP_PASSWORD }}
         run: |
           # Determine which tfvars files to use based on environment type
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
@@ -572,9 +572,9 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
           OT_ARGS: ${{ inputs.ot_command_arguments }}
-          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
-          TF_VAR_keycloak_admin_password: ${{ secrets.TF_VAR_KEYCLOAK_ADMIN_PASSWORD }}
-          TF_VAR_smtp_password: ${{ secrets.TF_VAR_SMTP_PASSWORD }}
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_smtp_password: ${{ secrets.SMTP_PASSWORD }}
         run: |
           # Determine which tfvars files to use based on environment type
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
