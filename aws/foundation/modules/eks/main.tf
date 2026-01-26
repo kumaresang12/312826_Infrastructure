@@ -174,6 +174,17 @@ resource "aws_security_group_rule" "cluster_egress_kubelet" {
   security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
 }
 
+# Egress rules for control plane to node communication
+resource "aws_security_group_rule" "cluster_egress_postgres" {
+  type              = "egress"
+  from_port         = 5432
+  to_port           = 5432
+  protocol          = "tcp"
+  cidr_blocks       = [var.vpc_cidr]
+  description       = "PostgreSQL Outbound"
+  security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
+}
+
 resource "aws_security_group_rule" "cluster_egress_webhook" {
   type              = "egress"
   from_port         = 9443
