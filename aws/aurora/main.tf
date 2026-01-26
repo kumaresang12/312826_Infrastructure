@@ -73,6 +73,14 @@ resource "aws_security_group" "aurora" {
     cidr_blocks = [local.resolved_vpc_cidr]
   }
 
+  ingress {
+    description = "Hub VPN"
+    from_port   = 5432
+    to_port     = 5432
+    protocol    = "tcp"
+    cidr_blocks = [172.16.0.0/21]
+  }
+
   egress {
     description = "All HTTPS outbound traffic"
     from_port   = 443

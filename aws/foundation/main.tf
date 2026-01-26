@@ -129,7 +129,8 @@ module "alb" {
 
   # Network configuration
   vpc_id     = local.resolved_vpc_id
-  subnet_ids = local.resolved_eks_subnet_ids
+  subnet_ids = local.resolved_gateway_subnet_ids
+
 
   # ALB configuration
   internal                   = var.alb_internal
