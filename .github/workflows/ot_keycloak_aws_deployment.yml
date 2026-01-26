@@ -233,7 +233,7 @@ jobs:
           
           # Add optional extra arguments
           if [ -n "${OT_ARGS}" ]; then
-            PLAN_ARGS+=(${OT_ARGS})
+            PLAN_ARGS+=("${OT_ARGS}")
           fi
           
           # Tofu Plan
@@ -394,7 +394,7 @@ jobs:
           
           # Add optional extra arguments
           if [ -n "${OT_ARGS}" ]; then
-            PLAN_ARGS+=(${OT_ARGS})
+            PLAN_ARGS+=("${OT_ARGS}")
           fi
           
           # Tofu Plan (regenerate to ensure consistency)
@@ -645,7 +645,7 @@ jobs:
           
           # Add optional extra arguments
           if [ -n "${OT_ARGS}" ]; then
-            PLAN_ARGS+=(${OT_ARGS})
+            PLAN_ARGS+=("${OT_ARGS}")
           fi
           
           # Tofu Plan Destroy
