@@ -37,17 +37,48 @@ resource "aws_security_group_rule" "alb_ingress_https" {
   security_group_id = aws_security_group.alb[0].id
 }
 
-# Egress rule - allow all outbound traffic
-resource "aws_security_group_rule" "alb_egress" {
+# Egress rule - HTTP outbound
+resource "aws_security_group_rule" "alb_egress_http" {
+  count = var.create_security_group ? 1 : 0
+
+  type              = "egress"
+  from_port         = 80
+  to_port           = 80
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+  description       = "HTTP outbound"
+  security_group_id = aws_security_group.alb[0].id
+}
+
+# Egress rule - HTTPS outbound
+resource "aws_security_group_rule" "alb_egress_https" {
+  count = var.create_security_group ? 1 : 0
+
+  type              = "egress"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+  description       = "HTTPS outbound"
+  security_group_id = aws_security_group.alb[0].id
+}
+
+# Egress rule - All traffic within VPC
+resource "aws_security_group_rule" "alb_egress_vpc" {
   count = var.create_security_group ? 1 : 0
 
   type              = "egress"
   from_port         = 0
   to_port           = 0
   protocol          = "-1"
-  cidr_blocks       = ["0.0.0.0/0"]
-  description       = "Allow all outbound traffic"
+  cidr_blocks       = [data.aws_vpc.selected.cidr_block]
+  description       = "All traffic within VPC"
   security_group_id = aws_security_group.alb[0].id
+}
+
+# Data source for VPC information
+data "aws_vpc" "selected" {
+  id = var.vpc_id
 }
 
 # Application Load Balancer

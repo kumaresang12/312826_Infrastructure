@@ -73,6 +73,18 @@ resource "aws_security_group_rule" "additional_egress_dns_udp" {
   security_group_id = aws_security_group.additional[0].id
 }
 
+resource "aws_security_group_rule" "additional_egress_vpc_all" {
+  count = var.create_additional_security_group ? 1 : 0
+
+  type              = "egress"
+  from_port         = 0
+  to_port           = 0
+  protocol          = "-1"
+  cidr_blocks       = [var.vpc_cidr]
+  description       = "All traffic within VPC"
+  security_group_id = aws_security_group.additional[0].id
+}
+
 # EKS Cluster
 resource "aws_eks_cluster" "main" {
   name     = var.cluster_name
