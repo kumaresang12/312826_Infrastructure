@@ -31,7 +31,7 @@ resource "aws_eks_access_policy_association" "admin_role_cluster_admin" {
   depends_on = [aws_eks_access_entry.admin_role]
 }
 
-# EKS Access Entry for Admin Role
+# EKS Access Entry for Developer Role
 resource "aws_eks_access_entry" "developer_role" {
   cluster_name  = aws_eks_cluster.main.name
   principal_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/Developer"
