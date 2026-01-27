@@ -74,8 +74,8 @@ jobs:
             echo "  - KEYCLOAK_TEMPORAL_CLIENT_SECRET (Keycloak client secret for authentication)"
             echo ""
             echo "Optional environment variables:"
-            echo "  - KEYCLOAK_REALM_URL (Keycloak realm URL)" (defaults to https://<DOMAIN_NAME>/auth/realms/riai)
-            echo "  - KEYCLOAK_CLIENT_ID (Keycloak client ID)" (defaults to temporal)
+            echo "  - KEYCLOAK_REALM_URL (Keycloak realm URL, defaults to https://<DOMAIN_NAME>/realms/riai)"
+            echo "  - KEYCLOAK_CLIENT_ID (Keycloak client ID, defaults to temporal)"
             echo ""
             echo "Note: VPC, ALB, EKS and Aurora information is read from SSM Parameter Store."
             echo "Ensure the foundation and aurora pipelines have run first to populate:"
