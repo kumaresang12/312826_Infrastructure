@@ -1,35 +1,189 @@
+# =============================================================================
 # AWS Configuration
+# =============================================================================
 
 variable "aws_region" {
   description = "AWS region"
   type        = string
 }
 
-variable "environment" {
-  description = "Environment name"
+variable "environment_name" {
+  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
   type        = string
 }
 
+variable "environment_type" {
+  description = "Environment type (sandbox, development, staging, production)"
+  type        = string
+  default     = "sandbox"
+}
+
+# Note: eks_cluster_name is now read from SSM via ssm-inputs.tf
+# The variable below is kept for backward compatibility but deprecated
+variable "eks_cluster_name" {
+  description = "DEPRECATED: EKS Cluster name - now read from SSM. Keep empty to use SSM."
+  type        = string
+  default     = ""
+}
+
+# =============================================================================
 # Temporal Configuration
+# =============================================================================
+
 variable "temporal_namespace" {
   description = "Kubernetes namespace for Temporal"
   type        = string
+  default     = "temporal"
 }
 
 variable "temporal_release_name" {
-  description = "Helm release name"
+  description = "Helm release name for Temporal"
   type        = string
+  default     = "piab-temporal"
 }
 
-variable "eks_cluster_name" {
-  description = "EKS Cluster name"
-  type        = string
+variable "temporal_frontend_port" {
+  description = "Temporal frontend service port"
+  type        = number
+  default     = 7233
 }
 
-# PostgreSQL Configuration for Temporal DB initialization
+variable "temporal_web_port" {
+  description = "Temporal web UI service port"
+  type        = number
+  default     = 8080
+}
+
+# =============================================================================
+# Temporal Cluster Configuration
+# =============================================================================
+
+variable "temporal_server_replicas" {
+  description = "Number of Temporal server replicas"
+  type        = number
+  default     = 1
+}
+
+variable "elasticsearch_enabled" {
+  description = "Enable Elasticsearch for Temporal visibility"
+  type        = bool
+  default     = true
+}
+
+variable "elasticsearch_replicas" {
+  description = "Number of Elasticsearch replicas"
+  type        = number
+  default     = 1
+}
+
+variable "prometheus_enabled" {
+  description = "Enable Prometheus monitoring"
+  type        = bool
+  default     = false
+}
+
+variable "grafana_enabled" {
+  description = "Enable Grafana dashboards"
+  type        = bool
+  default     = false
+}
+
+# =============================================================================
+# Temporal Resource Configuration
+# =============================================================================
+
+variable "temporal_server_cpu_request" {
+  description = "CPU request for Temporal server pods"
+  type        = string
+  default     = "500m"
+}
+
+variable "temporal_server_cpu_limit" {
+  description = "CPU limit for Temporal server pods"
+  type        = string
+  default     = "2"
+}
+
+variable "temporal_server_memory_request" {
+  description = "Memory request for Temporal server pods"
+  type        = string
+  default     = "1Gi"
+}
+
+variable "temporal_server_memory_limit" {
+  description = "Memory limit for Temporal server pods"
+  type        = string
+  default     = "2Gi"
+}
+
+variable "temporal_web_cpu_request" {
+  description = "CPU request for Temporal web pods"
+  type        = string
+  default     = "250m"
+}
+
+variable "temporal_web_cpu_limit" {
+  description = "CPU limit for Temporal web pods"
+  type        = string
+  default     = "1"
+}
+
+variable "temporal_web_memory_request" {
+  description = "Memory request for Temporal web pods"
+  type        = string
+  default     = "512Mi"
+}
+
+variable "temporal_web_memory_limit" {
+  description = "Memory limit for Temporal web pods"
+  type        = string
+  default     = "1Gi"
+}
+
+variable "elasticsearch_cpu_request" {
+  description = "CPU request for Elasticsearch pods"
+  type        = string
+  default     = "500m"
+}
+
+variable "elasticsearch_cpu_limit" {
+  description = "CPU limit for Elasticsearch pods"
+  type        = string
+  default     = "1"
+}
+
+variable "elasticsearch_memory_request" {
+  description = "Memory request for Elasticsearch pods"
+  type        = string
+  default     = "1Gi"
+}
+
+variable "elasticsearch_memory_limit" {
+  description = "Memory limit for Elasticsearch pods"
+  type        = string
+  default     = "2Gi"
+}
+
+variable "temporal_default_retention" {
+  description = "Default retention period for Temporal workflows"
+  type        = string
+  default     = "3d"
+}
+
+# =============================================================================
+# PostgreSQL/Aurora Configuration
+# =============================================================================
+
+variable "use_aurora_ssm" {
+  description = "Whether to read Aurora endpoint from SSM Parameter Store"
+  type        = bool
+  default     = true
+}
+
 variable "postgresql_host" {
-  description = "PostgreSQL/Aurora host address"
+  description = "PostgreSQL/Aurora host address (only used if use_aurora_ssm is false)"
   type        = string
+  default     = ""
 }
 
 variable "postgresql_port" {
@@ -41,70 +195,13 @@ variable "postgresql_port" {
 variable "postgresql_user" {
   description = "PostgreSQL admin user"
   type        = string
+  default     = "postgres"
 }
 
 variable "postgresql_password" {
   description = "PostgreSQL admin password"
   type        = string
   sensitive   = true
-}
-
-# ALB Integration
-
-variable "alb_https_listener_arn" {
-  description = "ARN of the ALB HTTPS listener to add the Temporal rule"
-  type        = string
-}
-
-variable "autoscaling_group_name" {
-  description = "Name of the EKS node group autoscaling group for target group attachment"
-  type        = string
-}
-
-variable "vpc_id" {
-  description = "VPC ID where the target group will be created"
-  type        = string
-}
-
-variable "temporal_health_check_path" {
-  description = "Health check path for Temporal target group"
-  type        = string
-  default     = "/temporal"
-}
-
-variable "alb_listener_rule_priority" {
-  description = "Priority for the Temporal ALB listener rule"
-  type        = number
-  default     = 110
-}
-
-variable "tags" {
-  description = "Tags to apply to resources"
-  type        = map(string)
-  default     = {}
-}
-
-# Keycloak Configuration
-
-variable "keycloak_realm_url" {
-  description = "Keycloak realm URL for authentication"
-  type        = string
-}
-
-variable "keycloak_client_id" {
-  description = "Keycloak client ID for Temporal"
-  type        = string
-}
-
-variable "keycloak_client_secret" {
-  description = "Keycloak client secret for Temporal"
-  type        = string
-  sensitive   = true
-}
-
-variable "domain_name" {
-  description = "Domain name for Temporal UI"
-  type        = string
 }
 
 # PostgreSQL SSL Configuration
@@ -124,4 +221,118 @@ variable "rds_ca_cert_url" {
   description = "URL to download the RDS CA certificate bundle"
   type        = string
   default     = "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"
+}
+
+# =============================================================================
+# Keycloak Configuration
+# =============================================================================
+
+variable "use_keycloak_ssm" {
+  description = "Whether to read Keycloak realm URL from SSM Parameter Store"
+  type        = bool
+  default     = false
+}
+
+variable "keycloak_realm_url" {
+  description = "Keycloak realm URL for authentication"
+  type        = string
+  default     = ""
+}
+
+variable "keycloak_client_id" {
+  description = "Keycloak client ID for Temporal"
+  type        = string
+  default     = ""
+}
+
+variable "keycloak_client_secret" {
+  description = "Keycloak client secret for Temporal"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "domain_name" {
+  description = "Domain name for Temporal UI"
+  type        = string
+  default     = ""
+}
+
+# =============================================================================
+# ALB Integration (read from SSM but can be overridden)
+# =============================================================================
+
+variable "alb_https_listener_arn" {
+  description = "DEPRECATED: ARN of the ALB HTTPS listener - now read from SSM"
+  type        = string
+  default     = ""
+}
+
+variable "autoscaling_group_name" {
+  description = "DEPRECATED: Name of the EKS node group autoscaling group - now read from SSM"
+  type        = string
+  default     = ""
+}
+
+variable "vpc_id" {
+  description = "DEPRECATED: VPC ID - now read from SSM"
+  type        = string
+  default     = ""
+}
+
+variable "temporal_health_check_path" {
+  description = "Health check path for Temporal target group"
+  type        = string
+  default     = "/temporal"
+}
+
+variable "temporal_health_check_interval" {
+  description = "Health check interval in seconds"
+  type        = number
+  default     = 30
+}
+
+variable "temporal_health_check_timeout" {
+  description = "Health check timeout in seconds"
+  type        = number
+  default     = 5
+}
+
+variable "alb_listener_rule_priority" {
+  description = "Priority for the Temporal ALB listener rule"
+  type        = number
+  default     = 110
+}
+
+# =============================================================================
+# Tagging Configuration
+# =============================================================================
+
+variable "client_id" {
+  description = "Client identifier (e.g., devops03, pesb01)"
+  type        = string
+}
+
+variable "product" {
+  description = "Product name for resource tagging (e.g., common, tools, connectors)"
+  type        = string
+  default     = "common"
+}
+
+variable "owner" {
+  description = "Owner team for resource tagging (e.g., SRE, PE)"
+  type        = string
+  default     = "SRE"
+}
+
+variable "managed_by" {
+  description = "Team managing this infrastructure (optional, defaults to 'SRE IAC DevOps')"
+  type        = string
+  default     = "SRE IAC DevOps"
+}
+
+variable "tags" {
+  description = "Additional tags to apply to resources (merged with common_tags)"
+  type        = map(string)
+  default     = {}
 }

@@ -1,0 +1,672 @@
+# =============================================================================
+# GitHub Actions Workflow for Temporal Deployment
+# =============================================================================
+# Deploys Temporal to AWS EKS using OpenTofu
+# Reads configuration from environment settings and SSM Parameter Store
+# =============================================================================
+
+name: OT Temporal AWS Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, pesb01)'
+        required: true
+        type: string
+        default: 'devops03'
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'temporal'
+  WORKING_DIRECTORY: 'aws/temporal'
+
+jobs:
+  # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+       
+    steps:
+      - name: Check Environment Exists
+        run: |
+          echo "Checking if environment '${{ inputs.environment }}' exists..."
+          
+          response=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/environments/${{ inputs.environment }}")
+          
+          http_code=$(echo "$response" | tail -n1)
+          
+          if [ "$http_code" != "200" ]; then
+            echo "❌ ERROR: Environment '${{ inputs.environment }}' does not exist in GitHub repository settings."
+            echo ""
+            echo "Please create the environment at:"
+            echo "https://github.com/${{ github.repository }}/settings/environments"
+            echo ""
+            echo "Required environment variables for '${{ inputs.environment }}':"
+            echo "  - AWS_ACCOUNT_TYPE (sandbox or engineering)"
+            echo "  - AWS_REGION"
+            echo "  - ENVIRONMENT_TYPE (sandbox, development, or production)"
+            echo "  - CLIENT_ID"
+            echo "  - PRODUCT (common, tools, connectors, etc.)"
+            echo "  - OWNER (SRE, PE, etc.)"
+            echo ""
+            echo "Required secrets for Temporal:"
+            echo "  - TF_VAR_postgresql_password (Aurora/PostgreSQL password)"
+            echo ""
+            echo "Optional secrets:"
+            echo "  - TF_VAR_keycloak_client_secret (Keycloak client secret for authentication)"
+            echo ""
+            echo "Optional environment variables:"
+            echo "  - TF_VAR_keycloak_realm_url (Keycloak realm URL)"
+            echo "  - TF_VAR_keycloak_client_id (Keycloak client ID)"
+            echo "  - TF_VAR_domain_name (Domain for Temporal UI)"
+            echo ""
+            echo "Note: VPC, ALB, EKS and Aurora information is read from SSM Parameter Store."
+            echo "Ensure the foundation and aurora pipelines have run first to populate:"
+            echo "  /${{ inputs.environment }}/riai/eks/cluster_name"
+            echo "  /${{ inputs.environment }}/riai/eks/cluster_endpoint"
+            echo "  /${{ inputs.environment }}/riai/eks/oidc_provider_arn"
+            echo "  /${{ inputs.environment }}/riai/eks/oidc_provider_url"
+            echo "  /${{ inputs.environment }}/riai/vpc/id"
+            echo "  /${{ inputs.environment }}/riai/alb/https_listener_arn"
+            echo "  /${{ inputs.environment }}/riai/autoscaling/group_name"
+            echo "  /${{ inputs.environment }}/riai/aurora/endpoint"
+            exit 1
+          fi
+          
+          echo "✅ Environment '${{ inputs.environment }}' exists and is valid."
+
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      eks_cluster_name: ${{ steps.read-ssm.outputs.eks_cluster_name }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Display Directory Structure
+        run: tree -L 3 || ls -R
+        working-directory: ${{ github.workspace }}
+
+      - name: Install OpenTofu v${{ env.TOFU_VERSION }}
+        run: |
+          echo "=> Installing OpenTofu v${{ env.TOFU_VERSION }}..."
+          curl -L https://github.com/opentofu/opentofu/releases/download/v${{ env.TOFU_VERSION }}/tofu_${{ env.TOFU_VERSION }}_linux_amd64.zip -o opentofu.zip
+          unzip opentofu.zip -d /tmp
+          sudo mv /tmp/tofu /usr/local/bin/
+          sudo chmod +x /usr/local/bin/tofu
+          tofu --version
+          echo "World ready for OpenTofu"
+
+      - name: Configure AWS (Sandbox)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_SANDBOX_ACCESS_KEY_ID || secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_SANDBOX_SECRET_ACCESS_KEY || secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Read EKS cluster name from SSM
+        id: read-ssm
+        run: |
+          SSM_PREFIX="/${{ inputs.environment }}/riai"
+          
+          echo "Reading EKS cluster configuration from SSM..."
+          
+          EKS_CLUSTER_NAME=$(aws ssm get-parameter \
+            --name "${SSM_PREFIX}/eks/cluster_name" \
+            --query 'Parameter.Value' \
+            --output text)
+          
+          echo "eks_cluster_name=$EKS_CLUSTER_NAME" >> $GITHUB_OUTPUT
+          echo "✅ EKS Cluster: $EKS_CLUSTER_NAME"
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ steps.read-ssm.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.read-ssm.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+          
+      - name: OpenTofu Plan
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        env:
+          OT_ARGS: ${{ inputs.ot_command_arguments }}
+          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
+          TF_VAR_keycloak_client_secret: ${{ secrets.TF_VAR_KEYCLOAK_CLIENT_SECRET }}
+        run: |
+          # Determine which tfvars files to use based on environment type
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          
+          case "$ENV_TYPE" in
+            sandbox|development)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            production)
+              TF_VARS_FILE="tfvars/production.tfvars"
+              ;;
+            *)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+          esac
+          
+          echo "Using tfvars: tfvars/base.tfvars + $TF_VARS_FILE"
+
+          echo "Environment: ${{ inputs.environment }}"
+          echo "AWS Region: ${{ vars.AWS_REGION }}"
+          echo "TF Vars File: ${TF_VARS_FILE}"
+          
+          # Tofu Init
+          echo "=> Running tofu init..."
+          tofu init \
+            -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
+            -backend-config="encrypt=true"
+          
+          # Tofu Validate
+          echo "=> Running tofu validate..."
+          tofu validate
+          
+          # Build plan arguments array
+          PLAN_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="${TF_VARS_FILE}"
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            PLAN_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          fi
+          
+          if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
+            PLAN_ARGS+=(-var="keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}")
+          fi
+          
+          if [ -n "${{ vars.KEYCLOAK_CLIENT_ID }}" ]; then
+            PLAN_ARGS+=(-var="keycloak_client_id=${{ vars.KEYCLOAK_CLIENT_ID }}")
+          fi
+          
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            PLAN_ARGS+=(-var="domain_name=${{ vars.DOMAIN_NAME }}")
+          fi
+          
+          # Add output file
+          PLAN_ARGS+=(-out=tfplan)
+          
+          # Add optional extra arguments
+          if [ -n "${OT_ARGS}" ]; then
+            PLAN_ARGS+=(${OT_ARGS})
+          fi
+          
+          # Tofu Plan
+          echo "=> Running tofu plan..."
+          if [ "${{ inputs.stage }}" == "destroy" ]; then
+            tofu plan -destroy "${PLAN_ARGS[@]}"
+          else
+            tofu plan "${PLAN_ARGS[@]}"
+          fi
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tofu-plan-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.read-ssm.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/eks
+    permissions:
+      id-token: write
+      contents: write
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Display Directory Structure
+        run: tree -L 3 || ls -R
+        working-directory: ${{ github.workspace }}
+
+      - name: Install OpenTofu v${{ env.TOFU_VERSION }}
+        run: |
+          echo "=> Installing OpenTofu v${{ env.TOFU_VERSION }}..."
+          curl -L https://github.com/opentofu/opentofu/releases/download/v${{ env.TOFU_VERSION }}/tofu_${{ env.TOFU_VERSION }}_linux_amd64.zip -o opentofu.zip
+          unzip opentofu.zip -d /tmp
+          sudo mv /tmp/tofu /usr/local/bin/
+          sudo chmod +x /usr/local/bin/tofu
+          tofu --version
+          echo "World ready for OpenTofu"
+
+      - name: Configure AWS (Sandbox)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_SANDBOX_ACCESS_KEY_ID || secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_SANDBOX_SECRET_ACCESS_KEY || secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Apply
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        env:
+          OT_ARGS: ${{ inputs.ot_command_arguments }}
+          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
+          TF_VAR_keycloak_client_secret: ${{ secrets.TF_VAR_KEYCLOAK_CLIENT_SECRET }}
+        run: |
+          # Determine which tfvars files to use based on environment type
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          
+          case "$ENV_TYPE" in
+            sandbox|development)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            production)
+              TF_VARS_FILE="tfvars/production.tfvars"
+              ;;
+            *)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+          esac
+          
+          echo "Environment: ${{ inputs.environment }}"
+          echo "AWS Region: ${{ vars.AWS_REGION }}"
+          echo "TF Vars File: ${TF_VARS_FILE}"
+          
+          # Fix provider permissions (lost during artifact download)
+          if [ -d ".terraform/providers" ]; then
+            echo "=> Fixing provider permissions..."
+            find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          fi
+          
+          # Tofu Init
+          echo "=> Running tofu init..."
+          tofu init \
+            -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
+            -backend-config="encrypt=true"
+          
+          # Tofu Validate
+          echo "=> Running tofu validate..."
+          tofu validate
+          
+          # Build plan arguments array
+          PLAN_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="${TF_VARS_FILE}"
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            PLAN_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          fi
+          
+          if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
+            PLAN_ARGS+=(-var="keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}")
+          fi
+          
+          if [ -n "${{ vars.KEYCLOAK_CLIENT_ID }}" ]; then
+            PLAN_ARGS+=(-var="keycloak_client_id=${{ vars.KEYCLOAK_CLIENT_ID }}")
+          fi
+          
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            PLAN_ARGS+=(-var="domain_name=${{ vars.DOMAIN_NAME }}")
+          fi
+          
+          # Add output file
+          PLAN_ARGS+=(-out=tfplan)
+          
+          # Add optional extra arguments
+          if [ -n "${OT_ARGS}" ]; then
+            PLAN_ARGS+=(${OT_ARGS})
+          fi
+          
+          # Tofu Plan (regenerate to ensure consistency)
+          echo "=> Running tofu plan..."
+          tofu plan "${PLAN_ARGS[@]}"
+          
+          # Tofu Apply
+          echo "=> Running tofu apply..."
+          tofu apply tfplan
+          
+          echo "Apply completed successfully."
+
+      - name: Verify Temporal Deployment
+        run: |
+          NAMESPACE="temporal"
+          MAX_WAIT=600  # 10 minutes timeout (Temporal + Elasticsearch takes longer)
+          INTERVAL=20
+          
+          echo "=> Verifying Temporal deployment in namespace: $NAMESPACE"
+          echo "=> Waiting up to ${MAX_WAIT}s for pods to stabilize..."
+          
+          # Wait for pods to exist
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            POD_COUNT=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | wc -l)
+            if [ "$POD_COUNT" -gt 0 ]; then
+              echo "Found $POD_COUNT pod(s) in namespace $NAMESPACE"
+              break
+            fi
+            echo "Waiting for pods to be created... (${elapsed}s elapsed)"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ "$POD_COUNT" -eq 0 ]; then
+            echo "❌ ERROR: No pods found in namespace $NAMESPACE after ${MAX_WAIT}s"
+            exit 1
+          fi
+          
+          # Wait for all pods to reach a stable state (Running or Completed)
+          echo "=> Waiting for pods to reach stable state (Running/Completed)..."
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            UNSTABLE=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v -E "Running|Completed|Succeeded" || true)
+            
+            if [ -z "$UNSTABLE" ]; then
+              echo "All pods are in stable state!"
+              break
+            fi
+            
+            # Check for crash loops or errors
+            FAILED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -E "Error|CrashLoopBackOff|ImagePullBackOff" || true)
+            if [ -n "$FAILED" ]; then
+              echo "❌ ERROR: Some pods are in failed state:"
+              echo "$FAILED"
+              echo ""
+              echo "Pod events:"
+              kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
+              exit 1
+            fi
+            
+            echo "Waiting for pods to stabilize... (${elapsed}s elapsed)"
+            echo "Pending pods:"
+            echo "$UNSTABLE"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ $elapsed -ge $MAX_WAIT ]; then
+            echo "❌ ERROR: Pods did not stabilize within ${MAX_WAIT}s"
+            kubectl get pods -n "$NAMESPACE" -o wide
+            exit 1
+          fi
+          
+          # Final verification
+          echo "=> Final pod status:"
+          kubectl get pods -n "$NAMESPACE" -o wide
+          
+          echo "✅ All Temporal pods are in stable state!"
+
+      - name: Export outputs to YAML
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          OUTPUT_DIR="../../environments/${ENV_NAME}/outputs"
+          
+          mkdir -p "$OUTPUT_DIR"
+          
+          # Generate YAML output file
+          echo "# Temporal Deployment Outputs" > "$OUTPUT_DIR/temporal.yaml"
+          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/temporal.yaml"
+          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/temporal.yaml"
+          echo "" >> "$OUTPUT_DIR/temporal.yaml"
+          
+          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/temporal.yaml"
+          
+          echo "Outputs exported to $OUTPUT_DIR/temporal.yaml"
+
+      - name: Commit outputs to repository
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore: Update Temporal outputs for ${{ inputs.environment }} [skip ci]"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/*.yaml"
+          commit_user_name: "github-actions[bot]"
+          commit_user_email: "github-actions[bot]@users.noreply.github.com"
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
+  opentofu-destroy:
+    name: OpenTofu Destroy - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'destroy'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/eks
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Display Directory Structure
+        run: tree -L 3 || ls -R
+        working-directory: ${{ github.workspace }}
+
+      - name: Install OpenTofu v${{ env.TOFU_VERSION }}
+        run: |
+          echo "=> Installing OpenTofu v${{ env.TOFU_VERSION }}..."
+          curl -L https://github.com/opentofu/opentofu/releases/download/v${{ env.TOFU_VERSION }}/tofu_${{ env.TOFU_VERSION }}_linux_amd64.zip -o opentofu.zip
+          unzip opentofu.zip -d /tmp
+          sudo mv /tmp/tofu /usr/local/bin/
+          sudo chmod +x /usr/local/bin/tofu
+          tofu --version
+          echo "World ready for OpenTofu"
+
+      - name: Configure AWS (Sandbox)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_SANDBOX_ACCESS_KEY_ID || secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && secrets.AWS_SANDBOX_SECRET_ACCESS_KEY || secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Destroy
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        env:
+          OT_ARGS: ${{ inputs.ot_command_arguments }}
+          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
+          TF_VAR_keycloak_client_secret: ${{ secrets.TF_VAR_KEYCLOAK_CLIENT_SECRET }}
+        run: |
+          # Determine which tfvars files to use based on environment type
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          
+          case "$ENV_TYPE" in
+            sandbox|development)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            production)
+              TF_VARS_FILE="tfvars/production.tfvars"
+              ;;
+            *)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+          esac
+
+          echo "Environment: ${{ inputs.environment }}"
+          echo "AWS Region: ${{ vars.AWS_REGION }}"
+          echo "TF Vars File: ${TF_VARS_FILE}"
+          
+          # Fix provider permissions (lost during artifact download)
+          if [ -d ".terraform/providers" ]; then
+            echo "=> Fixing provider permissions..."
+            find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          fi
+          
+          # Tofu Init
+          echo "=> Running tofu init..."
+          tofu init \
+            -backend-config="bucket=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_BUCKET_SANDBOX || vars.OT_BACKEND_BUCKET_ENGINEERING }}" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_ACCOUNT_TYPE == 'sandbox' && vars.OT_BACKEND_REGION_SANDBOX || vars.OT_BACKEND_REGION_ENGINEERING }}" \
+            -backend-config="encrypt=true"
+          
+          # Tofu Validate
+          echo "=> Running tofu validate..."
+          tofu validate
+          
+          # Build plan arguments array
+          PLAN_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="${TF_VARS_FILE}"
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
+          
+          # Optional variables
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            PLAN_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          fi
+          
+          if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
+            PLAN_ARGS+=(-var="keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}")
+          fi
+          
+          if [ -n "${{ vars.KEYCLOAK_CLIENT_ID }}" ]; then
+            PLAN_ARGS+=(-var="keycloak_client_id=${{ vars.KEYCLOAK_CLIENT_ID }}")
+          fi
+          
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            PLAN_ARGS+=(-var="domain_name=${{ vars.DOMAIN_NAME }}")
+          fi
+          
+          # Add output file
+          PLAN_ARGS+=(-out=tfplan)
+          
+          # Add optional extra arguments
+          if [ -n "${OT_ARGS}" ]; then
+            PLAN_ARGS+=(${OT_ARGS})
+          fi
+          
+          # Tofu Plan Destroy
+          echo "=> Running tofu plan -destroy..."
+          tofu plan -destroy "${PLAN_ARGS[@]}"
+          
+          # Tofu Apply (to execute destroy)
+          echo "=> Running tofu apply (destroy)..."
+          echo "WARNING: This will destroy Temporal infrastructure!"
+          tofu apply tfplan
+          
+          echo "Destroy completed successfully."
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}

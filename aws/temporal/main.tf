@@ -25,16 +25,15 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
-  }
+}
 
 # Configure Kubernetes provider to connect to EKS
-# This assumes you have proper AWS credentials configured
 data "aws_eks_cluster" "cluster" {
-  name = var.eks_cluster_name
+  name = local.eks_cluster_name  # From ssm-inputs.tf
 }
 
 data "aws_eks_cluster_auth" "cluster" {
-  name = var.eks_cluster_name
+  name = local.eks_cluster_name  # From ssm-inputs.tf
 }
 
 provider "kubernetes" {
@@ -58,17 +57,6 @@ provider "kubectl" {
   load_config_file       = false
 }
 
-/*
-resource "null_resource" "helm_repo_setup" {
-  provisioner "local-exec" {
-    command = <<-EOT
-      helm repo update 2>$null
-    EOT
-    interpreter = ["PowerShell", "-Command"]
-  }
-
-  triggers = {
-    always_run = timestamp()
-  }
-}
-*/
+# Get current AWS account ID and region for IAM resources
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
