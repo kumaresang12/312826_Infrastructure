@@ -7,7 +7,7 @@
 
 # Temporal Configuration
 temporal_namespace    = "temporal"
-temporal_release_name = "piab-temporal"
+temporal_release_name = "temporal"
 
 # Use SSM for Aurora endpoint (set to false to use explicit postgresql_host)
 use_aurora_ssm = true

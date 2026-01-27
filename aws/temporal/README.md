@@ -204,7 +204,7 @@ If schema job fails after cluster restart:
 ```bash
 # The schema job is automatically managed by Helm
 # If needed, you can manually trigger it
-helm upgrade piab-temporal temporal \
+helm upgrade riai-temporal temporal \
   --repo https://go.temporal.io/helm-charts \
   --namespace temporal \
   --reuse-values
@@ -216,7 +216,7 @@ If targets are unhealthy:
 
 1. Check NodePort is accessible:
 ```bash
-kubectl get svc piab-temporal-web -n temporal
+kubectl get svc riai-temporal-web -n temporal
 ```
 
 2. Verify security groups allow traffic on NodePort

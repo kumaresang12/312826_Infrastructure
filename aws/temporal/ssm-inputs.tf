@@ -88,5 +88,10 @@ locals {
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.postgresql_host
 
   # Keycloak Configuration (optional SSM override)
-  keycloak_realm_url = var.use_keycloak_ssm ? data.aws_ssm_parameter.keycloak_realm_url[0].value : var.keycloak_realm_url
+  # Priority: 1) SSM parameter, 2) explicit variable, 3) derived from domain_name
+  keycloak_realm_url = (
+    var.use_keycloak_ssm
+    ? data.aws_ssm_parameter.keycloak_realm_url[0].value
+    : (var.keycloak_realm_url != "" ? var.keycloak_realm_url : "https://${var.domain_name}/realms/riai")
+  )
 }

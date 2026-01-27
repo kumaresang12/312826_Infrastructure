@@ -1,0 +1,23 @@
+# Milvus Deployment Outputs
+# Generated: 2026-01-27T15:28:10Z
+# Environment: dev01
+
+eks_cluster_name: dev01-riai-eks
+environment_name: dev01
+environment_type: sandbox
+helm_release_status: deployed
+helm_release_version: 5.0.12
+milvus_connection_info:
+  host: milvus.milvus.svc.cluster.local
+  port: 19530
+  uri: http://milvus.milvus.svc.cluster.local:19530
+milvus_iam_policy_arn: arn:aws:iam::952787156724:policy/MilvusS3ReadWrite-dev01
+milvus_iam_role_arn: arn:aws:iam::952787156724:role/milvus-s3-role-dev01
+milvus_service_endpoint: milvus.milvus.svc.cluster.local:19530
+milvus_service_name: milvus
+milvus_service_port: 19530
+namespace: milvus
+s3_bucket_arn: arn:aws:s3:::milvus-dev01-66ca1704efb289a8
+s3_bucket_name: milvus-dev01-66ca1704efb289a8
+s3_bucket_region: us-east-1
+storage_class_name: ebs-gp3-sc

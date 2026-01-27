@@ -18,7 +18,7 @@
 
 # Temporal Configuration
 temporal_namespace    = "temporal"
-temporal_release_name = "piab-temporal"
+temporal_release_name = "riai-temporal"
 
 # PostgreSQL/Aurora Configuration
 # Aurora endpoint is read from SSM Parameter Store by default (use_aurora_ssm = true)

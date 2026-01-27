@@ -52,31 +52,31 @@
         <mxCell id="temporal-server-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E1F5FE;strokeColor=#0277BD;strokeWidth=2;" parent="1" vertex="1">
           <mxGeometry x="87" y="240" width="520" height="480" as="geometry" />
         </mxCell>
-        <mxCell id="temporal-server-label" value="Temporal Server (Helm Release: piab-temporal)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontStyle=1;fontColor=#0277BD;" parent="1" vertex="1">
+        <mxCell id="temporal-server-label" value="Temporal Server (Helm Release: riai-temporal)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontStyle=1;fontColor=#0277BD;" parent="1" vertex="1">
           <mxGeometry x="217" y="240" width="300" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="temporal-frontend" value="Frontend Service&#xa;(piab-temporal-frontend)&#xa;Port: 7233" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1565C0;fontSize=10;fontStyle=1;" parent="1" vertex="1">
+        <mxCell id="temporal-frontend" value="Frontend Service&#xa;(riai-temporal-frontend)&#xa;Port: 7233" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1565C0;fontSize=10;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="137" y="435" width="140" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="temporal-history" value="History Service&#xa;(piab-temporal-history)&#xa;Workflow Execution" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1565C0;fontSize=10;fontStyle=1;" parent="1" vertex="1">
+        <mxCell id="temporal-history" value="History Service&#xa;(riai-temporal-history)&#xa;Workflow Execution" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1565C0;fontSize=10;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="137" y="522" width="140" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="temporal-matching" value="Matching Service&#xa;(piab-temporal-matching)&#xa;Task Queue Mgmt" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1565C0;fontSize=10;fontStyle=1;" parent="1" vertex="1">
+        <mxCell id="temporal-matching" value="Matching Service&#xa;(riai-temporal-matching)&#xa;Task Queue Mgmt" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1565C0;fontSize=10;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="397" y="522" width="140" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="temporal-worker-svc" value="Worker Service&#xa;(piab-temporal-worker)&#xa;Internal Tasks" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1565C0;fontSize=10;fontStyle=1;" parent="1" vertex="1">
+        <mxCell id="temporal-worker-svc" value="Worker Service&#xa;(riai-temporal-worker)&#xa;Internal Tasks" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#BBDEFB;strokeColor=#1565C0;fontSize=10;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="137" y="355" width="140" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="temporal-web" value="Temporal Web UI&#xa;(piab-temporal-web)&#xa;NodePort Service&#xa;Port: 8080" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#C8E6C9;strokeColor=#2E7D32;fontSize=10;fontStyle=1;" parent="1" vertex="1">
+        <mxCell id="temporal-web" value="Temporal Web UI&#xa;(riai-temporal-web)&#xa;NodePort Service&#xa;Port: 8080" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#C8E6C9;strokeColor=#2E7D32;fontSize=10;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="127" y="262" width="160" height="80" as="geometry" />
         </mxCell>
         <mxCell id="temporal-admin" value="Admin Tools&#xa;(tctl CLI)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF9C4;strokeColor=#F9A825;fontSize=9;fontStyle=0;" parent="1" vertex="1">
           <mxGeometry x="317" y="357.5" width="70" height="50" as="geometry" />
         </mxCell>
-        <mxCell id="cassandra" value="Apache Cassandra&#xa;(piab-temporal-cassandra)&#xa;Persistence: 2Gi&#xa;StorageClass: sc-gp2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFCCBC;strokeColor=#E64A19;fontSize=10;fontStyle=1;" parent="1" vertex="1">
+        <mxCell id="cassandra" value="Apache Cassandra&#xa;(riai-temporal-cassandra)&#xa;Persistence: 2Gi&#xa;StorageClass: sc-gp2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFCCBC;strokeColor=#E64A19;fontSize=10;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="127" y="620" width="160" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="elasticsearch" value="Elasticsearch&#xa;(piab-temporal-elasticsearch)&#xa;Advanced Visibility" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFCCBC;strokeColor=#E64A19;fontSize=10;fontStyle=1;" parent="1" vertex="1">
+        <mxCell id="elasticsearch" value="Elasticsearch&#xa;(riai-temporal-elasticsearch)&#xa;Advanced Visibility" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFCCBC;strokeColor=#E64A19;fontSize=10;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="387" y="620" width="160" height="80" as="geometry" />
         </mxCell>
         <mxCell id="worker-deployment" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8EAF6;strokeColor=#3F51B5;strokeWidth=2;" parent="1" vertex="1">
@@ -127,7 +127,7 @@
         <mxCell id="alb-rule" value="ALB Listener Rule&#xa;Priority: 16&#xa;Host: temporal-dev.app-coe.com&#xa;Action: Forward to TG" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#388E3C;fontSize=10;fontStyle=0;" parent="1" vertex="1">
           <mxGeometry x="-261" y="555" width="160" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="keycloak" value="Keycloak&#xa;(keycloak-dev.app-coe.com)&#xa;Realm: piab&#xa;OAuth2/OIDC Provider" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE4EC;strokeColor=#C2185B;fontSize=10;fontStyle=1;" parent="1" vertex="1">
+        <mxCell id="keycloak" value="Keycloak&#xa;(keycloak-dev.app-coe.com)&#xa;Realm: riai&#xa;OAuth2/OIDC Provider" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE4EC;strokeColor=#C2185B;fontSize=10;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="-143" y="431" width="140" height="80" as="geometry" />
         </mxCell>
         <mxCell id="users" value="Users / Developers" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;strokeColor=#232F3E;fillColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=1;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.users;" parent="1" vertex="1">
@@ -241,7 +241,7 @@
         <mxCell id="notes-title" value="📝 Architecture Notes" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontStyle=1;fontColor=#E65100;" parent="1" vertex="1">
           <mxGeometry x="-383" y="955" width="200" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="notes-content" value="• Infrastructure as Code: OpenTofu/Terraform&#xa;• Container Orchestration: Amazon EKS (eks-cluster-dev)&#xa;• Service Mesh: Kubernetes Services with NodePort exposure&#xa;• Persistence: Apache Cassandra with EBS-backed PersistentVolume&#xa;• Authentication: Keycloak OAuth2/OIDC (piab realm)&#xa;• Load Balancing: AWS ALB with host-based routing&#xa;• DNS: Route 53 with alias record to ALB&#xa;• Container Registry: Amazon ECR (temporal-worker image)&#xa;• Auto Scaling: EKS nodes auto-register with target groups" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;rounded=0;fontSize=10;fontColor=#5D4037;spacingTop=5;" parent="1" vertex="1">
+        <mxCell id="notes-content" value="• Infrastructure as Code: OpenTofu/Terraform&#xa;• Container Orchestration: Amazon EKS (eks-cluster-dev)&#xa;• Service Mesh: Kubernetes Services with NodePort exposure&#xa;• Persistence: Apache Cassandra with EBS-backed PersistentVolume&#xa;• Authentication: Keycloak OAuth2/OIDC (riai realm)&#xa;• Load Balancing: AWS ALB with host-based routing&#xa;• DNS: Route 53 with alias record to ALB&#xa;• Container Registry: Amazon ECR (temporal-worker image)&#xa;• Auto Scaling: EKS nodes auto-register with target groups" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;rounded=0;fontSize=10;fontColor=#5D4037;spacingTop=5;" parent="1" vertex="1">
           <mxGeometry x="-378" y="980" width="530" height="130" as="geometry" />
         </mxCell>
         <mxCell id="deployment-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E3F2FD;strokeColor=#1565C0;strokeWidth=2;" parent="1" vertex="1">
@@ -250,7 +250,7 @@
         <mxCell id="deployment-title" value="🚀 Deployment Details" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontStyle=1;fontColor=#0D47A1;" parent="1" vertex="1">
           <mxGeometry x="197" y="955" width="200" height="20" as="geometry" />
         </mxCell>
-        <mxCell id="deployment-content" value="Region: us-east-1&#xa;Environment: dev&#xa;Domain: temporal-dev.app-coe.com&#xa;Helm Release: piab-temporal&#xa;Namespace: temporal&#xa;Task Queue: my-task-queue&#xa;&#xa;Terraform Modules:&#xa;• deployment/main.tf&#xa;• deployment/temporal/main.tf" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;rounded=0;fontSize=10;fontColor=#1565C0;spacingTop=5;" parent="1" vertex="1">
+        <mxCell id="deployment-content" value="Region: us-east-1&#xa;Environment: dev&#xa;Domain: temporal-dev.app-coe.com&#xa;Helm Release: riai-temporal&#xa;Namespace: temporal&#xa;Task Queue: my-task-queue&#xa;&#xa;Terraform Modules:&#xa;• deployment/main.tf&#xa;• deployment/temporal/main.tf" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;rounded=0;fontSize=10;fontColor=#1565C0;spacingTop=5;" parent="1" vertex="1">
           <mxGeometry x="202" y="980" width="290" height="130" as="geometry" />
         </mxCell>
         <mxCell id="workflow-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F3E5F5;strokeColor=#7B1FA2;strokeWidth=2;" parent="1" vertex="1">

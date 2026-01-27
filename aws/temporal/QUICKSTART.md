@@ -103,7 +103,7 @@ kubectl get events -n temporal --sort-by='.lastTimestamp'
 
 ```bash
 # Get the NodePort
-kubectl get svc piab-temporal-web -n temporal
+kubectl get svc riai-temporal-web -n temporal
 
 # Verify security groups allow traffic on NodePort
 # Verify network connectivity from ALB to nodes
@@ -146,7 +146,7 @@ tofu destroy
 
 ```bash
 # Delete Helm release
-helm uninstall piab-temporal -n temporal
+helm uninstall riai-temporal -n temporal
 
 # Delete namespace
 kubectl delete namespace temporal
