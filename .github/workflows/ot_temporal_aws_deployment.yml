@@ -67,17 +67,15 @@ jobs:
             echo "  - CLIENT_ID"
             echo "  - PRODUCT (common, tools, connectors, etc.)"
             echo "  - OWNER (SRE, PE, etc.)"
+            echo "  - DOMAIN_NAME (Domain for Temporal UI)"
             echo ""
             echo "Required secrets for Temporal:"
-            echo "  - TF_VAR_postgresql_password (Aurora/PostgreSQL password)"
-            echo ""
-            echo "Optional secrets:"
-            echo "  - TF_VAR_keycloak_client_secret (Keycloak client secret for authentication)"
+            echo "  - AURORA_MASTER_PASSWORD (Aurora/PostgreSQL password)"
+            echo "  - KEYCLOAK_TEMPORAL_CLIENT_SECRET (Keycloak client secret for authentication)"
             echo ""
             echo "Optional environment variables:"
-            echo "  - TF_VAR_keycloak_realm_url (Keycloak realm URL)"
-            echo "  - TF_VAR_keycloak_client_id (Keycloak client ID)"
-            echo "  - TF_VAR_domain_name (Domain for Temporal UI)"
+            echo "  - KEYCLOAK_REALM_URL (Keycloak realm URL)" (defaults to https://${{ vars.DOMAIN_NAME }}/auth/realms/riai)
+            echo "  - KEYCLOAK_CLIENT_ID (Keycloak client ID)" (defaults to temporal)
             echo ""
             echo "Note: VPC, ALB, EKS and Aurora information is read from SSM Parameter Store."
             echo "Ensure the foundation and aurora pipelines have run first to populate:"
@@ -167,8 +165,8 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
           OT_ARGS: ${{ inputs.ot_command_arguments }}
-          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
-          TF_VAR_keycloak_client_secret: ${{ secrets.TF_VAR_KEYCLOAK_CLIENT_SECRET }}
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_client_secret: ${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}
         run: |
           # Determine which tfvars files to use based on environment type
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
@@ -325,8 +323,8 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
           OT_ARGS: ${{ inputs.ot_command_arguments }}
-          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
-          TF_VAR_keycloak_client_secret: ${{ secrets.TF_VAR_KEYCLOAK_CLIENT_SECRET }}
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_client_secret: ${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}
         run: |
           # Determine which tfvars files to use based on environment type
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
@@ -576,8 +574,8 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
           OT_ARGS: ${{ inputs.ot_command_arguments }}
-          TF_VAR_postgresql_password: ${{ secrets.TF_VAR_POSTGRESQL_PASSWORD }}
-          TF_VAR_keycloak_client_secret: ${{ secrets.TF_VAR_KEYCLOAK_CLIENT_SECRET }}
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_client_secret: ${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}
         run: |
           # Determine which tfvars files to use based on environment type
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"

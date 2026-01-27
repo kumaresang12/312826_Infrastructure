@@ -63,8 +63,10 @@ cassandra:
 mysql:
   enabled: false
 
+# PostgreSQL subchart is disabled because we use an external Aurora PostgreSQL database
+# Connection details are provided via server.config.persistence.*.sql.* settings in terraform
 postgresql:
-  enabled: true
+  enabled: false
 
 prometheus:
   enabled: true

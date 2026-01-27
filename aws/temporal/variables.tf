@@ -39,7 +39,7 @@ variable "temporal_namespace" {
 variable "temporal_release_name" {
   description = "Helm release name for Temporal"
   type        = string
-  default     = "piab-temporal"
+  default     = "riai-temporal"
 }
 
 variable "temporal_frontend_port" {
@@ -242,7 +242,7 @@ variable "keycloak_realm_url" {
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Temporal"
   type        = string
-  default     = ""
+  default     = "temporal"
 }
 
 variable "keycloak_client_secret" {
