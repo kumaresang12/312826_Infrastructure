@@ -97,6 +97,12 @@ variable "vpc_cidr" {
   type        = string
 }
 
+variable "vpn_cidr" {
+  description = "VPN CIDR block for security group rules (Hub VPN access)"
+  type        = string
+  default     = "172.16.0.0/21"
+}
+
 # Logging Configuration
 variable "enabled_cluster_log_types" {
   description = "List of enabled EKS cluster log types"

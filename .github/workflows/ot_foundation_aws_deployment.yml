@@ -6,7 +6,7 @@
 # Writes outputs to SSM Parameter Store for downstream pipelines
 # =============================================================================
 
-name: OT EKS AWS Deployment
+name: OT Foundation (EKS, EFS, ALB,...) AWS Deployment
 
 on:
   workflow_dispatch:

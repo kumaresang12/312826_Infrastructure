@@ -73,6 +73,18 @@ resource "aws_security_group_rule" "additional_egress_dns_udp" {
   security_group_id = aws_security_group.additional[0].id
 }
 
+resource "aws_security_group_rule" "additional_egress_vpc_all" {
+  count = var.create_additional_security_group ? 1 : 0
+
+  type              = "egress"
+  from_port         = 0
+  to_port           = 0
+  protocol          = "-1"
+  cidr_blocks       = [var.vpc_cidr]
+  description       = "All traffic within VPC"
+  security_group_id = aws_security_group.additional[0].id
+}
+
 # EKS Cluster
 resource "aws_eks_cluster" "main" {
   name     = var.cluster_name
@@ -162,6 +174,17 @@ resource "aws_security_group_rule" "cluster_egress_kubelet" {
   security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
 }
 
+# Egress rules for control plane to node communication
+resource "aws_security_group_rule" "cluster_egress_postgres" {
+  type              = "egress"
+  from_port         = 5432
+  to_port           = 5432
+  protocol          = "tcp"
+  cidr_blocks       = [var.vpc_cidr]
+  description       = "PostgreSQL Outbound"
+  security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
+}
+
 resource "aws_security_group_rule" "cluster_egress_webhook" {
   type              = "egress"
   from_port         = 9443
@@ -200,6 +223,37 @@ resource "aws_security_group_rule" "cluster_ingress_https" {
   protocol          = "tcp"
   cidr_blocks       = [var.vpc_cidr]
   description       = "HTTPS from VPC"
+  security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
+}
+
+# Ingress Rules for Cluster Security Group - Required for VPN communication
+resource "aws_security_group_rule" "cluster_ingress_webhook_vpn" {
+  type              = "ingress"
+  from_port         = 9443
+  to_port           = 9443
+  protocol          = "tcp"
+  cidr_blocks       = [var.vpn_cidr]
+  description       = "AWS Load Balancer Controller webhook"
+  security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
+}
+
+resource "aws_security_group_rule" "cluster_ingress_kubelet_vpn" {
+  type              = "ingress"
+  from_port         = 10250
+  to_port           = 10250
+  protocol          = "tcp"
+  cidr_blocks       = [var.vpn_cidr]
+  description       = "Kubelet API"
+  security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
+}
+
+resource "aws_security_group_rule" "cluster_ingress_https_vpn" {
+  type              = "ingress"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = [var.vpn_cidr]
+  description       = "HTTPS from VPN"
   security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
 }
 

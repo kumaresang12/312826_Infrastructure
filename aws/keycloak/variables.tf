@@ -101,7 +101,7 @@ variable "aurora_endpoint" {
 variable "postgresql_user" {
   description = "PostgreSQL admin user"
   type        = string
-  default     = "postgres"
+  default     = "admincoe"
 }
 
 variable "postgresql_password" {

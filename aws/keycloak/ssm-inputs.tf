@@ -48,7 +48,7 @@ data "aws_ssm_parameter" "autoscaling_group_name" {
 # Aurora/PostgreSQL Configuration (from Aurora pipeline)
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "aurora_endpoint" {
-  name = "${local.ssm_prefix}/aurora/endpoint"
+  name = "${local.ssm_prefix}/aurora/cluster_endpoint"
 }
 
 data "aws_ssm_parameter" "aurora_database_name" {
