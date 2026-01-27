@@ -68,6 +68,7 @@ jobs:
             echo "  - PRODUCT (common, tools, connectors, etc.)"
             echo "  - OWNER (SRE, PE, etc.)"
             echo ""
+            echo "Required secrets:"
             echo "  - AURORA_MASTER_PASSWORD (Aurora/PostgreSQL password)"
             echo "  - KEYCLOAK_ADMIN_PASSWORD (Keycloak admin password)"
             echo ""
