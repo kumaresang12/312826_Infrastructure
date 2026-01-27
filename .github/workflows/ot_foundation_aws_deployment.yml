@@ -64,7 +64,7 @@ jobs:
             echo "Required environment variables for '${{ inputs.environment }}':"
             echo "  - AWS_ACCOUNT_TYPE (sandbox or engineering)"
             echo "  - AWS_REGION"
-            echo "  - ENVIRONMENT_TYPE (sandbox, development, or production)"
+            echo "  - ENVIRONMENT_TYPE (sandbox, development, test, performance, or production)"
             echo "  - CLIENT_ID"
             echo "  - PRODUCT (common, tools, connectors, etc.)"
             echo "  - OWNER (SRE, PE, etc.)"
@@ -144,8 +144,17 @@ jobs:
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
           
           case "$ENV_TYPE" in
-            sandbox|development)
+            sandbox)
               TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            development)
+              TF_VARS_FILE="tfvars/development.tfvars"
+              ;;
+            test)
+              TF_VARS_FILE="tfvars/test.tfvars"
+              ;;
+            performance)
+              TF_VARS_FILE="tfvars/performance.tfvars"
               ;;
             production)
               TF_VARS_FILE="tfvars/production.tfvars"
@@ -282,8 +291,17 @@ jobs:
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
           
           case "$ENV_TYPE" in
-            sandbox|development)
+            sandbox)
               TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            development)
+              TF_VARS_FILE="tfvars/development.tfvars"
+              ;;
+            test)
+              TF_VARS_FILE="tfvars/test.tfvars"
+              ;;
+            performance)
+              TF_VARS_FILE="tfvars/performance.tfvars"
               ;;
             production)
               TF_VARS_FILE="tfvars/production.tfvars"
@@ -475,8 +493,17 @@ jobs:
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
           
           case "$ENV_TYPE" in
-            sandbox|development)
+            sandbox)
               TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            development)
+              TF_VARS_FILE="tfvars/development.tfvars"
+              ;;
+            test)
+              TF_VARS_FILE="tfvars/test.tfvars"
+              ;;
+            performance)
+              TF_VARS_FILE="tfvars/performance.tfvars"
               ;;
             production)
               TF_VARS_FILE="tfvars/production.tfvars"
