@@ -1,0 +1,2 @@
+# Ignore environment-specific overrides (if any local testing files exist)
+*.local.tfvars
