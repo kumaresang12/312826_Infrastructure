@@ -62,6 +62,7 @@ module "eks" {
   # Security Group configuration
   vpc_id                              = local.resolved_vpc_id
   vpc_cidr                            = local.resolved_vpc_cidr
+  vpn_cidr                            = var.vpn_cidr
   create_additional_security_group    = var.eks_create_additional_security_group
   additional_security_group_name      = var.eks_additional_security_group_name
   additional_security_group_rules     = var.eks_additional_security_group_rules

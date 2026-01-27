@@ -50,6 +50,12 @@ variable "managed_by" {
 # populated by the network pipeline. See ssm-inputs.tf
 # =============================================================================
 
+variable "vpn_cidr" {
+  description = "VPN CIDR block for security group rules (Hub VPN access)"
+  type        = string
+  default     = "172.16.0.0/21"
+}
+
 # EKS Configuration
 variable "kubernetes_version" {
   description = "Kubernetes version for the EKS cluster"
