@@ -556,9 +556,6 @@ jobs:
           # Determine which tfvars files to use based on environment type
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
           
-          # Determine which tfvars files to use based on environment type
-          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
-          
           case "$ENV_TYPE" in
             sandbox)
               TF_VARS_FILE="tfvars/sandbox.tfvars"
