@@ -1,0 +1,30 @@
+# Aurora Deployment Outputs
+# Generated: 2026-01-27T14:42:33Z
+# Environment: dev01
+
+aws_region: us-east-1
+cluster_arn: arn:aws:rds:us-east-1:952787156724:cluster:dev01-riai-sql
+cluster_database_name: postgres
+cluster_endpoint: dev01-riai-sql.cluster-cinyaqqi8e17.us-east-1.rds.amazonaws.com
+cluster_engine_version: "16.6"
+cluster_hosted_zone_id: Z2R2ITUGPM61AM
+cluster_id: dev01-riai-sql
+cluster_identifier: dev01-riai-sql
+cluster_master_username: admincoe
+cluster_port: 5432
+cluster_reader_endpoint: dev01-riai-sql.cluster-ro-cinyaqqi8e17.us-east-1.rds.amazonaws.com
+db_subnet_group_arn: arn:aws:rds:us-east-1:952787156724:subgrp:dev01-riai-sql-sng
+db_subnet_group_name: dev01-riai-sql-sng
+environment_name: dev01
+environment_type: development
+instance_arn: arn:aws:rds:us-east-1:952787156724:db:dev01-riai-sql-01
+instance_class: db.t4g.medium
+instance_endpoint: dev01-riai-sql-01.cinyaqqi8e17.us-east-1.rds.amazonaws.com
+instance_id: dev01-riai-sql-01
+instance_identifier: dev01-riai-sql-01
+security_group_arn: arn:aws:ec2:us-east-1:952787156724:security-group/sg-0024c14a727be9f0e
+security_group_id: sg-0024c14a727be9f0e
+sql_subnet_ids:
+  - subnet-01e23f4f18fd89ee7
+  - subnet-04eedb9c4e886c211
+vpc_id: vpc-074144bea448a13f0
