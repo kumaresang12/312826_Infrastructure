@@ -1,3 +1,8 @@
+# Data source for VPC information
+data "aws_vpc" "selected" {
+  id = var.vpc_id
+}
+
 # Security Group for ALB
 resource "aws_security_group" "alb" {
   count = var.create_security_group ? 1 : 0
@@ -74,11 +79,6 @@ resource "aws_security_group_rule" "alb_egress_vpc" {
   cidr_blocks       = [data.aws_vpc.selected.cidr_block]
   description       = "All traffic within VPC"
   security_group_id = aws_security_group.alb[0].id
-}
-
-# Data source for VPC information
-data "aws_vpc" "selected" {
-  id = var.vpc_id
 }
 
 # Application Load Balancer
