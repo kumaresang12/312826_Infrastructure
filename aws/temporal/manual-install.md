@@ -2,7 +2,7 @@
 
 # Placeholders
 
-piab-temporal: Name of the Helm release for Temporal installation.
+riai-temporal: Name of the Helm release for Temporal installation.
 temporal-ns: Kubernetes namespace for Temporal installation.
 VPC_ID, ASG_NAME, LISTENER_ARN, HOSTED_ZONE_ID: AWS-specific identifiers for networking and DNS configuration.
 
@@ -21,7 +21,7 @@ helm install \
     --set prometheus.enabled=false \
     --set grafana.enabled=false \
     -f values.yaml \
-    piab-temporal \
+    riai-temporal \
     temporal \
     --namespace temporal-ns \
     --create-namespace \
@@ -31,18 +31,18 @@ helm install \
 # Install Temporal using Helm Chart (Windows)
 
 ```bash
-helm install --repo https://go.temporal.io/helm-charts --set server.replicaCount=1 --set cassandra.config.cluster_size=1 --set elasticsearch.replicas=1 --set prometheus.enabled=false --set grafana.enabled=false -f values.yaml piab-temporal temporal --namespace temporal-ns --create-namespace --timeout 15m    
+helm install --repo https://go.temporal.io/helm-charts --set server.replicaCount=1 --set cassandra.config.cluster_size=1 --set elasticsearch.replicas=1 --set prometheus.enabled=false --set grafana.enabled=false -f values.yaml riai-temporal temporal --namespace temporal-ns --create-namespace --timeout 15m    
 ```
 
 # Verify the installation
 
 ```bash
-kubectl --namespace temporal-ns get pods -l "app.kubernetes.io/instance=piab-temporal"
+kubectl --namespace temporal-ns get pods -l "app.kubernetes.io/instance=riai-temporal"
 ```
 
 # Uninstall Temporal Helm Chart
 ```bash
-helm uninstall piab-temporal --namespace temporal-ns
+helm uninstall riai-temporal --namespace temporal-ns
 ```
 
 # Configure External Access for Temporal Web
@@ -50,7 +50,7 @@ The following steps outline the process to expose the Temporal Web UI externally
 
 | Step | Component | Details |
 |------|-----------|---------|
-| 1 | Service | Changed piab-temporal-web from ClusterIP to NodePort |
+| 1 | Service | Changed riai-temporal-web from ClusterIP to NodePort |
 | 2 | Target Group | Created eks-temporal-web-dev with NodePort |
 | 3 | ASG Attachment | Attached target group to Auto Scaling Group (automatic registration) |
 | 4 | ALB Rule | Created host header rule for temporal-dev.app-coe.com → target group (priority 16) |
@@ -59,13 +59,13 @@ The following steps outline the process to expose the Temporal Web UI externally
 ## Step 1: Patch the service to be NodePort
 
 ```bash
-kubectl patch svc piab-temporal-web --namespace temporal-ns --type=merge -p='{"spec":{"type":"NodePort"}}'
+kubectl patch svc riai-temporal-web --namespace temporal-ns --type=merge -p='{"spec":{"type":"NodePort"}}'
 ```
 
 ## Step 2: Retrieve the NodePort assigned
 
 ```bash
-kubectl get svc piab-temporal-web --namespace temporal-ns
+kubectl get svc riai-temporal-web --namespace temporal-ns
 ```
 
 Note the NodePort value (e.g., 31223) from the output.
@@ -205,7 +205,7 @@ kubectl exec -it $(kubectl get pods --namespace temporal-ns -l app.kubernetes.io
 # Port forwarding Temporal service to localhost
 
 ```bash
-kubectl port-forward services/piab-temporal-frontend-headless 7233:7233 --namespace temporal-ns
+kubectl port-forward services/riai-temporal-frontend-headless 7233:7233 --namespace temporal-ns
 ```
 
 # After kubernetes restart, reapply the schema job
@@ -213,7 +213,7 @@ kubectl port-forward services/piab-temporal-frontend-headless 7233:7233 --namesp
 First time, download the job yaml:
 
 ```bash
-kubectl get job piab-temporal-schema-1 --namespace temporal-ns -o yaml > piab-temporal-schema-1.yaml
+kubectl get job riai-temporal-schema-1 --namespace temporal-ns -o yaml > riai-temporal-schema-1.yaml
 ```
 
 Remove the following fields from the downloaded yaml file before reapplying it:
@@ -228,9 +228,9 @@ Entire status section (runtime-only)
 Then delete and reapply the job:
 
 ```bash
-kubectl delete job piab-temporal-schema-1 --namespace temporal-ns
+kubectl delete job riai-temporal-schema-1 --namespace temporal-ns
 
-kubectl apply -f piab-temporal-schema-1.yaml --namespace temporal-ns
+kubectl apply -f riai-temporal-schema-1.yaml --namespace temporal-ns
 
 ```
 
