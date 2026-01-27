@@ -65,7 +65,7 @@ variable "project_name" {
 variable "vpn_cidr" {
   description = "VPN CIDR block for security group rules (Hub VPN access)"
   type        = string
-  default     = "172.16.0.0/21"
+  default     = ""
 }
 
 # =============================================================================

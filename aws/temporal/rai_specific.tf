@@ -1,19 +1,16 @@
+# =============================================================================
+# RAI Specific Configuration - Temporal Backend
+# =============================================================================
+# This file configures the OpenTofu/Terraform backend for state storage.
+# The backend is configured dynamically via CLI arguments in the pipeline.
+# =============================================================================
 
 terraform {
-  #bucket for the terraform state file
-  backend "s3" {
-    bucket = "s3-c4a-terraform-remote-state"
-    region = "us-east-1"
-  }
-
+  # Backend configured dynamically via CLI:
+  # -backend-config="bucket=<bucket-name>"
+  # -backend-config="key=temporal_<environment>.tfstate"
+  # -backend-config="region=<region>"
+  # -backend-config="encrypt=true"
+  backend "s3" {}
 }
-
-/*
-resource "aws_s3_bucket" "s3_bucket_filestorage" {
-  bucket = var.filestorage_bucket_name
-  tags = {
-    Environment = var.environment
-  }
-}
-*/
 

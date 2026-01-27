@@ -1,7 +1,13 @@
 # Create Kubernetes namespace
 resource "kubernetes_namespace" "temporal" {
   metadata {
-    name = "${var.temporal_namespace}-${var.environment}"
+    name = var.temporal_namespace
+
+    labels = {
+      name        = var.temporal_namespace
+      environment = var.environment_name
+      managed-by  = "terraform"
+    }
   }
 }
 
@@ -43,27 +49,27 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "server.replicaCount"
-    value = "1"
+    value = var.temporal_server_replicas
   }
 
   set {
     name  = "elasticsearch.enabled"
-    value = "true"
+    value = var.elasticsearch_enabled
   }
 
   set {
     name  = "elasticsearch.replicas"
-    value = "1"
+    value = var.elasticsearch_replicas
   }
 
   set {
     name  = "prometheus.enabled"
-    value = "false"
+    value = var.prometheus_enabled
   }
 
   set {
     name  = "grafana.enabled"
-    value = "false"
+    value = var.grafana_enabled
   }
 
   set {
@@ -79,7 +85,7 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "web.additionalEnv[3].value"
-    value = var.keycloak_realm_url
+    value = local.keycloak_realm_url
   }
 
   set {
@@ -89,7 +95,7 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "web.additionalEnv[4].value"
-    value = var.keycloak_realm_url
+    value = local.keycloak_realm_url
   }
 
   set {
@@ -134,7 +140,7 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "server.config.namespaces.namespace[0].retention"
-    value = "3d"
+    value = var.temporal_default_retention
   }
 
   set {
@@ -159,12 +165,12 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "server.config.persistence.default.sql.host"
-    value = var.postgresql_host
+    value = local.aurora_endpoint
   }
 
   set {
     name  = "server.config.persistence.visibility.sql.host"
-    value = var.postgresql_host
+    value = local.aurora_endpoint
   }
 
   # =============================================================================
@@ -233,7 +239,7 @@ resource "helm_release" "temporal" {
     for_each = var.postgresql_ssl_enabled ? [1] : []
     content {
       name  = "server.config.persistence.default.sql.tls.serverName"
-      value = var.postgresql_host
+      value = local.aurora_endpoint
     }
   }
 
@@ -266,7 +272,7 @@ resource "helm_release" "temporal" {
     for_each = var.postgresql_ssl_enabled ? [1] : []
     content {
       name  = "server.config.persistence.visibility.sql.tls.serverName"
-      value = var.postgresql_host
+      value = local.aurora_endpoint
     }
   }
 
@@ -299,10 +305,10 @@ data "kubernetes_service" "temporal_web" {
 
 # Target Group for Temporal Web NodePort
 resource "aws_lb_target_group" "temporal" {
-  name     = "temporal-${var.environment}-web-tg"
+  name     = "temporal-${var.environment_name}-web-tg"
   port     = data.kubernetes_service.temporal_web.spec[0].port[0].node_port
   protocol = "HTTP"
-  vpc_id   = var.vpc_id
+  vpc_id   = local.vpc_id
   
   target_type = "instance"
 
@@ -310,18 +316,16 @@ resource "aws_lb_target_group" "temporal" {
     enabled             = true
     healthy_threshold   = 2
     unhealthy_threshold = 3
-    timeout             = 5
-    interval            = 30
+    timeout             = var.temporal_health_check_timeout
+    interval            = var.temporal_health_check_interval
     path                = var.temporal_health_check_path
     port                = "traffic-port"
     protocol            = "HTTP"
     matcher             = "200-399"
   }
 
-  tags = merge(var.tags, {
-    Name        = "temporal-${var.environment}-web-tg"
-    Environment = var.environment
-    ManagedBy   = "terraform"
+  tags = merge(local.common_tags, {
+    Name = "temporal-${var.environment_name}-web-tg"
   })
 
   lifecycle {
@@ -331,7 +335,7 @@ resource "aws_lb_target_group" "temporal" {
 
 # ALB Listener Rule for /temporal path
 resource "aws_lb_listener_rule" "temporal" {
-  listener_arn = var.alb_https_listener_arn
+  listener_arn = local.alb_https_listener_arn
   priority     = var.alb_listener_rule_priority
 
   action {
@@ -345,15 +349,13 @@ resource "aws_lb_listener_rule" "temporal" {
     }
   }
 
-  tags = merge(var.tags, {
-    Name        = "temporal-rule"
-    Environment = var.environment
-    ManagedBy   = "terraform"
+  tags = merge(local.common_tags, {
+    Name = "temporal-${var.environment_name}-rule"
   })
 }
 
 # Auto-register EKS nodes to the Temporal target group
 resource "aws_autoscaling_attachment" "temporal" {
-  autoscaling_group_name = var.autoscaling_group_name
+  autoscaling_group_name = local.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.temporal.arn
 }
