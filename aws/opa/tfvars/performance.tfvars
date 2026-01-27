@@ -1,16 +1,16 @@
 # =============================================================================
-# OPA Production Environment Configuration
+# OPA Performance Environment Configuration
 # =============================================================================
-# Production-grade settings with enhanced stability.
-# Prioritizes reliability over cost savings.
+# Performance-focused settings with enhanced stability.
+# Prioritizes throughput and responsiveness under load.
 # =============================================================================
 
 # Environment type identifier
 environment_type = "performance"
 
 # =============================================================================
-# OPA Configuration - Production specific
+# OPA Configuration - Performance specific
 # =============================================================================
 
-# Standard sync interval for production (60 seconds)
+# Standard sync interval for performance environment (60 seconds)
 opa_sync_interval_seconds = 60
