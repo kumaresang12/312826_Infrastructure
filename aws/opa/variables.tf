@@ -13,7 +13,7 @@ variable "environment_name" {
 }
 
 variable "environment_type" {
-  description = "Environment type (sandbox, development, staging, production)"
+  description = "Environment type (sandbox, development, test, performance, production)"
   type        = string
   default     = "sandbox"
 }
