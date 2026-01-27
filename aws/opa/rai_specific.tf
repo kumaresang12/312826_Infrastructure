@@ -8,7 +8,7 @@
 terraform {
   # Backend configured dynamically via CLI:
   # -backend-config="bucket=<bucket-name>"
-  # -backend-config="key=keycloak_<environment>.tfstate"
+  # -backend-config="key=opa_<environment>.tfstate"
   # -backend-config="region=<region>"
   # -backend-config="encrypt=true"
   backend "s3" {}
