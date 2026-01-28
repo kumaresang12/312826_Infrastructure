@@ -1,0 +1,88 @@
+name: Placeholder Action
+
+# Placeholder workflow for experimental and temporary workflows at early stage
+on:
+  workflow_dispatch:
+    inputs:
+      workflow_file:
+        description: 'Workflow filename (e.g., target-workflow.yml)'
+        required: true
+        type: string
+      branch:
+        description: 'Branch to use for the workflow call'
+        required: true
+        type: string
+      environment:
+        description: 'Target environment'
+        required: false
+        type: string
+      stage:
+        description: 'Deployment Stage (for ot_eks_aws_deployment)'
+        required: false
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      tfvars_file:
+        description: 'Terraform vars file (optional - for ot_eks_aws_deployment)'
+        required: false
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments (for ot_eks_aws_deployment)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  info:
+    name: Information
+    runs-on: ubuntu-latest
+    steps:
+      - name: Display Message
+        run: |
+          echo "Hello, you can use me to call any other workflow existing in feature branch only"
+          echo "Workflow: ${{ inputs.workflow_file }}"
+          echo "Branch: ${{ inputs.branch }}"
+          echo "Environment: ${{ inputs.environment }}"
+          echo "Stage: ${{ inputs.stage }}"
+          echo "TF Vars File: ${{ inputs.tfvars_file }}"
+          echo "OT Command Arguments: ${{ inputs.ot_command_arguments }}"
+  
+  call-workflow:
+    name: Call Workflow
+    needs: info
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Workflow on Branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ARGS="--ref ${{ inputs.branch }} --repo ${{ github.repository }}"
+          
+          # Add environment if provided
+          if [ -n "${{ inputs.environment }}" ]; then
+            ARGS="$ARGS -f environment=${{ inputs.environment }}"
+          fi
+          
+          # Add stage if provided
+          if [ -n "${{ inputs.stage }}" ]; then
+            ARGS="$ARGS -f stage=${{ inputs.stage }}"
+          fi
+          
+          # Add tfvars_file if provided
+          if [ -n "${{ inputs.tfvars_file }}" ]; then
+            ARGS="$ARGS -f tfvars_file=${{ inputs.tfvars_file }}"
+          fi
+          
+          # Add ot_command_arguments if provided
+          if [ -n "${{ inputs.ot_command_arguments }}" ]; then
+            ARGS="$ARGS -f ot_command_arguments=${{ inputs.ot_command_arguments }}"
+          fi
+          
+          echo "Running: gh workflow run ${{ inputs.workflow_file }} $ARGS"
+          gh workflow run ${{ inputs.workflow_file }} $ARGS
