@@ -1,0 +1,4 @@
+# Git Attributes Configuration
+
+# Preserve placeholder workflow during merges - always keep the current branch version
+.github/workflows/placeholder-action.yml merge=ours

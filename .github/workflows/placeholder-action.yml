@@ -1,5 +1,9 @@
 name: Placeholder Action
 
+# ⚠️ WARNING: This is a placeholder workflow used for testing feature branch workflows.
+# DO NOT overwrite this file during merges from feature branches.
+# This file is protected by .gitattributes (merge=ours) to preserve the main branch version.
+#
 # Placeholder workflow for experimental and temporary workflows at early stage
 on:
   workflow_dispatch:
