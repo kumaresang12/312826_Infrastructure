@@ -27,7 +27,7 @@ spec:
           image: amazonlinux:2023
           env:
            - name: BUNDLE_S3_URI
-             value: "s3://${bucket_name}/opa/bundles/poc/bundle.tar.gz"
+             value: "s3://${bucket_name}/opa/bundles/bundle.tar.gz"
            - name: SYNC_INTERVAL_SECONDS
              value: "60"
            - name: AWS_REGION
