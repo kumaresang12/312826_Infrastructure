@@ -43,7 +43,7 @@ resource "helm_release" "temporal" {
   repository = "https://go.temporal.io/helm-charts"
   chart      = "temporal"
   namespace  = kubernetes_namespace.temporal.metadata[0].name
-  timeout    = 900 # 15 minutes
+  timeout    = 300 # 5 minutes
 
   values = [file("${path.module}/values.postgresql.yaml")]
 
