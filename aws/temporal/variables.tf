@@ -195,7 +195,7 @@ variable "postgresql_port" {
 variable "postgresql_user" {
   description = "PostgreSQL admin user"
   type        = string
-  default     = "postgres"
+  default     = "admincoe"
 }
 
 variable "postgresql_password" {

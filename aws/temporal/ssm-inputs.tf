@@ -92,6 +92,6 @@ locals {
   keycloak_realm_url = (
     var.use_keycloak_ssm
     ? data.aws_ssm_parameter.keycloak_realm_url[0].value
-    : (var.keycloak_realm_url != "" ? var.keycloak_realm_url : "https://${var.domain_name}/realms/riai")
+    : (var.keycloak_realm_url != "" ? var.keycloak_realm_url : "https://${var.domain_name}/keycloak/realms/riai-sec")
   )
 }

@@ -22,7 +22,7 @@ resource "aws_s3_bucket" "opa_s3_configmap" {
 resource "aws_s3_object" "prefix_opa" {
   bucket = aws_s3_bucket.opa_s3_configmap.id
   key    = "opa/"
-  content = ""                      # leeres Objekt
+  content = ""                      # empty object
 }
 
 resource "aws_s3_object" "prefix_bundles" {
@@ -31,10 +31,14 @@ resource "aws_s3_object" "prefix_bundles" {
   content = ""
 }
 
-resource "aws_s3_object" "prefix_poc" {
+# Upload OPA bundle to S3
+resource "aws_s3_object" "opa_bundle" {
   bucket = aws_s3_bucket.opa_s3_configmap.id
-  key    = "opa/bundles/poc/"
-  content = ""
+  key    = "opa/bundles/bundle.tar.gz"
+  source = "${path.module}/opa-config/bundle.tar.gz"
+  etag   = filemd5("${path.module}/opa-config/bundle.tar.gz")
+
+  tags = local.common_tags
 }
 
 data "aws_caller_identity" "current" {}
@@ -93,7 +97,7 @@ resource "aws_iam_role" "opa_bundle_reader" {
 ### Next is to attached the S3 permissions to the role with another json policy document (opa-s3-read.json):
 
 ############################
-# S3: Policy-Dokument bauen
+# S3: Build Policy Document
 ############################
 data "aws_iam_policy_document" "opa_s3_read" {
   statement {
@@ -105,11 +109,11 @@ data "aws_iam_policy_document" "opa_s3_read" {
       aws_s3_bucket.opa_s3_configmap.arn
     ]
 
-    # nur den benötigten Prefix listen
+    # only list the required prefix
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["opa/bundles/poc/*"]
+      values   = ["opa/bundles/*"]
     }
   }
 
@@ -119,7 +123,7 @@ data "aws_iam_policy_document" "opa_s3_read" {
     actions = ["s3:GetObject"]
 
     resources = [
-      "${aws_s3_bucket.opa_s3_configmap.arn}/opa/bundles/poc/*"
+      "${aws_s3_bucket.opa_s3_configmap.arn}/opa/bundles/*"
     ]
   }
 }
@@ -127,7 +131,7 @@ data "aws_iam_policy_document" "opa_s3_read" {
 # S3 Read Policy for OPA bundles
 resource "aws_iam_policy" "opa_s3_read" {
   name        = "${lower(var.client_id)}-${var.environment_name}-opa-s3-bundle-read"
-  description = "Read OPA bundles from ${aws_s3_bucket.opa_s3_configmap.bucket}/opa/bundles/poc/*"
+  description = "Read OPA bundles from ${aws_s3_bucket.opa_s3_configmap.bucket}/opa/bundles/*"
 
   policy = data.aws_iam_policy_document.opa_s3_read.json
 
@@ -159,9 +163,10 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
   yaml_body = templatefile("${path.module}/opa-config/opa-deploy-s3-sidecar.yaml", {
     namespace             = kubernetes_namespace.opa.metadata[0].name
     service_account       = "${lower(var.client_id)}-${var.environment_name}-opa-sa"
-    BUNDLE_S3_URI         = format("s3://%s/opa/bundles/poc/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
+    BUNDLE_S3_URI         = format("s3://%s/opa/bundles/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
     SYNC_INTERVAL_SECONDS = var.opa_sync_interval_seconds
     bucket_name           = aws_s3_bucket.opa_s3_configmap.bucket
+    region                = var.aws_region
   })
   wait_for_rollout = false
   depends_on = [
@@ -183,18 +188,4 @@ resource "kubectl_manifest" "opa_deployment_cluster_service" {
     kubectl_manifest.opa_deploy_s3_sidecar
   ]
 }
-
-
-### And this is the definition of the cluster service (opa-svc.yaml) - already there from POC
-/*
-# Deploy opa-config ConfigMap
-resource "kubectl_manifest" "opa_runtime_config" {
-  yaml_body = templatefile("${path.module}/opa-config/opa-svc.yaml", {
-    namespace       = kubernetes_namespace.opa.metadata[0].name
-  })
-
-  depends_on = [kubernetes_namespace.opa]
-}
-
-*/
 

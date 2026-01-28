@@ -10,7 +10,7 @@ data:
         url: http://127.0.0.1:8080
 
     bundles:
-      poc:
+      riai-sec:
         service: local_bundle
         resource: /bundle.tar.gz
         polling:
