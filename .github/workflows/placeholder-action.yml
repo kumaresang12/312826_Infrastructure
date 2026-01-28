@@ -46,6 +46,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          echo "ℹ️ Triggering workflow '${{ inputs.workflow_file }}' on branch '${{ inputs.branch }}'"
+          echo "📋 To view logs, go to: https://github.com/${{ github.repository }}/actions/workflows/${{ inputs.workflow_file }}"
+          echo ""
+          
           if [ -n "${{ inputs.environment }}" ]; then
             gh workflow run ${{ inputs.workflow_file }} \
               --ref ${{ inputs.branch }} \
@@ -56,3 +60,7 @@ jobs:
               --ref ${{ inputs.branch }} \
               --repo ${{ github.repository }}
           fi
+          
+          echo ""
+          echo "✅ Workflow triggered successfully!"
+          echo "📋 View all workflow runs: https://github.com/${{ github.repository }}/actions"
