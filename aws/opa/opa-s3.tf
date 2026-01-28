@@ -162,6 +162,7 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
     BUNDLE_S3_URI         = format("s3://%s/opa/bundles/poc/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
     SYNC_INTERVAL_SECONDS = var.opa_sync_interval_seconds
     bucket_name           = aws_s3_bucket.opa_s3_configmap.bucket
+    region                = var.aws_region
   })
   wait_for_rollout = false
   depends_on = [
