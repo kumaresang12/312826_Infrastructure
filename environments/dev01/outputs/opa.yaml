@@ -1,0 +1,10 @@
+# OPA Deployment Outputs
+# Generated: 2026-01-28T12:00:49Z
+# Environment: dev01
+
+opa_iam_role_arn: arn:aws:iam::952787156724:role/riai-dev01-opa-bundle-reader
+opa_iam_role_name: riai-dev01-opa-bundle-reader
+opa_namespace: opa
+opa_s3_bucket_arn: arn:aws:s3:::riai-dev01-opa-configmap
+opa_s3_bucket_name: riai-dev01-opa-configmap
+opa_service_account_name: riai-dev01-opa-sa
