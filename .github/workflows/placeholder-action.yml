@@ -1,0 +1,50 @@
+name: Placeholder Action
+
+# Placeholder workflow for experimental and temporary workflows at early stage
+on:
+  workflow_dispatch:
+    inputs:
+      workflow_file:
+        description: 'Workflow filename (e.g., target-workflow.yml)'
+        required: true
+        type: string
+      branch:
+        description: 'Branch to use for the workflow call'
+        required: true
+        type: string
+      environment:
+        description: 'Target environment'
+        required: false
+        type: string
+
+jobs:
+  info:
+    name: Information
+    runs-on: ubuntu-latest
+    steps:
+      - name: Display Message
+        run: |
+          echo "Hello, you can use me to call any other workflow existing in feature branch only"
+          echo "Workflow: ${{ inputs.workflow_file }}"
+          echo "Branch: ${{ inputs.branch }}"
+          echo "Environment: ${{ inputs.environment }}"
+  
+  call-workflow:
+    name: Call Workflow
+    needs: info
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Workflow on Branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "${{ inputs.environment }}" ]; then
+            gh workflow run ${{ inputs.workflow_file }} \
+              --ref ${{ inputs.branch }} \
+              --repo ${{ github.repository }} \
+              -f environment=${{ inputs.environment }}
+          else
+            gh workflow run ${{ inputs.workflow_file }} \
+              --ref ${{ inputs.branch }} \
+              --repo ${{ github.repository }}
+          fi
