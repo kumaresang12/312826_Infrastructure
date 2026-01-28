@@ -163,7 +163,7 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
   yaml_body = templatefile("${path.module}/opa-config/opa-deploy-s3-sidecar.yaml", {
     namespace             = kubernetes_namespace.opa.metadata[0].name
     service_account       = "${lower(var.client_id)}-${var.environment_name}-opa-sa"
-    BUNDLE_S3_URI         = format("s3://%s/opa/bundles/poc/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
+    BUNDLE_S3_URI         = format("s3://%s/opa/bundles/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
     SYNC_INTERVAL_SECONDS = var.opa_sync_interval_seconds
     bucket_name           = aws_s3_bucket.opa_s3_configmap.bucket
     region                = var.aws_region
