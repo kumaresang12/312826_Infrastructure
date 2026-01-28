@@ -1,5 +1,5 @@
 # OPA Deployment Outputs
-# Generated: 2026-01-28T08:21:20Z
+# Generated: 2026-01-28T09:59:08Z
 # Environment: devops11
 
 opa_iam_role_arn: arn:aws:iam::787673060237:role/riai-devops11-opa-bundle-reader
