@@ -17,7 +17,7 @@ use_keycloak_ssm = false
 
 # PostgreSQL Configuration
 postgresql_port = "5432"
-postgresql_user = "postgres"
+postgresql_user = "admincoe"
 
 # PostgreSQL SSL Configuration
 postgresql_ssl_enabled = false
