@@ -1,3 +1,9 @@
+# =============================================================================
+# OPA Deployment - Main Configuration
+# =============================================================================
+# Deploys OPA (Open Policy Agent) to EKS with S3-based bundle management
+# =============================================================================
+
 terraform {
   required_providers {
     aws = {
@@ -19,14 +25,23 @@ provider "aws" {
   region = var.aws_region
 }
 
-# Configure Kubernetes provider to connect to EKS
+# =============================================================================
+# EKS Cluster Data Source
+# =============================================================================
+# Uses cluster name from SSM (populated by Foundation pipeline)
+# =============================================================================
+
 data "aws_eks_cluster" "cluster" {
-  name = var.eks_cluster_name
+  name = local.eks_cluster_name
 }
 
 data "aws_eks_cluster_auth" "cluster" {
-  name = var.eks_cluster_name
+  name = local.eks_cluster_name
 }
+
+# =============================================================================
+# Kubernetes Provider Configuration
+# =============================================================================
 
 provider "kubernetes" {
   host                   = data.aws_eks_cluster.cluster.endpoint
@@ -40,3 +55,4 @@ provider "kubectl" {
   token                  = data.aws_eks_cluster_auth.cluster.token
   load_config_file       = false
 }
+

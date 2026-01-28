@@ -1,17 +1,23 @@
-# Local values for dynamic naming based on client and environment
-locals {
+# =============================================================================
+# Local Values for OPA
+# =============================================================================
 
-  
-  # EFS naming convention: {client_id}-{environment}-efs
-  opa_configmap_bucket_name = "${lower(var.client_id)}-${var.environment}-opa-configurationmaps"
-  
+locals {
+  # SSM Parameter Store prefix
+  ssm_prefix = "/${var.environment_name}/riai"
+
+  # =============================================================================
   # Common tags for all resources
-  common_tags = {
-    Environment  = var.environment
-    Project      = var.project_name
-    Client       = var.client_name
-    ClientId     = var.client_id
-    ManagedBy    = "APPCoE"
-    #CreatedDate  = formatdate("YYYY-MM-DD", timestamp())
-  }
+  # Note: CreatedDate is NOT included here because timestamp() changes on every apply
+  # and causes resources to be replaced unnecessarily. Set CreatedDate manually if needed.
+  # =============================================================================
+  common_tags = merge(var.tags, {
+    EnvironmentName = var.environment_name
+    EnvironmentType = var.environment_type
+    ClientId        = var.client_id
+    Product         = var.product
+    Owner           = var.owner
+    ManagedBy       = var.managed_by
+    Application     = "opa"
+  })
 }
