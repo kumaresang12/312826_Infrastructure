@@ -1,5 +1,9 @@
 name: Placeholder Action
 
+# ⚠️ WARNING: This is a placeholder workflow used for testing feature branch workflows.
+# DO NOT overwrite this file during merges from feature branches.
+# This file is protected by .gitattributes (merge=ours) to preserve the main branch version.
+#
 # Placeholder workflow for experimental and temporary workflows at early stage
 on:
   workflow_dispatch:
@@ -42,6 +46,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          echo "ℹ️ Triggering workflow '${{ inputs.workflow_file }}' on branch '${{ inputs.branch }}'"
+          echo "📋 To view logs, go to: https://github.com/${{ github.repository }}/actions/workflows/${{ inputs.workflow_file }}"
+          echo ""
+          
           if [ -n "${{ inputs.environment }}" ]; then
             gh workflow run ${{ inputs.workflow_file }} \
               --ref ${{ inputs.branch }} \
@@ -52,3 +60,7 @@ jobs:
               --ref ${{ inputs.branch }} \
               --repo ${{ github.repository }}
           fi
+          
+          echo ""
+          echo "✅ Workflow triggered successfully!"
+          echo "📋 View all workflow runs: https://github.com/${{ github.repository }}/actions"
