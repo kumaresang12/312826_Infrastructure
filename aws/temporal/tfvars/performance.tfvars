@@ -1,5 +1,5 @@
 # =============================================================================
-# Temporal Performanece Environment Configuration
+# Temporal Performance Environment Configuration
 # =============================================================================
 # High availability configuration with proper resource allocation.
 # Prioritizes reliability and performance.
