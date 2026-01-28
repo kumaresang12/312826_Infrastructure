@@ -22,7 +22,7 @@ resource "aws_s3_bucket" "opa_s3_configmap" {
 resource "aws_s3_object" "prefix_opa" {
   bucket = aws_s3_bucket.opa_s3_configmap.id
   key    = "opa/"
-  content = ""                      # leeres Objekt
+  content = ""                      # empty object
 }
 
 resource "aws_s3_object" "prefix_bundles" {
@@ -93,7 +93,7 @@ resource "aws_iam_role" "opa_bundle_reader" {
 ### Next is to attached the S3 permissions to the role with another json policy document (opa-s3-read.json):
 
 ############################
-# S3: Policy-Dokument bauen
+# S3: Build Policy Document
 ############################
 data "aws_iam_policy_document" "opa_s3_read" {
   statement {
@@ -105,7 +105,7 @@ data "aws_iam_policy_document" "opa_s3_read" {
       aws_s3_bucket.opa_s3_configmap.arn
     ]
 
-    # nur den benötigten Prefix listen
+    # only list the required prefix
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
