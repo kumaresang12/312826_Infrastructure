@@ -1,0 +1,174 @@
+# Progress - DevOps Improvements Dashboard
+
+## Status Legend
+- ⬜ Not Started
+- 🔄 In Progress
+- ✅ Completed
+
+---
+
+## US-01: Dynamic URL Construction from Environment
+
+### Analysis & Planning
+- ⬜ **T-01.1** Audit all existing configuration files to identify hardcoded URLs
+- ⬜ **T-01.2** Document all services that require URL configuration (Keycloak, Temporal, Milvus, etc.)
+- ⬜ **T-01.3** Define the URL naming convention pattern to be used across all environments
+
+### Implementation
+- ⬜ **T-01.4** Create a shared Terraform local or variable for `DOMAIN_NAME`
+- ⬜ **T-01.5** Update `locals.tf` in each module to derive URLs using `${var.environment}.${var.domain_name}`
+- ⬜ **T-01.6** Update Keycloak module to use derived URLs
+- ⬜ **T-01.7** Update Temporal module to use derived URLs
+- ⬜ **T-01.8** Update Milvus module to use derived URLs
+- ⬜ **T-01.9** Update any other modules requiring URL configuration
+- ⬜ **T-01.10** Update SSM parameters to store derived URLs
+
+### Validation
+- ⬜ **T-01.11** Test URL derivation in dev environment
+- ⬜ **T-01.12** Validate all services are accessible via derived URLs
+- ⬜ **T-01.13** Update documentation with new URL convention
+
+---
+
+## US-02: Reusable Pipeline Actions
+
+### Analysis & Planning
+- ⬜ **T-02.1** Audit all existing GitHub Actions workflows in `.github/workflows/`
+- ⬜ **T-02.2** Identify duplicated steps across workflows (e.g., Terraform init, AWS auth, checkout)
+- ⬜ **T-02.3** Document common patterns and categorize by function
+
+### Implementation
+- ⬜ **T-02.4** Create `.github/actions/` directory for composite actions
+- ⬜ **T-02.5** Create reusable action for AWS authentication/role assumption
+- ⬜ **T-02.6** Create reusable action for Terraform initialization
+- ⬜ **T-02.7** Create reusable action for Terraform plan
+- ⬜ **T-02.8** Create reusable action for Terraform apply
+- ⬜ **T-02.9** Create reusable action for Kubernetes/Helm deployments
+- ⬜ **T-02.10** Create reusable action for SSM parameter retrieval
+
+### Refactoring
+- ⬜ **T-02.11** Refactor foundation workflow to use reusable actions
+- ⬜ **T-02.12** Refactor aurora workflow to use reusable actions
+- ⬜ **T-02.13** Refactor keycloak workflow to use reusable actions
+- ⬜ **T-02.14** Refactor temporal workflow to use reusable actions
+- ⬜ **T-02.15** Refactor milvus workflow to use reusable actions
+- ⬜ **T-02.16** Refactor keda workflow to use reusable actions
+- ⬜ **T-02.17** Refactor opa workflow to use reusable actions
+
+### Validation
+- ⬜ **T-02.18** Test refactored workflows in dev environment
+- ⬜ **T-02.19** Verify all workflows execute successfully
+- ⬜ **T-02.20** Document reusable actions and usage patterns
+
+---
+
+## US-03: Master Orchestration Workflow
+
+### Analysis & Planning
+- ⬜ **T-03.1** Map dependencies between all individual workflows
+- ⬜ **T-03.2** Identify which workflows can run in parallel
+- ⬜ **T-03.3** Define execution order for dependent workflows
+- ⬜ **T-03.4** Design error handling and rollback strategy
+
+### Implementation
+- ⬜ **T-03.5** Create `super-workflow.yml` master workflow file
+- ⬜ **T-03.6** Implement workflow dispatch trigger with environment input
+- ⬜ **T-03.7** Implement foundation workflow call (first step)
+- ⬜ **T-03.8** Implement aurora workflow call (depends on foundation)
+- ⬜ **T-03.9** Implement parallel calls for independent services (keycloak, milvus, keda)
+- ⬜ **T-03.10** Implement temporal workflow call (depends on keycloak, aurora)
+- ⬜ **T-03.11** Implement opa workflow call
+- ⬜ **T-03.12** Add job dependency conditions using `needs`
+- ⬜ **T-03.13** Implement error handling with `if: failure()` conditions
+- ⬜ **T-03.14** Add workflow summary/status reporting
+
+### Validation
+- ⬜ **T-03.15** Test super-workflow in dev environment
+- ⬜ **T-03.16** Verify correct execution order
+- ⬜ **T-03.17** Test error handling scenarios
+- ⬜ **T-03.18** Update README.md with super-workflow documentation
+
+---
+
+## US-04: Automated Keycloak Realm Configuration
+
+### Analysis & Planning
+- ⬜ **T-04.1** Review existing Keycloak configuration in `aws/keycloak/keycloak-config/`
+- ⬜ **T-04.2** Document required realm settings for `riai-sec`
+- ⬜ **T-04.3** Document required client settings for `temporal` client
+- ⬜ **T-04.4** Identify Keycloak admin API endpoints needed
+
+### Implementation
+- ⬜ **T-04.5** Create Keycloak realm configuration JSON/script for `riai-sec`
+- ⬜ **T-04.6** Create Keycloak client configuration for `temporal` client
+- ⬜ **T-04.7** Implement script to create/update realm via Keycloak API
+- ⬜ **T-04.8** Implement script to create/update `temporal` client
+- ⬜ **T-04.9** Implement client secret generation
+- ⬜ **T-04.10** Create Terraform resource to store client secret in SSM Parameter Store
+- ⬜ **T-04.11** Update `ssm-outputs.tf` to expose temporal client secret path
+- ⬜ **T-04.12** Make configuration scripts idempotent
+
+### Integration
+- ⬜ **T-04.13** Create GitHub Action step for Keycloak configuration
+- ⬜ **T-04.14** Integrate Keycloak automation into keycloak workflow
+- ⬜ **T-04.15** Add Keycloak configuration step to super-workflow
+
+### Validation
+- ⬜ **T-04.16** Test realm creation in dev environment
+- ⬜ **T-04.17** Verify `temporal` client is created correctly
+- ⬜ **T-04.18** Verify client secret is stored in SSM
+- ⬜ **T-04.19** Test idempotency (run configuration multiple times)
+- ⬜ **T-04.20** Update Keycloak README.md with automation details
+
+---
+
+## US-05: IAM Role-Based AWS Resource Access
+
+### Analysis & Planning
+- ⬜ **T-05.1** Audit current credential usage in workflows and scripts
+- ⬜ **T-05.2** Document all AWS resources accessed by the application
+- ⬜ **T-05.3** Define least-privilege permissions for each resource type
+- ⬜ **T-05.4** Review existing IAM policies in `iam-policies/`
+
+### Implementation
+- ✅ **T-05.5** Create IAM role Terraform module for GitHub Actions OIDC
+- ✅ **T-05.6** Define IAM role trust policy for GitHub Actions
+- ✅ **T-05.7** Create IAM role with required permissions for deployments
+- ⬜ **T-05.8** Implement ARN derivation using `arn:aws:iam::${ACCOUNT_ID}:role/{RoleName}`
+- ⬜ **T-05.9** Update Terraform variables to include `ACCOUNT_ID`
+- ⬜ **T-05.10** Create role assumption configuration per environment
+
+### Workflow Updates
+- ⬜ **T-05.11** Update AWS authentication in reusable action to use role assumption
+- ⬜ **T-05.12** Update repository secrets/settings with role ARN pattern
+- ⬜ **T-05.13** Remove long-term credential references from workflows
+- ⬜ **T-05.14** Update environment-specific tfvars with role configurations
+
+### Validation
+- ⬜ **T-05.15** Test role assumption in dev environment
+- ⬜ **T-05.16** Verify all AWS operations work with role-based access
+- ⬜ **T-05.17** Audit for any remaining long-term credential usage
+- ⬜ **T-05.18** Update security documentation with new access model
+
+---
+
+## Summary
+
+| User Story | Total Tasks | Completed | Status |
+|------------|-------------|-----------|--------|
+| US-01: Dynamic URL Construction | 13 | 0 | ⬜ Not Started |
+| US-02: Reusable Pipeline Actions | 20 | 0 | ⬜ Not Started |
+| US-03: Master Orchestration Workflow | 18 | 0 | ⬜ Not Started |
+| US-04: Automated Keycloak Configuration | 20 | 0 | ⬜ Not Started |
+| US-05: IAM Role-Based Access | 18 | 3 | 🔄 In Progress |
+| **Total** | **89** | **3** | - |
+
+---
+
+## Execution Log
+
+| Date | Task ID | Description | Status |
+|------|---------|-------------|--------|
+| 2026-01-29 | T-05.5 | Created GitHub OIDC IAM role Terraform module at `aws/foundation/modules/github-oidc/` | ✅ |
+| 2026-01-29 | T-05.6 | Defined IAM role trust policy for GitHub Actions OIDC federation | ✅ |
+| 2026-01-29 | T-05.7 | Created IAM role with least-privilege permissions (Terraform state, EKS, SSM, ECR, S3) | ✅ |
