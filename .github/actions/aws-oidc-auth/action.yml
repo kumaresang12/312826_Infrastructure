@@ -8,17 +8,20 @@
 # by using GitHub's OIDC token to assume an IAM role.
 #
 # Prerequisites:
-# 1. GitHub OIDC IAM role must be created using the github-oidc Terraform module
+# 1. GitHub OIDC IAM role must be created using the iam-bootstrap module
 # 2. GitHub environment must have AWS_ACCOUNT_ID configured
 # 3. Workflow must have permissions: id-token: write
 #
-# ARN Derivation Pattern:
-#   arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-${environment}-deploy
+# ARN Derivation Pattern (Account-Level Role):
+#   arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-deploy
+#
+# The role is ACCOUNT-LEVEL (not environment-specific) and can deploy
+# multiple environments within the same AWS account.
 #
 # Documentation:
+#   - Bootstrap Module: aws/iam-bootstrap/README.md
 #   - Setup Guide: .github/docs/github-environment-setup.md
 #   - ARN Derivation: .github/docs/aws-arn-derivation.md
-#   - IAM Module: aws/foundation/modules/github-oidc/README.md
 # =============================================================================
 
 name: 'AWS OIDC Authentication'
@@ -35,12 +38,12 @@ inputs:
     default: 'us-east-1'
   
   role-name:
-    description: 'IAM role name to assume (default: github-actions-{environment}-deploy)'
+    description: 'IAM role name to assume (default: github-actions-deploy)'
     required: false
-    default: ''
+    default: 'github-actions-deploy'
   
   environment:
-    description: 'Environment name for default role name construction (e.g., devops03, prod01)'
+    description: 'Environment name for session naming and logging (e.g., devops03, prod01)'
     required: false
     default: ''
   
@@ -73,18 +76,13 @@ runs:
       id: derive-arn
       shell: bash
       run: |
-        # Determine role name
+        # Determine role name (default: github-actions-deploy)
         ROLE_NAME="${{ inputs.role-name }}"
         ENVIRONMENT="${{ inputs.environment }}"
         
+        # Default to account-level role name
         if [ -z "$ROLE_NAME" ]; then
-          if [ -n "$ENVIRONMENT" ]; then
-            # Use convention: github-actions-{environment}-deploy
-            ROLE_NAME="github-actions-${ENVIRONMENT}-deploy"
-          else
-            echo "❌ ERROR: Either 'role-name' or 'environment' must be provided"
-            exit 1
-          fi
+          ROLE_NAME="github-actions-deploy"
         fi
         
         # Construct Role ARN using derivation pattern
@@ -96,9 +94,12 @@ runs:
         echo "role_name=${ROLE_NAME}" >> $GITHUB_OUTPUT
         
         echo "📋 Role ARN Derivation:"
-        echo "   Account ID: ${AWS_ACCOUNT_ID}"
-        echo "   Role Name:  ${ROLE_NAME}"
-        echo "   Role ARN:   ${ROLE_ARN}"
+        echo "   Account ID:   ${AWS_ACCOUNT_ID}"
+        echo "   Role Name:    ${ROLE_NAME}"
+        echo "   Role ARN:     ${ROLE_ARN}"
+        if [ -n "$ENVIRONMENT" ]; then
+          echo "   Environment:  ${ENVIRONMENT}"
+        fi
     
     # =========================================================================
     # Step 2: Determine Session Name
@@ -108,11 +109,16 @@ runs:
       shell: bash
       run: |
         SESSION_NAME="${{ inputs.role-session-name }}"
+        ENVIRONMENT="${{ inputs.environment }}"
         
         if [ -z "$SESSION_NAME" ]; then
-          # Default: GitHubActions-{repo}-{run_id}
-          REPO_NAME=$(echo "${{ github.repository }}" | sed 's/\//-/g')
-          SESSION_NAME="GHA-${REPO_NAME}-${{ github.run_id }}"
+          # Default: GHA-{env}-{repo}-{run_id}
+          REPO_NAME=$(echo "${{ github.repository }}" | sed 's/.*\///')
+          if [ -n "$ENVIRONMENT" ]; then
+            SESSION_NAME="GHA-${ENVIRONMENT}-${REPO_NAME}-${{ github.run_id }}"
+          else
+            SESSION_NAME="GHA-${REPO_NAME}-${{ github.run_id }}"
+          fi
           
           # Truncate to 64 chars (AWS limit)
           SESSION_NAME="${SESSION_NAME:0:64}"

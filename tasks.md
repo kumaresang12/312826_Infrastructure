@@ -118,30 +118,30 @@
 ## US-05: IAM Role-Based AWS Resource Access
 
 ### Analysis & Planning
-- [ ] **T-05.1** Audit current credential usage in workflows and scripts
-- [ ] **T-05.2** Document all AWS resources accessed by the application
-- [ ] **T-05.3** Define least-privilege permissions for each resource type
-- [ ] **T-05.4** Review existing IAM policies in `iam-policies/`
+- [x] **T-05.1** Audit current credential usage in workflows and scripts
+- [x] **T-05.2** Document all AWS resources accessed by the application
+- [x] **T-05.3** Define least-privilege permissions for each resource type
+- [x] **T-05.4** Review existing IAM policies in `iam-policies/`
 
 ### Implementation
-- [ ] **T-05.5** Create IAM role Terraform module for GitHub Actions OIDC
-- [ ] **T-05.6** Define IAM role trust policy for GitHub Actions
-- [ ] **T-05.7** Create IAM role with required permissions for deployments
-- [ ] **T-05.8** Implement ARN derivation using `arn:aws:iam::${ACCOUNT_ID}:role/{RoleName}`
-- [ ] **T-05.9** Update Terraform variables to include `ACCOUNT_ID`
-- [ ] **T-05.10** Create role assumption configuration per environment
+- [x] **T-05.5** Create IAM role Terraform module for GitHub Actions OIDC → **MOVED to `aws/iam-bootstrap/`**
+- [x] **T-05.6** Define IAM role trust policy for GitHub Actions
+- [x] **T-05.7** Create IAM role with required permissions for deployments
+- [x] **T-05.8** Implement ARN derivation using `arn:aws:iam::${ACCOUNT_ID}:role/{RoleName}`
+- [x] **T-05.9** Update Terraform variables to include `ACCOUNT_ID`
+- [x] **T-05.10** Create role assumption configuration per environment → **Now account-level, not environment-specific**
 
 ### Workflow Updates
-- [ ] **T-05.11** Update AWS authentication in reusable action to use role assumption
-- [ ] **T-05.12** Update repository secrets/settings with role ARN pattern
-- [ ] **T-05.13** Remove long-term credential references from workflows
-- [ ] **T-05.14** Update environment-specific tfvars with role configurations
+- [x] **T-05.11** Update AWS authentication in reusable action to use role assumption
+- [x] **T-05.12** Update repository secrets/settings with role ARN pattern
+- [x] **T-05.13** Remove long-term credential references from workflows
+- [x] **T-05.14** Update environment-specific tfvars with role configurations → **Deprecated, moved to iam-bootstrap**
 
 ### Validation
 - [ ] **T-05.15** Test role assumption in dev environment
 - [ ] **T-05.16** Verify all AWS operations work with role-based access
 - [ ] **T-05.17** Audit for any remaining long-term credential usage
-- [ ] **T-05.18** Update security documentation with new access model
+- [x] **T-05.18** Update security documentation with new access model
 
 ---
 

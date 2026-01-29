@@ -22,16 +22,6 @@ locals {
   alb_name = "${var.environment_name}-${lower(var.client_id)}-alb"
 
   # =============================================================================
-  # GitHub Actions OIDC IAM Role Naming
-  # Pattern: github-actions-${environment_name}-deploy
-  # This enables ARN derivation: arn:aws:iam::${ACCOUNT_ID}:role/${role_name}
-  # =============================================================================
-  github_actions_role_name = "github-actions-${var.environment_name}-deploy"
-  
-  # GitHub OIDC allowed environments (defaults to current environment if not specified)
-  github_oidc_environments = length(var.github_oidc_allowed_environments) > 0 ? var.github_oidc_allowed_environments : [var.environment_name]
-
-  # =============================================================================
   # Dynamic URL Construction
   # Pattern: https://{environment_name}.{domain_name}/{service}
   # Example: https://devops03.app-coe.com/keycloak

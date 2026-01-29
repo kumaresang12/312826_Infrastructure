@@ -27,12 +27,13 @@ This repository uses AWS OIDC (OpenID Connect) for secure, keyless authenticatio
 
 ### ARN Derivation Pattern
 
-Role ARNs are derived dynamically using:
+Role ARNs are derived dynamically using an **account-level** role:
 
 ```
-arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-${environment}-deploy
+arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-deploy
 ```
 
+The role is created **once per AWS account** and can deploy **multiple environments**.
 This means only the `AWS_ACCOUNT_ID` needs to be configured per environment.
 
 ---
@@ -41,13 +42,19 @@ This means only the `AWS_ACCOUNT_ID` needs to be configured per environment.
 
 Before configuring GitHub environments, ensure:
 
-1. **IAM Role Created**: The `github-actions-{environment}-deploy` role must exist in AWS
-   - Run the foundation Terraform module to create OIDC roles
-   - See [GitHub OIDC IAM Role Module](../../aws/foundation/modules/github-oidc/README.md)
+1. **IAM Bootstrap Complete**: The `github-actions-deploy` role must exist in AWS
+   - Run the iam-bootstrap module **once per AWS account**
+   - See [IAM Bootstrap Module](../../aws/iam-bootstrap/README.md)
+   
+   ```bash
+   cd aws/iam-bootstrap
+   terraform init
+   terraform apply -var-file=terraform.tfvars
+   ```
 
 2. **Repository Access**: You must have admin access to the GitHub repository
 
-3. **AWS Account Information**: Gather the following for each environment:
+3. **AWS Account Information**: Gather the following for each account:
    - AWS Account ID (12-digit number)
    - AWS Region (e.g., `us-east-1`)
    - Account type (sandbox, engineering, production)

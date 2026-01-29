@@ -175,34 +175,35 @@ Configuration is split by environment type, not by individual environment:
 | `kubernetes_version` | EKS cluster version | "1.30" |
 | `node_desired_size` | Default node count | 2 |
 | `node_max_size` | Maximum node count | 5 |
-| `enable_github_oidc` | Enable GitHub Actions OIDC IAM role | true |
-| `github_org` | GitHub organization name | "" |
-| `github_repo` | GitHub repository name | "" |
 
 ## GitHub Actions OIDC Authentication
 
-The foundation module can create an IAM role for GitHub Actions to authenticate with AWS using OpenID Connect (OIDC) federation. This eliminates the need for long-term AWS credentials.
+> **IMPORTANT**: OIDC authentication is now managed by the **iam-bootstrap** module.
+> See [aws/iam-bootstrap/README.md](../iam-bootstrap/README.md) for setup instructions.
+
+The bootstrap module creates an **account-level** IAM role that can deploy multiple environments. This solves the chicken-and-egg problem where OIDC was previously created by the foundation module itself.
+
+### Bootstrap Process (One-Time Per Account)
+
+```bash
+cd aws/iam-bootstrap
+terraform init
+terraform apply -var-file=terraform.tfvars
+```
 
 ### ARN Derivation Pattern
 
-The IAM role ARN can be derived using the pattern:
+The IAM role ARN is derived using a simple account-level pattern:
 ```
-arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-${environment}-deploy
-```
-
-For example, for environment `devops03` with account ID `123456789012`:
-```
-arn:aws:iam::123456789012:role/github-actions-devops03-deploy
+arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-deploy
 ```
 
-### SSM Parameters for GitHub OIDC
+For example, for account ID `123456789012`:
+```
+arn:aws:iam::123456789012:role/github-actions-deploy
+```
 
-| SSM Path | Description |
-|----------|-------------|
-| `/${env}/riai/github-oidc/role_name` | IAM role name |
-| `/${env}/riai/github-oidc/role_arn` | Complete IAM role ARN |
-| `/${env}/riai/github-oidc/provider_arn` | OIDC provider ARN |
-| `/${env}/riai/environment/aws_account_id` | AWS Account ID |
+This single role can deploy all environments (devops01, devops03, prod01, etc.) in that account.
 
 ### Usage in GitHub Actions
 
@@ -216,51 +217,34 @@ jobs:
       contents: read
 
     steps:
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
         with:
-          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/github-actions-devops03-deploy
-          aws-region: us-east-1
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
 ```
 
-### Configuration Variables
+### Bootstrap Configuration
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `enable_github_oidc` | Enable GitHub OIDC IAM role | true |
-| `github_org` | GitHub organization name | "" (required) |
-| `github_repo` | GitHub repository name | "" (required) |
-| `github_oidc_allowed_branches` | Branches allowed to assume role | [] (all) |
-| `github_oidc_allowed_environments` | GitHub environments allowed | [environment_name] |
-| `github_oidc_max_session_duration` | Max session duration (seconds) | 3600 |
-| `terraform_state_bucket` | S3 bucket for Terraform state | s3-c4a-terraform-remote-state |
-| `github_oidc_enable_ecr_access` | Enable ECR permissions | true |
+OIDC configuration is managed in the [iam-bootstrap module](../iam-bootstrap/):
 
-### Environment-Specific Role Configuration
+| Setting | Location | Description |
+|---------|----------|-------------|
+| `github_org` | iam-bootstrap/terraform.tfvars | GitHub organization |
+| `github_repo` | iam-bootstrap/terraform.tfvars | GitHub repository |
+| `allowed_branches` | iam-bootstrap/terraform.tfvars | Branch restrictions |
+| `allowed_environments` | iam-bootstrap/terraform.tfvars | Environment restrictions |
 
-Each environment type has appropriate security settings pre-configured in the tfvars files:
+### Security by Account Type
 
-| Environment Type | Branch Restrictions | Session Duration | Security Notes |
-|-----------------|---------------------|------------------|----------------|
-| `sandbox` | None (all branches) | 3600s (1 hour) | Most permissive for development |
-| `development` | None (all branches) | 3600s (1 hour) | Standard development access |
-| `test` | None (all branches) | 3600s (1 hour) | Testing workflow access |
-| `performance` | `main` only | 3600s (1 hour) | Restricted for stability |
-| `production` | `main` only | 3600s (1 hour) | Most restrictive, main branch only |
+Configure these in the iam-bootstrap module per AWS account:
 
-To activate OIDC for an environment, set `github_org` and `github_repo` via:
-
-1. **Terraform CLI variables** (recommended for initial setup):
-   ```bash
-   terraform apply -var="github_org=your-org" -var="github_repo=your-repo"
-   ```
-
-2. **Environment-specific tfvars** (for committed configuration):
-   ```hcl
-   # In tfvars/sandbox.tfvars
-   github_org  = "your-organization"
-   github_repo = "your-repository"
-   ```
+| Account Type | Branch Restrictions | Environments | Security Notes |
+|--------------|---------------------|--------------|----------------|
+| Sandbox | None (all branches) | All sandbox envs | Most permissive for development |
+| Engineering | None (all branches) | Dev/test envs | Standard development access |
+| Production | `main` only | prod01 only | Most restrictive |
 
 ### EKS Configuration
 The EKS cluster is configured with:

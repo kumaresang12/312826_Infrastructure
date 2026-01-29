@@ -1,7 +1,5 @@
 # =============================================================================
-# GitHub OIDC IAM Role Module - Versions
-# =============================================================================
-# Terraform and provider version requirements
+# IAM Bootstrap Module - Provider Requirements
 # =============================================================================
 
 terraform {
@@ -10,7 +8,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 4.0.0"
+      version = ">= 5.0.0"
     }
   }
 }

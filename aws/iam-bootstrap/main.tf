@@ -1,0 +1,916 @@
+# =============================================================================
+# IAM Bootstrap Module - Main
+# =============================================================================
+# Standalone module to create GitHub Actions OIDC authentication infrastructure.
+# This module MUST be deployed BEFORE any other infrastructure that uses OIDC.
+#
+# IMPORTANT: This module is ACCOUNT-SPECIFIC, not environment-specific.
+# A single IAM role is created per AWS account and can deploy multiple
+# environments (devops01, devops03, prod01, etc.) within that account.
+#
+# Bootstrap Process:
+# 1. Run this module manually with AWS CLI credentials (one-time setup)
+# 2. All subsequent infrastructure deployments use OIDC authentication
+# =============================================================================
+
+# =============================================================================
+# Data Sources
+# =============================================================================
+
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+locals {
+  # GitHub OIDC provider URL and thumbprint
+  github_oidc_url        = "https://token.actions.githubusercontent.com"
+  github_oidc_thumbprint = "ffffffffffffffffffffffffffffffffffffffff"
+
+  # AWS Account Information for ARN Derivation
+  aws_account_id = data.aws_caller_identity.current.account_id
+  aws_region     = data.aws_region.current.name
+  aws_partition  = data.aws_caller_identity.current.arn != "" ? split(":", data.aws_caller_identity.current.arn)[1] : "aws"
+
+  # Role ARN pattern for GitHub Actions
+  # Format: arn:${partition}:iam::${account_id}:role/${role_name}
+  role_arn = "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/${var.role_name}"
+
+  # =============================================================================
+  # GitHub OIDC Subject Configuration
+  # =============================================================================
+  # Account-level role: allows any environment from the configured repository
+  # Subject format: repo:<org>/<repo>:environment:<environment>
+  # or: repo:<org>/<repo>:ref:refs/heads/<branch>
+
+  repo_subject = "repo:${var.github_org}/${var.github_repo}"
+
+  # Build subject conditions for allowed environments
+  environment_subjects = length(var.allowed_environments) > 0 ? [
+    for env in var.allowed_environments : "${local.repo_subject}:environment:${env}"
+  ] : []
+
+  # Build subject conditions for allowed branches
+  branch_subjects = length(var.allowed_branches) > 0 ? [
+    for branch in var.allowed_branches : "${local.repo_subject}:ref:refs/heads/${branch}"
+  ] : []
+
+  # Combine all subjects - if none specified, allow any context from this repo
+  all_subjects = concat(local.environment_subjects, local.branch_subjects)
+  
+  # Default: allow all environments and branches from this repo
+  subject_conditions = length(local.all_subjects) > 0 ? local.all_subjects : ["${local.repo_subject}:*"]
+
+  # Common tags
+  common_tags = merge(var.tags, {
+    Module      = "iam-bootstrap"
+    ManagedBy   = "Terraform"
+    Purpose     = "GitHub Actions OIDC Authentication"
+    AccountId   = local.aws_account_id
+    GitHubOrg   = var.github_org
+    GitHubRepo  = var.github_repo
+  })
+}
+
+# =============================================================================
+# GitHub OIDC Provider
+# =============================================================================
+# Creates the OIDC identity provider for GitHub Actions.
+# Only ONE provider is needed per AWS account (shared across all roles).
+
+resource "aws_iam_openid_connect_provider" "github" {
+  count = var.create_oidc_provider ? 1 : 0
+
+  url             = local.github_oidc_url
+  client_id_list  = ["sts.amazonaws.com"]
+  thumbprint_list = [local.github_oidc_thumbprint]
+
+  tags = merge(local.common_tags, {
+    Name        = "github-actions-oidc"
+    Description = "GitHub Actions OIDC provider for ${var.github_org}/${var.github_repo}"
+  })
+}
+
+# Reference existing OIDC provider if not creating
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.create_oidc_provider ? 0 : 1
+  url   = local.github_oidc_url
+}
+
+locals {
+  oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+}
+
+# =============================================================================
+# IAM Role Trust Policy
+# =============================================================================
+# Defines who can assume the role - GitHub Actions via OIDC federation
+
+data "aws_iam_policy_document" "assume_role_policy" {
+  statement {
+    sid     = "GitHubOIDCAssumeRole"
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [local.oidc_provider_arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = local.subject_conditions
+    }
+  }
+}
+
+# =============================================================================
+# IAM Role
+# =============================================================================
+# Account-level role for GitHub Actions deployments
+
+resource "aws_iam_role" "github_actions" {
+  name                 = var.role_name
+  assume_role_policy   = data.aws_iam_policy_document.assume_role_policy.json
+  max_session_duration = var.max_session_duration
+
+  tags = merge(local.common_tags, {
+    Name        = var.role_name
+    Description = "GitHub Actions OIDC role for ${var.github_org}/${var.github_repo}"
+  })
+}
+
+# =============================================================================
+# Managed Policy Attachments
+# =============================================================================
+
+resource "aws_iam_role_policy_attachment" "managed_policies" {
+  for_each = toset(var.managed_policy_arns)
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = each.value
+}
+
+# =============================================================================
+# Inline Policies (Custom)
+# =============================================================================
+
+resource "aws_iam_role_policy" "inline_policies" {
+  for_each = var.inline_policies
+
+  name   = each.key
+  role   = aws_iam_role.github_actions.name
+  policy = each.value
+}
+
+# =============================================================================
+# Terraform State Access Policy
+# =============================================================================
+# Required for Terraform/OpenTofu to manage remote state
+
+data "aws_iam_policy_document" "terraform_state" {
+  count = var.enable_terraform_state_access ? 1 : 0
+
+  # S3 bucket access for state storage
+  statement {
+    sid    = "TerraformStateS3List"
+    effect = "Allow"
+    actions = [
+      "s3:ListBucket",
+      "s3:GetBucketLocation",
+      "s3:GetBucketVersioning"
+    ]
+    resources = [
+      for bucket in var.terraform_state_buckets : "arn:aws:s3:::${bucket}"
+    ]
+  }
+
+  statement {
+    sid    = "TerraformStateS3Objects"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject"
+    ]
+    resources = [
+      for bucket in var.terraform_state_buckets : "arn:aws:s3:::${bucket}/*"
+    ]
+  }
+
+  # DynamoDB access for state locking
+  dynamic "statement" {
+    for_each = length(var.terraform_state_dynamodb_tables) > 0 ? [1] : []
+    content {
+      sid    = "TerraformStateLocking"
+      effect = "Allow"
+      actions = [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:DescribeTable"
+      ]
+      resources = [
+        for table in var.terraform_state_dynamodb_tables : "arn:aws:dynamodb:*:${local.aws_account_id}:table/${table}"
+      ]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "terraform_state" {
+  count = var.enable_terraform_state_access ? 1 : 0
+
+  name   = "terraform-state-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.terraform_state[0].json
+}
+
+# =============================================================================
+# EKS Access Policy
+# =============================================================================
+# Required for EKS cluster management and kubectl access
+
+data "aws_iam_policy_document" "eks_access" {
+  count = var.enable_eks_access ? 1 : 0
+
+  # EKS cluster management
+  statement {
+    sid    = "EKSClusterManagement"
+    effect = "Allow"
+    actions = [
+      "eks:DescribeCluster",
+      "eks:ListClusters",
+      "eks:DescribeNodegroup",
+      "eks:ListNodegroups",
+      "eks:DescribeUpdate",
+      "eks:ListUpdates",
+      "eks:AccessKubernetesApi",
+      "eks:UpdateClusterConfig",
+      "eks:UpdateNodegroupConfig",
+      "eks:CreateNodegroup",
+      "eks:DeleteNodegroup",
+      "eks:TagResource",
+      "eks:UntagResource",
+      "eks:DescribeAddon",
+      "eks:ListAddons",
+      "eks:CreateAddon",
+      "eks:UpdateAddon",
+      "eks:DeleteAddon",
+      "eks:DescribeAddonVersions"
+    ]
+    resources = ["*"]
+  }
+
+  # STS for kubectl authentication
+  statement {
+    sid    = "STSGetCallerIdentity"
+    effect = "Allow"
+    actions = [
+      "sts:GetCallerIdentity"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "eks_access" {
+  count = var.enable_eks_access ? 1 : 0
+
+  name   = "eks-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.eks_access[0].json
+}
+
+# =============================================================================
+# SSM Parameter Store Access Policy
+# =============================================================================
+# Required for reading/writing configuration parameters
+
+data "aws_iam_policy_document" "ssm_access" {
+  count = var.enable_ssm_access ? 1 : 0
+
+  statement {
+    sid    = "SSMParameterAccess"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:GetParametersByPath",
+      "ssm:PutParameter",
+      "ssm:DeleteParameter",
+      "ssm:AddTagsToResource",
+      "ssm:RemoveTagsFromResource",
+      "ssm:ListTagsForResource",
+      "ssm:DescribeParameters"
+    ]
+    # Allow access to all environment prefixes
+    resources = length(var.ssm_parameter_prefixes) > 0 ? flatten([
+      for prefix in var.ssm_parameter_prefixes : [
+        "arn:aws:ssm:*:${local.aws_account_id}:parameter${prefix}",
+        "arn:aws:ssm:*:${local.aws_account_id}:parameter${prefix}/*"
+      ]
+    ]) : ["arn:aws:ssm:*:${local.aws_account_id}:parameter/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ssm_access" {
+  count = var.enable_ssm_access ? 1 : 0
+
+  name   = "ssm-parameter-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.ssm_access[0].json
+}
+
+# =============================================================================
+# ECR Access Policy
+# =============================================================================
+# Required for container image operations
+
+data "aws_iam_policy_document" "ecr_access" {
+  count = var.enable_ecr_access ? 1 : 0
+
+  statement {
+    sid    = "ECRAuth"
+    effect = "Allow"
+    actions = [
+      "ecr:GetAuthorizationToken"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "ECRRepositoryAccess"
+    effect = "Allow"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:BatchGetImage",
+      "ecr:PutImage",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:DescribeRepositories",
+      "ecr:CreateRepository",
+      "ecr:ListImages",
+      "ecr:DescribeImages",
+      "ecr:TagResource"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ecr_access" {
+  count = var.enable_ecr_access ? 1 : 0
+
+  name   = "ecr-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.ecr_access[0].json
+}
+
+# =============================================================================
+# S3 Access Policy
+# =============================================================================
+# Required for artifact storage and backup operations
+
+data "aws_iam_policy_document" "s3_access" {
+  count = var.enable_s3_access && length(var.s3_bucket_arns) > 0 ? 1 : 0
+
+  statement {
+    sid    = "S3BucketAccess"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+      "s3:ListBucket",
+      "s3:GetBucketLocation"
+    ]
+    resources = concat(
+      var.s3_bucket_arns,
+      [for arn in var.s3_bucket_arns : "${arn}/*"]
+    )
+  }
+}
+
+resource "aws_iam_role_policy" "s3_access" {
+  count = var.enable_s3_access && length(var.s3_bucket_arns) > 0 ? 1 : 0
+
+  name   = "s3-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.s3_access[0].json
+}
+
+# =============================================================================
+# IAM Access Policy
+# =============================================================================
+# Required for creating IAM roles for EKS service accounts (IRSA)
+
+data "aws_iam_policy_document" "iam_access" {
+  count = var.enable_iam_access ? 1 : 0
+
+  statement {
+    sid    = "IAMRoleManagement"
+    effect = "Allow"
+    actions = [
+      "iam:CreateRole",
+      "iam:DeleteRole",
+      "iam:GetRole",
+      "iam:UpdateRole",
+      "iam:TagRole",
+      "iam:UntagRole",
+      "iam:ListRoleTags",
+      "iam:AttachRolePolicy",
+      "iam:DetachRolePolicy",
+      "iam:PutRolePolicy",
+      "iam:DeleteRolePolicy",
+      "iam:GetRolePolicy",
+      "iam:ListRolePolicies",
+      "iam:ListAttachedRolePolicies"
+    ]
+    resources = [
+      "arn:aws:iam::${local.aws_account_id}:role/*"
+    ]
+  }
+
+  statement {
+    sid    = "IAMPolicyManagement"
+    effect = "Allow"
+    actions = [
+      "iam:CreatePolicy",
+      "iam:DeletePolicy",
+      "iam:GetPolicy",
+      "iam:GetPolicyVersion",
+      "iam:ListPolicyVersions",
+      "iam:CreatePolicyVersion",
+      "iam:DeletePolicyVersion",
+      "iam:TagPolicy",
+      "iam:UntagPolicy"
+    ]
+    resources = [
+      "arn:aws:iam::${local.aws_account_id}:policy/*"
+    ]
+  }
+
+  statement {
+    sid    = "IAMOpenIDConnectProvider"
+    effect = "Allow"
+    actions = [
+      "iam:GetOpenIDConnectProvider",
+      "iam:ListOpenIDConnectProviders"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "IAMInstanceProfiles"
+    effect = "Allow"
+    actions = [
+      "iam:CreateInstanceProfile",
+      "iam:DeleteInstanceProfile",
+      "iam:GetInstanceProfile",
+      "iam:AddRoleToInstanceProfile",
+      "iam:RemoveRoleFromInstanceProfile",
+      "iam:TagInstanceProfile",
+      "iam:UntagInstanceProfile"
+    ]
+    resources = [
+      "arn:aws:iam::${local.aws_account_id}:instance-profile/*"
+    ]
+  }
+
+  statement {
+    sid    = "IAMPassRole"
+    effect = "Allow"
+    actions = [
+      "iam:PassRole"
+    ]
+    resources = [
+      "arn:aws:iam::${local.aws_account_id}:role/*"
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "iam_access" {
+  count = var.enable_iam_access ? 1 : 0
+
+  name   = "iam-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.iam_access[0].json
+}
+
+# =============================================================================
+# VPC and Network Access Policy
+# =============================================================================
+# Required for network resource management
+
+data "aws_iam_policy_document" "vpc_access" {
+  count = var.enable_vpc_access ? 1 : 0
+
+  statement {
+    sid    = "VPCReadAccess"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeVpcs",
+      "ec2:DescribeSubnets",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeRouteTables",
+      "ec2:DescribeNetworkAcls",
+      "ec2:DescribeInternetGateways",
+      "ec2:DescribeNatGateways",
+      "ec2:DescribeVpcEndpoints",
+      "ec2:DescribeAddresses",
+      "ec2:DescribeAvailabilityZones",
+      "ec2:DescribeTags"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "SecurityGroupManagement"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateSecurityGroup",
+      "ec2:DeleteSecurityGroup",
+      "ec2:AuthorizeSecurityGroupIngress",
+      "ec2:AuthorizeSecurityGroupEgress",
+      "ec2:RevokeSecurityGroupIngress",
+      "ec2:RevokeSecurityGroupEgress",
+      "ec2:CreateTags",
+      "ec2:DeleteTags"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "vpc_access" {
+  count = var.enable_vpc_access ? 1 : 0
+
+  name   = "vpc-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.vpc_access[0].json
+}
+
+# =============================================================================
+# RDS/Aurora Access Policy
+# =============================================================================
+# Required for database management
+
+data "aws_iam_policy_document" "rds_access" {
+  count = var.enable_rds_access ? 1 : 0
+
+  statement {
+    sid    = "RDSClusterManagement"
+    effect = "Allow"
+    actions = [
+      "rds:DescribeDBClusters",
+      "rds:DescribeDBInstances",
+      "rds:DescribeDBSubnetGroups",
+      "rds:DescribeDBParameterGroups",
+      "rds:DescribeDBClusterParameterGroups",
+      "rds:CreateDBCluster",
+      "rds:DeleteDBCluster",
+      "rds:ModifyDBCluster",
+      "rds:CreateDBInstance",
+      "rds:DeleteDBInstance",
+      "rds:ModifyDBInstance",
+      "rds:CreateDBSubnetGroup",
+      "rds:DeleteDBSubnetGroup",
+      "rds:ModifyDBSubnetGroup",
+      "rds:AddTagsToResource",
+      "rds:RemoveTagsFromResource",
+      "rds:ListTagsForResource"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "rds_access" {
+  count = var.enable_rds_access ? 1 : 0
+
+  name   = "rds-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.rds_access[0].json
+}
+
+# =============================================================================
+# EFS Access Policy
+# =============================================================================
+# Required for EFS file system management
+
+data "aws_iam_policy_document" "efs_access" {
+  count = var.enable_efs_access ? 1 : 0
+
+  statement {
+    sid    = "EFSManagement"
+    effect = "Allow"
+    actions = [
+      "elasticfilesystem:CreateFileSystem",
+      "elasticfilesystem:DeleteFileSystem",
+      "elasticfilesystem:DescribeFileSystems",
+      "elasticfilesystem:CreateMountTarget",
+      "elasticfilesystem:DeleteMountTarget",
+      "elasticfilesystem:DescribeMountTargets",
+      "elasticfilesystem:DescribeMountTargetSecurityGroups",
+      "elasticfilesystem:ModifyMountTargetSecurityGroups",
+      "elasticfilesystem:CreateAccessPoint",
+      "elasticfilesystem:DeleteAccessPoint",
+      "elasticfilesystem:DescribeAccessPoints",
+      "elasticfilesystem:TagResource",
+      "elasticfilesystem:UntagResource",
+      "elasticfilesystem:ListTagsForResource",
+      "elasticfilesystem:PutBackupPolicy",
+      "elasticfilesystem:DescribeBackupPolicy",
+      "elasticfilesystem:PutLifecycleConfiguration",
+      "elasticfilesystem:DescribeLifecycleConfiguration"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "efs_access" {
+  count = var.enable_efs_access ? 1 : 0
+
+  name   = "efs-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.efs_access[0].json
+}
+
+# =============================================================================
+# Secrets Manager Access Policy
+# =============================================================================
+# Required for secrets management
+
+data "aws_iam_policy_document" "secrets_manager_access" {
+  count = var.enable_secrets_manager_access ? 1 : 0
+
+  statement {
+    sid    = "SecretsManagerAccess"
+    effect = "Allow"
+    actions = [
+      "secretsmanager:GetSecretValue",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:CreateSecret",
+      "secretsmanager:UpdateSecret",
+      "secretsmanager:DeleteSecret",
+      "secretsmanager:TagResource",
+      "secretsmanager:UntagResource",
+      "secretsmanager:PutSecretValue",
+      "secretsmanager:GetRandomPassword"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "secrets_manager_access" {
+  count = var.enable_secrets_manager_access ? 1 : 0
+
+  name   = "secrets-manager-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.secrets_manager_access[0].json
+}
+
+# =============================================================================
+# KMS Access Policy
+# =============================================================================
+# Required for encryption key management
+
+data "aws_iam_policy_document" "kms_access" {
+  count = var.enable_kms_access ? 1 : 0
+
+  statement {
+    sid    = "KMSKeyManagement"
+    effect = "Allow"
+    actions = [
+      "kms:CreateKey",
+      "kms:DescribeKey",
+      "kms:GetKeyPolicy",
+      "kms:GetKeyRotationStatus",
+      "kms:ListResourceTags",
+      "kms:TagResource",
+      "kms:UntagResource",
+      "kms:EnableKeyRotation",
+      "kms:DisableKeyRotation",
+      "kms:ScheduleKeyDeletion",
+      "kms:CreateAlias",
+      "kms:DeleteAlias",
+      "kms:UpdateAlias",
+      "kms:ListAliases"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "KMSEncryptDecrypt"
+    effect = "Allow"
+    actions = [
+      "kms:Encrypt",
+      "kms:Decrypt",
+      "kms:GenerateDataKey",
+      "kms:GenerateDataKeyWithoutPlaintext"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "kms_access" {
+  count = var.enable_kms_access ? 1 : 0
+
+  name   = "kms-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.kms_access[0].json
+}
+
+# =============================================================================
+# CloudWatch Logs Access Policy
+# =============================================================================
+# Required for log group management
+
+data "aws_iam_policy_document" "cloudwatch_logs_access" {
+  count = var.enable_cloudwatch_logs_access ? 1 : 0
+
+  statement {
+    sid    = "CloudWatchLogsAccess"
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:DeleteLogGroup",
+      "logs:DescribeLogGroups",
+      "logs:PutRetentionPolicy",
+      "logs:DeleteRetentionPolicy",
+      "logs:TagLogGroup",
+      "logs:UntagLogGroup",
+      "logs:ListTagsLogGroup",
+      "logs:TagResource",
+      "logs:UntagResource",
+      "logs:ListTagsForResource"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "cloudwatch_logs_access" {
+  count = var.enable_cloudwatch_logs_access ? 1 : 0
+
+  name   = "cloudwatch-logs-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.cloudwatch_logs_access[0].json
+}
+
+# =============================================================================
+# Route 53 Access Policy
+# =============================================================================
+# Required for DNS management
+
+data "aws_iam_policy_document" "route53_access" {
+  count = var.enable_route53_access ? 1 : 0
+
+  statement {
+    sid    = "Route53HostedZones"
+    effect = "Allow"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListHostedZonesByName",
+      "route53:ChangeResourceRecordSets",
+      "route53:ListResourceRecordSets",
+      "route53:GetChange"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "route53_access" {
+  count = var.enable_route53_access ? 1 : 0
+
+  name   = "route53-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.route53_access[0].json
+}
+
+# =============================================================================
+# ACM (Certificate Manager) Access Policy
+# =============================================================================
+# Required for SSL certificate management
+
+data "aws_iam_policy_document" "acm_access" {
+  count = var.enable_acm_access ? 1 : 0
+
+  statement {
+    sid    = "ACMCertificateManagement"
+    effect = "Allow"
+    actions = [
+      "acm:DescribeCertificate",
+      "acm:ListCertificates",
+      "acm:GetCertificate",
+      "acm:RequestCertificate",
+      "acm:DeleteCertificate",
+      "acm:AddTagsToCertificate",
+      "acm:RemoveTagsFromCertificate",
+      "acm:ListTagsForCertificate"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "acm_access" {
+  count = var.enable_acm_access ? 1 : 0
+
+  name   = "acm-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.acm_access[0].json
+}
+
+# =============================================================================
+# Elastic Load Balancing Access Policy
+# =============================================================================
+# Required for ALB/NLB management
+
+data "aws_iam_policy_document" "elb_access" {
+  count = var.enable_elb_access ? 1 : 0
+
+  statement {
+    sid    = "ELBManagement"
+    effect = "Allow"
+    actions = [
+      "elasticloadbalancing:*"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "elb_access" {
+  count = var.enable_elb_access ? 1 : 0
+
+  name   = "elb-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.elb_access[0].json
+}
+
+# =============================================================================
+# Auto Scaling Access Policy
+# =============================================================================
+# Required for ASG and scaling policies
+
+data "aws_iam_policy_document" "autoscaling_access" {
+  count = var.enable_autoscaling_access ? 1 : 0
+
+  statement {
+    sid    = "AutoScalingAccess"
+    effect = "Allow"
+    actions = [
+      "autoscaling:*"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "autoscaling_access" {
+  count = var.enable_autoscaling_access ? 1 : 0
+
+  name   = "autoscaling-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.autoscaling_access[0].json
+}
+
+# =============================================================================
+# EC2 Launch Template Access Policy
+# =============================================================================
+# Required for EKS node group management
+
+data "aws_iam_policy_document" "ec2_launch_template_access" {
+  count = var.enable_ec2_launch_template_access ? 1 : 0
+
+  statement {
+    sid    = "EC2LaunchTemplateAccess"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateLaunchTemplate",
+      "ec2:CreateLaunchTemplateVersion",
+      "ec2:DeleteLaunchTemplate",
+      "ec2:DeleteLaunchTemplateVersions",
+      "ec2:DescribeLaunchTemplates",
+      "ec2:DescribeLaunchTemplateVersions",
+      "ec2:GetLaunchTemplateData",
+      "ec2:ModifyLaunchTemplate",
+      "ec2:RunInstances",
+      "ec2:DescribeInstances",
+      "ec2:DescribeInstanceTypes",
+      "ec2:DescribeImages",
+      "ec2:DescribeKeyPairs"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ec2_launch_template_access" {
+  count = var.enable_ec2_launch_template_access ? 1 : 0
+
+  name   = "ec2-launch-template-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.ec2_launch_template_access[0].json
+}

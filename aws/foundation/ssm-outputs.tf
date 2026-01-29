@@ -244,48 +244,6 @@ resource "aws_ssm_parameter" "alb_dns_name" {
 }
 
 # -----------------------------------------------------------------------------
-# GitHub Actions OIDC Configuration (conditional)
-# These parameters enable GitHub Actions workflows to derive the IAM role ARN
-# using the pattern: arn:aws:iam::${aws_account_id}:role/${role_name}
-# -----------------------------------------------------------------------------
-
-resource "aws_ssm_parameter" "github_oidc_role_name" {
-  count = var.enable_github_oidc && var.github_org != "" && var.github_repo != "" ? 1 : 0
-
-  name        = "${local.ssm_prefix}/github-oidc/role_name"
-  type        = "String"
-  value       = module.github_oidc[0].role_name
-  description = "GitHub Actions IAM role name for ARN derivation"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "github_oidc_role_arn" {
-  count = var.enable_github_oidc && var.github_org != "" && var.github_repo != "" ? 1 : 0
-
-  name        = "${local.ssm_prefix}/github-oidc/role_arn"
-  type        = "String"
-  value       = module.github_oidc[0].role_arn
-  description = "GitHub Actions IAM role ARN for OIDC authentication"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "github_oidc_provider_arn" {
-  count = var.enable_github_oidc && var.github_org != "" && var.github_repo != "" ? 1 : 0
-
-  name        = "${local.ssm_prefix}/github-oidc/provider_arn"
-  type        = "String"
-  value       = module.github_oidc[0].oidc_provider_arn
-  description = "GitHub OIDC provider ARN"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-# -----------------------------------------------------------------------------
 # Dynamic URL Configuration
 # These parameters enable downstream services to derive URLs consistently.
 # Pattern: https://{environment_name}.{domain_name}/{service}

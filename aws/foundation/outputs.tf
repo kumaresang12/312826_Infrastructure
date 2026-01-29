@@ -155,50 +155,9 @@ output "helm_addons_enabled" {
   }
 }
 
-# =============================================================================
-# GitHub Actions OIDC Outputs
-# =============================================================================
-# These outputs enable GitHub Actions workflows to authenticate with AWS
-# using OIDC federation. The role ARN can be derived from the account ID
-# using the pattern: arn:aws:iam::${aws_account_id}:role/${role_name}
-# =============================================================================
-
 output "aws_account_id" {
-  description = "AWS Account ID for ARN derivation in GitHub Actions"
+  description = "AWS Account ID for reference"
   value       = data.aws_caller_identity.current.account_id
-}
-
-output "github_oidc_enabled" {
-  description = "Whether GitHub OIDC IAM role is enabled"
-  value       = var.enable_github_oidc && var.github_org != "" && var.github_repo != ""
-}
-
-output "github_oidc_role_name" {
-  description = "Name of the GitHub Actions IAM role"
-  value       = var.enable_github_oidc && var.github_org != "" && var.github_repo != "" ? module.github_oidc[0].role_name : null
-}
-
-output "github_oidc_role_arn" {
-  description = "ARN of the GitHub Actions IAM role"
-  value       = var.enable_github_oidc && var.github_org != "" && var.github_repo != "" ? module.github_oidc[0].role_arn : null
-}
-
-output "github_oidc_role_arn_pattern" {
-  description = "Role ARN pattern for derivation: arn:aws:iam::{account_id}:role/{role_name}"
-  value       = var.enable_github_oidc && var.github_org != "" && var.github_repo != "" ? module.github_oidc[0].role_arn_pattern : null
-}
-
-output "github_actions_config" {
-  description = "Complete configuration for GitHub Actions workflow setup"
-  value = var.enable_github_oidc && var.github_org != "" && var.github_repo != "" ? {
-    role_arn              = module.github_oidc[0].role_arn
-    role_name             = module.github_oidc[0].role_name
-    aws_account_id        = module.github_oidc[0].aws_account_id
-    aws_region            = var.aws_region
-    environment           = var.environment_name
-    oidc_provider_arn     = module.github_oidc[0].oidc_provider_arn
-    allowed_environments  = local.github_oidc_environments
-  } : null
 }
 
 # =============================================================================
