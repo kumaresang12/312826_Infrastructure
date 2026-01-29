@@ -150,37 +150,57 @@ module "github_oidc" {
 
 4. **Session naming**: Use descriptive session names for CloudTrail auditing
 
+## Role Types
+
+### Standard Deployment Roles
+
+**Pattern:** `github-actions-{environment}-deploy`
+
+Used by OT (Orchestration Terraform) workflows for deploying infrastructure:
+- `ot_foundation_aws_deployment.yml`
+- `ot_aurora_aws_deployment.yml`
+- `ot_keycloak_aws_deployment.yml`
+- `ot_temporal_aws_deployment.yml`
+- `ot_milvus_aws_deployment.yml`
+- `ot_opa_aws_deployment.yml`
+
+### Network Deployment Role
+
+**Name:** `github-actions-network-deploy`
+
+Used by the `cli_network_aws_deployment.yml` workflow for VPC and Transit Gateway provisioning. This role is required in both:
+- Target accounts (where VPCs are created)
+- Hub account (where Transit Gateway peering is accepted)
+
 ## Migration Guide
 
 ### From Access Keys to OIDC
 
-1. **Before (using access keys)**:
-   ```yaml
-   - uses: aws-actions/configure-aws-credentials@v4
-     with:
-       aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-       aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-       aws-region: us-east-1
-   ```
+All workflows have been migrated to use OIDC authentication. The migration pattern is:
 
-2. **After (using OIDC with ARN derivation)**:
-   ```yaml
-   - uses: ./.github/actions/aws-oidc-auth
-     with:
-       aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
-       aws-region: ${{ vars.AWS_REGION }}
-       environment: ${{ inputs.environment }}
-   ```
+**Using the OIDC composite action:**
+```yaml
+- uses: ./.github/actions/aws-oidc-auth
+  with:
+    aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+    aws-region: ${{ vars.AWS_REGION }}
+    environment: ${{ inputs.environment }}
+```
 
-### Checklist
+### Migration Checklist
 
-- [ ] Deploy GitHub OIDC IAM role using Terraform module
-- [ ] Add `AWS_ACCOUNT_ID` to GitHub environment variables
-- [ ] Update workflow to use OIDC authentication
-- [ ] Add `permissions: id-token: write` to workflow
+- [x] Deploy GitHub OIDC IAM role using Terraform module
+- [x] Add `AWS_ACCOUNT_ID` to GitHub environment variables
+- [x] Update workflows to use OIDC authentication
+- [x] Add `permissions: id-token: write` to workflows
 - [ ] Test in non-production environment
 - [ ] Remove old AWS access key secrets
 - [ ] Deactivate and delete old IAM user access keys
+
+### Credential Audit
+
+For a complete audit of credential migration status, see:
+[Credential Audit Report](credential-audit-report.md)
 
 ---
 
@@ -188,5 +208,7 @@ module "github_oidc" {
 
 - **[AWS Access Security Model](security-model.md)** - Security architecture, monitoring, and best practices
 - **[GitHub Environment Setup Guide](github-environment-setup.md)** - Complete guide for configuring GitHub repository environments
+- **[Credential Audit Report](credential-audit-report.md)** - Audit of all workflow credential usage
 - [GitHub OIDC IAM Role Module](../../aws/foundation/modules/github-oidc/README.md) - Terraform module documentation
 - [aws-oidc-auth Composite Action](../actions/aws-oidc-auth/action.yml) - Composite action for AWS authentication
+
