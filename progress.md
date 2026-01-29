@@ -47,7 +47,7 @@
 - ✅ **T-02.10** Create reusable action for SSM parameter retrieval
 
 ### Refactoring
-- ⬜ **T-02.11** Refactor foundation workflow to use reusable actions
+- ✅ **T-02.11** Refactor foundation workflow to use reusable actions
 - ⬜ **T-02.12** Refactor aurora workflow to use reusable actions
 - ⬜ **T-02.13** Refactor keycloak workflow to use reusable actions
 - ⬜ **T-02.14** Refactor temporal workflow to use reusable actions
@@ -157,11 +157,11 @@
 | User Story | Total Tasks | Completed | Status |
 |------------|-------------|-----------|--------|
 | US-01: Dynamic URL Construction | 13 | 11 | 🔄 In Progress |
-| US-02: Reusable Pipeline Actions | 20 | 11 | 🔄 In Progress |
+| US-02: Reusable Pipeline Actions | 20 | 12 | 🔄 In Progress |
 | US-03: Master Orchestration Workflow | 18 | 0 | ⬜ Not Started |
 | US-04: Automated Keycloak Configuration | 20 | 0 | ⬜ Not Started |
 | US-05: IAM Role-Based Access | 18 | 14 | 🔄 In Progress |
-| **Total** | **89** | **36** | - |
+| **Total** | **89** | **37** | - |
 
 ---
 
@@ -186,3 +186,4 @@
 | 2026-01-29 | T-02.1-T-02.3 | Audited 6 OT workflows (~3,800 lines), identified 11 duplicated patterns, documented in `workflow-pattern-audit.md` | ✅ |
 | 2026-01-29 | T-02.4-T-02.10 | Created 7 reusable composite actions: setup-opentofu, validate-environment, opentofu-init, opentofu-plan, opentofu-apply, setup-eks-access, ssm-parameters | ✅ |
 | 2026-01-29 | T-02.20 | Created comprehensive reusable actions documentation at `.github/docs/reusable-actions.md` | ✅ |
+| 2026-01-29 | T-02.11 | Refactored foundation workflow to use reusable composite actions (560→306 lines, 45% reduction) | ✅ |
