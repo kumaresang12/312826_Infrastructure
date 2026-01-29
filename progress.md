@@ -1,4 +1,4 @@
-# Progress - DevOps Improvements Dashboard
+﻿# Progress - DevOps Improvements Dashboard
 
 ## Status Legend
 - ⬜ Not Started
@@ -135,7 +135,7 @@
 - ✅ **T-05.6** Define IAM role trust policy for GitHub Actions
 - ✅ **T-05.7** Create IAM role with required permissions for deployments
 - ✅ **T-05.8** Implement ARN derivation using `arn:aws:iam::${ACCOUNT_ID}:role/{RoleName}`
-- ⬜ **T-05.9** Update Terraform variables to include `ACCOUNT_ID`
+- ✅ **T-05.9** Update Terraform variables to include `ACCOUNT_ID`
 - ⬜ **T-05.10** Create role assumption configuration per environment
 
 ### Workflow Updates
@@ -160,8 +160,8 @@
 | US-02: Reusable Pipeline Actions | 20 | 0 | ⬜ Not Started |
 | US-03: Master Orchestration Workflow | 18 | 0 | ⬜ Not Started |
 | US-04: Automated Keycloak Configuration | 20 | 0 | ⬜ Not Started |
-| US-05: IAM Role-Based Access | 18 | 4 | 🔄 In Progress |
-| **Total** | **89** | **4** | - |
+| US-05: IAM Role-Based Access | 18 | 5 | 🔄 In Progress |
+| **Total** | **89** | **5** | - |
 
 ---
 
@@ -173,3 +173,4 @@
 | 2026-01-29 | T-05.6 | Defined IAM role trust policy for GitHub Actions OIDC federation | ✅ |
 | 2026-01-29 | T-05.7 | Created IAM role with least-privilege permissions (Terraform state, EKS, SSM, ECR, S3) | ✅ |
 | 2026-01-29 | T-05.8 | Implemented ARN derivation pattern with aws-oidc-auth composite action and module outputs | ✅ |
+| 2026-01-29 | T-05.9 | Integrated github-oidc module into foundation, added OIDC variables, outputs, and SSM parameters | ✅ |

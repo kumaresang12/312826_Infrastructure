@@ -159,6 +159,66 @@ Configuration is split by environment type, not by individual environment:
 | `kubernetes_version` | EKS cluster version | "1.30" |
 | `node_desired_size` | Default node count | 2 |
 | `node_max_size` | Maximum node count | 5 |
+| `enable_github_oidc` | Enable GitHub Actions OIDC IAM role | true |
+| `github_org` | GitHub organization name | "" |
+| `github_repo` | GitHub repository name | "" |
+
+## GitHub Actions OIDC Authentication
+
+The foundation module can create an IAM role for GitHub Actions to authenticate with AWS using OpenID Connect (OIDC) federation. This eliminates the need for long-term AWS credentials.
+
+### ARN Derivation Pattern
+
+The IAM role ARN can be derived using the pattern:
+```
+arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-${environment}-deploy
+```
+
+For example, for environment `devops03` with account ID `123456789012`:
+```
+arn:aws:iam::123456789012:role/github-actions-devops03-deploy
+```
+
+### SSM Parameters for GitHub OIDC
+
+| SSM Path | Description |
+|----------|-------------|
+| `/${env}/riai/github-oidc/role_name` | IAM role name |
+| `/${env}/riai/github-oidc/role_arn` | Complete IAM role ARN |
+| `/${env}/riai/github-oidc/provider_arn` | OIDC provider ARN |
+| `/${env}/riai/environment/aws_account_id` | AWS Account ID |
+
+### Usage in GitHub Actions
+
+```yaml
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: devops03
+    permissions:
+      id-token: write  # Required for OIDC
+      contents: read
+
+    steps:
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/github-actions-devops03-deploy
+          aws-region: us-east-1
+```
+
+### Configuration Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `enable_github_oidc` | Enable GitHub OIDC IAM role | true |
+| `github_org` | GitHub organization name | "" (required) |
+| `github_repo` | GitHub repository name | "" (required) |
+| `github_oidc_allowed_branches` | Branches allowed to assume role | [] (all) |
+| `github_oidc_allowed_environments` | GitHub environments allowed | [environment_name] |
+| `github_oidc_max_session_duration` | Max session duration (seconds) | 3600 |
+| `terraform_state_bucket` | S3 bucket for Terraform state | s3-c4a-terraform-remote-state |
+| `github_oidc_enable_ecr_access` | Enable ECR permissions | true |
 
 ### EKS Configuration
 The EKS cluster is configured with:

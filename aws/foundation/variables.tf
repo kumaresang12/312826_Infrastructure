@@ -409,3 +409,88 @@ variable "cluster_autoscaler_image_tag" {
   type        = string
   default     = ""
 }
+
+# =============================================================================
+# GitHub OIDC IAM Role Configuration
+# =============================================================================
+# Variables for configuring GitHub Actions OIDC authentication with AWS
+# Used by the github-oidc module to create IAM roles for secure CI/CD
+# =============================================================================
+
+variable "enable_github_oidc" {
+  description = "Enable GitHub OIDC IAM role for GitHub Actions authentication"
+  type        = bool
+  default     = true
+}
+
+variable "github_org" {
+  description = "GitHub organization name for OIDC trust policy"
+  type        = string
+  default     = ""
+}
+
+variable "github_repo" {
+  description = "GitHub repository name (without org prefix) for OIDC trust policy"
+  type        = string
+  default     = ""
+}
+
+variable "github_oidc_allowed_branches" {
+  description = "List of branch names allowed to assume the GitHub Actions role (e.g., ['main', 'develop']). If empty, all branches are allowed."
+  type        = list(string)
+  default     = []
+}
+
+variable "github_oidc_allowed_environments" {
+  description = "List of GitHub environment names allowed to assume the role. If empty, defaults to the current environment_name."
+  type        = list(string)
+  default     = []
+}
+
+variable "github_oidc_max_session_duration" {
+  description = "Maximum session duration in seconds for the GitHub Actions IAM role (min: 3600, max: 43200)"
+  type        = number
+  default     = 3600
+}
+
+variable "github_oidc_create_provider" {
+  description = "Whether to create the GitHub OIDC provider. Set to false if it already exists in the account."
+  type        = bool
+  default     = true
+}
+
+variable "github_oidc_provider_arn" {
+  description = "ARN of an existing GitHub OIDC provider. Required if github_oidc_create_provider is false."
+  type        = string
+  default     = ""
+}
+
+variable "terraform_state_bucket" {
+  description = "S3 bucket name for Terraform state (used for GitHub OIDC role permissions)"
+  type        = string
+  default     = "s3-c4a-terraform-remote-state"
+}
+
+variable "terraform_state_dynamodb_table" {
+  description = "DynamoDB table name for Terraform state locking (optional, for GitHub OIDC role permissions)"
+  type        = string
+  default     = ""
+}
+
+variable "github_oidc_enable_ecr_access" {
+  description = "Enable ECR permissions for the GitHub Actions role"
+  type        = bool
+  default     = true
+}
+
+variable "github_oidc_enable_s3_access" {
+  description = "Enable S3 bucket access permissions for the GitHub Actions role"
+  type        = bool
+  default     = false
+}
+
+variable "github_oidc_s3_bucket_arns" {
+  description = "List of S3 bucket ARNs to grant access to for the GitHub Actions role"
+  type        = list(string)
+  default     = []
+}
