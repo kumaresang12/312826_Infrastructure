@@ -87,3 +87,28 @@ resource "aws_ssm_parameter" "keycloak_admin_user" {
 
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# Dynamic URL Outputs (conditional - only when domain_name is configured)
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "keycloak_external_url" {
+  count = local.resolved_domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/keycloak/external_url"
+  type        = "String"
+  value       = local.keycloak_external_url
+  description = "Keycloak external URL for browser access (e.g., https://devops03.app-coe.com/keycloak)"
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_realm_url" {
+  count = local.resolved_domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/keycloak/realm_url"
+  type        = "String"
+  value       = local.keycloak_realm_url
+  description = "Keycloak realm URL for OIDC configuration"
+
+  tags = local.common_tags
+}

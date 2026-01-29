@@ -65,6 +65,19 @@ data "aws_ssm_parameter" "keycloak_realm_url" {
 }
 
 # -----------------------------------------------------------------------------
+# Dynamic URL Configuration (from Foundation pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "domain_name" {
+  count = var.use_ssm_domain && var.domain_name == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/domain_name"
+}
+
+data "aws_ssm_parameter" "environment_base_url" {
+  count = var.use_ssm_domain && var.domain_name == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/base_url"
+}
+
+# -----------------------------------------------------------------------------
 # Local Variables - Resolved Values from SSM
 # -----------------------------------------------------------------------------
 locals {
@@ -86,12 +99,45 @@ locals {
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.postgresql_host
+  
+  # =============================================================================
+  # Dynamic URL Derivation
+  # Priority: 1) Explicit variable, 2) SSM parameter
+  # Pattern: https://{environment_name}.{domain_name}/temporal
+  # =============================================================================
+  
+  # Resolve domain_name from variable or SSM
+  resolved_domain_name = (
+    var.domain_name != "" 
+    ? var.domain_name 
+    : (var.use_ssm_domain ? try(data.aws_ssm_parameter.domain_name[0].value, "") : "")
+  )
+  
+  # URL protocol based on enable_https setting
+  url_protocol = var.enable_https ? "https" : "http"
+  
+  # Base URL for the environment (e.g., https://devops03.app-coe.com)
+  environment_base_url = (
+    local.resolved_domain_name != ""
+    ? "${local.url_protocol}://${var.environment_name}.${local.resolved_domain_name}"
+    : ""
+  )
+  
+  # Temporal external URL for SSO callbacks and external access
+  temporal_external_url = local.resolved_domain_name != "" ? "${local.environment_base_url}/temporal" : ""
 
   # Keycloak Configuration (optional SSM override)
   # Priority: 1) SSM parameter, 2) explicit variable, 3) derived from domain_name
   keycloak_realm_url = (
     var.use_keycloak_ssm
     ? data.aws_ssm_parameter.keycloak_realm_url[0].value
-    : (var.keycloak_realm_url != "" ? var.keycloak_realm_url : "https://${var.domain_name}/keycloak/realms/riai-sec")
+    : (var.keycloak_realm_url != "" 
+       ? var.keycloak_realm_url 
+       : (local.resolved_domain_name != "" 
+          ? "${local.environment_base_url}/keycloak/realms/riai-sec" 
+          : ""))
   )
+  
+  # SSO Callback URL for Temporal (derived from external URL)
+  temporal_sso_callback_url = local.temporal_external_url != "" ? "${local.temporal_external_url}/auth/sso/callback" : ""
 }

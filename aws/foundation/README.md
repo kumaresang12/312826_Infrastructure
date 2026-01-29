@@ -91,6 +91,22 @@ The EKS pipeline reads network configuration from SSM:
 | `/riai/${env}/efs/file_system_id` | EFS file system ID |
 | `/riai/${env}/efs/dns_name` | EFS DNS name |
 
+### Dynamic URL Parameters (for Downstream Services)
+
+The foundation module also writes URL configuration for downstream services:
+
+| SSM Path | Description | Example |
+|----------|-------------|---------|
+| `/riai/${env}/environment/domain_name` | Base domain name | `app-coe.com` |
+| `/riai/${env}/environment/base_url` | Environment base URL | `https://devops03.app-coe.com` |
+| `/riai/${env}/keycloak/external_url` | Keycloak external URL | `https://devops03.app-coe.com/keycloak` |
+| `/riai/${env}/keycloak/realm_url` | Keycloak realm URL | `https://devops03.app-coe.com/keycloak/realms/riai-sec` |
+| `/riai/${env}/temporal/external_url` | Temporal external URL | `https://devops03.app-coe.com/temporal` |
+| `/riai/${env}/milvus/external_url` | Milvus external URL | `https://devops03.app-coe.com/milvus` |
+| `/riai/${env}/opa/external_url` | OPA external URL | `https://devops03.app-coe.com/opa` |
+
+See [Dynamic URL Convention](../../.github/docs/dynamic-url-convention.md) for detailed documentation.
+
 ## Prerequisites
 
 ### Software Requirements

@@ -80,6 +80,25 @@ output "keycloak_realm" {
 }
 
 # =============================================================================
+# Dynamic URL Outputs
+# =============================================================================
+
+output "domain_name" {
+  description = "Base domain name used for URL construction"
+  value       = local.resolved_domain_name
+}
+
+output "keycloak_external_url" {
+  description = "External URL for Keycloak access (e.g., https://devops03.app-coe.com/keycloak)"
+  value       = local.keycloak_external_url
+}
+
+output "keycloak_realm_url" {
+  description = "Keycloak realm URL for OIDC configuration"
+  value       = local.keycloak_realm_url
+}
+
+# =============================================================================
 # SSM Outputs (for reference)
 # =============================================================================
 

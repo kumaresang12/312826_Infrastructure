@@ -200,3 +200,33 @@ output "github_actions_config" {
     allowed_environments  = local.github_oidc_environments
   } : null
 }
+
+# =============================================================================
+# Dynamic URL Outputs
+# =============================================================================
+# These outputs provide dynamically constructed URLs using the pattern:
+#   https://{environment_name}.{domain_name}/{service}
+# Example: https://devops03.app-coe.com/keycloak
+# =============================================================================
+
+output "domain_name" {
+  description = "Base domain name for URL construction"
+  value       = var.domain_name
+}
+
+output "environment_base_url" {
+  description = "Base URL for the environment (e.g., https://devops03.app-coe.com)"
+  value       = local.environment_base_url
+}
+
+output "service_urls" {
+  description = "Map of derived service URLs for this environment"
+  value = var.domain_name != "" ? {
+    base_url     = local.environment_base_url
+    keycloak     = local.keycloak_external_url
+    keycloak_realm = local.keycloak_realm_url
+    temporal     = local.temporal_external_url
+    milvus       = local.milvus_external_url
+    opa          = local.opa_external_url
+  } : null
+}

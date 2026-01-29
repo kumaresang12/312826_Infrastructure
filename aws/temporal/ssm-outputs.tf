@@ -96,3 +96,28 @@ resource "aws_ssm_parameter" "temporal_helm_status" {
 
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# Dynamic URL Outputs (conditional - only when domain_name is configured)
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "temporal_external_url" {
+  count = local.resolved_domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/temporal/external_url"
+  type        = "String"
+  value       = local.temporal_external_url
+  description = "Temporal external URL for browser access (e.g., https://devops03.app-coe.com/temporal)"
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "temporal_sso_callback_url" {
+  count = local.resolved_domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/temporal/sso_callback_url"
+  type        = "String"
+  value       = local.temporal_sso_callback_url
+  description = "Temporal SSO callback URL for Keycloak authentication"
+
+  tags = local.common_tags
+}

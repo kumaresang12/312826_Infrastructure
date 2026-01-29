@@ -253,9 +253,21 @@ variable "keycloak_client_secret" {
 }
 
 variable "domain_name" {
-  description = "Domain name for Temporal UI"
+  description = "Base domain name for URL construction. If not provided, reads from SSM."
   type        = string
   default     = ""
+}
+
+variable "use_ssm_domain" {
+  description = "Whether to read domain_name from SSM Parameter Store"
+  type        = bool
+  default     = true
+}
+
+variable "enable_https" {
+  description = "Whether to use HTTPS for derived URLs"
+  type        = bool
+  default     = true
 }
 
 # =============================================================================

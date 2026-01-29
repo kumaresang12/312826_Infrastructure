@@ -494,3 +494,23 @@ variable "github_oidc_s3_bucket_arns" {
   type        = list(string)
   default     = []
 }
+
+# =============================================================================
+# Dynamic URL Configuration
+# =============================================================================
+# These variables enable dynamic URL construction using the pattern:
+#   https://{environment_name}.{domain_name}/{service}
+# Example: https://devops03.app-coe.com/keycloak
+# =============================================================================
+
+variable "domain_name" {
+  description = "Base domain name for URL construction (e.g., 'app-coe.com'). URLs are derived as: {environment_name}.{domain_name}/{service}"
+  type        = string
+  default     = ""
+}
+
+variable "enable_https" {
+  description = "Whether to use HTTPS for derived URLs. Set to false for development environments without SSL."
+  type        = bool
+  default     = true
+}

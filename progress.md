@@ -10,23 +10,23 @@
 ## US-01: Dynamic URL Construction from Environment
 
 ### Analysis & Planning
-- ⬜ **T-01.1** Audit all existing configuration files to identify hardcoded URLs
-- ⬜ **T-01.2** Document all services that require URL configuration (Keycloak, Temporal, Milvus, etc.)
-- ⬜ **T-01.3** Define the URL naming convention pattern to be used across all environments
+- ✅ **T-01.1** Audit all existing configuration files to identify hardcoded URLs
+- ✅ **T-01.2** Document all services that require URL configuration (Keycloak, Temporal, Milvus, etc.)
+- ✅ **T-01.3** Define the URL naming convention pattern to be used across all environments
 
 ### Implementation
-- ⬜ **T-01.4** Create a shared Terraform local or variable for `DOMAIN_NAME`
-- ⬜ **T-01.5** Update `locals.tf` in each module to derive URLs using `${var.environment}.${var.domain_name}`
-- ⬜ **T-01.6** Update Keycloak module to use derived URLs
-- ⬜ **T-01.7** Update Temporal module to use derived URLs
-- ⬜ **T-01.8** Update Milvus module to use derived URLs
-- ⬜ **T-01.9** Update any other modules requiring URL configuration
-- ⬜ **T-01.10** Update SSM parameters to store derived URLs
+- ✅ **T-01.4** Create a shared Terraform local or variable for `DOMAIN_NAME`
+- ✅ **T-01.5** Update `locals.tf` in each module to derive URLs using `${var.environment}.${var.domain_name}`
+- ✅ **T-01.6** Update Keycloak module to use derived URLs
+- ✅ **T-01.7** Update Temporal module to use derived URLs
+- ✅ **T-01.8** Update Milvus module to use derived URLs
+- ✅ **T-01.9** Update any other modules requiring URL configuration
+- ✅ **T-01.10** Update SSM parameters to store derived URLs
 
 ### Validation
 - ⬜ **T-01.11** Test URL derivation in dev environment
 - ⬜ **T-01.12** Validate all services are accessible via derived URLs
-- ⬜ **T-01.13** Update documentation with new URL convention
+- ✅ **T-01.13** Update documentation with new URL convention
 
 ---
 
@@ -156,12 +156,12 @@
 
 | User Story | Total Tasks | Completed | Status |
 |------------|-------------|-----------|--------|
-| US-01: Dynamic URL Construction | 13 | 0 | ⬜ Not Started |
+| US-01: Dynamic URL Construction | 13 | 11 | 🔄 In Progress |
 | US-02: Reusable Pipeline Actions | 20 | 0 | ⬜ Not Started |
 | US-03: Master Orchestration Workflow | 18 | 0 | ⬜ Not Started |
 | US-04: Automated Keycloak Configuration | 20 | 0 | ⬜ Not Started |
 | US-05: IAM Role-Based Access | 18 | 14 | 🔄 In Progress |
-| **Total** | **89** | **14** | - |
+| **Total** | **89** | **25** | - |
 
 ---
 
@@ -182,3 +182,4 @@
 | 2026-01-29 | T-05.18 | Created comprehensive security documentation at `.github/docs/security-model.md` covering OIDC model, monitoring, incident response | ✅ |
 | 2026-01-29 | T-05.17 | Audited and migrated cli_network_aws_deployment.yml to OIDC, created credential audit report at `.github/docs/credential-audit-report.md` | ✅ |
 | 2026-01-29 | T-05.15, T-05.16 | Created OIDC validation workflow (`test_oidc_validation.yml`) and comprehensive validation guide with manual/automated test procedures | ✅ |
+| 2026-01-29 | T-01.1-T-01.10, T-01.13 | Implemented dynamic URL construction across all modules (foundation, keycloak, temporal, milvus, opa) with SSM propagation | ✅ |
