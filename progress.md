@@ -139,9 +139,9 @@
 - ✅ **T-05.10** Create role assumption configuration per environment
 
 ### Workflow Updates
-- ⬜ **T-05.11** Update AWS authentication in reusable action to use role assumption
+- ✅ **T-05.11** Update AWS authentication in reusable action to use role assumption
 - ⬜ **T-05.12** Update repository secrets/settings with role ARN pattern
-- ⬜ **T-05.13** Remove long-term credential references from workflows
+- ✅ **T-05.13** Remove long-term credential references from workflows
 - ⬜ **T-05.14** Update environment-specific tfvars with role configurations
 
 ### Validation
@@ -160,8 +160,8 @@
 | US-02: Reusable Pipeline Actions | 20 | 0 | ⬜ Not Started |
 | US-03: Master Orchestration Workflow | 18 | 0 | ⬜ Not Started |
 | US-04: Automated Keycloak Configuration | 20 | 0 | ⬜ Not Started |
-| US-05: IAM Role-Based Access | 18 | 6 | 🔄 In Progress |
-| **Total** | **89** | **6** | - |
+| US-05: IAM Role-Based Access | 18 | 8 | 🔄 In Progress |
+| **Total** | **89** | **8** | - |
 
 ---
 
@@ -175,3 +175,5 @@
 | 2026-01-29 | T-05.8 | Implemented ARN derivation pattern with aws-oidc-auth composite action and module outputs | ✅ |
 | 2026-01-29 | T-05.9 | Integrated github-oidc module into foundation, added OIDC variables, outputs, and SSM parameters | ✅ |
 | 2026-01-29 | T-05.10 | Added environment-specific OIDC role configuration to all tfvars (sandbox, dev, test, performance, prod) | ✅ |
+| 2026-01-29 | T-05.11 | Updated all OT workflows to use aws-oidc-auth composite action for OIDC-based authentication | ✅ |
+| 2026-01-29 | T-05.13 | Removed long-term credential references (access keys) from 6 OT workflows (foundation, aurora, keycloak, temporal, milvus, opa) | ✅ |
