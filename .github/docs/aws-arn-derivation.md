@@ -193,7 +193,8 @@ All workflows have been migrated to use OIDC authentication. The migration patte
 - [x] Add `AWS_ACCOUNT_ID` to GitHub environment variables
 - [x] Update workflows to use OIDC authentication
 - [x] Add `permissions: id-token: write` to workflows
-- [ ] Test in non-production environment
+- [x] Create validation workflow and documentation
+- [ ] Test in non-production environment (run `test_oidc_validation.yml`)
 - [ ] Remove old AWS access key secrets
 - [ ] Deactivate and delete old IAM user access keys
 
@@ -204,11 +205,27 @@ For a complete audit of credential migration status, see:
 
 ---
 
+## Validation
+
+To validate OIDC configuration is working correctly:
+
+1. **Run the test workflow**: `.github/workflows/test_oidc_validation.yml`
+2. **Review the validation guide**: [OIDC Validation Guide](oidc-validation-guide.md)
+
+The test workflow provides three validation levels:
+- `basic` - Tests OIDC authentication only
+- `permissions` - Tests authentication + IAM permissions
+- `full` - Tests authentication + permissions + service connectivity
+
+---
+
 ## Related Documentation
 
 - **[AWS Access Security Model](security-model.md)** - Security architecture, monitoring, and best practices
 - **[GitHub Environment Setup Guide](github-environment-setup.md)** - Complete guide for configuring GitHub repository environments
+- **[OIDC Validation Guide](oidc-validation-guide.md)** - Test and validate OIDC configuration
 - **[Credential Audit Report](credential-audit-report.md)** - Audit of all workflow credential usage
 - [GitHub OIDC IAM Role Module](../../aws/foundation/modules/github-oidc/README.md) - Terraform module documentation
 - [aws-oidc-auth Composite Action](../actions/aws-oidc-auth/action.yml) - Composite action for AWS authentication
+- [Test OIDC Validation Workflow](../workflows/test_oidc_validation.yml) - Automated validation workflow
 

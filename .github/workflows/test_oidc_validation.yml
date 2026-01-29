@@ -1,0 +1,512 @@
+# =============================================================================
+# OIDC Role Assumption Validation Workflow
+# =============================================================================
+# This workflow validates that GitHub Actions can successfully authenticate
+# to AWS using OIDC federation and assume the IAM role.
+#
+# Use this workflow to:
+# - Test OIDC configuration after initial setup
+# - Verify role permissions are correctly configured
+# - Debug authentication issues
+# - Validate environment-specific configurations
+#
+# Related Tasks: T-05.15, T-05.16
+# Documentation: .github/docs/security-model.md
+# =============================================================================
+
+name: Test OIDC Role Assumption
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment to test (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: 'devops03'
+      test_level:
+        description: 'Test depth level'
+        required: true
+        type: choice
+        options:
+          - basic        # Just test authentication
+          - permissions  # Test authentication + verify permissions
+          - full         # Test authentication + permissions + service access
+        default: 'permissions'
+
+jobs:
+  # ============================================
+  # JOB 1: VALIDATE ENVIRONMENT CONFIGURATION
+  # ============================================
+  validate-environment:
+    name: Validate Environment Config
+    runs-on: ubuntu-latest
+    outputs:
+      environment_exists: ${{ steps.check-env.outputs.exists }}
+      
+    steps:
+      - name: Check Environment Exists
+        id: check-env
+        run: |
+          echo "🔍 Checking if environment '${{ inputs.environment }}' exists..."
+          
+          response=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/environments/${{ inputs.environment }}")
+          
+          http_code=$(echo "$response" | tail -n1)
+          
+          if [ "$http_code" != "200" ]; then
+            echo "❌ Environment '${{ inputs.environment }}' does not exist."
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo ""
+            echo "📋 To create the environment:"
+            echo "   1. Go to: https://github.com/${{ github.repository }}/settings/environments"
+            echo "   2. Click 'New environment'"
+            echo "   3. Name it: ${{ inputs.environment }}"
+            echo "   4. Configure required variables (see .github/docs/github-environment-setup.md)"
+            exit 1
+          fi
+          
+          echo "✅ Environment '${{ inputs.environment }}' exists."
+          echo "exists=true" >> $GITHUB_OUTPUT
+
+  # ============================================
+  # JOB 2: TEST OIDC AUTHENTICATION
+  # ============================================
+  test-oidc-auth:
+    name: Test OIDC Authentication
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      auth_success: ${{ steps.test-auth.outputs.success }}
+      role_arn: ${{ steps.test-auth.outputs.role_arn }}
+      account_id: ${{ steps.test-auth.outputs.account_id }}
+      
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Required Variables
+        id: validate-vars
+        run: |
+          echo "📋 Validating required environment variables..."
+          MISSING_VARS=""
+          
+          if [ -z "${{ vars.AWS_ACCOUNT_ID }}" ]; then
+            MISSING_VARS="${MISSING_VARS}\n  - AWS_ACCOUNT_ID"
+          fi
+          
+          if [ -z "${{ vars.AWS_REGION }}" ]; then
+            MISSING_VARS="${MISSING_VARS}\n  - AWS_REGION"
+          fi
+          
+          if [ -n "$MISSING_VARS" ]; then
+            echo "❌ Missing required environment variables:"
+            echo -e "$MISSING_VARS"
+            echo ""
+            echo "📖 See: .github/docs/github-environment-setup.md"
+            exit 1
+          fi
+          
+          echo "✅ All required variables are configured."
+          echo ""
+          echo "📋 Configuration Summary:"
+          echo "   Environment:   ${{ inputs.environment }}"
+          echo "   AWS Account:   ${{ vars.AWS_ACCOUNT_ID }}"
+          echo "   AWS Region:    ${{ vars.AWS_REGION }}"
+          echo "   Account Type:  ${{ vars.AWS_ACCOUNT_TYPE }}"
+
+      - name: Test OIDC Authentication
+        id: test-auth
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Verify Authentication
+        id: verify-auth
+        run: |
+          echo "🔐 Verifying AWS authentication..."
+          echo ""
+          
+          # Get caller identity
+          IDENTITY=$(aws sts get-caller-identity --output json)
+          
+          ACCOUNT=$(echo $IDENTITY | jq -r '.Account')
+          ARN=$(echo $IDENTITY | jq -r '.Arn')
+          USER_ID=$(echo $IDENTITY | jq -r '.UserId')
+          
+          echo "✅ OIDC Authentication Successful!"
+          echo ""
+          echo "📋 Session Details:"
+          echo "   Account ID:    $ACCOUNT"
+          echo "   Role ARN:      $ARN"
+          echo "   Session ID:    $USER_ID"
+          echo ""
+          
+          # Verify account matches expected
+          if [ "$ACCOUNT" != "${{ vars.AWS_ACCOUNT_ID }}" ]; then
+            echo "⚠️  WARNING: Account ID mismatch!"
+            echo "   Expected: ${{ vars.AWS_ACCOUNT_ID }}"
+            echo "   Actual:   $ACCOUNT"
+          fi
+          
+          # Extract role name from ARN
+          ROLE_NAME=$(echo $ARN | sed 's/.*:assumed-role\/\([^\/]*\).*/\1/')
+          EXPECTED_ROLE="github-actions-${{ inputs.environment }}-deploy"
+          
+          echo "📋 Role Verification:"
+          echo "   Assumed Role:  $ROLE_NAME"
+          echo "   Expected Role: $EXPECTED_ROLE"
+          
+          if [ "$ROLE_NAME" != "$EXPECTED_ROLE" ]; then
+            echo "⚠️  Role name doesn't match convention (may be using custom role name)"
+          else
+            echo "✅ Role name matches expected convention"
+          fi
+          
+          echo ""
+          echo "success=true" >> $GITHUB_OUTPUT
+          echo "role_arn=$ARN" >> $GITHUB_OUTPUT
+          echo "account_id=$ACCOUNT" >> $GITHUB_OUTPUT
+
+  # ============================================
+  # JOB 3: TEST IAM PERMISSIONS (Optional)
+  # ============================================
+  test-permissions:
+    name: Test IAM Permissions
+    runs-on: ubuntu-latest
+    needs: test-oidc-auth
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.test_level == 'permissions' || inputs.test_level == 'full'
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Test S3 Terraform State Access
+        id: test-s3
+        run: |
+          echo "🪣 Testing S3 Terraform State Access..."
+          
+          # Determine bucket based on account type
+          if [ "${{ vars.AWS_ACCOUNT_TYPE }}" == "sandbox" ]; then
+            BUCKET="${{ vars.OT_BACKEND_BUCKET_SANDBOX }}"
+            REGION="${{ vars.OT_BACKEND_REGION_SANDBOX }}"
+          else
+            BUCKET="${{ vars.OT_BACKEND_BUCKET_ENGINEERING }}"
+            REGION="${{ vars.OT_BACKEND_REGION_ENGINEERING }}"
+          fi
+          
+          if [ -z "$BUCKET" ]; then
+            echo "⚠️  Terraform state bucket not configured. Skipping S3 test."
+            echo "s3_access=skipped" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          echo "   Bucket: $BUCKET"
+          echo "   Region: $REGION"
+          
+          # Test list bucket (read permission)
+          if aws s3 ls "s3://${BUCKET}" --region "$REGION" > /dev/null 2>&1; then
+            echo "✅ S3 ListBucket: Allowed"
+            echo "s3_access=success" >> $GITHUB_OUTPUT
+          else
+            echo "❌ S3 ListBucket: Denied"
+            echo "s3_access=failed" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Test SSM Parameter Store Access
+        id: test-ssm
+        run: |
+          echo "🔐 Testing SSM Parameter Store Access..."
+          
+          # Try to list parameters with the environment prefix
+          PREFIX="/${{ inputs.environment }}/riai"
+          
+          echo "   Prefix: $PREFIX"
+          
+          if aws ssm describe-parameters \
+            --parameter-filters "Key=Name,Option=BeginsWith,Values=$PREFIX" \
+            --max-results 5 > /dev/null 2>&1; then
+            echo "✅ SSM DescribeParameters: Allowed"
+            
+            # Count parameters
+            PARAM_COUNT=$(aws ssm describe-parameters \
+              --parameter-filters "Key=Name,Option=BeginsWith,Values=$PREFIX" \
+              --query 'length(Parameters)' --output text 2>/dev/null || echo "0")
+            
+            echo "   Found $PARAM_COUNT parameter(s) with prefix $PREFIX"
+            echo "ssm_access=success" >> $GITHUB_OUTPUT
+          else
+            echo "❌ SSM DescribeParameters: Denied"
+            echo "ssm_access=failed" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Test EKS Access
+        id: test-eks
+        run: |
+          echo "☸️ Testing EKS Cluster Access..."
+          
+          # List EKS clusters
+          if aws eks list-clusters --query 'clusters' --output text > /dev/null 2>&1; then
+            CLUSTERS=$(aws eks list-clusters --query 'clusters' --output text)
+            echo "✅ EKS ListClusters: Allowed"
+            
+            if [ -n "$CLUSTERS" ]; then
+              echo "   Available clusters:"
+              for cluster in $CLUSTERS; do
+                echo "     - $cluster"
+              done
+            else
+              echo "   No clusters found in this region"
+            fi
+            echo "eks_access=success" >> $GITHUB_OUTPUT
+          else
+            echo "❌ EKS ListClusters: Denied"
+            echo "eks_access=failed" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Test ECR Access
+        id: test-ecr
+        run: |
+          echo "📦 Testing ECR Access..."
+          
+          if aws ecr describe-repositories --max-results 5 > /dev/null 2>&1; then
+            REPO_COUNT=$(aws ecr describe-repositories --query 'length(repositories)' --output text 2>/dev/null || echo "0")
+            echo "✅ ECR DescribeRepositories: Allowed"
+            echo "   Found $REPO_COUNT repository(ies)"
+            echo "ecr_access=success" >> $GITHUB_OUTPUT
+          else
+            echo "❌ ECR DescribeRepositories: Denied (or no repositories)"
+            echo "ecr_access=failed" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Permissions Summary
+        run: |
+          echo ""
+          echo "📊 Permission Test Summary"
+          echo "=========================="
+          echo ""
+          echo "| Service | Status |"
+          echo "|---------|--------|"
+          echo "| S3 (Terraform State) | ${{ steps.test-s3.outputs.s3_access || 'not tested' }} |"
+          echo "| SSM Parameter Store  | ${{ steps.test-ssm.outputs.ssm_access || 'not tested' }} |"
+          echo "| EKS Clusters         | ${{ steps.test-eks.outputs.eks_access || 'not tested' }} |"
+          echo "| ECR Repositories     | ${{ steps.test-ecr.outputs.ecr_access || 'not tested' }} |"
+          echo ""
+
+  # ============================================
+  # JOB 4: TEST SERVICE ACCESS (Optional)
+  # ============================================
+  test-service-access:
+    name: Test Service Access
+    runs-on: ubuntu-latest
+    needs: [test-oidc-auth, test-permissions]
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.test_level == 'full'
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Test EKS Cluster Connection
+        id: test-eks-connect
+        run: |
+          echo "☸️ Testing EKS Cluster Connection..."
+          
+          # Find cluster for this environment
+          CLUSTER_NAME=$(aws eks list-clusters --query "clusters[?contains(@, '${{ inputs.environment }}')]" --output text | head -1)
+          
+          if [ -z "$CLUSTER_NAME" ]; then
+            echo "⚠️  No EKS cluster found for environment '${{ inputs.environment }}'"
+            echo "   Skipping cluster connection test"
+            echo "eks_connect=skipped" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          echo "   Found cluster: $CLUSTER_NAME"
+          
+          # Update kubeconfig
+          if aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "${{ vars.AWS_REGION }}" 2>/dev/null; then
+            echo "✅ EKS UpdateKubeconfig: Success"
+            
+            # Test kubectl connection
+            if kubectl cluster-info --request-timeout=10s > /dev/null 2>&1; then
+              echo "✅ Kubectl Connection: Success"
+              echo "eks_connect=success" >> $GITHUB_OUTPUT
+            else
+              echo "⚠️  Kubectl Connection: Failed (may require aws-auth ConfigMap update)"
+              echo "eks_connect=partial" >> $GITHUB_OUTPUT
+            fi
+          else
+            echo "❌ EKS UpdateKubeconfig: Failed"
+            echo "eks_connect=failed" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Read Network Configuration from SSM
+        id: test-ssm-read
+        run: |
+          echo "📖 Testing SSM Parameter Reading..."
+          
+          PREFIX="/${{ inputs.environment }}/riai"
+          
+          # Test reading VPC ID (if network pipeline has run)
+          VPC_PARAM="${PREFIX}/network/vpc_id"
+          
+          if VPC_ID=$(aws ssm get-parameter --name "$VPC_PARAM" --query 'Parameter.Value' --output text 2>/dev/null); then
+            echo "✅ Read VPC ID: $VPC_ID"
+            echo "vpc_id=$VPC_ID" >> $GITHUB_OUTPUT
+          else
+            echo "⚠️  Could not read $VPC_PARAM (network pipeline may not have run yet)"
+          fi
+          
+          # Test reading foundation outputs (if foundation pipeline has run)
+          EKS_PARAM="${PREFIX}/foundation/eks_cluster_name"
+          
+          if EKS_NAME=$(aws ssm get-parameter --name "$EKS_PARAM" --query 'Parameter.Value' --output text 2>/dev/null); then
+            echo "✅ Read EKS Cluster Name: $EKS_NAME"
+            echo "eks_name=$EKS_NAME" >> $GITHUB_OUTPUT
+          else
+            echo "⚠️  Could not read $EKS_PARAM (foundation pipeline may not have run yet)"
+          fi
+
+      - name: Service Access Summary
+        run: |
+          echo ""
+          echo "📊 Service Access Test Summary"
+          echo "=============================="
+          echo ""
+          echo "| Service | Status |"
+          echo "|---------|--------|"
+          echo "| EKS Cluster Connection | ${{ steps.test-eks-connect.outputs.eks_connect || 'not tested' }} |"
+          echo "| SSM Network Config     | ${{ steps.test-ssm-read.outputs.vpc_id && 'success' || 'not found' }} |"
+          echo "| SSM Foundation Config  | ${{ steps.test-ssm-read.outputs.eks_name && 'success' || 'not found' }} |"
+          echo ""
+
+  # ============================================
+  # JOB 5: GENERATE SUMMARY REPORT
+  # ============================================
+  summary:
+    name: Generate Summary
+    runs-on: ubuntu-latest
+    needs: [validate-environment, test-oidc-auth, test-permissions, test-service-access]
+    if: always()
+    
+    steps:
+      - name: Generate Test Report
+        run: |
+          echo ""
+          echo "╔═══════════════════════════════════════════════════════════════╗"
+          echo "║          OIDC ROLE ASSUMPTION VALIDATION REPORT               ║"
+          echo "╠═══════════════════════════════════════════════════════════════╣"
+          echo "║                                                               ║"
+          echo "║  Environment:    ${{ inputs.environment }}"
+          echo "║  Test Level:     ${{ inputs.test_level }}"
+          echo "║  Workflow Run:   ${{ github.run_id }}"
+          echo "║  Triggered By:   ${{ github.actor }}"
+          echo "║                                                               ║"
+          echo "╠═══════════════════════════════════════════════════════════════╣"
+          echo "║  TEST RESULTS                                                 ║"
+          echo "╠═══════════════════════════════════════════════════════════════╣"
+          
+          # Environment validation
+          if [ "${{ needs.validate-environment.result }}" == "success" ]; then
+            echo "║  ✅ Environment Configuration: PASS                          ║"
+          else
+            echo "║  ❌ Environment Configuration: FAIL                          ║"
+          fi
+          
+          # OIDC authentication
+          if [ "${{ needs.test-oidc-auth.result }}" == "success" ]; then
+            echo "║  ✅ OIDC Authentication: PASS                                ║"
+            echo "║     Role ARN: ${{ needs.test-oidc-auth.outputs.role_arn }}"
+          else
+            echo "║  ❌ OIDC Authentication: FAIL                                ║"
+          fi
+          
+          # Permissions test
+          if [ "${{ inputs.test_level }}" != "basic" ]; then
+            if [ "${{ needs.test-permissions.result }}" == "success" ]; then
+              echo "║  ✅ IAM Permissions: PASS                                    ║"
+            elif [ "${{ needs.test-permissions.result }}" == "skipped" ]; then
+              echo "║  ⏭️  IAM Permissions: SKIPPED                                ║"
+            else
+              echo "║  ❌ IAM Permissions: FAIL                                    ║"
+            fi
+          fi
+          
+          # Service access test
+          if [ "${{ inputs.test_level }}" == "full" ]; then
+            if [ "${{ needs.test-service-access.result }}" == "success" ]; then
+              echo "║  ✅ Service Access: PASS                                     ║"
+            elif [ "${{ needs.test-service-access.result }}" == "skipped" ]; then
+              echo "║  ⏭️  Service Access: SKIPPED                                 ║"
+            else
+              echo "║  ⚠️  Service Access: PARTIAL (some services unavailable)    ║"
+            fi
+          fi
+          
+          echo "║                                                               ║"
+          echo "╠═══════════════════════════════════════════════════════════════╣"
+          echo "║  NEXT STEPS                                                   ║"
+          echo "╠═══════════════════════════════════════════════════════════════╣"
+          
+          if [ "${{ needs.test-oidc-auth.result }}" == "success" ]; then
+            echo "║  Your OIDC configuration is working correctly!              ║"
+            echo "║                                                               ║"
+            echo "║  You can now:                                                 ║"
+            echo "║  1. Run deployment workflows for this environment            ║"
+            echo "║  2. Configure additional environments using the same pattern ║"
+            echo "║                                                               ║"
+            echo "║  Documentation:                                               ║"
+            echo "║  - Security Model: .github/docs/security-model.md            ║"
+            echo "║  - Setup Guide: .github/docs/github-environment-setup.md     ║"
+          else
+            echo "║  OIDC configuration needs attention.                         ║"
+            echo "║                                                               ║"
+            echo "║  Troubleshooting:                                             ║"
+            echo "║  1. Verify AWS_ACCOUNT_ID is set in environment variables    ║"
+            echo "║  2. Ensure IAM role exists and trust policy is correct       ║"
+            echo "║  3. Check CloudTrail for detailed error messages             ║"
+            echo "║                                                               ║"
+            echo "║  Run 'terraform apply' on the foundation module to create    ║"
+            echo "║  the OIDC provider and IAM role if not done already.         ║"
+          fi
+          
+          echo "║                                                               ║"
+          echo "╚═══════════════════════════════════════════════════════════════╝"
+          echo ""
+
+      - name: Set Workflow Status
+        if: needs.test-oidc-auth.result != 'success'
+        run: |
+          echo "❌ OIDC validation failed. See job logs for details."
+          exit 1

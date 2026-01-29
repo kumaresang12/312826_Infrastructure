@@ -444,8 +444,11 @@ OIDC authentication supports SOC 2 requirements:
 
 - [GitHub Environment Setup Guide](github-environment-setup.md) - Configure GitHub environments
 - [AWS ARN Derivation Pattern](aws-arn-derivation.md) - How role ARNs are derived
+- [OIDC Validation Guide](oidc-validation-guide.md) - Test and validate OIDC configuration
+- [Credential Audit Report](credential-audit-report.md) - Audit of all workflow credential usage
 - [GitHub OIDC IAM Role Module](../../aws/foundation/modules/github-oidc/README.md) - Terraform module documentation
 - [aws-oidc-auth Composite Action](../actions/aws-oidc-auth/action.yml) - Composite action for authentication
+- [Test OIDC Validation Workflow](../workflows/test_oidc_validation.yml) - Automated validation workflow
 
 ---
 
@@ -454,3 +457,4 @@ OIDC authentication supports SOC 2 requirements:
 | Date | Version | Description |
 |------|---------|-------------|
 | 2026-01-29 | 1.0 | Initial security documentation for OIDC access model |
+| 2026-01-29 | 1.1 | Added validation workflow and guide references |

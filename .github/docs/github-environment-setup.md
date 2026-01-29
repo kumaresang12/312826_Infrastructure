@@ -199,6 +199,25 @@ OWNER: "SRE"
 
 ## Verification
 
+### Quick Validation (Recommended)
+
+Use the automated validation workflow to verify your environment configuration:
+
+```bash
+# Using GitHub CLI
+gh workflow run "Test OIDC Role Assumption" \
+  -f environment=devops03 \
+  -f test_level=permissions
+```
+
+Or run via GitHub UI:
+1. Navigate to **Actions** → **Test OIDC Role Assumption**
+2. Click **Run workflow**
+3. Select environment and test level
+4. Review results in the workflow summary
+
+For detailed validation instructions, see: [OIDC Validation Guide](oidc-validation-guide.md)
+
 ### Step 1: Verify Environment Variables
 
 Run a test workflow to verify environment configuration:
@@ -337,6 +356,8 @@ gh workflow run "OT Foundation (EKS, EFS, ALB,...) AWS Deployment" \
 
 - [AWS Access Security Model](security-model.md) - Security architecture, monitoring, and best practices
 - [AWS ARN Derivation Pattern](aws-arn-derivation.md)
+- [OIDC Validation Guide](oidc-validation-guide.md) - Test and validate OIDC configuration
 - [GitHub OIDC IAM Role Module](../../aws/foundation/modules/github-oidc/README.md)
 - [aws-oidc-auth Composite Action](../actions/aws-oidc-auth/action.yml)
+- [Test OIDC Validation Workflow](../workflows/test_oidc_validation.yml) - Automated validation workflow
 - [GitHub: Configuring OIDC in AWS](https://docs.github.com/en/actions/deployment/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services)

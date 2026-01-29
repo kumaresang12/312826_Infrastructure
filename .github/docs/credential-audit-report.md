@@ -58,11 +58,16 @@ The following GitHub secrets should be removed after verifying OIDC authenticati
 
 ### Verification Steps Before Removal
 
-1. Run each workflow in `validate-only` mode (if supported)
+1. Run the OIDC validation workflow: `test_oidc_validation.yml` with `full` test level
 2. Verify AWS authentication succeeds using OIDC
 3. Check CloudTrail for role assumption events
 4. Confirm no workflow failures related to authentication
 5. Remove deprecated secrets from GitHub repository settings
+
+**Quick Validation Command:**
+```bash
+gh workflow run "Test OIDC Role Assumption" -f environment=devops03 -f test_level=full
+```
 
 ## Required IAM Roles
 
@@ -144,12 +149,25 @@ Account IDs are read from the variables file (e.g., `.github/variables/dev01.yml
 ### Remaining Tasks
 1. Create `github-actions-network-deploy` role in all target accounts
 2. Create `github-actions-network-deploy` role in Hub account
-3. Test workflow execution with OIDC authentication
+3. Run OIDC validation workflow to verify authentication
 4. Remove deprecated access key secrets from GitHub
+
+## Validation
+
+Run the automated OIDC validation workflow to verify configuration:
+
+```bash
+# Test authentication for a specific environment
+gh workflow run "Test OIDC Role Assumption" -f environment=devops03 -f test_level=full
+```
+
+See [OIDC Validation Guide](oidc-validation-guide.md) for detailed instructions.
 
 ## Related Documentation
 
-- [AWS ARN Derivation Pattern](.github/docs/aws-arn-derivation.md)
-- [GitHub Environment Setup Guide](.github/docs/github-environment-setup.md)
-- [Security Model Documentation](.github/docs/security-model.md)
-- [GitHub OIDC Module](aws/foundation/modules/github-oidc/README.md)
+- [AWS ARN Derivation Pattern](aws-arn-derivation.md)
+- [GitHub Environment Setup Guide](github-environment-setup.md)
+- [Security Model Documentation](security-model.md)
+- [OIDC Validation Guide](oidc-validation-guide.md)
+- [GitHub OIDC Module](../../aws/foundation/modules/github-oidc/README.md)
+- [Test OIDC Validation Workflow](../workflows/test_oidc_validation.yml)
