@@ -186,6 +186,7 @@ module "github_oidc" {
 
 ## Related Documentation
 
+- **[AWS Access Security Model](security-model.md)** - Security architecture, monitoring, and best practices
 - **[GitHub Environment Setup Guide](github-environment-setup.md)** - Complete guide for configuring GitHub repository environments
 - [GitHub OIDC IAM Role Module](../../aws/foundation/modules/github-oidc/README.md) - Terraform module documentation
 - [aws-oidc-auth Composite Action](../actions/aws-oidc-auth/action.yml) - Composite action for AWS authentication

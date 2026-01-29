@@ -4,6 +4,7 @@ This Terraform module creates an IAM role that can be assumed by GitHub Actions 
 
 ## Quick Links
 
+- **[AWS Access Security Model](../../../../.github/docs/security-model.md)** - Security architecture, monitoring, and best practices
 - **[GitHub Environment Setup Guide](../../../../.github/docs/github-environment-setup.md)** - Configure GitHub repository environments
 - **[AWS ARN Derivation Pattern](../../../../.github/docs/aws-arn-derivation.md)** - How role ARNs are derived
 - **[aws-oidc-auth Action](../../../../.github/actions/aws-oidc-auth/action.yml)** - Composite action for authentication

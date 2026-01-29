@@ -11,7 +11,8 @@ This directory contains GitHub Actions workflows, reusable composite actions, an
 │   └── eks-ip-whitelist/      # EKS IP whitelisting action
 ├── docs/                       # Documentation
 │   ├── aws-arn-derivation.md  # IAM role ARN derivation pattern
-│   └── github-environment-setup.md  # Environment setup guide
+│   ├── github-environment-setup.md  # Environment setup guide
+│   └── security-model.md      # Security architecture and best practices
 ├── variables/                  # Environment-specific variable files
 │   ├── dev01.yml
 │   └── devops11.yml
@@ -49,7 +50,19 @@ Key points:
 - Role ARN derived from: `arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-${env}-deploy`
 - Requires `permissions: id-token: write` in workflows
 
-### 3. Run a Workflow
+### 3. Review Security Model
+
+Understand the security architecture, monitoring, and best practices:
+
+📖 **[AWS Access Security Model](docs/security-model.md)**
+
+Covers:
+- OIDC authentication flow and token claims
+- Least privilege permission implementation
+- CloudTrail monitoring and auditing
+- Incident response procedures
+
+### 4. Run a Workflow
 
 Workflows can be triggered manually via GitHub Actions UI:
 
@@ -102,6 +115,7 @@ Each GitHub environment must have these variables:
 
 ## Related Documentation
 
+- [AWS Access Security Model](docs/security-model.md)
 - [GitHub OIDC IAM Role Module](../aws/foundation/modules/github-oidc/README.md)
 - [Foundation Module](../aws/foundation/README.md)
 - [Keycloak Module](../aws/keycloak/README.md)

@@ -335,6 +335,7 @@ gh workflow run "OT Foundation (EKS, EFS, ALB,...) AWS Deployment" \
 
 ## Related Documentation
 
+- [AWS Access Security Model](security-model.md) - Security architecture, monitoring, and best practices
 - [AWS ARN Derivation Pattern](aws-arn-derivation.md)
 - [GitHub OIDC IAM Role Module](../../aws/foundation/modules/github-oidc/README.md)
 - [aws-oidc-auth Composite Action](../actions/aws-oidc-auth/action.yml)
