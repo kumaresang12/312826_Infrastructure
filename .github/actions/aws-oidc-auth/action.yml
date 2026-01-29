@@ -14,6 +14,11 @@
 #
 # ARN Derivation Pattern:
 #   arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-${environment}-deploy
+#
+# Documentation:
+#   - Setup Guide: .github/docs/github-environment-setup.md
+#   - ARN Derivation: .github/docs/aws-arn-derivation.md
+#   - IAM Module: aws/foundation/modules/github-oidc/README.md
 # =============================================================================
 
 name: 'AWS OIDC Authentication'

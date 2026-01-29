@@ -181,3 +181,11 @@ module "github_oidc" {
 - [ ] Test in non-production environment
 - [ ] Remove old AWS access key secrets
 - [ ] Deactivate and delete old IAM user access keys
+
+---
+
+## Related Documentation
+
+- **[GitHub Environment Setup Guide](github-environment-setup.md)** - Complete guide for configuring GitHub repository environments
+- [GitHub OIDC IAM Role Module](../../aws/foundation/modules/github-oidc/README.md) - Terraform module documentation
+- [aws-oidc-auth Composite Action](../actions/aws-oidc-auth/action.yml) - Composite action for AWS authentication

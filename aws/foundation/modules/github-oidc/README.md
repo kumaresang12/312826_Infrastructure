@@ -2,6 +2,12 @@
 
 This Terraform module creates an IAM role that can be assumed by GitHub Actions using OpenID Connect (OIDC) federation. This approach eliminates the need for long-term AWS credentials (access keys) and follows AWS security best practices.
 
+## Quick Links
+
+- **[GitHub Environment Setup Guide](../../../../.github/docs/github-environment-setup.md)** - Configure GitHub repository environments
+- **[AWS ARN Derivation Pattern](../../../../.github/docs/aws-arn-derivation.md)** - How role ARNs are derived
+- **[aws-oidc-auth Action](../../../../.github/actions/aws-oidc-auth/action.yml)** - Composite action for authentication
+
 ## Overview
 
 GitHub Actions can authenticate with AWS using OIDC, which provides:
