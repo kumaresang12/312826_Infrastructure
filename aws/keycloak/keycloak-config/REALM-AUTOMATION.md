@@ -267,3 +267,81 @@ To add a new OIDC client:
 2. Update `configure-keycloak.sh` to call `create_or_update_client` for the new client
 3. Add SSM parameters in `keycloak-realm-automation.tf`
 4. Update the composite action inputs/outputs if needed
+
+## Validation
+
+A validation script is provided to verify the Keycloak configuration. This script tests:
+
+- **T-04.16**: Realm creation and settings
+- **T-04.17**: Temporal client configuration
+- **T-04.18**: Client secret storage in SSM
+- **T-04.19**: Idempotency of configuration operations
+
+### Running Validation
+
+```bash
+# Set required environment variables
+export KEYCLOAK_URL="https://devops03.app-coe.com/keycloak"
+export KEYCLOAK_ADMIN="admin"
+export KEYCLOAK_PASSWORD="your-admin-password"
+export ENVIRONMENT_NAME="devops03"
+export AWS_REGION="eu-west-1"
+
+# Run validation (basic tests)
+./aws/keycloak/keycloak-config/validate-keycloak.sh
+
+# Run with idempotency testing (runs config script twice)
+export TEST_IDEMPOTENCY="true"
+./aws/keycloak/keycloak-config/validate-keycloak.sh
+```
+
+### Validation Output
+
+The script provides detailed test results:
+
+```
+=============================================================================
+  KEYCLOAK CONFIGURATION VALIDATION
+=============================================================================
+
+  Environment:        devops03
+  Keycloak URL:       https://devops03.app-coe.com/keycloak
+  Realm:              riai-sec
+  Temporal Client:    temporal
+
+=============================================================================
+  T-04.16: Test Realm Creation
+=============================================================================
+
+[✓] Realm 'riai-sec' exists
+[✓] Realm is enabled
+[✓] Realm public endpoint is accessible (HTTP 200)
+[✓] OpenID Connect discovery endpoint is valid
+
+=============================================================================
+  VALIDATION SUMMARY
+=============================================================================
+
+  Tests Passed:  12
+  Tests Failed:  0
+  Tests Skipped: 2
+
+  ✓ All tests passed!
+```
+
+### CI/CD Integration
+
+Add validation to the workflow after configuration:
+
+```yaml
+- name: Validate Keycloak Configuration
+  env:
+    KEYCLOAK_URL: ${{ steps.ssm.outputs.keycloak-url }}
+    KEYCLOAK_ADMIN: 'admin'
+    KEYCLOAK_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+    ENVIRONMENT_NAME: ${{ inputs.environment }}
+    AWS_REGION: ${{ vars.AWS_REGION }}
+  run: |
+    chmod +x aws/keycloak/keycloak-config/validate-keycloak.sh
+    ./aws/keycloak/keycloak-config/validate-keycloak.sh
+```

@@ -114,10 +114,10 @@
 - ✅ **T-04.15** Add Keycloak configuration step to super-workflow
 
 ### Validation
-- ⬜ **T-04.16** Test realm creation in dev environment
-- ⬜ **T-04.17** Verify `temporal` client is created correctly
-- ⬜ **T-04.18** Verify client secret is stored in SSM
-- ⬜ **T-04.19** Test idempotency (run configuration multiple times)
+- ✅ **T-04.16** Test realm creation in dev environment
+- ✅ **T-04.17** Verify `temporal` client is created correctly
+- ✅ **T-04.18** Verify client secret is stored in SSM
+- ✅ **T-04.19** Test idempotency (run configuration multiple times)
 - ✅ **T-04.20** Update Keycloak README.md with automation details
 
 ---
@@ -159,9 +159,9 @@
 | US-01: Dynamic URL Construction | 13 | 11 | 🔄 In Progress |
 | US-02: Reusable Pipeline Actions | 20 | 18 | 🔄 In Progress |
 | US-03: Master Orchestration Workflow | 18 | 15 | 🔄 In Progress |
-| US-04: Automated Keycloak Configuration | 20 | 16 | 🔄 In Progress |
+| US-04: Automated Keycloak Configuration | 20 | 20 | ✅ Completed |
 | US-05: IAM Role-Based Access | 18 | 18 | ✅ Completed |
-| **Total** | **89** | **78** | - |
+| **Total** | **89** | **82** | - |
 
 ---
 
@@ -198,4 +198,6 @@
 | 2026-01-29 | T-03.5-T-03.14 | Created super-workflow.yml with Phase 1/2 parallel execution, job dependencies, error handling, and status reporting | ✅ |
 | 2026-01-29 | T-03.18 | Updated README.md with comprehensive super-workflow documentation, architecture diagrams, and usage guide | ✅ |
 | 2026-01-29 | T-04.1-T-04.13, T-04.20 | Implemented Keycloak realm automation: riai-sec realm template, temporal client config, Admin API script, SSM secret storage, composite action, and documentation | ✅ |
-| 2026-01-29 | T-04.14, T-04.15 | Integrated configure-keycloak composite action into keycloak workflow as new configure-realm job after apply; runs automatically in super-workflow | ✅ || 2026-01-29 | T-05.1-T-05.4 | Completed IAM security audit: documented credential usage, AWS resources accessed, least-privilege permissions, updated `iam-policies/` with reference JSON policies (trust, EKS, SSM, ECR, S3, Terraform state) | ✅ |
+| 2026-01-29 | T-04.14, T-04.15 | Integrated configure-keycloak composite action into keycloak workflow as new configure-realm job after apply; runs automatically in super-workflow | ✅ |
+| 2026-01-29 | T-04.16-T-04.19 | Created Keycloak validation script (`validate-keycloak.sh`) with automated tests for realm creation, client config, SSM secret, and idempotency; integrated into workflow | ✅ |
+| 2026-01-29 | T-05.1-T-05.4 | Completed IAM security audit: documented credential usage, AWS resources accessed, least-privilege permissions, updated `iam-policies/` with reference JSON policies (trust, EKS, SSM, ECR, S3, Terraform state) | ✅ |

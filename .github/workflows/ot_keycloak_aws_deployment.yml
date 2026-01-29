@@ -478,6 +478,21 @@ jobs:
             echo "✅ Temporal client secret is configured in SSM"
           fi
 
+      - name: Validate Keycloak Configuration
+        env:
+          KEYCLOAK_URL: ${{ steps.ssm.outputs.keycloak-url }}
+          KEYCLOAK_ADMIN: 'admin'
+          KEYCLOAK_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REALM_NAME: 'riai-sec'
+          TEMPORAL_CLIENT_ID: 'temporal'
+          TEST_IDEMPOTENCY: 'false'
+        run: |
+          echo "🔍 Validating Keycloak configuration..."
+          chmod +x aws/keycloak/keycloak-config/validate-keycloak.sh
+          ./aws/keycloak/keycloak-config/validate-keycloak.sh
+
       - name: Summary
         run: |
           echo "## Keycloak Realm Configuration Complete" >> $GITHUB_STEP_SUMMARY
