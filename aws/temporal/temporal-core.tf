@@ -125,7 +125,7 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "web.additionalEnv[7].value"
-    value = var.keycloak_client_secret
+    value = local.keycloak_client_secret
   }
 
   set {

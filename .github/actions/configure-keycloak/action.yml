@@ -166,6 +166,7 @@ runs:
         SMTP_PORT: ${{ inputs.smtp-port }}
         SMTP_FROM: ${{ inputs.smtp-from }}
         DRY_RUN: ${{ inputs.dry-run }}
+        GITHUB_ACTIONS: 'true'
       run: |
         echo "🔧 Configuring Keycloak..."
         
@@ -173,6 +174,7 @@ runs:
         chmod +x configure-keycloak.sh
         
         # Run configuration script
+        # The script writes directly to GITHUB_OUTPUT with masked secret
         if ./configure-keycloak.sh; then
           echo "status=success" >> $GITHUB_OUTPUT
           echo "realm-url=${{ inputs.keycloak-url }}/realms/${{ inputs.realm-name }}" >> $GITHUB_OUTPUT

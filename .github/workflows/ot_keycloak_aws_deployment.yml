@@ -445,6 +445,7 @@ jobs:
           echo "✅ Environment Base URL: ${ENV_BASE_URL}"
 
       - name: Configure Keycloak Realm and Clients
+        id: configure-realm
         uses: ./.github/actions/configure-keycloak
         with:
           keycloak-url: ${{ steps.ssm.outputs.keycloak-url }}
@@ -463,19 +464,47 @@ jobs:
           # and needs to be stored in SSM for Temporal to consume
           
           CLIENT_SECRET_PATH="/${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
+          CLIENT_SECRET="${{ steps.configure-realm.outputs.temporal-client-secret }}"
           
-          # Check if secret was generated (non-placeholder value)
-          CURRENT_VALUE=$(aws ssm get-parameter \
-            --name "${CLIENT_SECRET_PATH}" \
-            --with-decryption \
-            --query "Parameter.Value" \
-            --output text 2>/dev/null || echo "")
+          # Mask the secret in logs (extra safety - should already be masked)
+          if [[ -n "$CLIENT_SECRET" ]]; then
+            echo "::add-mask::${CLIENT_SECRET}"
+          fi
           
-          if [[ "$CURRENT_VALUE" == "PLACEHOLDER_WILL_BE_SET_BY_AUTOMATION" ]]; then
-            echo "⚠️ Client secret is still placeholder. The configure-keycloak script should have updated it."
-            echo "This may indicate the realm configuration script did not complete successfully."
+          if [[ -z "$CLIENT_SECRET" || "$CLIENT_SECRET" == "" ]]; then
+            echo "⚠️ No client secret returned from configure-keycloak action"
+            echo "Checking if secret already exists in SSM..."
+            
+            CURRENT_VALUE=$(aws ssm get-parameter \
+              --name "${CLIENT_SECRET_PATH}" \
+              --with-decryption \
+              --query "Parameter.Value" \
+              --output text 2>/dev/null || echo "")
+            
+            # Mask whatever we retrieved
+            if [[ -n "$CURRENT_VALUE" ]]; then
+              echo "::add-mask::${CURRENT_VALUE}"
+            fi
+            
+            if [[ "$CURRENT_VALUE" == "PLACEHOLDER_WILL_BE_SET_BY_AUTOMATION" || -z "$CURRENT_VALUE" ]]; then
+              echo "❌ ERROR: Client secret is still placeholder and no new secret was generated"
+              echo "This may indicate the realm configuration script did not complete successfully."
+              exit 1
+            else
+              echo "✅ Temporal client secret already exists in SSM (previously configured)"
+            fi
           else
-            echo "✅ Temporal client secret is configured in SSM"
+            echo "📝 Writing Temporal client secret to SSM..."
+            # Use --no-cli-pager and redirect output to avoid any secret leakage
+            aws ssm put-parameter \
+              --name "${CLIENT_SECRET_PATH}" \
+              --value "${CLIENT_SECRET}" \
+              --type "SecureString" \
+              --overwrite \
+              --description "Keycloak client secret for Temporal (set by realm automation)" \
+              --no-cli-pager > /dev/null 2>&1
+            
+            echo "✅ Temporal client secret stored in SSM: ${CLIENT_SECRET_PATH}"
           fi
 
       - name: Validate Keycloak Configuration
@@ -560,6 +589,26 @@ jobs:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           plan-file: tfplan
           fix-provider-permissions: 'true'
+
+      - name: Clean up Keycloak SSM Secrets
+        run: |
+          echo "🧹 Cleaning up Keycloak-related SSM secrets..."
+          
+          # List of SSM parameters created by Keycloak that should be removed on destroy
+          SSM_PARAMS=(
+            "/${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
+          )
+          
+          for param in "${SSM_PARAMS[@]}"; do
+            echo "Deleting SSM parameter: ${param}"
+            if aws ssm delete-parameter --name "${param}" 2>/dev/null; then
+              echo "✅ Deleted: ${param}"
+            else
+              echo "⚠️ Parameter not found or already deleted: ${param}"
+            fi
+          done
+          
+          echo "✅ SSM secrets cleanup complete"
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()

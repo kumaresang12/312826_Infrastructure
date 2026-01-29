@@ -384,19 +384,19 @@ main() {
     local temporal_secret
     temporal_secret=$(create_or_update_client "$TEMPORAL_CLIENT_ID" "${CLIENTS_DIR}/temporal-client.json" "$token")
     
-    # Output client secret for use by calling script
+    # Output client secret securely for use by calling script
     if [[ -n "$temporal_secret" && "$temporal_secret" != "GENERATED_SECRET_PLACEHOLDER" ]]; then
         log_success "Temporal client secret obtained"
         
-        # Write to output file if OUTPUT_FILE is set (for GitHub Actions)
-        if [[ -n "${OUTPUT_FILE:-}" ]]; then
-            echo "TEMPORAL_CLIENT_SECRET=${temporal_secret}" >> "$OUTPUT_FILE"
-            log_info "Client secret written to output file"
+        # Mask the secret in GitHub Actions logs
+        if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+            echo "::add-mask::${temporal_secret}"
         fi
         
-        # Also output to GITHUB_OUTPUT if available
+        # Write to GITHUB_OUTPUT if available (preferred method - no file persistence)
         if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
             echo "temporal-client-secret=${temporal_secret}" >> "$GITHUB_OUTPUT"
+            log_info "Client secret passed to workflow output (masked)"
         fi
     fi
     

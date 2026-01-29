@@ -22,11 +22,15 @@
 
   - Update documentation to reflect the new super-workflow structure.
 
-- [] 4. Automate realm and settings in keycloak
+- [x] 4. Automate realm and settings in keycloak
 
   - Develop scripts or use existing tools to automate the creation and configuration of riai-sec realm in Keycloak.
 
-  - Create a client named temporal in riai-sec realm, and propragate the client secret through ssm secret.
+  - Create a client named temporal in riai-sec realm, and propagate the client secret through SSM secret.
+
+  - Keycloak pipeline creates SSM parameter: `/${environment}/riai/keycloak/temporal/client_secret`
+
+  - Temporal pipeline automatically reads the client secret from SSM (no manual GitHub secret required).
 
   - Integrate this automation into the deployment pipeline to ensure that Keycloak is configured correctly during deployments.
 

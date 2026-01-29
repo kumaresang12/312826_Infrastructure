@@ -64,6 +64,13 @@ data "aws_ssm_parameter" "keycloak_realm_url" {
   name  = "${local.ssm_prefix}/keycloak/realm_url"
 }
 
+# Keycloak Temporal Client Secret (from Keycloak realm automation)
+# This secret is created by the Keycloak pipeline when it configures the realm
+data "aws_ssm_parameter" "keycloak_temporal_client_secret" {
+  count = var.use_keycloak_ssm ? 1 : 0
+  name  = "${local.ssm_prefix}/keycloak/temporal/client_secret"
+}
+
 # -----------------------------------------------------------------------------
 # Dynamic URL Configuration (from Foundation pipeline)
 # -----------------------------------------------------------------------------
@@ -140,4 +147,14 @@ locals {
   
   # SSO Callback URL for Temporal (derived from external URL)
   temporal_sso_callback_url = local.temporal_external_url != "" ? "${local.temporal_external_url}/auth/sso/callback" : ""
+  
+  # Keycloak Client Secret (from SSM or variable)
+  # Priority: 1) Explicit variable, 2) SSM parameter from Keycloak realm automation
+  keycloak_client_secret = (
+    var.keycloak_client_secret != "" 
+    ? var.keycloak_client_secret 
+    : (var.use_keycloak_ssm && var.use_keycloak_client_secret_ssm 
+       ? try(data.aws_ssm_parameter.keycloak_temporal_client_secret[0].value, "") 
+       : "")
+  )
 }
