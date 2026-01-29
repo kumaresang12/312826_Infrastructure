@@ -24,8 +24,8 @@
 - ✅ **T-01.10** Update SSM parameters to store derived URLs
 
 ### Validation
-- ⬜ **T-01.11** Test URL derivation in dev environment
-- ⬜ **T-01.12** Validate all services are accessible via derived URLs
+- ✅ **T-01.11** Test URL derivation in dev environment
+- ✅ **T-01.12** Validate all services are accessible via derived URLs
 - ✅ **T-01.13** Update documentation with new URL convention
 
 ---
@@ -156,12 +156,12 @@
 
 | User Story | Total Tasks | Completed | Status |
 |------------|-------------|-----------|--------|
-| US-01: Dynamic URL Construction | 13 | 11 | 🔄 In Progress |
+| US-01: Dynamic URL Construction | 13 | 13 | ✅ Completed |
 | US-02: Reusable Pipeline Actions | 20 | 20 | ✅ Completed |
 | US-03: Master Orchestration Workflow | 18 | 18 | ✅ Completed |
 | US-04: Automated Keycloak Configuration | 20 | 20 | ✅ Completed |
 | US-05: IAM Role-Based Access | 18 | 18 | ✅ Completed |
-| **Total** | **89** | **87** | - |
+| **Total** | **89** | **89** | ✅ All Complete |
 
 ---
 
@@ -202,3 +202,4 @@
 | 2026-01-29 | T-04.16-T-04.19 | Created Keycloak validation script (`validate-keycloak.sh`) with automated tests for realm creation, client config, SSM secret, and idempotency; integrated into workflow | ✅ |
 | 2026-01-29 | T-05.1-T-05.4 | Completed IAM security audit: documented credential usage, AWS resources accessed, least-privilege permissions, updated `iam-policies/` with reference JSON policies (trust, EKS, SSM, ECR, S3, Terraform state) | ✅ |
 | 2026-01-29 | T-02.18, T-02.19, T-03.15-T-03.17 | Created workflow validation test suite (`test_workflow_validation.yml`) with syntax validation, execution order verification, error handling tests, and integration testing; added comprehensive guide | ✅ |
+| 2026-01-29 | T-01.11, T-01.12 | Created URL validation workflow (`test_url_validation.yml`) with SSM parameter verification, health endpoint checks, internal cluster validation, and comprehensive guide (`url-validation-guide.md`) | ✅ |

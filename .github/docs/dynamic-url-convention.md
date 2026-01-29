@@ -224,8 +224,19 @@ keycloak_realm_url = "https://devops03.app-coe.com/keycloak/realms/riai-sec"
 use_keycloak_ssm = true
 ```
 
+## Validation
+
+To validate the dynamic URL system is working correctly, use the validation workflow:
+
+1. Go to **Actions** → **Test Dynamic URL Validation**
+2. Select your environment
+3. Choose test level (`ssm-only`, `health-check`, or `full`)
+
+For detailed validation procedures, see [URL Validation Guide](url-validation-guide.md).
+
 ## Related Documentation
 
+- [URL Validation Guide](url-validation-guide.md)
 - [GitHub Environment Setup Guide](github-environment-setup.md)
 - [Security Model](security-model.md)
 - [NAMING_STANDARDS.md](../../NAMING_STANDARDS.md)
