@@ -220,6 +220,32 @@ jobs:
 | `terraform_state_bucket` | S3 bucket for Terraform state | s3-c4a-terraform-remote-state |
 | `github_oidc_enable_ecr_access` | Enable ECR permissions | true |
 
+### Environment-Specific Role Configuration
+
+Each environment type has appropriate security settings pre-configured in the tfvars files:
+
+| Environment Type | Branch Restrictions | Session Duration | Security Notes |
+|-----------------|---------------------|------------------|----------------|
+| `sandbox` | None (all branches) | 3600s (1 hour) | Most permissive for development |
+| `development` | None (all branches) | 3600s (1 hour) | Standard development access |
+| `test` | None (all branches) | 3600s (1 hour) | Testing workflow access |
+| `performance` | `main` only | 3600s (1 hour) | Restricted for stability |
+| `production` | `main` only | 3600s (1 hour) | Most restrictive, main branch only |
+
+To activate OIDC for an environment, set `github_org` and `github_repo` via:
+
+1. **Terraform CLI variables** (recommended for initial setup):
+   ```bash
+   terraform apply -var="github_org=your-org" -var="github_repo=your-repo"
+   ```
+
+2. **Environment-specific tfvars** (for committed configuration):
+   ```hcl
+   # In tfvars/sandbox.tfvars
+   github_org  = "your-organization"
+   github_repo = "your-repository"
+   ```
+
 ### EKS Configuration
 The EKS cluster is configured with:
 - Managed node groups with configurable sizing

@@ -66,3 +66,35 @@ alb_enable_deletion_protection = true
 alb_enable_access_logs   = true
 alb_access_logs_bucket   = ""  # TODO: Set the S3 bucket name for ALB access logs
 alb_access_logs_prefix   = "alb-logs"
+
+# =============================================================================
+# GitHub OIDC Configuration
+# =============================================================================
+# Configure GitHub Actions OIDC authentication for CI/CD workflows.
+# The IAM role ARN can be derived using:
+#   arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-${environment}-deploy
+#
+# PRODUCTION SECURITY NOTES:
+# - Only main branch is allowed to assume the role
+# - Session duration is limited to 1 hour
+# - Role is restricted to specific environment
+# =============================================================================
+
+enable_github_oidc = true
+
+# GitHub organization and repository for OIDC trust policy
+# These values restrict which GitHub workflows can assume the IAM role
+# github_org  = "your-org"     # Set in environment-specific tfvars or via CLI
+# github_repo = "your-repo"    # Set in environment-specific tfvars or via CLI
+
+# Maximum session duration (1 hour for production - no extended sessions)
+github_oidc_max_session_duration = 3600
+
+# SECURITY: Restrict to main branch only for production deployments
+github_oidc_allowed_branches = ["main"]
+
+# Enable ECR access for container image operations
+github_oidc_enable_ecr_access = true
+
+# Allow only the current environment to assume the role
+# github_oidc_allowed_environments = []  # Defaults to current environment_name
