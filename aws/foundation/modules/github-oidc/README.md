@@ -164,8 +164,34 @@ jobs:
 | `role_arn` | ARN of the IAM role for GitHub Actions |
 | `role_name` | Name of the IAM role |
 | `role_id` | ID of the IAM role |
+| `aws_account_id` | AWS Account ID for ARN derivation |
+| `aws_region` | AWS Region where the role is created |
+| `aws_partition` | AWS Partition (aws, aws-cn, aws-us-gov) |
+| `role_arn_pattern` | Derived role ARN using pattern |
 | `oidc_provider_arn` | ARN of the GitHub OIDC provider |
 | `oidc_provider_url` | URL of the GitHub OIDC provider |
+| `github_actions_config` | Complete configuration for GitHub Actions |
+
+### ARN Derivation
+
+The module supports dynamic ARN derivation using the pattern:
+
+```
+arn:aws:iam::${ACCOUNT_ID}:role/${RoleName}
+```
+
+This enables GitHub Actions workflows to construct the role ARN from just the AWS Account ID:
+
+```yaml
+# In workflow, derive ARN from Account ID
+- uses: ./.github/actions/aws-oidc-auth
+  with:
+    aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+    aws-region: ${{ vars.AWS_REGION }}
+    environment: devops03  # Derives: github-actions-devops03-deploy
+```
+
+See `.github/docs/aws-arn-derivation.md` for complete documentation.
 
 ## Security Considerations
 

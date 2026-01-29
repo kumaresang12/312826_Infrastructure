@@ -5,11 +5,36 @@
 # Follows AWS security best practices for GitHub Actions authentication
 # =============================================================================
 
+# =============================================================================
+# Data Sources
+# =============================================================================
+# Get current AWS account information for ARN derivation
+
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
 locals {
   # GitHub OIDC provider URL and thumbprint
   github_oidc_url        = "https://token.actions.githubusercontent.com"
   github_oidc_thumbprint = "ffffffffffffffffffffffffffffffffffffffff"
   
+  # =============================================================================
+  # AWS Account Information for ARN Derivation
+  # =============================================================================
+  # Enables dynamic ARN construction using: arn:aws:iam::${account_id}:role/${role_name}
+  
+  aws_account_id = data.aws_caller_identity.current.account_id
+  aws_region     = data.aws_region.current.name
+  aws_partition  = data.aws_caller_identity.current.arn != "" ? split(":", data.aws_caller_identity.current.arn)[1] : "aws"
+  
+  # Role ARN pattern for GitHub Actions to use
+  # Format: arn:${partition}:iam::${account_id}:role/${role_name}
+  role_arn_pattern = "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/${var.role_name}"
+  
+  # =============================================================================
+  # GitHub OIDC Subject Configuration
+  # =============================================================================
   # Build the subject claim conditions based on configuration
   # GitHub OIDC subject format: repo:<org>/<repo>:ref:refs/heads/<branch>
   # or: repo:<org>/<repo>:environment:<environment>
