@@ -32,6 +32,24 @@ on:
         required: false
         default: ''
 
+  # Enable calling from super-workflow
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    secrets: inherit
+
 env:
   TOFU_VERSION: '1.10.6'
   APPLICATION_NAME: 'opa'

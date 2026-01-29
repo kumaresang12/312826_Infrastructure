@@ -1,0 +1,394 @@
+# =============================================================================
+# Master Orchestration Workflow (Super-Workflow)
+# =============================================================================
+# Orchestrates all infrastructure deployment workflows in correct order.
+# Executes Foundation and Aurora in parallel (Phase 1), then services (Phase 2).
+#
+# Execution Order:
+#   Phase 1 (Parallel): Foundation + Aurora
+#   Phase 2 (After Phase 1):
+#     - Keycloak, Temporal (need Foundation + Aurora)
+#     - Milvus, KEDA, OPA (need Foundation only)
+#
+# See .github/docs/workflow-dependency-map.md for dependency analysis.
+# =============================================================================
+
+name: Super Workflow - Full Infrastructure Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: 'devops03'
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      deploy_foundation:
+        description: 'Deploy Foundation (EKS, ALB, EFS)'
+        required: false
+        type: boolean
+        default: true
+      deploy_aurora:
+        description: 'Deploy Aurora PostgreSQL'
+        required: false
+        type: boolean
+        default: true
+      deploy_keycloak:
+        description: 'Deploy Keycloak'
+        required: false
+        type: boolean
+        default: true
+      deploy_temporal:
+        description: 'Deploy Temporal'
+        required: false
+        type: boolean
+        default: true
+      deploy_milvus:
+        description: 'Deploy Milvus'
+        required: false
+        type: boolean
+        default: true
+      deploy_keda:
+        description: 'Deploy KEDA'
+        required: false
+        type: boolean
+        default: true
+      deploy_opa:
+        description: 'Deploy OPA'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  # ==========================================================================
+  # INITIALIZATION
+  # ==========================================================================
+  init:
+    name: Initialize Deployment
+    runs-on: ubuntu-latest
+    outputs:
+      start_time: ${{ steps.init.outputs.start_time }}
+    steps:
+      - name: Initialize
+        id: init
+        run: |
+          echo "start_time=$(date -u +%s)" >> $GITHUB_OUTPUT
+          echo "🚀 Starting Super-Workflow Deployment"
+          echo ""
+          echo "📋 Deployment Configuration:"
+          echo "  Environment: ${{ inputs.environment }}"
+          echo "  Stage: ${{ inputs.stage }}"
+          echo ""
+          echo "📦 Components to Deploy:"
+          echo "  Foundation: ${{ inputs.deploy_foundation }}"
+          echo "  Aurora: ${{ inputs.deploy_aurora }}"
+          echo "  Keycloak: ${{ inputs.deploy_keycloak }}"
+          echo "  Temporal: ${{ inputs.deploy_temporal }}"
+          echo "  Milvus: ${{ inputs.deploy_milvus }}"
+          echo "  KEDA: ${{ inputs.deploy_keda }}"
+          echo "  OPA: ${{ inputs.deploy_opa }}"
+
+  # ==========================================================================
+  # PHASE 1: INFRASTRUCTURE FOUNDATION (Parallel)
+  # ==========================================================================
+  
+  # --------------------------------------------------------------------------
+  # Foundation: EKS, VPC resources, ALB, EFS, Autoscaling
+  # No dependencies - runs first
+  # --------------------------------------------------------------------------
+  foundation:
+    name: Foundation
+    needs: init
+    if: inputs.deploy_foundation
+    uses: ./.github/workflows/ot_foundation_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # --------------------------------------------------------------------------
+  # Aurora: PostgreSQL database cluster
+  # No dependencies - runs parallel with Foundation
+  # --------------------------------------------------------------------------
+  aurora:
+    name: Aurora
+    needs: init
+    if: inputs.deploy_aurora
+    uses: ./.github/workflows/ot_aurora_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # PHASE 2: CORE SERVICES (After Phase 1)
+  # ==========================================================================
+
+  # --------------------------------------------------------------------------
+  # Keycloak: Identity Provider
+  # Depends on: Foundation (EKS) + Aurora (database)
+  # --------------------------------------------------------------------------
+  keycloak:
+    name: Keycloak
+    needs: [foundation, aurora]
+    if: |
+      always() &&
+      inputs.deploy_keycloak &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped')
+    uses: ./.github/workflows/ot_keycloak_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # --------------------------------------------------------------------------
+  # Temporal: Workflow Engine
+  # Depends on: Foundation (EKS) + Aurora (database)
+  # --------------------------------------------------------------------------
+  temporal:
+    name: Temporal
+    needs: [foundation, aurora]
+    if: |
+      always() &&
+      inputs.deploy_temporal &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped')
+    uses: ./.github/workflows/ot_temporal_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # --------------------------------------------------------------------------
+  # Milvus: Vector Database
+  # Depends on: Foundation (EKS only)
+  # --------------------------------------------------------------------------
+  milvus:
+    name: Milvus
+    needs: [foundation]
+    if: |
+      always() &&
+      inputs.deploy_milvus &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped')
+    uses: ./.github/workflows/ot_milvus_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # --------------------------------------------------------------------------
+  # KEDA: Kubernetes Event-driven Autoscaling
+  # Depends on: Foundation (EKS only)
+  # --------------------------------------------------------------------------
+  keda:
+    name: KEDA
+    needs: [foundation]
+    if: |
+      always() &&
+      inputs.deploy_keda &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped')
+    uses: ./.github/workflows/ot_keda_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # --------------------------------------------------------------------------
+  # OPA: Open Policy Agent
+  # Depends on: Foundation (EKS only)
+  # --------------------------------------------------------------------------
+  opa:
+    name: OPA
+    needs: [foundation]
+    if: |
+      always() &&
+      inputs.deploy_opa &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped')
+    uses: ./.github/workflows/ot_opa_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # SUMMARY: Deployment Status Report
+  # ==========================================================================
+  summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    needs: [init, foundation, aurora, keycloak, temporal, milvus, keda, opa]
+    if: always()
+    steps:
+      - name: Calculate Duration
+        id: duration
+        run: |
+          START_TIME="${{ needs.init.outputs.start_time }}"
+          END_TIME=$(date -u +%s)
+          DURATION=$((END_TIME - START_TIME))
+          MINUTES=$((DURATION / 60))
+          SECONDS=$((DURATION % 60))
+          echo "duration=${MINUTES}m ${SECONDS}s" >> $GITHUB_OUTPUT
+
+      - name: Generate Deployment Summary
+        run: |
+          echo "# 🚀 Super-Workflow Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| **Environment** | \`${{ inputs.environment }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Stage** | \`${{ inputs.stage }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Duration** | ${{ steps.duration.outputs.duration }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Run ID** | \`${{ github.run_id }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Component Status" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 1: Infrastructure Foundation" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Foundation status
+          FOUNDATION_STATUS="${{ needs.foundation.result }}"
+          case "$FOUNDATION_STATUS" in
+            success) echo "| Foundation (EKS) | ✅ Success | EKS cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | Not selected for deployment |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Foundation (EKS) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Foundation (EKS) | ⚠️ Unknown | Status: $FOUNDATION_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # Aurora status
+          AURORA_STATUS="${{ needs.aurora.result }}"
+          case "$AURORA_STATUS" in
+            success) echo "| Aurora PostgreSQL | ✅ Success | Database cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | Not selected for deployment |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Aurora PostgreSQL | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Aurora PostgreSQL | ⚠️ Unknown | Status: $AURORA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 2: Core Services" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Dependencies |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Keycloak status
+          KEYCLOAK_STATUS="${{ needs.keycloak.result }}"
+          case "$KEYCLOAK_STATUS" in
+            success) echo "| Keycloak | ✅ Success | Foundation + Aurora |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Keycloak | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Keycloak | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Keycloak | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Keycloak | ⚠️ Unknown | Status: $KEYCLOAK_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # Temporal status
+          TEMPORAL_STATUS="${{ needs.temporal.result }}"
+          case "$TEMPORAL_STATUS" in
+            success) echo "| Temporal | ✅ Success | Foundation + Aurora |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Temporal | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Temporal | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Temporal | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Temporal | ⚠️ Unknown | Status: $TEMPORAL_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # Milvus status
+          MILVUS_STATUS="${{ needs.milvus.result }}"
+          case "$MILVUS_STATUS" in
+            success) echo "| Milvus | ✅ Success | Foundation |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Milvus | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Milvus | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Milvus | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Milvus | ⚠️ Unknown | Status: $MILVUS_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # KEDA status
+          KEDA_STATUS="${{ needs.keda.result }}"
+          case "$KEDA_STATUS" in
+            success) echo "| KEDA | ✅ Success | Foundation |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| KEDA | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| KEDA | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| KEDA | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| KEDA | ⚠️ Unknown | Status: $KEDA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # OPA status
+          OPA_STATUS="${{ needs.opa.result }}"
+          case "$OPA_STATUS" in
+            success) echo "| OPA | ✅ Success | Foundation |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| OPA | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| OPA | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| OPA | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| OPA | ⚠️ Unknown | Status: $OPA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "Phase 1 (Parallel):                    Phase 2 (After Phase 1):" >> $GITHUB_STEP_SUMMARY
+          echo "├── Foundation ─────────────┐          ├── Keycloak (Foundation + Aurora)" >> $GITHUB_STEP_SUMMARY
+          echo "└── Aurora ─────────────────┤          ├── Temporal (Foundation + Aurora)" >> $GITHUB_STEP_SUMMARY
+          echo "                            └────────► ├── Milvus (Foundation)" >> $GITHUB_STEP_SUMMARY
+          echo "                                       ├── KEDA (Foundation)" >> $GITHUB_STEP_SUMMARY
+          echo "                                       └── OPA (Foundation)" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: Check for Failures
+        id: check-failures
+        run: |
+          FAILURES=""
+          
+          if [ "${{ needs.foundation.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Foundation, "
+          fi
+          if [ "${{ needs.aurora.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Aurora, "
+          fi
+          if [ "${{ needs.keycloak.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Keycloak, "
+          fi
+          if [ "${{ needs.temporal.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Temporal, "
+          fi
+          if [ "${{ needs.milvus.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Milvus, "
+          fi
+          if [ "${{ needs.keda.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}KEDA, "
+          fi
+          if [ "${{ needs.opa.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}OPA, "
+          fi
+          
+          if [ -n "$FAILURES" ]; then
+            FAILURES="${FAILURES%, }"  # Remove trailing comma
+            echo "❌ The following components failed: $FAILURES"
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "## ⚠️ Action Required" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "The following components failed and require attention:" >> $GITHUB_STEP_SUMMARY
+            echo "- $FAILURES" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Please review the individual workflow logs for details." >> $GITHUB_STEP_SUMMARY
+            exit 1
+          else
+            echo "✅ All selected components completed successfully!"
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "## ✅ Deployment Complete" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "All selected components have been deployed successfully." >> $GITHUB_STEP_SUMMARY
+          fi
