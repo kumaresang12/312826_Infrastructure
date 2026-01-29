@@ -53,7 +53,7 @@
 - ✅ **T-02.14** Refactor temporal workflow to use reusable actions
 - ✅ **T-02.15** Refactor milvus workflow to use reusable actions
 - ✅ **T-02.16** Refactor keda workflow to use reusable actions
-- ⬜ **T-02.17** Refactor opa workflow to use reusable actions
+- ✅ **T-02.17** Refactor opa workflow to use reusable actions
 
 ### Validation
 - ⬜ **T-02.18** Test refactored workflows in dev environment
@@ -157,11 +157,11 @@
 | User Story | Total Tasks | Completed | Status |
 |------------|-------------|-----------|--------|
 | US-01: Dynamic URL Construction | 13 | 11 | 🔄 In Progress |
-| US-02: Reusable Pipeline Actions | 20 | 17 | 🔄 In Progress |
+| US-02: Reusable Pipeline Actions | 20 | 18 | 🔄 In Progress |
 | US-03: Master Orchestration Workflow | 18 | 0 | ⬜ Not Started |
 | US-04: Automated Keycloak Configuration | 20 | 0 | ⬜ Not Started |
 | US-05: IAM Role-Based Access | 18 | 14 | 🔄 In Progress |
-| **Total** | **89** | **42** | - |
+| **Total** | **89** | **43** | - |
 
 ---
 
@@ -193,5 +193,6 @@
 | 2026-01-29 | T-02.14 | Refactored temporal workflow to use reusable composite actions (698→422 lines, 40% reduction) | ✅ |
 | 2026-01-29 | T-02.15 | Refactored milvus workflow to use reusable composite actions (647→356 lines, 45% reduction) | ✅ |
 | 2026-01-29 | T-02.16 | Created KEDA workflow using reusable composite actions (~300 lines, follows refactored pattern) | ✅ |
+| 2026-01-29 | T-02.17 | Refactored OPA workflow to use reusable composite actions (644→375 lines, 42% reduction) | ✅ |
 
 ```
