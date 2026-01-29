@@ -110,8 +110,8 @@
 
 ### Integration
 - ✅ **T-04.13** Create GitHub Action step for Keycloak configuration
-- ⬜ **T-04.14** Integrate Keycloak automation into keycloak workflow
-- ⬜ **T-04.15** Add Keycloak configuration step to super-workflow
+- ✅ **T-04.14** Integrate Keycloak automation into keycloak workflow
+- ✅ **T-04.15** Add Keycloak configuration step to super-workflow
 
 ### Validation
 - ⬜ **T-04.16** Test realm creation in dev environment
@@ -159,9 +159,9 @@
 | US-01: Dynamic URL Construction | 13 | 11 | 🔄 In Progress |
 | US-02: Reusable Pipeline Actions | 20 | 18 | 🔄 In Progress |
 | US-03: Master Orchestration Workflow | 18 | 15 | 🔄 In Progress |
-| US-04: Automated Keycloak Configuration | 20 | 14 | 🔄 In Progress |
+| US-04: Automated Keycloak Configuration | 20 | 16 | 🔄 In Progress |
 | US-05: IAM Role-Based Access | 18 | 14 | 🔄 In Progress |
-| **Total** | **89** | **72** | - |
+| **Total** | **89** | **74** | - |
 
 ---
 
@@ -198,3 +198,4 @@
 | 2026-01-29 | T-03.5-T-03.14 | Created super-workflow.yml with Phase 1/2 parallel execution, job dependencies, error handling, and status reporting | ✅ |
 | 2026-01-29 | T-03.18 | Updated README.md with comprehensive super-workflow documentation, architecture diagrams, and usage guide | ✅ |
 | 2026-01-29 | T-04.1-T-04.13, T-04.20 | Implemented Keycloak realm automation: riai-sec realm template, temporal client config, Admin API script, SSM secret storage, composite action, and documentation | ✅ |
+| 2026-01-29 | T-04.14, T-04.15 | Integrated configure-keycloak composite action into keycloak workflow as new configure-realm job after apply; runs automatically in super-workflow | ✅ |

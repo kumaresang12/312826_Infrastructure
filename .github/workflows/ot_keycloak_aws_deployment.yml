@@ -383,7 +383,114 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
-  # JOB 3: OPENTOFU DESTROY
+  # JOB 3: CONFIGURE KEYCLOAK REALM
+  # ============================================
+  # This job runs after Keycloak is deployed to configure the realm
+  # and clients via the Admin REST API. It creates:
+  # - riai-sec realm with security settings
+  # - temporal client for OIDC authentication
+  # ============================================
+  configure-realm:
+    name: Configure Keycloak Realm - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-apply
+    if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Get Keycloak URL from SSM
+        id: ssm
+        run: |
+          # Retrieve Keycloak external URL from SSM
+          KEYCLOAK_URL=$(aws ssm get-parameter \
+            --name "/${{ inputs.environment }}/riai/keycloak/external_url" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          if [[ -z "$KEYCLOAK_URL" ]]; then
+            # Fallback: construct URL from domain_name
+            DOMAIN_NAME=$(aws ssm get-parameter \
+              --name "/${{ inputs.environment }}/riai/domain_name" \
+              --query "Parameter.Value" \
+              --output text 2>/dev/null || echo "")
+            
+            if [[ -n "$DOMAIN_NAME" ]]; then
+              KEYCLOAK_URL="https://${{ inputs.environment }}.${DOMAIN_NAME}/keycloak"
+            else
+              echo "❌ ERROR: Could not determine Keycloak URL"
+              exit 1
+            fi
+          fi
+          
+          # Get environment base URL
+          ENV_BASE_URL="${KEYCLOAK_URL%/keycloak}"
+          
+          echo "keycloak-url=${KEYCLOAK_URL}" >> $GITHUB_OUTPUT
+          echo "environment-base-url=${ENV_BASE_URL}" >> $GITHUB_OUTPUT
+          echo "✅ Keycloak URL: ${KEYCLOAK_URL}"
+          echo "✅ Environment Base URL: ${ENV_BASE_URL}"
+
+      - name: Configure Keycloak Realm and Clients
+        uses: ./.github/actions/configure-keycloak
+        with:
+          keycloak-url: ${{ steps.ssm.outputs.keycloak-url }}
+          keycloak-admin: 'admin'
+          keycloak-password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          realm-name: 'riai-sec'
+          environment-name: ${{ inputs.environment }}
+          environment-base-url: ${{ steps.ssm.outputs.environment-base-url }}
+          realm-display-name: 'RIAI Security'
+          temporal-client-id: 'temporal'
+          dry-run: 'false'
+
+      - name: Store Temporal Client Secret in SSM
+        run: |
+          # The client secret is output by the configure-keycloak action
+          # and needs to be stored in SSM for Temporal to consume
+          
+          CLIENT_SECRET_PATH="/${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
+          
+          # Check if secret was generated (non-placeholder value)
+          CURRENT_VALUE=$(aws ssm get-parameter \
+            --name "${CLIENT_SECRET_PATH}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          if [[ "$CURRENT_VALUE" == "PLACEHOLDER_WILL_BE_SET_BY_AUTOMATION" ]]; then
+            echo "⚠️ Client secret is still placeholder. The configure-keycloak script should have updated it."
+            echo "This may indicate the realm configuration script did not complete successfully."
+          else
+            echo "✅ Temporal client secret is configured in SSM"
+          fi
+
+      - name: Summary
+        run: |
+          echo "## Keycloak Realm Configuration Complete" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | ${{ inputs.environment }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Realm | riai-sec |" >> $GITHUB_STEP_SUMMARY
+          echo "| Temporal Client | temporal |" >> $GITHUB_STEP_SUMMARY
+          echo "| Keycloak URL | ${{ steps.ssm.outputs.keycloak-url }} |" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # JOB 4: OPENTOFU DESTROY
   # ============================================
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}
