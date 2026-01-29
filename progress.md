@@ -51,7 +51,7 @@
 - ✅ **T-02.12** Refactor aurora workflow to use reusable actions
 - ✅ **T-02.13** Refactor keycloak workflow to use reusable actions
 - ✅ **T-02.14** Refactor temporal workflow to use reusable actions
-- ⬜ **T-02.15** Refactor milvus workflow to use reusable actions
+- ✅ **T-02.15** Refactor milvus workflow to use reusable actions
 - ⬜ **T-02.16** Refactor keda workflow to use reusable actions
 - ⬜ **T-02.17** Refactor opa workflow to use reusable actions
 
@@ -157,11 +157,11 @@
 | User Story | Total Tasks | Completed | Status |
 |------------|-------------|-----------|--------|
 | US-01: Dynamic URL Construction | 13 | 11 | 🔄 In Progress |
-| US-02: Reusable Pipeline Actions | 20 | 15 | 🔄 In Progress |
+| US-02: Reusable Pipeline Actions | 20 | 16 | 🔄 In Progress |
 | US-03: Master Orchestration Workflow | 18 | 0 | ⬜ Not Started |
 | US-04: Automated Keycloak Configuration | 20 | 0 | ⬜ Not Started |
 | US-05: IAM Role-Based Access | 18 | 14 | 🔄 In Progress |
-| **Total** | **89** | **40** | - |
+| **Total** | **89** | **41** | - |
 
 ---
 
@@ -191,5 +191,6 @@
 | 2026-01-29 | T-02.12 | Refactored aurora workflow to use reusable composite actions (562→307 lines, 45% reduction) | ✅ |
 | 2026-01-29 | T-02.13 | Refactored keycloak workflow to use reusable composite actions (696→432 lines, 38% reduction) | ✅ |
 | 2026-01-29 | T-02.14 | Refactored temporal workflow to use reusable composite actions (698→422 lines, 40% reduction) | ✅ |
+| 2026-01-29 | T-02.15 | Refactored milvus workflow to use reusable composite actions (647→356 lines, 45% reduction) | ✅ |
 
 ```
