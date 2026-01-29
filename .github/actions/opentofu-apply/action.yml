@@ -1,0 +1,67 @@
+# =============================================================================
+# OpenTofu Apply - Composite Action
+# =============================================================================
+# Applies an OpenTofu execution plan.
+# 
+# This action standardizes plan application across all workflows,
+# including provider permission fixes after artifact download.
+#
+# Usage:
+#   - uses: ./.github/actions/opentofu-apply
+#     with:
+#       working-directory: 'aws/foundation'
+#       plan-file: 'tfplan'
+#
+# Documentation:
+#   - Reusable Actions Guide: .github/docs/reusable-actions.md
+# =============================================================================
+
+name: 'OpenTofu Apply'
+description: 'Apply OpenTofu execution plan'
+
+inputs:
+  working-directory:
+    description: 'Working directory containing Terraform files'
+    required: true
+  
+  plan-file:
+    description: 'Path to the plan file to apply'
+    required: false
+    default: 'tfplan'
+  
+  fix-provider-permissions:
+    description: 'Fix provider executable permissions (needed after artifact download)'
+    required: false
+    default: 'true'
+
+outputs:
+  applied:
+    description: 'Whether apply was successful'
+    value: ${{ steps.apply.outputs.applied }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Fix Provider Permissions
+      if: inputs.fix-provider-permissions == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        if [ -d ".terraform/providers" ]; then
+          echo "=> Fixing provider permissions..."
+          find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          echo "✅ Provider permissions fixed"
+        fi
+
+    - name: OpenTofu Apply
+      id: apply
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        PLAN_FILE="${{ inputs.plan-file }}"
+        
+        echo "=> Running tofu apply..."
+        tofu apply "${PLAN_FILE}"
+        
+        echo "applied=true" >> $GITHUB_OUTPUT
+        echo "✅ Apply completed successfully"

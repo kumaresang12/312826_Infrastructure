@@ -1,0 +1,120 @@
+# =============================================================================
+# OpenTofu Init - Composite Action
+# =============================================================================
+# Initializes OpenTofu with S3 backend configuration.
+# 
+# This action standardizes backend configuration across all workflows,
+# handling sandbox vs engineering account bucket selection automatically.
+#
+# Usage:
+#   - uses: ./.github/actions/opentofu-init
+#     with:
+#       working-directory: 'aws/foundation'
+#       application-name: 'eks'
+#       environment: 'devops03'
+#       aws-account-type: 'engineering'
+#       backend-bucket-sandbox: ${{ vars.OT_BACKEND_BUCKET_SANDBOX }}
+#       backend-bucket-engineering: ${{ vars.OT_BACKEND_BUCKET_ENGINEERING }}
+#       backend-region-sandbox: ${{ vars.OT_BACKEND_REGION_SANDBOX }}
+#       backend-region-engineering: ${{ vars.OT_BACKEND_REGION_ENGINEERING }}
+#
+# Documentation:
+#   - Reusable Actions Guide: .github/docs/reusable-actions.md
+# =============================================================================
+
+name: 'OpenTofu Init'
+description: 'Initialize OpenTofu with S3 backend configuration'
+
+inputs:
+  working-directory:
+    description: 'Working directory containing Terraform files'
+    required: true
+  
+  application-name:
+    description: 'Application name for state file naming (e.g., eks, aurora, keycloak)'
+    required: true
+  
+  environment:
+    description: 'Target environment name'
+    required: true
+  
+  aws-account-type:
+    description: 'AWS account type (sandbox or engineering)'
+    required: true
+  
+  backend-bucket-sandbox:
+    description: 'S3 bucket for sandbox state storage'
+    required: true
+  
+  backend-bucket-engineering:
+    description: 'S3 bucket for engineering state storage'
+    required: true
+  
+  backend-region-sandbox:
+    description: 'AWS region for sandbox state bucket'
+    required: false
+    default: 'us-east-1'
+  
+  backend-region-engineering:
+    description: 'AWS region for engineering state bucket'
+    required: false
+    default: 'us-east-1'
+  
+  additional-args:
+    description: 'Additional arguments to pass to tofu init'
+    required: false
+    default: ''
+
+outputs:
+  initialized:
+    description: 'Whether initialization was successful'
+    value: ${{ steps.init.outputs.initialized }}
+  
+  state-key:
+    description: 'The state file key used'
+    value: ${{ steps.init.outputs.state_key }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: OpenTofu Init
+      id: init
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        AWS_ACCOUNT_TYPE="${{ inputs.aws-account-type }}"
+        APPLICATION_NAME="${{ inputs.application-name }}"
+        ENVIRONMENT="${{ inputs.environment }}"
+        
+        # Determine bucket and region based on account type
+        if [ "$AWS_ACCOUNT_TYPE" == "sandbox" ]; then
+          BACKEND_BUCKET="${{ inputs.backend-bucket-sandbox }}"
+          BACKEND_REGION="${{ inputs.backend-region-sandbox }}"
+        else
+          BACKEND_BUCKET="${{ inputs.backend-bucket-engineering }}"
+          BACKEND_REGION="${{ inputs.backend-region-engineering }}"
+        fi
+        
+        STATE_KEY="${APPLICATION_NAME}_${ENVIRONMENT}.tfstate"
+        
+        echo "📦 Backend Configuration:"
+        echo "   Bucket: ${BACKEND_BUCKET}"
+        echo "   Region: ${BACKEND_REGION}"
+        echo "   Key: ${STATE_KEY}"
+        
+        # Run tofu init
+        echo "=> Running tofu init..."
+        tofu init \
+          -backend-config="bucket=${BACKEND_BUCKET}" \
+          -backend-config="key=${STATE_KEY}" \
+          -backend-config="region=${BACKEND_REGION}" \
+          -backend-config="encrypt=true" \
+          ${{ inputs.additional-args }}
+        
+        # Validate configuration
+        echo "=> Running tofu validate..."
+        tofu validate
+        
+        echo "initialized=true" >> $GITHUB_OUTPUT
+        echo "state_key=${STATE_KEY}" >> $GITHUB_OUTPUT
+        echo "✅ OpenTofu initialized successfully"

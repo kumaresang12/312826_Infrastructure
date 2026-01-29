@@ -33,18 +33,18 @@
 ## US-02: Reusable Pipeline Actions
 
 ### Analysis & Planning
-- ⬜ **T-02.1** Audit all existing GitHub Actions workflows in `.github/workflows/`
-- ⬜ **T-02.2** Identify duplicated steps across workflows (e.g., Terraform init, AWS auth, checkout)
-- ⬜ **T-02.3** Document common patterns and categorize by function
+- ✅ **T-02.1** Audit all existing GitHub Actions workflows in `.github/workflows/`
+- ✅ **T-02.2** Identify duplicated steps across workflows (e.g., Terraform init, AWS auth, checkout)
+- ✅ **T-02.3** Document common patterns and categorize by function
 
 ### Implementation
-- ⬜ **T-02.4** Create `.github/actions/` directory for composite actions
-- ⬜ **T-02.5** Create reusable action for AWS authentication/role assumption
-- ⬜ **T-02.6** Create reusable action for Terraform initialization
-- ⬜ **T-02.7** Create reusable action for Terraform plan
-- ⬜ **T-02.8** Create reusable action for Terraform apply
-- ⬜ **T-02.9** Create reusable action for Kubernetes/Helm deployments
-- ⬜ **T-02.10** Create reusable action for SSM parameter retrieval
+- ✅ **T-02.4** Create `.github/actions/` directory for composite actions
+- ✅ **T-02.5** Create reusable action for AWS authentication/role assumption
+- ✅ **T-02.6** Create reusable action for Terraform initialization
+- ✅ **T-02.7** Create reusable action for Terraform plan
+- ✅ **T-02.8** Create reusable action for Terraform apply
+- ✅ **T-02.9** Create reusable action for Kubernetes/Helm deployments
+- ✅ **T-02.10** Create reusable action for SSM parameter retrieval
 
 ### Refactoring
 - ⬜ **T-02.11** Refactor foundation workflow to use reusable actions
@@ -58,7 +58,7 @@
 ### Validation
 - ⬜ **T-02.18** Test refactored workflows in dev environment
 - ⬜ **T-02.19** Verify all workflows execute successfully
-- ⬜ **T-02.20** Document reusable actions and usage patterns
+- ✅ **T-02.20** Document reusable actions and usage patterns
 
 ---
 
@@ -157,11 +157,11 @@
 | User Story | Total Tasks | Completed | Status |
 |------------|-------------|-----------|--------|
 | US-01: Dynamic URL Construction | 13 | 11 | 🔄 In Progress |
-| US-02: Reusable Pipeline Actions | 20 | 0 | ⬜ Not Started |
+| US-02: Reusable Pipeline Actions | 20 | 11 | 🔄 In Progress |
 | US-03: Master Orchestration Workflow | 18 | 0 | ⬜ Not Started |
 | US-04: Automated Keycloak Configuration | 20 | 0 | ⬜ Not Started |
 | US-05: IAM Role-Based Access | 18 | 14 | 🔄 In Progress |
-| **Total** | **89** | **25** | - |
+| **Total** | **89** | **36** | - |
 
 ---
 
@@ -183,3 +183,6 @@
 | 2026-01-29 | T-05.17 | Audited and migrated cli_network_aws_deployment.yml to OIDC, created credential audit report at `.github/docs/credential-audit-report.md` | ✅ |
 | 2026-01-29 | T-05.15, T-05.16 | Created OIDC validation workflow (`test_oidc_validation.yml`) and comprehensive validation guide with manual/automated test procedures | ✅ |
 | 2026-01-29 | T-01.1-T-01.10, T-01.13 | Implemented dynamic URL construction across all modules (foundation, keycloak, temporal, milvus, opa) with SSM propagation | ✅ |
+| 2026-01-29 | T-02.1-T-02.3 | Audited 6 OT workflows (~3,800 lines), identified 11 duplicated patterns, documented in `workflow-pattern-audit.md` | ✅ |
+| 2026-01-29 | T-02.4-T-02.10 | Created 7 reusable composite actions: setup-opentofu, validate-environment, opentofu-init, opentofu-plan, opentofu-apply, setup-eks-access, ssm-parameters | ✅ |
+| 2026-01-29 | T-02.20 | Created comprehensive reusable actions documentation at `.github/docs/reusable-actions.md` | ✅ |
