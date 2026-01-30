@@ -90,6 +90,24 @@ jobs:
           echo "   - ${ACCESS_KEY_SECRET}"
           echo "   - ${SECRET_KEY_SECRET}"
 
+      - name: Derive Backend Configuration Variable Names
+        id: backend-vars
+        shell: bash
+        run: |
+          # Derive backend variable names from account input
+          # Pattern: OT_BACKEND_BUCKET_<ACCOUNT> and OT_BACKEND_REGION_<ACCOUNT>
+          ACCOUNT_UPPER="${{ inputs.account }}"
+          
+          BACKEND_BUCKET_VAR="OT_BACKEND_BUCKET_${ACCOUNT_UPPER}"
+          BACKEND_REGION_VAR="OT_BACKEND_REGION_${ACCOUNT_UPPER}"
+          
+          echo "backend_bucket_var=${BACKEND_BUCKET_VAR}" >> $GITHUB_OUTPUT
+          echo "backend_region_var=${BACKEND_REGION_VAR}" >> $GITHUB_OUTPUT
+          
+          echo "📦 Using backend variables:"
+          echo "   - ${BACKEND_BUCKET_VAR}"
+          echo "   - ${BACKEND_REGION_VAR}"
+
       - name: Validate Inputs
         shell: bash
         run: |
@@ -173,15 +191,10 @@ jobs:
           ACCOUNT_UPPER="${{ inputs.account }}"
           ACCOUNT_LOWER=$(echo "${ACCOUNT_UPPER}" | tr '[:upper:]' '[:lower:]')
           
-          # Determine backend bucket and region based on account
-          if [ "${ACCOUNT_UPPER}" == "SANDBOX" ]; then
-            BACKEND_BUCKET="${{ vars.OT_BACKEND_BUCKET_SANDBOX }}"
-            BACKEND_REGION="${{ vars.OT_BACKEND_REGION_SANDBOX }}"
-          else
-            BACKEND_BUCKET="${{ vars.OT_BACKEND_BUCKET_ENGINEERING }}"
-            BACKEND_REGION="${{ vars.OT_BACKEND_REGION_ENGINEERING }}"
-          fi
-          
+          # Backend configuration from dynamically derived variables
+          BACKEND_BUCKET="${{ vars[steps.backend-vars.outputs.backend_bucket_var] }}"
+          BACKEND_REGION="${{ vars[steps.backend-vars.outputs.backend_region_var] }}"
+
           STATE_KEY="iam-bootstrap_${ACCOUNT_LOWER}.tfstate"
           
           echo "📦 Backend Configuration:"
