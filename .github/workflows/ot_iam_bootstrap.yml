@@ -1,0 +1,38 @@
+# =============================================================================
+# Dummy Workflow
+# =============================================================================
+# A simple test workflow for validation purposes.
+# =============================================================================
+
+name: Dummy Workflow for OIDC setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 'Message to display'
+        required: false
+        type: string
+        default: 'Hello from dummy workflow!'
+
+jobs:
+  dummy-job:
+    name: Dummy Job
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Display Message
+        run: |
+          echo "================================"
+          echo "🎯 Dummy Workflow Executed"
+          echo "================================"
+          echo ""
+          echo "Message: ${{ inputs.message }}"
+          echo "Repository: ${{ github.repository }}"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Run ID: ${{ github.run_id }}"
+          echo "Triggered by: ${{ github.actor }}"
+          echo ""
+          echo "✅ Workflow completed successfully!"
