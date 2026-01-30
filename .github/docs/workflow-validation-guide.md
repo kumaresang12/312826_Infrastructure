@@ -1,6 +1,6 @@
 # Workflow Validation Test Guide
 
-This document describes the workflow validation test suite and how to use it for validating the refactored workflows and super-workflow.
+This document describes the workflow validation test suite and how to use it for validating the refactored workflows and ot_riai_all master workflow.
 
 ## Overview
 
@@ -8,7 +8,7 @@ The `test_workflow_validation.yml` workflow provides comprehensive validation fo
 
 1. **Composite Action Validation** - Ensures all reusable actions have correct syntax and interfaces
 2. **Workflow Syntax Validation** - Uses actionlint to validate YAML syntax
-3. **Execution Order Validation** - Verifies super-workflow dependencies are correct
+3. **Execution Order Validation** - Verifies ot_riai_all dependencies are correct
 4. **Error Handling Validation** - Confirms graceful failure handling patterns
 5. **Integration Testing** - Optional dry-run testing with actual AWS authentication
 
@@ -18,7 +18,7 @@ The `test_workflow_validation.yml` workflow provides comprehensive validation fo
 |---------|-------------|----------|
 | T-02.18 | Test refactored workflows in dev environment | ✅ Covered by syntax validation and integration test |
 | T-02.19 | Verify all workflows execute successfully | ✅ Covered by actionlint and composite action validation |
-| T-03.15 | Test super-workflow in dev environment | ✅ Covered by execution order and integration tests |
+| T-03.15 | Test ot_riai_all in dev environment | ✅ Covered by execution order and integration tests |
 | T-03.16 | Verify correct execution order | ✅ Covered by dependency analysis job |
 | T-03.17 | Test error handling scenarios | ✅ Covered by error handling validation job |
 
@@ -34,7 +34,7 @@ The `test_workflow_validation.yml` workflow provides comprehensive validation fo
      - `syntax-only` - No AWS access needed, validates syntax only
      - `dry-run` - Includes AWS authentication test
      - `integration` - Full integration testing
-   - **Run Order Test**: Enable/disable super-workflow dependency validation
+   - **Run Order Test**: Enable/disable master workflow dependency validation
    - **Run Error Handling Test**: Enable/disable error pattern validation
 
 ### Test Modes
@@ -47,7 +47,7 @@ The `test_workflow_validation.yml` workflow provides comprehensive validation fo
 # - Composite action YAML syntax
 # - Action interface compatibility
 # - Workflow YAML syntax (actionlint)
-# - Super-workflow dependencies
+# - Master workflow dependencies
 # - Error handling patterns
 ```
 
@@ -100,26 +100,29 @@ Uses `actionlint` to validate workflow YAML files:
 - `ot_keycloak_aws_deployment.yml`
 - `ot_temporal_aws_deployment.yml`
 - `ot_milvus_aws_deployment.yml`
-- `ot_keda_aws_deployment.yml`
 - `ot_opa_aws_deployment.yml`
-- `super-workflow.yml`
+- `ot_riai_all.yml`
 
 ### 3. Execution Order Validation
 
-Verifies super-workflow dependencies match the expected order:
+Verifies ot_riai_all dependencies match the expected order:
 
 ```
-Phase 1 (Parallel):
-├── init
-├── foundation (needs: init)
-└── aurora (needs: init)
+Phase 0: Network
+├── network (no dependencies)
 
-Phase 2 (After Phase 1):
-├── keycloak (needs: foundation, aurora)
-├── temporal (needs: foundation, aurora)
-├── milvus (needs: foundation)
-├── keda (needs: foundation)
-└── opa (needs: foundation)
+Phase 1 (Parallel, after Network):
+├── foundation (needs: network)
+└── aurora (needs: network)
+
+Manual Approval:
+└── dns-approval (needs: foundation, aurora)
+
+Phase 2 (After Approval):
+├── keycloak (needs: foundation, aurora, dns-approval)
+├── temporal (needs: foundation, aurora, keycloak, dns-approval)
+├── milvus (needs: foundation, dns-approval)
+└── opa (needs: foundation, dns-approval)
 
 Summary:
 └── summary (needs: all)
@@ -176,7 +179,7 @@ After running, check the **Summary** tab for a formatted report:
 | Error | Solution |
 |-------|----------|
 | Missing dependency | Add the job to the `needs` array |
-| Wrong dependency order | Reorder jobs in super-workflow |
+| Wrong dependency order | Reorder jobs in ot_riai_all |
 
 ## Manual Verification
 
@@ -191,15 +194,13 @@ gh workflow run ot_foundation_aws_deployment.yml \
   -f stage=plan
 ```
 
-### Test Super-Workflow
+### Test Master Workflow
 
 ```bash
 # Dry run with plan only
-gh workflow run super-workflow.yml \
+gh workflow run ot_riai_all.yml \
   -f environment=devops03 \
   -f stage=plan \
-  -f deploy_foundation=true \
-  -f deploy_aurora=true \
   -f deploy_keycloak=true
 ```
 
@@ -207,7 +208,7 @@ gh workflow run super-workflow.yml \
 
 To test error handling, you can:
 
-1. Run super-workflow with an invalid configuration
+1. Run ot_riai_all with an invalid configuration
 2. Verify dependent jobs are properly skipped/failed
 3. Check summary job reports failures correctly
 
@@ -224,7 +225,6 @@ on:
     paths:
       - '.github/actions/**'
       - '.github/workflows/ot_*.yml'
-      - '.github/workflows/super-workflow.yml'
 
 jobs:
   validate-workflows:
@@ -239,5 +239,5 @@ jobs:
 ## Related Documentation
 
 - [Reusable Actions Guide](.github/docs/reusable-actions.md)
-- [Super-Workflow Documentation](.github/docs/workflow-dependency-map.md)
+- [Master Workflow Documentation](.github/docs/workflow-dependency-map.md)
 - [Security Model](.github/docs/security-model.md)

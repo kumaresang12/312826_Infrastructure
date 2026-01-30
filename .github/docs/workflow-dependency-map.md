@@ -4,7 +4,7 @@
 
 This document maps the dependencies between all infrastructure deployment workflows,
 identifies parallel execution opportunities, and defines the execution strategy for
-the master orchestration (super-workflow).
+the master orchestration workflow (ot_riai_all).
 
 ---
 
@@ -196,36 +196,42 @@ Phase 2 (After Phase 1, Parallel):      ▼
 
 ---
 
-## Super-Workflow Job Structure
+## Master Workflow Job Structure (ot_riai_all)
 
 ```yaml
 jobs:
-  # Phase 1: Infrastructure Foundation
-  foundation:
+  # Phase 0: Network Infrastructure
+  network:
     # No dependencies - runs first
     
-  aurora:
-    # No dependencies - runs parallel with foundation
+  # Phase 1: Infrastructure Foundation (after Network)
+  foundation:
+    needs: [network]
     
-  # Phase 2: Core Services (after Phase 1)
-  keycloak:
+  aurora:
+    needs: [network]  # runs parallel with foundation
+    
+  # Manual Approval: DNS Configuration
+  dns-approval:
     needs: [foundation, aurora]
+    environment: dns-approval
+    
+  # Phase 2: Core Services (after DNS Approval)
+  keycloak:
+    needs: [foundation, aurora, dns-approval]
     
   temporal:
-    needs: [foundation, aurora]
+    needs: [foundation, aurora, keycloak, dns-approval]
     
   milvus:
-    needs: [foundation]
-    
-  keda:
-    needs: [foundation]
+    needs: [foundation, dns-approval]
     
   opa:
-    needs: [foundation]
+    needs: [foundation, dns-approval]
     
   # Final: Summary
   summary:
-    needs: [keycloak, temporal, milvus, keda, opa]
+    needs: [keycloak, temporal, milvus, opa]
     if: always()
 ```
 
@@ -237,8 +243,9 @@ jobs:
 
 | Scenario | Impact | Recovery Action |
 |----------|--------|-----------------|
-| Foundation fails | All Phase 2 blocked | Fix and re-run super-workflow |
-| Aurora fails | Keycloak, Temporal blocked | Milvus/KEDA/OPA continue |
+| Network fails | All subsequent phases blocked | Fix and re-run ot_riai_all |
+| Foundation fails | All Phase 2 blocked | Fix and re-run ot_riai_all |
+| Aurora fails | Keycloak, Temporal blocked | Milvus/OPA continue |
 | Single service fails | Other services unaffected | Re-run individual workflow |
 
 ### Error Handling Implementation
@@ -287,13 +294,15 @@ retry-strategy:
 
 ## Implementation Checklist
 
-- [x] Create `super-workflow.yml` with reusable workflow calls
+- [x] Create `ot_riai_all.yml` with reusable workflow calls
+- [x] Implement Phase 0 network deployment
 - [x] Implement Phase 1 parallel execution (Foundation + Aurora)
+- [x] Add DNS approval manual step
 - [x] Implement Phase 2 with correct `needs` dependencies
 - [x] Add summary job with status reporting
 - [x] Add workflow-level error handling
-- [ ] Test in development environment
-- [ ] Document in main README.md
+- [x] Test in development environment
+- [x] Document in main README.md
 
 ---
 

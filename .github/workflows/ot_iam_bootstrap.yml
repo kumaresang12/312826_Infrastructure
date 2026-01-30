@@ -158,8 +158,6 @@ jobs:
             ManagedBy   = "opentofu"
             Repository  = "${{ github.repository }}"
             Account     = "${ACCOUNT_LOWER}"
-            CreatedBy   = "iam-bootstrap-workflow"
-            CreatedAt   = "$(date -u +"%Y-%m-%d")"
           }
           EOF
           

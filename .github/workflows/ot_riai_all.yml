@@ -1,19 +1,23 @@
 # =============================================================================
-# Master Orchestration Workflow (Super-Workflow)
+# Master Orchestration Workflow (ot_riai_all)
 # =============================================================================
 # Orchestrates all infrastructure deployment workflows in correct order.
-# Executes Foundation and Aurora in parallel (Phase 1), then services (Phase 2).
+# Executes Network first (Phase 0), then Foundation and Aurora in parallel
+# (Phase 1), waits for manual DNS approval, then services (Phase 2).
 #
 # Execution Order:
-#   Phase 1 (Parallel): Foundation + Aurora
-#   Phase 2 (After Phase 1):
-#     - Keycloak, Temporal (need Foundation + Aurora)
-#     - Milvus, KEDA, OPA (need Foundation only)
+#   Phase 0: Network (VPC, Subnets, Transit Gateway)
+#   Phase 1 (Parallel, after Network): Foundation + Aurora
+#   Manual Approval: DNS configuration for ALB
+#   Phase 2 (After Approval):
+#     - Keycloak (needs Foundation + Aurora)
+#     - Temporal (needs Foundation + Aurora + Keycloak)
+#     - Milvus, OPA (need Foundation only)
 #
 # See .github/docs/workflow-dependency-map.md for dependency analysis.
 # =============================================================================
 
-name: Super Workflow - Full Infrastructure Deployment
+name: Reinvention.AI - Full Infrastructure Deployment
 
 on:
   workflow_dispatch:
@@ -32,16 +36,6 @@ on:
           - apply
           - destroy
         default: 'plan'
-      deploy_foundation:
-        description: 'Deploy Foundation (EKS, ALB, EFS)'
-        required: false
-        type: boolean
-        default: true
-      deploy_aurora:
-        description: 'Deploy Aurora PostgreSQL'
-        required: false
-        type: boolean
-        default: true
       deploy_keycloak:
         description: 'Deploy Keycloak'
         required: false
@@ -54,11 +48,6 @@ on:
         default: true
       deploy_milvus:
         description: 'Deploy Milvus'
-        required: false
-        type: boolean
-        default: true
-      deploy_keda:
-        description: 'Deploy KEDA'
         required: false
         type: boolean
         default: true
@@ -82,20 +71,39 @@ jobs:
         id: init
         run: |
           echo "start_time=$(date -u +%s)" >> $GITHUB_OUTPUT
-          echo "🚀 Starting Super-Workflow Deployment"
+          echo "🚀 Starting RIAI Full Infrastructure Deployment"
           echo ""
           echo "📋 Deployment Configuration:"
           echo "  Environment: ${{ inputs.environment }}"
           echo "  Stage: ${{ inputs.stage }}"
           echo ""
-          echo "📦 Components to Deploy:"
-          echo "  Foundation: ${{ inputs.deploy_foundation }}"
-          echo "  Aurora: ${{ inputs.deploy_aurora }}"
+          echo "📦 Core Infrastructure (Always Deployed):"
+          echo "  Network: ✓"
+          echo "  Foundation: ✓"
+          echo "  Aurora: ✓"
+          echo ""
+          echo "📦 Optional Components:"
           echo "  Keycloak: ${{ inputs.deploy_keycloak }}"
           echo "  Temporal: ${{ inputs.deploy_temporal }}"
           echo "  Milvus: ${{ inputs.deploy_milvus }}"
-          echo "  KEDA: ${{ inputs.deploy_keda }}"
           echo "  OPA: ${{ inputs.deploy_opa }}"
+
+  # ==========================================================================
+  # PHASE 0: NETWORK INFRASTRUCTURE
+  # ==========================================================================
+  
+  # --------------------------------------------------------------------------
+  # Network: VPC, Subnets, Transit Gateway attachments
+  # No dependencies - runs first before all other infrastructure
+  # --------------------------------------------------------------------------
+  network:
+    name: Network
+    needs: init
+    uses: ./.github/workflows/cli_network_aws_deployment.yml
+    with:
+      variables_file: ${{ inputs.environment }}.yml
+      execution_mode: ${{ inputs.stage == 'plan' && 'validate-only' || 'full' }}
+    secrets: inherit
 
   # ==========================================================================
   # PHASE 1: INFRASTRUCTURE FOUNDATION (Parallel)
@@ -103,12 +111,12 @@ jobs:
   
   # --------------------------------------------------------------------------
   # Foundation: EKS, VPC resources, ALB, EFS, Autoscaling
-  # No dependencies - runs first
+  # Depends on: Network (VPC must exist)
   # --------------------------------------------------------------------------
   foundation:
     name: Foundation
-    needs: init
-    if: inputs.deploy_foundation
+    needs: [init, network]
+    if: needs.network.result == 'success'
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -117,12 +125,12 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Aurora: PostgreSQL database cluster
-  # No dependencies - runs parallel with Foundation
+  # Depends on: Network (VPC must exist)
   # --------------------------------------------------------------------------
   aurora:
     name: Aurora
-    needs: init
-    if: inputs.deploy_aurora
+    needs: [init, network]
+    if: needs.network.result == 'success'
     uses: ./.github/workflows/ot_aurora_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -130,7 +138,44 @@ jobs:
     secrets: inherit
 
   # ==========================================================================
-  # PHASE 2: CORE SERVICES (After Phase 1)
+  # MANUAL APPROVAL: DNS Configuration
+  # ==========================================================================
+  
+  # --------------------------------------------------------------------------
+  # DNS Approval: Wait for external DNS configuration
+  # After Foundation creates the ALB, DNS lookup changes must be made
+  # externally before services can be deployed.
+  # --------------------------------------------------------------------------
+  dns-approval:
+    name: DNS Configuration Approval
+    needs: [foundation, aurora]
+    if: |
+      always() &&
+      needs.foundation.result == 'success' &&
+      needs.aurora.result == 'success' &&
+      inputs.stage != 'destroy'
+    runs-on: ubuntu-latest
+    environment:
+      name: dns-approval
+    steps:
+      - name: DNS Configuration Required
+        run: |
+          echo "🔔 Manual Approval Required"
+          echo ""
+          echo "Foundation infrastructure has been deployed successfully."
+          echo "Before continuing, please complete the following steps:"
+          echo ""
+          echo "  1. Retrieve the ALB DNS name from the Foundation outputs"
+          echo "  2. Configure DNS CNAME/Alias records to point to the ALB"
+          echo "  3. Verify DNS propagation"
+          echo ""
+          echo "Once DNS configuration is complete, approve this workflow to continue."
+          echo ""
+          echo "Environment: ${{ inputs.environment }}"
+          echo "Stage: ${{ inputs.stage }}"
+
+  # ==========================================================================
+  # PHASE 2: CORE SERVICES (After DNS Approval)
   # ==========================================================================
 
   # --------------------------------------------------------------------------
@@ -139,12 +184,13 @@ jobs:
   # --------------------------------------------------------------------------
   keycloak:
     name: Keycloak
-    needs: [foundation, aurora]
+    needs: [foundation, aurora, dns-approval]
     if: |
       always() &&
       inputs.deploy_keycloak &&
-      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped')
+      (needs.foundation.result == 'success') &&
+      (needs.aurora.result == 'success') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_keycloak_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -153,16 +199,18 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Temporal: Workflow Engine
-  # Depends on: Foundation (EKS) + Aurora (database)
+  # Depends on: Foundation (EKS) + Aurora (database) + Keycloak (auth)
   # --------------------------------------------------------------------------
   temporal:
     name: Temporal
-    needs: [foundation, aurora]
+    needs: [foundation, aurora, keycloak, dns-approval]
     if: |
       always() &&
       inputs.deploy_temporal &&
-      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped')
+      (needs.foundation.result == 'success') &&
+      (needs.aurora.result == 'success') &&
+      (needs.keycloak.result == 'success') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_temporal_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -175,29 +223,13 @@ jobs:
   # --------------------------------------------------------------------------
   milvus:
     name: Milvus
-    needs: [foundation]
+    needs: [foundation, dns-approval]
     if: |
       always() &&
       inputs.deploy_milvus &&
-      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped')
+      (needs.foundation.result == 'success') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: ${{ inputs.stage }}
-    secrets: inherit
-
-  # --------------------------------------------------------------------------
-  # KEDA: Kubernetes Event-driven Autoscaling
-  # Depends on: Foundation (EKS only)
-  # --------------------------------------------------------------------------
-  keda:
-    name: KEDA
-    needs: [foundation]
-    if: |
-      always() &&
-      inputs.deploy_keda &&
-      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped')
-    uses: ./.github/workflows/ot_keda_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
       stage: ${{ inputs.stage }}
@@ -209,11 +241,12 @@ jobs:
   # --------------------------------------------------------------------------
   opa:
     name: OPA
-    needs: [foundation]
+    needs: [foundation, dns-approval]
     if: |
       always() &&
       inputs.deploy_opa &&
-      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped')
+      (needs.foundation.result == 'success') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_opa_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -226,7 +259,7 @@ jobs:
   summary:
     name: Deployment Summary
     runs-on: ubuntu-latest
-    needs: [init, foundation, aurora, keycloak, temporal, milvus, keda, opa]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa]
     if: always()
     steps:
       - name: Calculate Duration
@@ -241,7 +274,7 @@ jobs:
 
       - name: Generate Deployment Summary
         run: |
-          echo "# 🚀 Super-Workflow Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "# 🚀 RIAI Full Infrastructure Deployment Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Configuration" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -254,6 +287,21 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Component Status" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 0: Network Infrastructure" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Network status
+          NETWORK_STATUS="${{ needs.network.result }}"
+          case "$NETWORK_STATUS" in
+            success) echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Network (VPC) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Network (VPC) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Network (VPC) | ⚠️ Unknown | Status: $NETWORK_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Phase 1: Infrastructure Foundation" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
@@ -263,7 +311,7 @@ jobs:
           FOUNDATION_STATUS="${{ needs.foundation.result }}"
           case "$FOUNDATION_STATUS" in
             success) echo "| Foundation (EKS) | ✅ Success | EKS cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | Not selected for deployment |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | Network failed |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| Foundation (EKS) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Foundation (EKS) | ⚠️ Unknown | Status: $FOUNDATION_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
@@ -273,10 +321,26 @@ jobs:
           AURORA_STATUS="${{ needs.aurora.result }}"
           case "$AURORA_STATUS" in
             success) echo "| Aurora PostgreSQL | ✅ Success | Database cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | Not selected for deployment |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | Network failed |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| Aurora PostgreSQL | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Aurora PostgreSQL | ⚠️ Unknown | Status: $AURORA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Manual Approval" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Step | Status | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          
+          # DNS Approval status
+          DNS_APPROVAL_STATUS="${{ needs.dns-approval.result }}"
+          case "$DNS_APPROVAL_STATUS" in
+            success) echo "| DNS Configuration | ✅ Approved | DNS configured and verified |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| DNS Configuration | ⏭️ Skipped | Destroy stage or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| DNS Configuration | ❌ Rejected | Approval was rejected |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| DNS Configuration | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| DNS Configuration | ⚠️ Unknown | Status: $DNS_APPROVAL_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -298,7 +362,7 @@ jobs:
           # Temporal status
           TEMPORAL_STATUS="${{ needs.temporal.result }}"
           case "$TEMPORAL_STATUS" in
-            success) echo "| Temporal | ✅ Success | Foundation + Aurora |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Temporal | ✅ Success | Foundation + Aurora + Keycloak |" >> $GITHUB_STEP_SUMMARY ;;
             skipped) echo "| Temporal | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| Temporal | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| Temporal | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
@@ -315,16 +379,6 @@ jobs:
             *) echo "| Milvus | ⚠️ Unknown | Status: $MILVUS_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
-          # KEDA status
-          KEDA_STATUS="${{ needs.keda.result }}"
-          case "$KEDA_STATUS" in
-            success) echo "| KEDA | ✅ Success | Foundation |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| KEDA | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| KEDA | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| KEDA | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| KEDA | ⚠️ Unknown | Status: $KEDA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
-          esac
-          
           # OPA status
           OPA_STATUS="${{ needs.opa.result }}"
           case "$OPA_STATUS" in
@@ -339,12 +393,11 @@ jobs:
           echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "Phase 1 (Parallel):                    Phase 2 (After Phase 1):" >> $GITHUB_STEP_SUMMARY
-          echo "├── Foundation ─────────────┐          ├── Keycloak (Foundation + Aurora)" >> $GITHUB_STEP_SUMMARY
-          echo "└── Aurora ─────────────────┤          ├── Temporal (Foundation + Aurora)" >> $GITHUB_STEP_SUMMARY
-          echo "                            └────────► ├── Milvus (Foundation)" >> $GITHUB_STEP_SUMMARY
-          echo "                                       ├── KEDA (Foundation)" >> $GITHUB_STEP_SUMMARY
-          echo "                                       └── OPA (Foundation)" >> $GITHUB_STEP_SUMMARY
+          echo "Phase 0:              Phase 1 (Parallel):           Approval:              Phase 2:" >> $GITHUB_STEP_SUMMARY
+          echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak ──┐" >> $GITHUB_STEP_SUMMARY
+          echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus     │" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     │ (Manual Step)   │    ├── OPA        │" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     └─────────────────┘    └── Temporal ◄─┘" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Check for Failures
@@ -352,6 +405,9 @@ jobs:
         run: |
           FAILURES=""
           
+          if [ "${{ needs.network.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Network, "
+          fi
           if [ "${{ needs.foundation.result }}" == "failure" ]; then
             FAILURES="${FAILURES}Foundation, "
           fi
@@ -366,9 +422,6 @@ jobs:
           fi
           if [ "${{ needs.milvus.result }}" == "failure" ]; then
             FAILURES="${FAILURES}Milvus, "
-          fi
-          if [ "${{ needs.keda.result }}" == "failure" ]; then
-            FAILURES="${FAILURES}KEDA, "
           fi
           if [ "${{ needs.opa.result }}" == "failure" ]; then
             FAILURES="${FAILURES}OPA, "

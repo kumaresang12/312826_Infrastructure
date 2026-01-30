@@ -1,10 +1,10 @@
 # =============================================================================
 # Workflow Validation Test Suite
 # =============================================================================
-# Validates refactored workflows and super-workflow functionality:
+# Validates refactored workflows and ot_riai_all master workflow functionality:
 # - Composite action syntax and interface validation
 # - Workflow YAML syntax validation
-# - Super-workflow dependency order verification
+# - Master workflow dependency order verification
 # - Error handling pattern verification
 # - Optional integration testing with dry-run mode
 #
@@ -32,7 +32,7 @@ on:
           - integration       # Full integration test
         default: 'syntax-only'
       run_order_test:
-        description: 'Test super-workflow execution order'
+        description: 'Test master workflow execution order'
         required: false
         type: boolean
         default: true
@@ -222,7 +222,7 @@ jobs:
             "ot_milvus_aws_deployment.yml"
             "ot_keda_aws_deployment.yml"
             "ot_opa_aws_deployment.yml"
-            "super-workflow.yml"
+            "ot_riai_all.yml"
           )
           
           for workflow in "${OT_WORKFLOWS[@]}"; do
@@ -308,8 +308,8 @@ jobs:
           echo "✅ Composite action usage verification complete!"
 
   # ============================================================================
-  # JOB 3: SUPER-WORKFLOW DEPENDENCY ORDER VALIDATION
-  # Verifies the execution order and dependencies in super-workflow
+  # JOB 3: MASTER WORKFLOW DEPENDENCY ORDER VALIDATION
+  # Verifies the execution order and dependencies in ot_riai_all
   # Related: T-03.15, T-03.16
   # ============================================================================
   validate-execution-order:
@@ -325,15 +325,15 @@ jobs:
           sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
 
-      - name: Verify Super-Workflow Dependencies
+      - name: Verify Master Workflow Dependencies
         run: |
-          echo "🔍 Verifying super-workflow execution order..."
+          echo "🔍 Verifying ot_riai_all execution order..."
           echo ""
           
-          SUPER_WORKFLOW=".github/workflows/super-workflow.yml"
+          SUPER_WORKFLOW=".github/workflows/ot_riai_all.yml"
           
           if [ ! -f "$SUPER_WORKFLOW" ]; then
-            echo "❌ Super-workflow not found!"
+            echo "❌ Master workflow not found!"
             exit 1
           fi
           
@@ -429,7 +429,7 @@ jobs:
           echo "🔍 Verifying parallel execution groups..."
           echo ""
           
-          SUPER_WORKFLOW=".github/workflows/super-workflow.yml"
+          SUPER_WORKFLOW=".github/workflows/ot_riai_all.yml"
           
           # Phase 1 jobs should have same dependency (init)
           echo "📋 Phase 1 - Parallel Group (depends on: init):"
@@ -478,7 +478,7 @@ jobs:
 
   # ============================================================================
   # JOB 4: ERROR HANDLING VALIDATION
-  # Verifies error handling patterns in super-workflow
+  # Verifies error handling patterns in ot_riai_all master workflow
   # Related: T-03.17
   # ============================================================================
   validate-error-handling:
@@ -496,10 +496,10 @@ jobs:
 
       - name: Verify Error Handling Patterns
         run: |
-          echo "🔍 Verifying error handling patterns in super-workflow..."
+          echo "🔍 Verifying error handling patterns in ot_riai_all..."
           echo ""
           
-          SUPER_WORKFLOW=".github/workflows/super-workflow.yml"
+          SUPER_WORKFLOW=".github/workflows/ot_riai_all.yml"
           
           # Check for always() conditions on dependent jobs
           echo "📋 Checking 'always()' conditions for graceful failure handling..."
@@ -552,7 +552,7 @@ jobs:
           echo "🔍 Verifying conditional execution patterns..."
           echo ""
           
-          SUPER_WORKFLOW=".github/workflows/super-workflow.yml"
+          SUPER_WORKFLOW=".github/workflows/ot_riai_all.yml"
           
           # Check that skipped dependencies don't block execution
           echo "📋 Checking skipped dependency handling..."
@@ -729,7 +729,7 @@ jobs:
           echo "|---------|-------------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| T-02.18 | Test refactored workflows in dev environment | ✅ Covered |" >> $GITHUB_STEP_SUMMARY
           echo "| T-02.19 | Verify all workflows execute successfully | ✅ Covered |" >> $GITHUB_STEP_SUMMARY
-          echo "| T-03.15 | Test super-workflow in dev environment | ✅ Covered |" >> $GITHUB_STEP_SUMMARY
+          echo "| T-03.15 | Test ot_riai_all in dev environment | ✅ Covered |" >> $GITHUB_STEP_SUMMARY
           echo "| T-03.16 | Verify correct execution order | ✅ Covered |" >> $GITHUB_STEP_SUMMARY
           echo "| T-03.17 | Test error handling scenarios | ✅ Covered |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -753,7 +753,7 @@ jobs:
           echo "- \`ot_milvus_aws_deployment.yml\`" >> $GITHUB_STEP_SUMMARY
           echo "- \`ot_keda_aws_deployment.yml\`" >> $GITHUB_STEP_SUMMARY
           echo "- \`ot_opa_aws_deployment.yml\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`super-workflow.yml\`" >> $GITHUB_STEP_SUMMARY
+          echo "- \`ot_riai_all.yml\`" >> $GITHUB_STEP_SUMMARY
           
       - name: Check Overall Status
         run: |

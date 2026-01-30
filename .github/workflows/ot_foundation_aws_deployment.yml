@@ -33,7 +33,7 @@ on:
         required: false
         default: ''
 
-  # Enable calling from super-workflow
+  # Enable calling from ot_riai_all master workflow
   workflow_call:
     inputs:
       environment:

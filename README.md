@@ -72,21 +72,22 @@ Environments are defined in `environments/` and corresponding tfvars in each mod
 
 ## 📦 Deployment Methods
 
-### Method 1: Super-Workflow (Recommended)
+### Method 1: Master Workflow (Recommended)
 
-The **Super-Workflow** orchestrates all infrastructure deployment workflows with optimal execution order.
+The **ot_riai_all** master workflow orchestrates all infrastructure deployment workflows with optimal execution order.
 
 #### Features
 
-- ✅ **Parallel Execution**: Foundation and Aurora deploy simultaneously
+- ✅ **Phased Execution**: Network → Foundation/Aurora (parallel) → DNS Approval → Services
 - ✅ **Dependency Management**: Services deploy only after their dependencies
-- ✅ **Selective Deployment**: Toggle individual components on/off
+- ✅ **Manual Approval**: DNS configuration step between core infrastructure and services
+- ✅ **Selective Deployment**: Toggle individual service components on/off
 - ✅ **Comprehensive Reporting**: Detailed status summary with execution time
 - ✅ **Error Handling**: Graceful failure handling with aggregated reporting
 
 #### Usage
 
-1. Navigate to **Actions** → **Super Workflow - Full Infrastructure Deployment**
+1. Navigate to **Actions** → **Reinvention.AI - Full Infrastructure Deployment**
 2. Click **Run workflow**
 3. Configure deployment:
 
@@ -94,25 +95,23 @@ The **Super-Workflow** orchestrates all infrastructure deployment workflows with
 |-------|-------------|---------|
 | `environment` | Target environment (e.g., `devops03`, `prod01`) | `devops03` |
 | `stage` | Deployment stage: `plan`, `apply`, or `destroy` | `plan` |
-| `deploy_foundation` | Deploy Foundation (EKS, ALB, EFS) | `true` |
-| `deploy_aurora` | Deploy Aurora PostgreSQL | `true` |
 | `deploy_keycloak` | Deploy Keycloak | `true` |
 | `deploy_temporal` | Deploy Temporal | `true` |
 | `deploy_milvus` | Deploy Milvus | `true` |
-| `deploy_keda` | Deploy KEDA | `true` |
 | `deploy_opa` | Deploy OPA | `true` |
+
+> **Note**: Network, Foundation, and Aurora are core infrastructure and always deploy.
 
 4. Click **Run workflow**
 
 #### Execution Phases
 
 ```
-Phase 1 (Parallel):                    Phase 2 (After Phase 1):
-├── Foundation ─────────────┐          ├── Keycloak (Foundation + Aurora)
-└── Aurora ─────────────────┤          ├── Temporal (Foundation + Aurora)
-                            └────────► ├── Milvus (Foundation)
-                                       ├── KEDA (Foundation)
-                                       └── OPA (Foundation)
+Phase 0:              Phase 1 (Parallel):           Approval:              Phase 2:
+├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak ──┐
+                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus     │
+                                              │     │ (Manual Step)   │    ├── OPA        │
+                                              │     └─────────────────┘    └── Temporal ◄─┘
 ```
 
 ### Method 2: Individual Workflows
@@ -121,12 +120,12 @@ Deploy specific components using individual workflows:
 
 | Workflow | File | Description |
 |----------|------|-------------|
+| Network | `cli_network_aws_deployment.yml` | VPC, Subnets, Transit Gateway |
 | Foundation | `ot_foundation_aws_deployment.yml` | Core infrastructure (EKS, ALB, EFS) |
 | Aurora | `ot_aurora_aws_deployment.yml` | PostgreSQL database cluster |
 | Keycloak | `ot_keycloak_aws_deployment.yml` | Identity provider |
 | Temporal | `ot_temporal_aws_deployment.yml` | Workflow engine |
 | Milvus | `ot_milvus_aws_deployment.yml` | Vector database |
-| KEDA | `ot_keda_aws_deployment.yml` | Event-driven autoscaling |
 | OPA | `ot_opa_aws_deployment.yml` | Policy agent |
 
 ### Method 3: Local Deployment
