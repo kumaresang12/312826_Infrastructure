@@ -175,7 +175,7 @@ resource "aws_iam_role_policy" "inline_policies" {
 # Required for Terraform/OpenTofu to manage remote state
 
 data "aws_iam_policy_document" "terraform_state" {
-  count = var.enable_terraform_state_access ? 1 : 0
+  count = var.enable_terraform_state_access && length(var.terraform_state_buckets) > 0 ? 1 : 0
 
   # S3 bucket access for state storage
   statement {
@@ -224,7 +224,7 @@ data "aws_iam_policy_document" "terraform_state" {
 }
 
 resource "aws_iam_role_policy" "terraform_state" {
-  count = var.enable_terraform_state_access ? 1 : 0
+  count = var.enable_terraform_state_access && length(var.terraform_state_buckets) > 0 ? 1 : 0
 
   name   = "terraform-state-access"
   role   = aws_iam_role.github_actions.name
