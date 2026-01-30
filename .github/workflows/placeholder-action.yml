@@ -69,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "ℹ️ Triggering workflow '${{ inputs.workflow_file }}' on branch '${{ inputs.branch }}'"
-          echo "📋 To view logs, go to: https://github.com/${{ github.repository }}/workflows/${{ inputs.workflow_file }}"
+          echo "📋 To view logs, go to: https://github.com/${{ github.repository }}/actions/workflows/${{ inputs.workflow_file }}"
           echo ""
           
           # Build inputs JSON
@@ -85,7 +85,7 @@ jobs:
             --method POST \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
-            "/repos/${{ github.repository }}/workflows/${{ inputs.workflow_file }}/dispatches" \
+            "/repos/${{ github.repository }}/actions/workflows/${{ inputs.workflow_file }}/dispatches" \
             -f ref="${{ inputs.branch }}" \
             -f inputs="$INPUTS_JSON" || {
               echo ""
