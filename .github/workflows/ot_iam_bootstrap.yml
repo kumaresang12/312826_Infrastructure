@@ -169,7 +169,34 @@ jobs:
         shell: bash
         run: |
           echo "🔧 Initializing OpenTofu..."
-          tofu init -input=false
+          
+          ACCOUNT_UPPER="${{ inputs.account }}"
+          ACCOUNT_LOWER=$(echo "${ACCOUNT_UPPER}" | tr '[:upper:]' '[:lower:]')
+          
+          # Determine backend bucket and region based on account
+          if [ "${ACCOUNT_UPPER}" == "SANDBOX" ]; then
+            BACKEND_BUCKET="${{ vars.OT_BACKEND_BUCKET_SANDBOX }}"
+            BACKEND_REGION="${{ vars.OT_BACKEND_REGION_SANDBOX }}"
+          else
+            BACKEND_BUCKET="${{ vars.OT_BACKEND_BUCKET_ENGINEERING }}"
+            BACKEND_REGION="${{ vars.OT_BACKEND_REGION_ENGINEERING }}"
+          fi
+          
+          STATE_KEY="iam-bootstrap_${ACCOUNT_LOWER}.tfstate"
+          
+          echo "📦 Backend Configuration:"
+          echo "   Account: ${ACCOUNT_UPPER}"
+          echo "   Bucket: ${BACKEND_BUCKET}"
+          echo "   Region: ${BACKEND_REGION}"
+          echo "   Key: ${STATE_KEY}"
+          
+          tofu init -input=false \
+            -backend-config="bucket=${BACKEND_BUCKET}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${BACKEND_REGION}" \
+            -backend-config="encrypt=true"
+          
+          echo "✅ OpenTofu initialized successfully"
         env:
           TF_LOG: ${{ inputs.ot_log_level }}
 
