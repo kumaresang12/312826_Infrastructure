@@ -173,6 +173,11 @@ jobs:
           # For production accounts, restrict to main branch only
           allowed_branches = $([ "${{ inputs.account }}" == "ENGINEERING" ] && echo '["main", "develop"]' || echo '["*"]')
           
+          # SSM Parameter Prefixes
+          # Empty list grants access to all SSM parameters in the account (wildcard)
+          # Use specific prefixes for production accounts if stricter control is needed
+          ssm_parameter_prefixes = []
+          
           # Tags
           tags = {
             Project     = "312826-Infrastructure"

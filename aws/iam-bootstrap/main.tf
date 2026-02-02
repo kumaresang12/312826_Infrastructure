@@ -262,7 +262,15 @@ data "aws_iam_policy_document" "eks_access" {
       "eks:CreateAddon",
       "eks:UpdateAddon",
       "eks:DeleteAddon",
-      "eks:DescribeAddonVersions"
+      "eks:DescribeAddonVersions",
+      "eks:DescribeAccessEntry",
+      "eks:ListAccessEntries",
+      "eks:CreateAccessEntry",
+      "eks:DeleteAccessEntry",
+      "eks:UpdateAccessEntry",
+      "eks:AssociateAccessPolicy",
+      "eks:DisassociateAccessPolicy",
+      "eks:ListAssociatedAccessPolicies"
     ]
     resources = ["*"]
   }
@@ -294,6 +302,17 @@ resource "aws_iam_role_policy" "eks_access" {
 data "aws_iam_policy_document" "ssm_access" {
   count = var.enable_ssm_access ? 1 : 0
 
+  # DescribeParameters requires * resource (it's a global list operation)
+  statement {
+    sid    = "SSMDescribeParameters"
+    effect = "Allow"
+    actions = [
+      "ssm:DescribeParameters"
+    ]
+    resources = ["*"]
+  }
+
+  # Parameter-specific operations can be scoped to paths
   statement {
     sid    = "SSMParameterAccess"
     effect = "Allow"
@@ -305,8 +324,7 @@ data "aws_iam_policy_document" "ssm_access" {
       "ssm:DeleteParameter",
       "ssm:AddTagsToResource",
       "ssm:RemoveTagsFromResource",
-      "ssm:ListTagsForResource",
-      "ssm:DescribeParameters"
+      "ssm:ListTagsForResource"
     ]
     # Allow access to all environment prefixes
     resources = length(var.ssm_parameter_prefixes) > 0 ? flatten([
@@ -518,6 +536,7 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:DescribeVpcs",
       "ec2:DescribeSubnets",
       "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSecurityGroupRules",
       "ec2:DescribeRouteTables",
       "ec2:DescribeNetworkAcls",
       "ec2:DescribeInternetGateways",
@@ -525,7 +544,10 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:DescribeVpcEndpoints",
       "ec2:DescribeAddresses",
       "ec2:DescribeAvailabilityZones",
-      "ec2:DescribeTags"
+      "ec2:DescribeTags",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeVpcAttribute",
+      "ec2:DescribePrefixLists"
     ]
     resources = ["*"]
   }
