@@ -396,7 +396,7 @@ resource "aws_iam_role_policy" "ecr_access" {
 # Required for artifact storage and backup operations
 
 data "aws_iam_policy_document" "s3_access" {
-  count = var.enable_s3_access && length(var.s3_bucket_arns) > 0 ? 1 : 0
+  count = var.enable_s3_access ? 1 : 0
 
   statement {
     sid    = "S3BucketAccess"
@@ -406,17 +406,48 @@ data "aws_iam_policy_document" "s3_access" {
       "s3:PutObject",
       "s3:DeleteObject",
       "s3:ListBucket",
-      "s3:GetBucketLocation"
+      "s3:GetBucketLocation",
+      "s3:GetBucketVersioning",
+      "s3:GetBucketPublicAccessBlock",
+      "s3:GetBucketPolicy",
+      "s3:GetBucketAcl",
+      "s3:GetBucketCors",
+      "s3:GetBucketWebsite",
+      "s3:GetBucketLogging",
+      "s3:GetBucketRequestPayment",
+      "s3:GetBucketTagging",
+      "s3:GetEncryptionConfiguration",
+      "s3:GetLifecycleConfiguration",
+      "s3:GetReplicationConfiguration",
+      "s3:CreateBucket",
+      "s3:DeleteBucket",
+      "s3:PutBucketVersioning",
+      "s3:PutBucketPublicAccessBlock",
+      "s3:PutBucketPolicy",
+      "s3:DeleteBucketPolicy",
+      "s3:PutBucketAcl",
+      "s3:PutBucketCors",
+      "s3:DeleteBucketCors",
+      "s3:PutBucketWebsite",
+      "s3:DeleteBucketWebsite",
+      "s3:PutBucketLogging",
+      "s3:PutBucketRequestPayment",
+      "s3:PutBucketTagging",
+      "s3:PutEncryptionConfiguration",
+      "s3:PutLifecycleConfiguration",
+      "s3:PutReplicationConfiguration",
+      "s3:DeleteBucketTagging",
+      "s3:ListAllMyBuckets"
     ]
-    resources = concat(
+    resources = length(var.s3_bucket_arns) > 0 ? concat(
       var.s3_bucket_arns,
       [for arn in var.s3_bucket_arns : "${arn}/*"]
-    )
+    ) : ["*"]
   }
 }
 
 resource "aws_iam_role_policy" "s3_access" {
-  count = var.enable_s3_access && length(var.s3_bucket_arns) > 0 ? 1 : 0
+  count = var.enable_s3_access ? 1 : 0
 
   name   = "s3-access"
   role   = aws_iam_role.github_actions.name
@@ -594,6 +625,7 @@ data "aws_iam_policy_document" "rds_access" {
       "rds:DescribeDBSubnetGroups",
       "rds:DescribeDBParameterGroups",
       "rds:DescribeDBClusterParameterGroups",
+      "rds:DescribeGlobalClusters",
       "rds:CreateDBCluster",
       "rds:DeleteDBCluster",
       "rds:ModifyDBCluster",

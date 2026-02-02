@@ -178,6 +178,10 @@ jobs:
           # Use specific prefixes for production accounts if stricter control is needed
           ssm_parameter_prefixes = []
           
+          # Service Access Configuration
+          enable_s3_access = true
+          s3_bucket_arns = []  # Empty list grants access to all S3 buckets in the account
+          
           # Tags
           tags = {
             Project     = "312826-Infrastructure"
