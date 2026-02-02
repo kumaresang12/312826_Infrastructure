@@ -104,10 +104,17 @@ jobs:
         with:
           version: ${{ env.TOFU_VERSION }}
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
@@ -133,11 +140,8 @@ jobs:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
           environment: ${{ inputs.environment }}
-          aws-account-type: ${{ vars.AWS_ACCOUNT_TYPE }}
-          backend-bucket-sandbox: ${{ vars.OT_BACKEND_BUCKET_SANDBOX }}
-          backend-bucket-engineering: ${{ vars.OT_BACKEND_BUCKET_ENGINEERING }}
-          backend-region-sandbox: ${{ vars.OT_BACKEND_REGION_SANDBOX }}
-          backend-region-engineering: ${{ vars.OT_BACKEND_REGION_ENGINEERING }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Validate Keycloak Secrets
         run: |
@@ -252,10 +256,16 @@ jobs:
         with:
           version: ${{ env.TOFU_VERSION }}
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
@@ -404,10 +414,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
@@ -562,10 +578,16 @@ jobs:
         with:
           version: ${{ env.TOFU_VERSION }}
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 

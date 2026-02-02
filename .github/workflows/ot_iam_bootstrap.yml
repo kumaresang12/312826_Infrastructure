@@ -27,6 +27,7 @@ on:
         options:
           - SANDBOX
           - ENGINEERING
+          - PRODUCTION
         # To add a new account:
         # 1. Add the account name here (UPPERCASE)
         # 2. Create repository secrets: AWS_<ACCOUNT>_ACCESS_KEY_ID and AWS_<ACCOUNT>_SECRET_ACCESS_KEY
@@ -95,18 +96,14 @@ jobs:
         shell: bash
         run: |
           # Derive backend variable names from account input
-          # Pattern: OT_BACKEND_BUCKET_<ACCOUNT> and OT_BACKEND_REGION_<ACCOUNT>
+          # Pattern: OT_BACKEND_BUCKET_<ACCOUNT>
           ACCOUNT_UPPER="${{ inputs.account }}"
           
           BACKEND_BUCKET_VAR="OT_BACKEND_BUCKET_${ACCOUNT_UPPER}"
-          BACKEND_REGION_VAR="OT_BACKEND_REGION_${ACCOUNT_UPPER}"
           
           echo "backend_bucket_var=${BACKEND_BUCKET_VAR}" >> $GITHUB_OUTPUT
-          echo "backend_region_var=${BACKEND_REGION_VAR}" >> $GITHUB_OUTPUT
           
-          echo "📦 Using backend variables:"
-          echo "   - ${BACKEND_BUCKET_VAR}"
-          echo "   - ${BACKEND_REGION_VAR}"
+          echo "📦 Using backend variable: ${BACKEND_BUCKET_VAR}"
 
       - name: Validate Inputs
         shell: bash
@@ -171,7 +168,7 @@ jobs:
           
           # Branch Restrictions
           # For production accounts, restrict to main branch only
-          allowed_branches = $([ "${{ inputs.account }}" == "ENGINEERING" ] && echo '["main", "develop"]' || echo '["*"]')
+          allowed_branches = $([ "${{ inputs.account }}" == "PRODUCTION" ] && echo '["main"]' || ([ "${{ inputs.account }}" == "ENGINEERING" ] && echo '["main", "develop"]' || echo '["*"]'))
           
           # SSM Parameter Prefixes
           # Empty list grants access to all SSM parameters in the account (wildcard)
@@ -205,7 +202,7 @@ jobs:
           
           # Backend configuration from dynamically derived variables
           BACKEND_BUCKET="${{ vars[steps.backend-vars.outputs.backend_bucket_var] }}"
-          BACKEND_REGION="${{ vars[steps.backend-vars.outputs.backend_region_var] }}"
+          BACKEND_REGION="eu-west-1"
 
           STATE_KEY="iam-bootstrap_${ACCOUNT_LOWER}.tfstate"
           

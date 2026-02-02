@@ -4,7 +4,14 @@
 # Initializes OpenTofu with S3 backend configuration.
 # 
 # This action standardizes backend configuration across all workflows,
-# handling sandbox vs engineering account bucket selection automatically.
+# using the account name to derive the backend bucket from repository variables.
+#
+# Naming Convention:
+#   Repository Variables:
+#     - OT_BACKEND_BUCKET_<ACCOUNT_NAME> (e.g., OT_BACKEND_BUCKET_SANDBOX)
+#
+#   Environment Variables:
+#     - AWS_ACCOUNT_NAME (value can be any case, normalized to uppercase)
 #
 # Usage:
 #   - uses: ./.github/actions/opentofu-init
@@ -12,11 +19,8 @@
 #       working-directory: 'aws/foundation'
 #       application-name: 'eks'
 #       environment: 'devops03'
-#       aws-account-type: 'engineering'
-#       backend-bucket-sandbox: ${{ vars.OT_BACKEND_BUCKET_SANDBOX }}
-#       backend-bucket-engineering: ${{ vars.OT_BACKEND_BUCKET_ENGINEERING }}
-#       backend-region-sandbox: ${{ vars.OT_BACKEND_REGION_SANDBOX }}
-#       backend-region-engineering: ${{ vars.OT_BACKEND_REGION_ENGINEERING }}
+#       backend-bucket: ${{ vars.OT_BACKEND_BUCKET_SANDBOX }}
+#       aws-region: ${{ vars.AWS_REGION }}
 #
 # Documentation:
 #   - Reusable Actions Guide: .github/docs/reusable-actions.md
@@ -38,27 +42,13 @@ inputs:
     description: 'Target environment name'
     required: true
   
-  aws-account-type:
-    description: 'AWS account type (sandbox or engineering)'
+  backend-bucket:
+    description: 'S3 bucket for state storage (from OT_BACKEND_BUCKET_<ACCOUNT_NAME> variable)'
     required: true
   
-  backend-bucket-sandbox:
-    description: 'S3 bucket for sandbox state storage'
+  aws-region:
+    description: 'AWS region for state bucket (from AWS_REGION variable)'
     required: true
-  
-  backend-bucket-engineering:
-    description: 'S3 bucket for engineering state storage'
-    required: true
-  
-  backend-region-sandbox:
-    description: 'AWS region for sandbox state bucket'
-    required: false
-    default: 'us-east-1'
-  
-  backend-region-engineering:
-    description: 'AWS region for engineering state bucket'
-    required: false
-    default: 'us-east-1'
   
   additional-args:
     description: 'Additional arguments to pass to tofu init'
@@ -82,18 +72,10 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: |
-        AWS_ACCOUNT_TYPE="${{ inputs.aws-account-type }}"
         APPLICATION_NAME="${{ inputs.application-name }}"
         ENVIRONMENT="${{ inputs.environment }}"
-        
-        # Determine bucket and region based on account type
-        if [ "$AWS_ACCOUNT_TYPE" == "sandbox" ]; then
-          BACKEND_BUCKET="${{ inputs.backend-bucket-sandbox }}"
-          BACKEND_REGION="${{ inputs.backend-region-sandbox }}"
-        else
-          BACKEND_BUCKET="${{ inputs.backend-bucket-engineering }}"
-          BACKEND_REGION="${{ inputs.backend-region-engineering }}"
-        fi
+        BACKEND_BUCKET="${{ inputs.backend-bucket }}"
+        BACKEND_REGION="${{ inputs.aws-region }}"
         
         STATE_KEY="${APPLICATION_NAME}_${ENVIRONMENT}.tfstate"
         

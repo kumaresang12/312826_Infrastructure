@@ -209,10 +209,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
           environment: ${{ github.event.inputs.target_environment }}
 
@@ -244,10 +250,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
           environment: ${{ github.event.inputs.target_environment }}
 
@@ -349,10 +361,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
           environment: ${{ github.event.inputs.target_environment }}
 
@@ -528,34 +546,18 @@ jobs:
     outputs:
       remote_peering_attachment_id: ${{ steps.accept.outputs.remote_peering_attachment_id }}
     steps:
-      - name: Set AWS Credentials
-        id: set-creds
-        run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.hub_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for Hub account: $ACCOUNT_NAME"
-            exit 1
-          fi
-          
-          echo "✓ Using Hub credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "::add-mask::$SECRET_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Hub)
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (Hub - Static)
+        uses: ./.github/actions/aws-credentials
         with:
-          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
+          account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
           aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
+          aws-account-id: ${{ needs.load-hub-config.outputs.hub_account_id }}
+          mode: static
+          access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
 
       - name: Accept peering request
         id: accept
@@ -595,10 +597,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
       - name: Configure AWS Credentials (OIDC) for Target
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
           environment: ${{ github.event.inputs.target_environment }}
 
@@ -663,34 +671,15 @@ jobs:
             echo "✓ Added VPC route: $HUB_VPC_CIDR → $TGW_ID in $RT"
           done
 
-      - name: Set Hub AWS Credentials
-        id: set-hub-creds
-        run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.hub_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for Hub account: $ACCOUNT_NAME"
-            exit 1
-          fi
-          
-          echo "✓ Using Hub credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "::add-mask::$SECRET_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Hub)
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS Credentials (Hub - Static)
+        uses: ./.github/actions/aws-credentials
         with:
-          aws-access-key-id: ${{ steps.set-hub-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-hub-creds.outputs.secret_access_key }}
+          account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
           aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
+          aws-account-id: ${{ needs.load-hub-config.outputs.hub_account_id }}
+          mode: static
+          access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
 
       - name: Verify and get Hub peering attachment ID
         id: hub-attachment
@@ -791,10 +780,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
           environment: ${{ github.event.inputs.target_environment }}
 
@@ -885,10 +880,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
           environment: ${{ github.event.inputs.target_environment }}
 

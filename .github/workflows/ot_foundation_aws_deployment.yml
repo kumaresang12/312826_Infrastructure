@@ -104,10 +104,18 @@ jobs:
         with:
           version: ${{ env.TOFU_VERSION }}
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          # Normalize account name to uppercase and derive account ID
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
@@ -125,11 +133,8 @@ jobs:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
           environment: ${{ inputs.environment }}
-          aws-account-type: ${{ vars.AWS_ACCOUNT_TYPE }}
-          backend-bucket-sandbox: ${{ vars.OT_BACKEND_BUCKET_SANDBOX }}
-          backend-bucket-engineering: ${{ vars.OT_BACKEND_BUCKET_ENGINEERING }}
-          backend-region-sandbox: ${{ vars.OT_BACKEND_REGION_SANDBOX }}
-          backend-region-engineering: ${{ vars.OT_BACKEND_REGION_ENGINEERING }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Build Additional Variables
         id: vars
@@ -146,9 +151,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
           fi
           
-          # Optional ALB certificate ARN
-          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          # Optional ALB certificate ARN (from repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN)
+          # This is passed as environment variable from the derive step
+          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          if [ -n "$ALB_CERT_ARN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
           
           # Store in environment file for next step
@@ -207,10 +214,16 @@ jobs:
         with:
           version: ${{ env.TOFU_VERSION }}
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
@@ -306,10 +319,16 @@ jobs:
         with:
           version: ${{ env.TOFU_VERSION }}
 
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
       - name: Configure AWS Credentials (OIDC)
         uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
