@@ -1,34 +1,38 @@
-# Environment Settings (defined in GitHub): 
+# Environment variables (defined in GitHub): 
 
-environment_type
+AWS_ACCOUNT_NAME
+	sandbox, engineering, production (case insensitive)
+
+AWS_REGION
+	us-east-1, us-west-2
+
+ENVIRONMENT_TYPE
 	production, test, sandbox, development
 
-environment_name (keep it short, maybe maximum 8 characters)
-	devops03, devops11
-	
-client_id (keep it short, maybe maximum 4 characters)
+CLIENT_ID (keep it short, maybe maximum 4 characters)
 	riai, boi
 	
-product
+PRODUCT
 	riai
 
-owner:
+OWNER:
 	RI.AI SRE Devops Team
 	
-managedBy: (optional, defaults to SRE IAC DevOps)
+MANAGED_BY: (optional, defaults to SRE IAC DevOps)
 	Engineering Team
 
+
 # Tags:
-	EnvironmentName: ${environment_name}
-	EnvironmentType: ${environment_type}
-	ClientId: ${client_id}
-	Project: ${project}
-	Owner: ${owner}
-	ManagedBy: ${managedBy}
+	EnvironmentName: ${environment}
+	EnvironmentType: ${ENVIRONMENT_TYPE}
+	ClientId: ${CLIENT_ID}
+	Project: ${PRODUCT}
+	Owner: ${OWNER}
+	ManagedBy: ${MANAGED_BY}
 
 # Resource Names:
 
-${environment_name}-${client_id}[-${functional identifier}][-${resource type short code}]
+${environment}-${CLIENT_ID}[-${functional identifier}][-${resource type short code}]
 
 * -${functional identifier} is only needed if you have more than one resource of the same type: no identifier means "common". Keep it short.
 ** resource type short code is optional but highly recommended, unless there is good reason for not having it (two/three characters, normally matching aws standards)

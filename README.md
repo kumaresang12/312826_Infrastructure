@@ -58,21 +58,66 @@ This repository provisions and manages the following AWS infrastructure componen
 
 ### Environment Configuration
 
-Environments are defined in `environments/` and corresponding tfvars in each module's `tfvars/` directory:
+Environments are configured using GitHub Environments with repository and environment-level variables.
 
-| Environment | Purpose | Config |
+#### Repository Variables (Global)
+
+These variables are defined at the repository level and shared across all environments:
+
+| Variable | Description | Example |
+|----------|-------------|--------|
+| `AWS_SANDBOX_ACCOUNT_ID` | AWS Account ID for SANDBOX | `123456789012` |
+| `AWS_ENGINEERING_ACCOUNT_ID` | AWS Account ID for ENGINEERING | `234567890123` |
+| `AWS_PRODUCTION_ACCOUNT_ID` | AWS Account ID for PRODUCTION | `345678901234` |
+| `AWS_HUB_ACCOUNT_ID` | AWS Account ID for HUB (external) | `456789012345` |
+| `OT_BACKEND_BUCKET_SANDBOX` | OpenTofu state bucket for SANDBOX | `riai-tofu-state-sandbox` |
+| `OT_BACKEND_BUCKET_ENGINEERING` | OpenTofu state bucket for ENGINEERING | `riai-tofu-state-engineering` |
+| `OT_BACKEND_BUCKET_PRODUCTION` | OpenTofu state bucket for PRODUCTION | `riai-tofu-state-production` |
+
+#### Environment Variables (Per Environment)
+
+Each GitHub Environment (e.g., `devops03`, `prod01`) must define:
+
+| Variable | Description | Example |
+|----------|-------------|--------|
+| `AWS_ACCOUNT_NAME` | Account name (SANDBOX, ENGINEERING, PRODUCTION) | `SANDBOX` |
+| `AWS_REGION` | AWS region for deployment | `eu-west-1` |
+| `ENVIRONMENT_TYPE` | Environment type (sandbox, engineering, production) | `sandbox` |
+| `DOMAIN_NAME` | Base domain for services | `example.com` |
+| `CLIENT_ID` | Client identifier | `riai` |
+| `OWNER` | Owner tag value | `platform-team` |
+| `PRODUCT` | Product tag value | `riai` |
+| `MANAGED_BY` | ManagedBy tag value | `opentofu` |
+
+#### Environment Secrets (Per Environment)
+
+| Secret | Description |
+|--------|-------------|
+| `AURORA_MASTER_PASSWORD` | Aurora PostgreSQL master password |
+| `KEYCLOAK_ADMIN_PASSWORD` | Keycloak admin password |
+| `SMTP_PASSWORD` | SMTP password for email notifications |
+
+#### Repository Secrets (Hub Account)
+
+| Secret | Description |
+|--------|-------------|
+| `AWS_HUB_ACCESS_KEY_ID` | Static access key for Hub account |
+| `AWS_HUB_SECRET_ACCESS_KEY` | Static secret key for Hub account |
+
+#### Environments
+
+| Environment | Account | Purpose |
 |-------------|---------|--------|
-| `devops01` | Development/Testing | `tfvars/devops01.tfvars` |
-| `devops03` | Development/Testing | `tfvars/devops03.tfvars` |
-| `devops11` | Development/Testing | `tfvars/devops11.tfvars` |
-| `dev01` | Development | `tfvars/dev01.tfvars` |
-| `prod01` | Production | `tfvars/prod01.tfvars` |
+| `devops03` | SANDBOX | Experimentation and PoCs |
+| `devops11` | SANDBOX | Automation validation |
+| `dev01` | ENGINEERING | Development |
+| `prod01` | PRODUCTION | Production |
 
 ---
 
 ## 📦 Deployment Methods
 
-### Method 1: Master Workflow (Recommended)
+### Method 1: (Implementation in Progess!!!) Master Workflow (Recommended)
 
 The **ot_riai_all** master workflow orchestrates all infrastructure deployment workflows with optimal execution order.
 
@@ -162,10 +207,35 @@ See [Security Model](.github/docs/security-model.md) for details.
 
 ### IAM Configuration
 
-Each environment requires a GitHub Actions OIDC role:
+Each AWS account requires a GitHub Actions OIDC role for authentication:
 
 ```
-arn:aws:iam::{ACCOUNT_ID}:role/github-actions-oidc-role-{environment}
+arn:aws:iam::{ACCOUNT_ID}:role/github-actions-deploy
+```
+
+The role is bootstrapped using the `ot_iam_bootstrap.yml` workflow with the following trust policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::{ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+        },
+        "StringLike": {
+          "token.actions.githubusercontent.com:sub": "repo:{GITHUB_ORG}/{REPO_NAME}:*"
+        }
+      }
+    }
+  ]
+}
 ```
 
 See [GitHub Environment Setup](.github/docs/github-environment-setup.md) for configuration instructions.
@@ -194,12 +264,16 @@ See [Dynamic URL Convention](.github/docs/dynamic-url-convention.md) for details
 ```
 ├── .github/
 │   ├── actions/           # Reusable composite actions
+│   │   ├── aws-credentials/      # AWS credentials resolution (OIDC & static)
 │   │   ├── aws-oidc-auth/        # AWS OIDC authentication
-│   │   ├── setup-opentofu/       # OpenTofu installation
-│   │   ├── opentofu-init/        # OpenTofu initialization
-│   │   ├── opentofu-plan/        # OpenTofu plan execution
+│   │   ├── configure-keycloak/   # Keycloak realm configuration
+│   │   ├── derive-aws-vars/      # Derive AWS variable names from account
+│   │   ├── eks-ip-whitelist/     # EKS API server IP whitelisting
 │   │   ├── opentofu-apply/       # OpenTofu apply execution
+│   │   ├── opentofu-init/        # OpenTofu initialization with S3 backend
+│   │   ├── opentofu-plan/        # OpenTofu plan execution
 │   │   ├── setup-eks-access/     # EKS kubeconfig setup
+│   │   ├── setup-opentofu/       # OpenTofu installation
 │   │   ├── ssm-parameters/       # SSM parameter retrieval
 │   │   └── validate-environment/ # Environment validation
 │   ├── docs/              # Documentation
@@ -223,28 +297,6 @@ See [Dynamic URL Convention](.github/docs/dynamic-url-convention.md) for details
 
 | Document | Description |
 |----------|-------------|
-| [Workflow Dependency Map](.github/docs/workflow-dependency-map.md) | Component dependencies and execution order |
-| [Reusable Actions](.github/docs/reusable-actions.md) | Guide to using composite actions |
-| [Security Model](.github/docs/security-model.md) | OIDC authentication and security practices |
-| [GitHub Environment Setup](.github/docs/github-environment-setup.md) | Configuring GitHub environments |
-| [Dynamic URL Convention](.github/docs/dynamic-url-convention.md) | URL derivation pattern |
 | [Naming Standards](NAMING_STANDARDS.md) | Naming conventions for resources |
 
 ---
-
-## 🤝 Contributing
-
-1. Create a feature branch from `main`
-2. Make your changes following the [Naming Standards](NAMING_STANDARDS.md)
-3. Test locally using `tofu plan`
-4. Submit a Pull Request with a clear description
-5. Ensure all workflow checks pass
-
----
-
-## 📋 Requirements
-
-For detailed requirements and user stories, see:
-- [Requirements](requirements.md) - User stories and acceptance criteria
-- [Tasks](tasks.md) - Task breakdown for each user story
-- [Progress](progress.md) - Implementation progress tracking

@@ -87,11 +87,3 @@ See [Security Model Documentation](../.github/docs/security-model.md) for comple
 - [OIDC Validation Guide](../.github/docs/oidc-validation-guide.md)
 - [GitHub Environment Setup](../.github/docs/github-environment-setup.md)
 
-## Deprecated Policies
-
-The following files are kept for historical reference only:
-
-- `engineering-policy.yml` - Legacy example policy (deprecated)
-- `sandbox-policy.yml` - Legacy example policy (deprecated)
-
-⚠️ **These legacy policies are NOT used in production.** All active policies are managed via Terraform.
