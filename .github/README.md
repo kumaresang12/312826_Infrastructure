@@ -13,9 +13,6 @@ This directory contains GitHub Actions workflows, reusable composite actions, an
 │   ├── aws-arn-derivation.md  # IAM role ARN derivation pattern
 │   ├── github-environment-setup.md  # Environment setup guide
 │   └── security-model.md      # Security architecture and best practices
-├── variables/                  # Environment-specific variable files
-│   ├── dev01.yml
-│   └── devops11.yml
 └── workflows/                  # GitHub Actions workflows
     ├── ot_foundation_aws_deployment.yml
     ├── ot_aurora_aws_deployment.yml
