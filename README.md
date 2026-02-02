@@ -66,13 +66,12 @@ These variables are defined at the repository level and shared across all enviro
 
 | Variable | Description | Example |
 |----------|-------------|--------|
-| `AWS_SANDBOX_ACCOUNT_ID` | AWS Account ID for SANDBOX | `123456789012` |
-| `AWS_ENGINEERING_ACCOUNT_ID` | AWS Account ID for ENGINEERING | `234567890123` |
-| `AWS_PRODUCTION_ACCOUNT_ID` | AWS Account ID for PRODUCTION | `345678901234` |
+| `AWS_<ACCOUNT_NAME>_ACCOUNT_ID` | AWS Account ID for <ACCOUNT_NAME> | `123456789012` |
+| `ALB_CERTIFICATE_ARN_<ACCOUNT_NAME>` | ARN of the domain certificate for <ACCOUNT_NAME> | `arn:aws:acm:us-east-1:787673060237:certificate/976a91d0-8fa9-4c0e-9385-38dffed52dc7` |
+| `OT_BACKEND_BUCKET_<ACCOUNT_NAME>` | OpenTofu state bucket for <ACCOUNT_NAME> | `riai-tofu-state-sandbox` |
 | `AWS_HUB_ACCOUNT_ID` | AWS Account ID for HUB (external) | `456789012345` |
-| `OT_BACKEND_BUCKET_SANDBOX` | OpenTofu state bucket for SANDBOX | `riai-tofu-state-sandbox` |
-| `OT_BACKEND_BUCKET_ENGINEERING` | OpenTofu state bucket for ENGINEERING | `riai-tofu-state-engineering` |
-| `OT_BACKEND_BUCKET_PRODUCTION` | OpenTofu state bucket for PRODUCTION | `riai-tofu-state-production` |
+
+where `<ACCOUNT_NAME>` can be `SANDBOX`, `ENGINEERING`, or `PRODUCTION`.
 
 #### Environment Variables (Per Environment)
 
@@ -83,6 +82,8 @@ Each GitHub Environment (e.g., `devops03`, `prod01`) must define:
 | `AWS_ACCOUNT_NAME` | Account name (SANDBOX, ENGINEERING, PRODUCTION) | `SANDBOX` |
 | `AWS_REGION` | AWS region for deployment | `eu-west-1` |
 | `ENVIRONMENT_TYPE` | Environment type (sandbox, engineering, production) | `sandbox` |
+| `HUB_ACCOUNT_NAME` | Hub Account name (hub) | `hub` |
+| `VPC_BLOCK` | VPC block CIDR | `10.0.0.0/16` |
 | `DOMAIN_NAME` | Base domain for services | `example.com` |
 | `CLIENT_ID` | Client identifier | `riai` |
 | `OWNER` | Owner tag value | `platform-team` |
@@ -103,6 +104,13 @@ Each GitHub Environment (e.g., `devops03`, `prod01`) must define:
 |--------|-------------|
 | `AWS_HUB_ACCESS_KEY_ID` | Static access key for Hub account |
 | `AWS_HUB_SECRET_ACCESS_KEY` | Static secret key for Hub account |
+
+#### Repository Secrets (First time OIDC Bootstrap only)
+
+| Secret | Description |
+|--------|-------------|
+| `AWS_<ACCOUNT_NAME>_ACCESS_KEY_ID` | Static access key for Hub account |
+| `AWS_<ACCOUNT_NAME>_SECRET_ACCESS_KEY` | Static secret key for Hub account |
 
 #### Environments
 
