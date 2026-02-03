@@ -25,6 +25,7 @@ on:
         options:
           - plan
           - apply
+          - configure
           - destroy
         default: 'plan'
       ot_command_arguments:
@@ -40,7 +41,7 @@ on:
         required: true
         type: string
       stage:
-        description: 'Deployment Stage (plan, apply, destroy)'
+        description: 'Deployment Stage (plan, apply, configure, destroy)'
         required: true
         type: string
       ot_command_arguments:
@@ -443,12 +444,21 @@ jobs:
   # and clients via the Admin REST API. It creates:
   # - riai-sec realm with security settings
   # - temporal client for OIDC authentication
+  #
+  # Can be run standalone with stage='configure' to quickly test
+  # configuration changes without running the full apply.
   # ============================================
   configure-realm:
     name: Configure Keycloak Realm - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: opentofu-apply
-    if: inputs.stage == 'apply'
+    needs: [validate-environment, opentofu-apply]
+    # Run after apply completes, or run standalone when stage is 'configure'
+    # Using always() ensures this job runs even when opentofu-apply is skipped
+    if: |
+      always() &&
+      needs.validate-environment.result == 'success' &&
+      (needs.opentofu-apply.result == 'success' || needs.opentofu-apply.result == 'skipped') &&
+      (inputs.stage == 'apply' || inputs.stage == 'configure')
     environment: 
       name: ${{ inputs.environment }}
     permissions:
