@@ -1,5 +1,5 @@
 # EKS Deployment Outputs
-# Generated: 2026-01-27T14:21:47Z
+# Generated: 2026-02-03T12:12:27Z
 # Environment: devops11
 
 alb_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:loadbalancer/app/devops11-riai-alb/4b4a05436cc73817
@@ -8,7 +8,9 @@ alb_enabled: true
 alb_https_listener_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener/app/devops11-riai-alb/4b4a05436cc73817/55eb8e7d87b5353a
 alb_security_group_id: sg-099d546133c8f6884
 alb_zone_id: Z35SXDOTRQ7X7K
+aws_account_id: "787673060237"
 aws_region: us-east-1
+domain_name: app-coe.com
 efs_dns_name: fs-0d6d5191ce942aea9.efs.us-east-1.amazonaws.com
 efs_enabled: true
 efs_file_system_id: fs-0d6d5191ce942aea9
@@ -21,6 +23,7 @@ eks_oidc_provider_url: oidc.eks.us-east-1.amazonaws.com/id/6EC4BFEC81B79B36970FB
 eks_subnet_ids:
   - subnet-0f4f2e28cae3a5436
   - subnet-0913a4ade9c821f78
+environment_base_url: https://devops11.app-coe.com
 environment_name: devops11
 environment_type: sandbox
 gateway_subnet_ids:
@@ -31,5 +34,12 @@ helm_addons_enabled:
   cert_manager: true
   cluster_autoscaler: true
   external_dns: false
+service_urls:
+  base_url: https://devops11.app-coe.com
+  keycloak: https://devops11.app-coe.com/keycloak
+  keycloak_realm: https://devops11.app-coe.com/keycloak/realms/riai-sec
+  milvus: https://devops11.app-coe.com/milvus
+  opa: https://devops11.app-coe.com/opa
+  temporal: https://devops11.app-coe.com/temporal
 vpc_cidr: 10.111.0.0/21
 vpc_id: vpc-080a5ee022a593ca0
