@@ -392,18 +392,11 @@ main() {
         log_success "Temporal client secret obtained"
         
         # Track whether the secret has been safely handled for logging/output
-        local mask_applied=false
+        local mask_applied=true
         
-        # Mask the secret in GitHub Actions logs
+        # Mask the secret in GitHub Actions logs when applicable
         if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-            if echo "::add-mask::${temporal_secret}"; then
-                mask_applied=true
-            else
-                log_warning "Failed to apply GitHub Actions mask to Temporal client secret; it will not be written to GITHUB_OUTPUT."
-            fi
-        else
-            # Not running in GitHub Actions; masking is not applicable
-            mask_applied=true
+            echo "::add-mask::${temporal_secret}"
         fi
         
         # Write to GITHUB_OUTPUT if available (preferred method - no file persistence)
