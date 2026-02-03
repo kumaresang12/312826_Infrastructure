@@ -429,3 +429,13 @@ variable "enable_https" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# Keycloak Configuration
+# =============================================================================
+
+variable "keycloak_realm_name" {
+  description = "Keycloak realm name for authentication configuration"
+  type        = string
+  default     = "riai-sec"
+}
