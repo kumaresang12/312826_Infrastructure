@@ -129,8 +129,9 @@ module "alb" {
   name = local.alb_name
 
   # Network configuration
-  vpc_id     = local.resolved_vpc_id
-  subnet_ids = local.resolved_gateway_subnet_ids
+  vpc_id         = local.resolved_vpc_id
+  vpc_cidr_block = local.resolved_vpc_cidr
+  subnet_ids     = local.resolved_gateway_subnet_ids
 
 
   # ALB configuration
