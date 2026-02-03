@@ -1,5 +1,5 @@
 # EKS Deployment Outputs
-# Generated: 2026-02-03T13:26:23Z
+# Generated: 2026-02-03T15:21:50Z
 # Environment: dev01
 
 alb_arn: arn:aws:elasticloadbalancing:us-east-1:952787156724:loadbalancer/app/dev01-riai-alb/42bfd1b8e8936921
@@ -10,7 +10,7 @@ alb_security_group_id: sg-0dcb71920b733c888
 alb_zone_id: Z35SXDOTRQ7X7K
 aws_account_id: "952787156724"
 aws_region: us-east-1
-domain_name: app-coe.com
+domain_name: riai-le.accenture.com
 efs_dns_name: fs-0655052c9d7b0051a.efs.us-east-1.amazonaws.com
 efs_enabled: true
 efs_file_system_id: fs-0655052c9d7b0051a
@@ -23,7 +23,7 @@ eks_oidc_provider_url: oidc.eks.us-east-1.amazonaws.com/id/2DFB35319293003FE6BD7
 eks_subnet_ids:
   - subnet-05ab47a2dbeb7f978
   - subnet-0c31b2022c14eec2c
-environment_base_url: https://dev01.app-coe.com
+environment_base_url: https://dev01.riai-le.accenture.com
 environment_name: dev01
 environment_type: development
 gateway_subnet_ids:
@@ -35,11 +35,11 @@ helm_addons_enabled:
   cluster_autoscaler: true
   external_dns: false
 service_urls:
-  base_url: https://dev01.app-coe.com
-  keycloak: https://dev01.app-coe.com/keycloak
-  keycloak_realm: https://dev01.app-coe.com/keycloak/realms/riai-sec
-  milvus: https://dev01.app-coe.com/milvus
-  opa: https://dev01.app-coe.com/opa
-  temporal: https://dev01.app-coe.com/temporal
+  base_url: https://dev01.riai-le.accenture.com
+  keycloak: https://dev01.riai-le.accenture.com/keycloak
+  keycloak_realm: https://dev01.riai-le.accenture.com/keycloak/realms/riai-sec
+  milvus: https://dev01.riai-le.accenture.com/milvus
+  opa: https://dev01.riai-le.accenture.com/opa
+  temporal: https://dev01.riai-le.accenture.com/temporal
 vpc_cidr: 10.11.0.0/21
 vpc_id: vpc-074144bea448a13f0
