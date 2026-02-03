@@ -144,6 +144,12 @@ resource "aws_iam_role" "github_actions" {
     Name        = var.role_name
     Description = "GitHub Actions OIDC role for ${var.github_org}/${var.github_repo}"
   })
+
+  # Ignore changes to assume_role_policy to allow manual modifications
+  # to the allowed repositories/subjects without Terraform reverting them
+  lifecycle {
+    ignore_changes = [assume_role_policy]
+  }
 }
 
 # =============================================================================
