@@ -34,7 +34,7 @@ jobs:
       managed_by: ${{ steps.target-vars.outputs.managed_by }}
       owner: ${{ steps.target-vars.outputs.owner }}
       product: ${{ steps.target-vars.outputs.product }}
-      target_account_name: ${{ steps.target-vars.outputs.target_account_name }}
+      aws_account_name: ${{ steps.target-vars.outputs.aws_account_name }}
       vpc_block: ${{ steps.target-vars.outputs.vpc_block }}
       public_subnet_01_block: ${{ steps.target-vars.outputs.public_subnet_01_block }}
       public_subnet_02_block: ${{ steps.target-vars.outputs.public_subnet_02_block }}
@@ -58,7 +58,7 @@ jobs:
           MANAGED_BY="${{ vars.MANAGED_BY }}"
           OWNER="${{ vars.OWNER }}"
           PRODUCT="${{ vars.PRODUCT }}"
-          TARGET_ACCOUNT_NAME="${{ vars.TARGET_ACCOUNT_NAME }}"
+          AWS_ACCOUNT_NAME="${{ vars.AWS_ACCOUNT_NAME }}"
           VPC_BLOCK="${{ vars.VPC_BLOCK }}"
           
           # Validate required variables
@@ -70,7 +70,7 @@ jobs:
           [ -z "$MANAGED_BY" ] && MISSING="$MISSING MANAGED_BY"
           [ -z "$OWNER" ] && MISSING="$MISSING OWNER"
           [ -z "$PRODUCT" ] && MISSING="$MISSING PRODUCT"
-          [ -z "$TARGET_ACCOUNT_NAME" ] && MISSING="$MISSING TARGET_ACCOUNT_NAME"
+          [ -z "$AWS_ACCOUNT_NAME" ] && MISSING="$MISSING AWS_ACCOUNT_NAME"
           [ -z "$VPC_BLOCK" ] && MISSING="$MISSING VPC_BLOCK"
           
           if [ -n "$MISSING" ]; then
@@ -98,7 +98,7 @@ jobs:
           echo "managed_by=$MANAGED_BY" >> "$GITHUB_OUTPUT"
           echo "owner=$OWNER" >> "$GITHUB_OUTPUT"
           echo "product=$PRODUCT" >> "$GITHUB_OUTPUT"
-          echo "target_account_name=$TARGET_ACCOUNT_NAME" >> "$GITHUB_OUTPUT"
+          echo "aws_account_name=$AWS_ACCOUNT_NAME" >> "$GITHUB_OUTPUT"
           echo "vpc_block=$VPC_BLOCK" >> "$GITHUB_OUTPUT"
           echo "public_subnet_01_block=$PUBLIC_SUBNET_01" >> "$GITHUB_OUTPUT"
           echo "public_subnet_02_block=$PUBLIC_SUBNET_02" >> "$GITHUB_OUTPUT"
@@ -109,7 +109,7 @@ jobs:
           
           # Display loaded values
           echo "AWS Region:              $AWS_REGION"
-          echo "Target Account Name:     $TARGET_ACCOUNT_NAME"
+          echo "AWS Account Name:        $AWS_ACCOUNT_NAME"
           echo "Hub Account Name:        $HUB_ACCOUNT_NAME"
           echo "Client ID:               $CLIENT_ID"
           echo "Environment Type:        $ENVIRONMENT_TYPE"
