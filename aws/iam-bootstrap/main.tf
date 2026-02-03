@@ -979,6 +979,7 @@ resource "aws_iam_role_policy" "ec2_launch_template_access" {
 # Network Access Policy (CloudFormation, Transit Gateway, VPC)
 # =============================================================================
 # Required for network infrastructure deployment via CloudFormation
+# Created as a MANAGED POLICY to avoid inline policy size limits (10KB)
 
 data "aws_iam_policy_document" "network_access" {
   count = var.enable_network_access ? 1 : 0
@@ -1069,10 +1070,22 @@ data "aws_iam_policy_document" "network_access" {
   }
 }
 
-resource "aws_iam_role_policy" "network_access" {
+# Create as Managed Policy (not inline) to avoid 10KB limit
+resource "aws_iam_policy" "network_access" {
   count = var.enable_network_access ? 1 : 0
 
-  name   = "network-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.network_access[0].json
+  name        = "${var.role_name}-network-access"
+  description = "Network infrastructure permissions (CloudFormation, Transit Gateway, VPC)"
+  policy      = data.aws_iam_policy_document.network_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-network-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "network_access" {
+  count = var.enable_network_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.network_access[0].arn
 }
