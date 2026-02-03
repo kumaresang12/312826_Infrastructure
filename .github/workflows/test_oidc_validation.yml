@@ -160,7 +160,7 @@ jobs:
           
           # Extract role name from ARN
           ROLE_NAME=$(echo $ARN | sed 's/.*:assumed-role\/\([^\/]*\).*/\1/')
-          EXPECTED_ROLE="github-actions-${{ inputs.environment }}-deploy"
+          EXPECTED_ROLE="github-actions-deploy"
           
           echo "📋 Role Verification:"
           echo "   Assumed Role:  $ROLE_NAME"
