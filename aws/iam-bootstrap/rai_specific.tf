@@ -1,5 +1,5 @@
 # =============================================================================
-# RAI Specific Configuration - Keycloak Backend
+# RAI Specific Configuration - IAM Bootstrap Backend Configuration
 # =============================================================================
 # This file configures the OpenTofu/Terraform backend for state storage.
 # The backend is configured dynamically via CLI arguments in the pipeline.
