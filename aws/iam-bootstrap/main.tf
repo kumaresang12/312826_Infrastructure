@@ -403,8 +403,12 @@ data "aws_iam_policy_document" "s3_access" {
     effect = "Allow"
     actions = [
       "s3:GetObject",
+      "s3:GetObjectTagging",
+      "s3:GetObjectVersion",
       "s3:PutObject",
+      "s3:PutObjectTagging",
       "s3:DeleteObject",
+      "s3:DeleteObjectTagging",
       "s3:ListBucket",
       "s3:GetBucketLocation",
       "s3:GetBucketVersioning",
