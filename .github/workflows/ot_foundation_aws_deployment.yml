@@ -253,6 +253,84 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
+      # ===================================================================================
+      # TEMPORARY: Import pre-existing EKS access entries (chicken-and-egg bootstrap fix)
+      # This step handles existing environments where github-actions-deploy access was 
+      # added manually. Remove this step once all environments have been patched.
+      # ===================================================================================
+      - name: Import Pre-existing EKS Access Entries
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          EKS_CLUSTER="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
+          AWS_ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
+          ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-deploy"
+          
+          echo "🔍 Checking for pre-existing github-actions-deploy EKS access entries..."
+          echo "   Cluster: ${EKS_CLUSTER}"
+          echo "   Role ARN: ${ROLE_ARN}"
+          
+          # Check if access entry exists in AWS
+          ACCESS_ENTRY_EXISTS=$(aws eks describe-access-entry \
+            --cluster-name "${EKS_CLUSTER}" \
+            --principal-arn "${ROLE_ARN}" \
+            --query 'accessEntry.principalArn' \
+            --output text 2>/dev/null || echo "NOT_FOUND")
+          
+          if [ "$ACCESS_ENTRY_EXISTS" != "NOT_FOUND" ] && [ -n "$ACCESS_ENTRY_EXISTS" ]; then
+            echo "✅ Access entry exists in AWS. Attempting import into state..."
+            
+            # Re-init to ensure state is accessible
+            tofu init \
+              -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}" \
+              -backend-config="key=eks_${{ inputs.environment }}.tfstate" \
+              -backend-config="region=${{ vars.AWS_REGION }}" \
+              -backend-config="encrypt=true" \
+              -reconfigure
+            
+            # Try to import access entry (ignore if already in state)
+            echo "📥 Importing aws_eks_access_entry.github_actions_deploy_role..."
+            tofu import \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+              -var="environment_name=${{ inputs.environment }}" \
+              -var="aws_region=${{ vars.AWS_REGION }}" \
+              -var="client_id=${{ vars.CLIENT_ID }}" \
+              -var="product=${{ vars.PRODUCT }}" \
+              -var="owner=${{ vars.OWNER }}" \
+              'module.eks.aws_eks_access_entry.github_actions_deploy_role' \
+              "${EKS_CLUSTER}:${ROLE_ARN}" 2>&1 || echo "⚠️ Import skipped (may already be in state)"
+            
+            # Try to import EKS Admin policy association
+            echo "📥 Importing aws_eks_access_policy_association.github_actions_deploy_role_eks_admin..."
+            tofu import \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+              -var="environment_name=${{ inputs.environment }}" \
+              -var="aws_region=${{ vars.AWS_REGION }}" \
+              -var="client_id=${{ vars.CLIENT_ID }}" \
+              -var="product=${{ vars.PRODUCT }}" \
+              -var="owner=${{ vars.OWNER }}" \
+              'module.eks.aws_eks_access_policy_association.github_actions_deploy_role_eks_admin' \
+              "${EKS_CLUSTER}#${ROLE_ARN}#arn:aws:eks::aws:cluster-access-policy/AmazonEKSAdminPolicy#cluster#" 2>&1 || echo "⚠️ Import skipped (may already be in state)"
+            
+            # Try to import Cluster Admin policy association
+            echo "📥 Importing aws_eks_access_policy_association.github_actions_deploy_role_cluster_admin..."
+            tofu import \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+              -var="environment_name=${{ inputs.environment }}" \
+              -var="aws_region=${{ vars.AWS_REGION }}" \
+              -var="client_id=${{ vars.CLIENT_ID }}" \
+              -var="product=${{ vars.PRODUCT }}" \
+              -var="owner=${{ vars.OWNER }}" \
+              'module.eks.aws_eks_access_policy_association.github_actions_deploy_role_cluster_admin' \
+              "${EKS_CLUSTER}#${ROLE_ARN}#arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy#cluster#" 2>&1 || echo "⚠️ Import skipped (may already be in state)"
+            
+            echo "✅ Import step completed"
+          else
+            echo "ℹ️ No pre-existing access entry found. Skipping import."
+          fi
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:

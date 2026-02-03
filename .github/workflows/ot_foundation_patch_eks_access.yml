@@ -1,0 +1,179 @@
+# =============================================================================
+# TEMPORARY: Patch Pipeline for EKS Access Entry Import
+# =============================================================================
+# This workflow imports pre-existing github-actions-deploy EKS access entries 
+# into the OpenTofu state. Use this for existing environments where the access 
+# entry was added manually before the foundation pipeline managed it.
+#
+# REMOVE THIS WORKFLOW once all environments have been patched.
+# =============================================================================
+
+name: "[PATCH] Import EKS Access Entries"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment to patch (e.g., devops01, devops03)'
+        required: true
+        type: string
+        default: 'devops03'
+      dry_run:
+        description: 'Dry run (check only, no import)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  TOFU_VERSION: '1.10.6'
+  WORKING_DIRECTORY: 'aws/foundation'
+
+jobs:
+  patch-eks-access:
+    name: Patch EKS Access - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Generate Resource Names
+        id: generate-names
+        run: |
+          CLIENT_ID="${{ vars.CLIENT_ID }}"
+          EKS_CLUSTER_NAME="${{ inputs.environment }}-${CLIENT_ID}-eks"
+          echo "eks_cluster_name=$EKS_CLUSTER_NAME" >> $GITHUB_OUTPUT
+          echo "✅ EKS Cluster Name: $EKS_CLUSTER_NAME"
+
+      - name: Check and Import EKS Access Entries
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          EKS_CLUSTER="${{ steps.generate-names.outputs.eks_cluster_name }}"
+          AWS_ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
+          ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-deploy"
+          DRY_RUN="${{ inputs.dry_run }}"
+          
+          echo "=============================================="
+          echo "EKS Access Entry Patch"
+          echo "=============================================="
+          echo "Cluster:  ${EKS_CLUSTER}"
+          echo "Role ARN: ${ROLE_ARN}"
+          echo "Dry Run:  ${DRY_RUN}"
+          echo "=============================================="
+          
+          # Check if access entry exists in AWS
+          echo ""
+          echo "🔍 Checking if access entry exists in AWS..."
+          ACCESS_ENTRY_EXISTS=$(aws eks describe-access-entry \
+            --cluster-name "${EKS_CLUSTER}" \
+            --principal-arn "${ROLE_ARN}" \
+            --query 'accessEntry.principalArn' \
+            --output text 2>/dev/null || echo "NOT_FOUND")
+          
+          if [ "$ACCESS_ENTRY_EXISTS" == "NOT_FOUND" ] || [ -z "$ACCESS_ENTRY_EXISTS" ]; then
+            echo "❌ Access entry does NOT exist in AWS."
+            echo "   Nothing to import. The foundation pipeline will create it."
+            exit 0
+          fi
+          
+          echo "✅ Access entry exists in AWS: $ACCESS_ENTRY_EXISTS"
+          
+          # Check policy associations
+          echo ""
+          echo "🔍 Checking policy associations..."
+          aws eks list-associated-access-policies \
+            --cluster-name "${EKS_CLUSTER}" \
+            --principal-arn "${ROLE_ARN}" \
+            --query 'associatedAccessPolicies[].policyArn' \
+            --output table || true
+          
+          if [ "$DRY_RUN" == "true" ]; then
+            echo ""
+            echo "🔍 DRY RUN - Would import the following resources:"
+            echo "   - module.eks.aws_eks_access_entry.github_actions_deploy_role"
+            echo "   - module.eks.aws_eks_access_policy_association.github_actions_deploy_role_eks_admin"
+            echo "   - module.eks.aws_eks_access_policy_association.github_actions_deploy_role_cluster_admin"
+            echo ""
+            echo "Run without dry_run to actually import."
+            exit 0
+          fi
+          
+          echo ""
+          echo "📦 Initializing OpenTofu..."
+          tofu init \
+            -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}" \
+            -backend-config="key=eks_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="encrypt=true"
+          
+          echo ""
+          echo "📥 Importing aws_eks_access_entry.github_actions_deploy_role..."
+          tofu import \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            -var="product=${{ vars.PRODUCT }}" \
+            -var="owner=${{ vars.OWNER }}" \
+            'module.eks.aws_eks_access_entry.github_actions_deploy_role' \
+            "${EKS_CLUSTER}:${ROLE_ARN}" 2>&1 || echo "⚠️ Import failed or resource already in state"
+          
+          echo ""
+          echo "📥 Importing aws_eks_access_policy_association.github_actions_deploy_role_eks_admin..."
+          tofu import \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            -var="product=${{ vars.PRODUCT }}" \
+            -var="owner=${{ vars.OWNER }}" \
+            'module.eks.aws_eks_access_policy_association.github_actions_deploy_role_eks_admin' \
+            "${EKS_CLUSTER}#${ROLE_ARN}#arn:aws:eks::aws:cluster-access-policy/AmazonEKSAdminPolicy#cluster#" 2>&1 || echo "⚠️ Import failed or resource already in state"
+          
+          echo ""
+          echo "📥 Importing aws_eks_access_policy_association.github_actions_deploy_role_cluster_admin..."
+          tofu import \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            -var="product=${{ vars.PRODUCT }}" \
+            -var="owner=${{ vars.OWNER }}" \
+            'module.eks.aws_eks_access_policy_association.github_actions_deploy_role_cluster_admin' \
+            "${EKS_CLUSTER}#${ROLE_ARN}#arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy#cluster#" 2>&1 || echo "⚠️ Import failed or resource already in state"
+          
+          echo ""
+          echo "=============================================="
+          echo "✅ Import completed!"
+          echo "=============================================="
+          echo ""
+          echo "You can now run the foundation pipeline normally."
+          echo "Once all environments are patched, remove:"
+          echo "  - This workflow file"
+          echo "  - The 'Import Pre-existing EKS Access Entries' step from ot_foundation_aws_deployment.yml"
