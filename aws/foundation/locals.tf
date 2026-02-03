@@ -48,7 +48,7 @@ locals {
   opa_external_url      = var.domain_name != "" ? "${local.environment_base_url}/opa" : ""
   
   # Keycloak realm URL for OIDC configuration (used by Temporal and other services)
-  keycloak_realm_url = var.domain_name != "" ? "${local.keycloak_external_url}/realms/riai-sec" : ""
+  keycloak_realm_url = var.domain_name != "" ? "${local.keycloak_external_url}/realms/${var.keycloak_realm_name}" : ""
 
   # =============================================================================
   # Common tags for all resources
