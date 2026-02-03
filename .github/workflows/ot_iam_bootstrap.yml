@@ -168,7 +168,19 @@ jobs:
           
           # Branch Restrictions
           # For production accounts, restrict to main branch only
-          allowed_branches = $([ "${{ inputs.account }}" == "PRODUCTION" ] && echo '["main"]' || ([ "${{ inputs.account }}" == "ENGINEERING" ] && echo '["main", "develop"]' || echo '["*"]'))
+          allowed_branches = $(
+            case "${{ inputs.account }}" in
+              "PRODUCTION")
+                echo '["main"]'
+                ;;
+              "ENGINEERING")
+                echo '["main", "develop"]'
+                ;;
+              *)
+                echo '["*"]'
+                ;;
+            esac
+          )
           
           # SSM Parameter Prefixes
           # Empty list grants access to all SSM parameters in the account (wildcard)
