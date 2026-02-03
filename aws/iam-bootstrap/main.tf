@@ -974,3 +974,105 @@ resource "aws_iam_role_policy" "ec2_launch_template_access" {
   role   = aws_iam_role.github_actions.name
   policy = data.aws_iam_policy_document.ec2_launch_template_access[0].json
 }
+
+# =============================================================================
+# Network Access Policy (CloudFormation, Transit Gateway, VPC)
+# =============================================================================
+# Required for network infrastructure deployment via CloudFormation
+
+data "aws_iam_policy_document" "network_access" {
+  count = var.enable_network_access ? 1 : 0
+
+  # CloudFormation permissions for VPC stack deployment
+  statement {
+    sid    = "CloudFormationPermissions"
+    effect = "Allow"
+    actions = [
+      "cloudformation:CreateStack",
+      "cloudformation:UpdateStack",
+      "cloudformation:DeleteStack",
+      "cloudformation:DescribeStacks",
+      "cloudformation:DescribeStackEvents",
+      "cloudformation:DescribeStackResources",
+      "cloudformation:GetTemplate",
+      "cloudformation:ValidateTemplate",
+      "cloudformation:CreateChangeSet",
+      "cloudformation:DescribeChangeSet",
+      "cloudformation:ExecuteChangeSet",
+      "cloudformation:DeleteChangeSet",
+      "cloudformation:ListStacks",
+      "cloudformation:GetTemplateSummary"
+    ]
+    resources = [
+      "arn:aws:cloudformation:*:${local.aws_account_id}:stack/*"
+    ]
+  }
+
+  # Transit Gateway management
+  statement {
+    sid    = "TransitGatewayManagement"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateTransitGateway",
+      "ec2:DeleteTransitGateway",
+      "ec2:DescribeTransitGateways",
+      "ec2:ModifyTransitGateway",
+      "ec2:CreateTransitGatewayVpcAttachment",
+      "ec2:DeleteTransitGatewayVpcAttachment",
+      "ec2:DescribeTransitGatewayVpcAttachments",
+      "ec2:ModifyTransitGatewayVpcAttachment",
+      "ec2:CreateTransitGatewayPeeringAttachment",
+      "ec2:DeleteTransitGatewayPeeringAttachment",
+      "ec2:DescribeTransitGatewayPeeringAttachments",
+      "ec2:AcceptTransitGatewayPeeringAttachment",
+      "ec2:RejectTransitGatewayPeeringAttachment",
+      "ec2:CreateTransitGatewayRoute",
+      "ec2:DeleteTransitGatewayRoute",
+      "ec2:SearchTransitGatewayRoutes",
+      "ec2:DescribeTransitGatewayRouteTables",
+      "ec2:GetTransitGatewayRouteTableAssociations",
+      "ec2:GetTransitGatewayRouteTablePropagations"
+    ]
+    resources = ["*"]
+  }
+
+  # VPC and Route management
+  statement {
+    sid    = "VPCRouteManagement"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateVpc",
+      "ec2:DeleteVpc",
+      "ec2:ModifyVpcAttribute",
+      "ec2:CreateSubnet",
+      "ec2:DeleteSubnet",
+      "ec2:ModifySubnetAttribute",
+      "ec2:CreateRouteTable",
+      "ec2:DeleteRouteTable",
+      "ec2:CreateRoute",
+      "ec2:DeleteRoute",
+      "ec2:ReplaceRoute",
+      "ec2:AssociateRouteTable",
+      "ec2:DisassociateRouteTable",
+      "ec2:CreateInternetGateway",
+      "ec2:DeleteInternetGateway",
+      "ec2:AttachInternetGateway",
+      "ec2:DetachInternetGateway",
+      "ec2:CreateNatGateway",
+      "ec2:DeleteNatGateway",
+      "ec2:AllocateAddress",
+      "ec2:ReleaseAddress",
+      "ec2:AssociateAddress",
+      "ec2:DisassociateAddress"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "network_access" {
+  count = var.enable_network_access ? 1 : 0
+
+  name   = "network-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.network_access[0].json
+}

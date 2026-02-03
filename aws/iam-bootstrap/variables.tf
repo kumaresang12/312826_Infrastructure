@@ -206,6 +206,12 @@ variable "enable_ec2_launch_template_access" {
   default     = true
 }
 
+variable "enable_network_access" {
+  description = "Enable permissions for network infrastructure (CloudFormation, Transit Gateway, VPC management)"
+  type        = bool
+  default     = true
+}
+
 # =============================================================================
 # Custom Policies
 # =============================================================================
