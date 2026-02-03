@@ -152,7 +152,7 @@ jobs:
           aws_region = "eu-west-1"
 
           enable_terraform_state_access = true
-          terraform_state_buckets = ["devops-ot-statefiles-sandbox"]
+          terraform_state_buckets = ["devops-ot-statefiles-${ACCOUNT_LOWER}"]
 
           # GitHub Repository Configuration
           github_org  = "${{ github.repository_owner }}"
