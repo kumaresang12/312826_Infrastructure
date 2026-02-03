@@ -1064,7 +1064,56 @@ data "aws_iam_policy_document" "network_access" {
       "ec2:AllocateAddress",
       "ec2:ReleaseAddress",
       "ec2:AssociateAddress",
-      "ec2:DisassociateAddress"
+      "ec2:DisassociateAddress",
+      "ec2:CreateFlowLogs",
+      "ec2:DeleteFlowLogs",
+      "ec2:DescribeFlowLogs",
+      "ec2:CreateSecurityGroup",
+      "ec2:DeleteSecurityGroup",
+      "ec2:CreateTags",
+      "ec2:DeleteTags"
+    ]
+    resources = ["*"]
+  }
+
+  # VPC Flow Logs - IAM Role management (required by CloudFormation)
+  statement {
+    sid    = "FlowLogsIAMRoleManagement"
+    effect = "Allow"
+    actions = [
+      "iam:CreateRole",
+      "iam:DeleteRole",
+      "iam:GetRole",
+      "iam:PutRolePolicy",
+      "iam:DeleteRolePolicy",
+      "iam:GetRolePolicy",
+      "iam:AttachRolePolicy",
+      "iam:DetachRolePolicy",
+      "iam:TagRole",
+      "iam:UntagRole",
+      "iam:PassRole"
+    ]
+    resources = [
+      "arn:aws:iam::${local.aws_account_id}:role/*-VPCFlowLogRole-*",
+      "arn:aws:iam::${local.aws_account_id}:role/*VPCFlowLog*"
+    ]
+  }
+
+  # CloudWatch Logs for VPC Flow Logs
+  statement {
+    sid    = "FlowLogsCloudWatchManagement"
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:DeleteLogGroup",
+      "logs:DescribeLogGroups",
+      "logs:PutRetentionPolicy",
+      "logs:DeleteRetentionPolicy",
+      "logs:TagLogGroup",
+      "logs:UntagLogGroup",
+      "logs:TagResource",
+      "logs:UntagResource",
+      "logs:ListTagsForResource"
     ]
     resources = ["*"]
   }
