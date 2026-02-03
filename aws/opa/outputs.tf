@@ -39,9 +39,11 @@ output "opa_iam_role_arn" {
 output "domain_name" {
   description = "Base domain name used for URL construction"
   value       = local.resolved_domain_name
+  sensitive   = true
 }
 
 output "opa_external_url" {
   description = "External URL for OPA access (e.g., https://devops03.app-coe.com/opa)"
   value       = local.opa_external_url
+  sensitive   = true
 }
