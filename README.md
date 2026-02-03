@@ -120,6 +120,7 @@ Each GitHub Environment (e.g., `devops03`, `prod01`) must define:
 | `devops11` | SANDBOX | Automation validation |
 | `dev01` | ENGINEERING | Development |
 | `prod01` | PRODUCTION | Production |
+| `dns-approval` | N/A | Fake environment to handle DNS requests |
 
 ---
 
