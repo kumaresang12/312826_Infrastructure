@@ -34,12 +34,12 @@ BLUE='\033[0;34m'
 CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
-# Logging functions
-log_info() { echo -e "${BLUE}[INFO]${NC} $1"; }
-log_success() { echo -e "${GREEN}[✓]${NC} $1"; }
-log_warning() { echo -e "${YELLOW}[!]${NC} $1"; }
-log_error() { echo -e "${RED}[✗]${NC} $1"; }
-log_test() { echo -e "${CYAN}[TEST]${NC} $1"; }
+# Logging functions - output to stderr to avoid polluting function return values
+log_info() { echo -e "${BLUE}[INFO]${NC} $1" >&2; }
+log_success() { echo -e "${GREEN}[✓]${NC} $1" >&2; }
+log_warning() { echo -e "${YELLOW}[!]${NC} $1" >&2; }
+log_error() { echo -e "${RED}[✗]${NC} $1" >&2; }
+log_test() { echo -e "${CYAN}[TEST]${NC} $1" >&2; }
 
 # Test counters
 TESTS_PASSED=0
@@ -131,32 +131,32 @@ api_call() {
 
 # Print test header
 print_header() {
-    echo ""
-    echo "============================================================================="
-    echo "  $1"
-    echo "============================================================================="
-    echo ""
+    echo "" >&2
+    echo "=============================================================================" >&2
+    echo "  $1" >&2
+    echo "=============================================================================" >&2
+    echo "" >&2
 }
 
 # Print summary
 print_summary() {
-    echo ""
-    echo "============================================================================="
-    echo "  VALIDATION SUMMARY"
-    echo "============================================================================="
-    echo ""
-    echo -e "  Tests Passed:  ${GREEN}${TESTS_PASSED}${NC}"
-    echo -e "  Tests Failed:  ${RED}${TESTS_FAILED}${NC}"
-    echo -e "  Tests Skipped: ${YELLOW}${TESTS_SKIPPED}${NC}"
-    echo ""
+    echo "" >&2
+    echo "=============================================================================" >&2
+    echo "  VALIDATION SUMMARY" >&2
+    echo "=============================================================================" >&2
+    echo "" >&2
+    echo -e "  Tests Passed:  ${GREEN}${TESTS_PASSED}${NC}" >&2
+    echo -e "  Tests Failed:  ${RED}${TESTS_FAILED}${NC}" >&2
+    echo -e "  Tests Skipped: ${YELLOW}${TESTS_SKIPPED}${NC}" >&2
+    echo "" >&2
     
     if [[ $TESTS_FAILED -eq 0 ]]; then
-        echo -e "  ${GREEN}✓ All tests passed!${NC}"
-        echo ""
+        echo -e "  ${GREEN}✓ All tests passed!${NC}" >&2
+        echo "" >&2
         return 0
     else
-        echo -e "  ${RED}✗ Some tests failed. Please review the output above.${NC}"
-        echo ""
+        echo -e "  ${RED}✗ Some tests failed. Please review the output above.${NC}" >&2
+        echo "" >&2
         return 1
     fi
 }
