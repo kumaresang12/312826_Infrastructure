@@ -125,7 +125,7 @@ Each GitHub Environment (e.g., `devops03`, `prod01`) must define:
 
 ## 📦 Deployment Methods
 
-### Method 1: (Implementation in Progess!!!) Master Workflow (Recommended)
+### Method 1: (Implementation in Progress!!!) Master Workflow (Recommended)
 
 The **ot_riai_all** master workflow orchestrates all infrastructure deployment workflows with optimal execution order.
 
