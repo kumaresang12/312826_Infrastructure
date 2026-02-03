@@ -67,7 +67,7 @@ data "aws_ssm_parameter" "keycloak_realm_url" {
 # Keycloak Temporal Client Secret (from Keycloak realm automation)
 # This secret is created by the Keycloak pipeline when it configures the realm
 data "aws_ssm_parameter" "keycloak_temporal_client_secret" {
-  count = var.use_keycloak_ssm ? 1 : 0
+  count = var.use_keycloak_ssm && var.use_keycloak_client_secret_ssm ? 1 : 0
   name  = "${local.ssm_prefix}/keycloak/temporal/client_secret"
 }
 
