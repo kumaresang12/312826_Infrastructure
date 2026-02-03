@@ -388,15 +388,25 @@ main() {
     if [[ -n "$temporal_secret" && "$temporal_secret" != "GENERATED_SECRET_PLACEHOLDER" ]]; then
         log_success "Temporal client secret obtained"
         
+        # Track whether the secret has been safely handled for logging/output
+        local mask_applied=false
+        
         # Mask the secret in GitHub Actions logs
         if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-            echo "::add-mask::${temporal_secret}"
+            if echo "::add-mask::${temporal_secret}"; then
+                mask_applied=true
+            else
+                log_warning "Failed to apply GitHub Actions mask to Temporal client secret; it will not be written to GITHUB_OUTPUT."
+            fi
+        else
+            # Not running in GitHub Actions; masking is not applicable
+            mask_applied=true
         fi
         
         # Write to GITHUB_OUTPUT if available (preferred method - no file persistence)
-        if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+        if [[ -n "${GITHUB_OUTPUT:-}" && "$mask_applied" == "true" ]]; then
             echo "temporal-client-secret=${temporal_secret}" >> "$GITHUB_OUTPUT"
-            log_info "Client secret passed to workflow output (masked)"
+            log_info "Client secret passed to workflow output (masked or non-GitHub environment)"
         fi
     fi
     
