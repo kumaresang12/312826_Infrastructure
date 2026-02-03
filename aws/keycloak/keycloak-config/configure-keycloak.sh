@@ -89,8 +89,11 @@ get_access_token() {
     token=$(echo "$token_response" | jq -r '.access_token // empty')
     
     if [[ -z "$token" ]]; then
-        log_error "Failed to obtain access token"
-        log_error "Response: $token_response"
+        # Avoid logging the full raw response as it may contain sensitive information.
+        # Extract a summarized error message from the response, if available.
+        local error_message
+        error_message=$(echo "$token_response" | jq -r '.error_description // .error // "Unknown error (no access_token in response)"')
+        log_error "Failed to obtain access token. Reason: ${error_message}"
         exit 1
     fi
     
