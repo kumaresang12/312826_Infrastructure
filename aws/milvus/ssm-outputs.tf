@@ -101,17 +101,3 @@ resource "aws_ssm_parameter" "milvus_helm_status" {
   
   tags = local.common_tags
 }
-
-# -----------------------------------------------------------------------------
-# Dynamic URL Outputs (conditional - only when domain_name is configured)
-# -----------------------------------------------------------------------------
-resource "aws_ssm_parameter" "milvus_external_url" {
-  count = local.resolved_domain_name != "" ? 1 : 0
-
-  name        = "${local.ssm_prefix}/milvus/external_url"
-  type        = "String"
-  value       = local.milvus_external_url
-  description = "Milvus external URL for API access (e.g., https://devops03.app-coe.com/milvus)"
-
-  tags = local.common_tags
-}
