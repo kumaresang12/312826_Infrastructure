@@ -231,8 +231,17 @@ jobs:
         uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
-          plan-file: tfplan
-          fix-provider-permissions: 'true'
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Verify OPA Deployment
         run: |
@@ -396,8 +405,17 @@ jobs:
         uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
-          plan-file: tfplan
-          fix-provider-permissions: 'true'
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()

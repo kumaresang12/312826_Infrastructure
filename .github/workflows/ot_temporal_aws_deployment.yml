@@ -281,12 +281,58 @@ jobs:
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Temporal-specific secrets as variables
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          
+          # Keycloak client secret (override from GitHub secret if set)
+          if [ -n "${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}" ]; then
+            echo "ℹ️  Using KEYCLOAK_TEMPORAL_CLIENT_SECRET from GitHub secret (override)"
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_secret=${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}"$'\n'
+          else
+            echo "✅ Using keycloak_client_secret from SSM (set by Keycloak realm automation)"
+          fi
+          
+          # Optional Keycloak realm URL
+          if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}"$'\n'
+          fi
+          
+          # Optional Keycloak client ID
+          if [ -n "${{ vars.KEYCLOAK_CLIENT_ID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_id=${{ vars.KEYCLOAK_CLIENT_ID }}"$'\n'
+          fi
+          
+          # Optional domain name
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
-          plan-file: tfplan
-          fix-provider-permissions: 'true'
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Verify Temporal Deployment
         run: |
@@ -446,12 +492,55 @@ jobs:
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Temporal-specific secrets (required for plan consistency)
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          
+          # Keycloak client secret (override from GitHub secret if set)
+          if [ -n "${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_secret=${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}"$'\n'
+          fi
+          
+          # Optional Keycloak realm URL
+          if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}"$'\n'
+          fi
+          
+          # Optional Keycloak client ID
+          if [ -n "${{ vars.KEYCLOAK_CLIENT_ID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_id=${{ vars.KEYCLOAK_CLIENT_ID }}"$'\n'
+          fi
+          
+          # Optional domain name
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
       - name: OpenTofu Apply (Destroy)
         uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
-          plan-file: tfplan
-          fix-provider-permissions: 'true'
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()

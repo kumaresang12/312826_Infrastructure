@@ -148,7 +148,7 @@ jobs:
           declare -A REQUIRED_INPUTS
           REQUIRED_INPUTS["opentofu-init"]="working-directory,application-name,environment,aws-account-type"
           REQUIRED_INPUTS["opentofu-plan"]="working-directory,environment"
-          REQUIRED_INPUTS["opentofu-apply"]="working-directory,environment"
+          REQUIRED_INPUTS["opentofu-apply"]="working-directory,application-name,environment,environment-type,backend-bucket,aws-region,client-id,product,owner"
           REQUIRED_INPUTS["aws-oidc-auth"]="role-to-assume,aws-region"
           REQUIRED_INPUTS["setup-eks-access"]="cluster-name,aws-region"
           REQUIRED_INPUTS["ssm-parameters"]="parameters"
