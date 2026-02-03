@@ -212,19 +212,23 @@ output "temporal_client_secret_ssm_path" {
 output "keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL"
   value       = local.keycloak_issuer_url
+  sensitive = true
 }
 
 output "keycloak_auth_url" {
   description = "Keycloak OIDC authorization URL"
   value       = local.keycloak_auth_url
+  sensitive = true
 }
 
 output "keycloak_token_url" {
   description = "Keycloak OIDC token URL"
   value       = local.keycloak_token_url
+  sensitive = true
 }
 
 output "keycloak_jwks_url" {
   description = "Keycloak OIDC JWKS URL"
   value       = local.keycloak_jwks_url
+  sensitive = true
 }
