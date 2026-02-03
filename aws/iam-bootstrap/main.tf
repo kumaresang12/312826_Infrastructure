@@ -419,6 +419,8 @@ data "aws_iam_policy_document" "s3_access" {
       "s3:GetEncryptionConfiguration",
       "s3:GetLifecycleConfiguration",
       "s3:GetReplicationConfiguration",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetBucketObjectLockConfiguration",
       "s3:CreateBucket",
       "s3:DeleteBucket",
       "s3:PutBucketVersioning",

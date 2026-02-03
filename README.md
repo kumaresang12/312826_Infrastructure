@@ -109,8 +109,8 @@ Each GitHub Environment (e.g., `devops03`, `prod01`) must define:
 
 | Secret | Description |
 |--------|-------------|
-| `AWS_<ACCOUNT_NAME>_ACCESS_KEY_ID` | Static access key for Hub account |
-| `AWS_<ACCOUNT_NAME>_SECRET_ACCESS_KEY` | Static secret key for Hub account |
+| `AWS_<ACCOUNT_NAME>_ACCESS_KEY_ID` | Static access key for OIDC Creation in the account |
+| `AWS_<ACCOUNT_NAME>_SECRET_ACCESS_KEY` | Static secret key for OIDC Creation in the account |
 
 #### Environments
 
