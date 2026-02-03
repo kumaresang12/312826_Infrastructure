@@ -1,28 +1,28 @@
 # Keycloak Deployment Outputs
-# Generated: 2026-02-03T15:02:24Z
+# Generated: 2026-02-03T15:54:36Z
 # Environment: devops11
 
-domain_name: app-coe.com
+domain_name: riai-le.accenture.com
 environment_name: devops11
 environment_type: sandbox
-keycloak_auth_url: https://devops11.app-coe.com/keycloak/realms/riai-sec/protocol/openid-connect/auth
+keycloak_auth_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/auth
 keycloak_config_name: keycloak-config
 keycloak_endpoint: keycloak.keycloak.svc.cluster.local:8080
-keycloak_external_url: https://devops11.app-coe.com/keycloak
+keycloak_external_url: https://devops11.riai-le.accenture.com/keycloak
 keycloak_host: keycloak.keycloak.svc.cluster.local
-keycloak_issuer_url: https://devops11.app-coe.com/keycloak/realms/riai-sec
-keycloak_jwks_url: https://devops11.app-coe.com/keycloak/realms/riai-sec/protocol/openid-connect/certs
+keycloak_issuer_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
+keycloak_jwks_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/certs
 keycloak_listener_rule_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener-rule/app/devops11-riai-alb/4b4a05436cc73817/55eb8e7d87b5353a/2b1b7a10da9d5799
 keycloak_port: 8080
 keycloak_realm: devops11
 keycloak_realm_config_name: keycloak-realm-config
 keycloak_realm_display_name: RIAI Security
 keycloak_realm_name: riai-sec
-keycloak_realm_url: https://devops11.app-coe.com/keycloak/realms/devops11
+keycloak_realm_url: https://devops11.riai-le.accenture.com/keycloak/realms/devops11
 keycloak_secret_name: keycloak-secret
 keycloak_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:targetgroup/keycloak-devops11-tg/18ecd7244ea545a7
 keycloak_target_group_name: keycloak-devops11-tg
-keycloak_token_url: https://devops11.app-coe.com/keycloak/realms/riai-sec/protocol/openid-connect/token
+keycloak_token_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/token
 namespace: keycloak
 ssm_prefix: /devops11/riai
 temporal_client_id: temporal
