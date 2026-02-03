@@ -24,19 +24,19 @@ locals {
   # =============================================================================
   # Dynamic URL Construction
   # Pattern: https://{environment_name}.{domain_name}/{service}
-  # Example: https://devops03.app-coe.com/keycloak
+  # Example: https://devops03.riai.accenture.com/keycloak
   # 
   # These URLs are stored in SSM for consumption by downstream modules:
-  #   - /environment/base_url -> https://devops03.app-coe.com
-  #   - /keycloak/external_url -> https://devops03.app-coe.com/keycloak
-  #   - /temporal/external_url -> https://devops03.app-coe.com/temporal
-  #   - /milvus/external_url -> https://devops03.app-coe.com/milvus
+  #   - /environment/base_url -> https://devops03.riai.accenture.com
+  #   - /keycloak/external_url -> https://devops03.riai.accenture.com/keycloak
+  #   - /temporal/external_url -> https://devops03.riai.accenture.com/temporal
+  #   - /milvus/external_url -> https://devops03.riai.accenture.com/milvus
   # =============================================================================
   
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"
   
-  # Base URL for the environment (e.g., https://devops03.app-coe.com)
+  # Base URL for the environment (e.g., https://devops03.riai.accenture.com)
   # Returns empty string if domain_name is not configured
   environment_base_url = var.domain_name != "" ? "${local.url_protocol}://${var.environment_name}.${var.domain_name}" : ""
   

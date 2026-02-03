@@ -16,13 +16,12 @@
 # =============================================================================
 # Base domain name for URL construction.
 # URLs are derived using the pattern: https://{environment_name}.{domain_name}/{service}
-# Example: https://devops03.app-coe.com/keycloak
+# Example: https://devops03.riai.accenture.com/keycloak
 #
-# Set this value to enable automatic URL derivation for all services.
-# Leave empty to use explicit URL configuration in each module.
+# domain_name is retrieved from GitHub environment variable: DOMAIN_NAME
+# (passed via pipeline, not set here)
 # =============================================================================
 
-domain_name  = "app-coe.com"
 enable_https = true
 
 # =============================================================================

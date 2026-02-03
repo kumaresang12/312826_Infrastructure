@@ -267,7 +267,7 @@ resource "aws_ssm_parameter" "environment_base_url" {
   name        = "${local.ssm_prefix}/environment/base_url"
   type        = "String"
   value       = local.environment_base_url
-  description = "Base URL for the environment (e.g., https://devops03.app-coe.com)"
+  description = "Base URL for the environment (e.g., https://devops03.riai.accenture.com)"
   overwrite   = true
 
   tags = local.common_tags
@@ -279,7 +279,7 @@ resource "aws_ssm_parameter" "keycloak_external_url" {
   name        = "${local.ssm_prefix}/keycloak/external_url"
   type        = "String"
   value       = local.keycloak_external_url
-  description = "External URL for Keycloak access (e.g., https://devops03.app-coe.com/keycloak)"
+  description = "External URL for Keycloak access (e.g., https://devops03.riai.accenture.com/keycloak)"
   overwrite   = true
 
   tags = local.common_tags
@@ -303,7 +303,7 @@ resource "aws_ssm_parameter" "temporal_external_url" {
   name        = "${local.ssm_prefix}/temporal/external_url"
   type        = "String"
   value       = local.temporal_external_url
-  description = "External URL for Temporal UI access (e.g., https://devops03.app-coe.com/temporal)"
+  description = "External URL for Temporal UI access (e.g., https://devops03.riai.accenture.com/temporal)"
   overwrite   = true
 
   tags = local.common_tags
@@ -315,7 +315,7 @@ resource "aws_ssm_parameter" "milvus_external_url" {
   name        = "${local.ssm_prefix}/milvus/external_url"
   type        = "String"
   value       = local.milvus_external_url
-  description = "External URL for Milvus access (e.g., https://devops03.app-coe.com/milvus)"
+  description = "External URL for Milvus access (e.g., https://devops03.riai.accenture.com/milvus)"
   overwrite   = true
 
   tags = local.common_tags
@@ -327,7 +327,7 @@ resource "aws_ssm_parameter" "opa_external_url" {
   name        = "${local.ssm_prefix}/opa/external_url"
   type        = "String"
   value       = local.opa_external_url
-  description = "External URL for OPA access (e.g., https://devops03.app-coe.com/opa)"
+  description = "External URL for OPA access (e.g., https://devops03.riai.accenture.com/opa)"
   overwrite   = true
 
   tags = local.common_tags

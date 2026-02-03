@@ -415,11 +415,11 @@ variable "cluster_autoscaler_image_tag" {
 # =============================================================================
 # These variables enable dynamic URL construction using the pattern:
 #   https://{environment_name}.{domain_name}/{service}
-# Example: https://devops03.app-coe.com/keycloak
+# Example: https://devops03.riai.accenture.com/keycloak
 # =============================================================================
 
 variable "domain_name" {
-  description = "Base domain name for URL construction (e.g., 'app-coe.com'). URLs are derived as: {environment_name}.{domain_name}/{service}"
+  description = "Base domain name for URL construction (e.g., 'riai.accenture.com'). URLs are derived as: {environment_name}.{domain_name}/{service}"
   type        = string
   default     = ""
 }
