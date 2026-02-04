@@ -288,12 +288,17 @@ test_temporal_client() {
     fi
     
     # Check if client is confidential (has client secret)
+    # In Keycloak API: publicClient=false means confidential (Client authentication ON)
+    # publicClient=true means public client (Client authentication OFF)
     local public_client
-    public_client=$(echo "$client_data" | jq -r '.publicClient // true')
+    public_client=$(echo "$client_data" | jq -r '.publicClient')
     if [[ "$public_client" == "false" ]]; then
         pass_test "Client is confidential (not public)"
-    else
+    elif [[ "$public_client" == "true" ]]; then
         fail_test "Client is public (should be confidential for Temporal)"
+    else
+        # If field is missing or null, check if secret exists (alternative way to verify)
+        log_warning "Could not determine publicClient status (value: ${public_client}), will verify via client secret"
     fi
     
     # Check if service account is enabled
