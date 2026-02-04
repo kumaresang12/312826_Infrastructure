@@ -183,7 +183,15 @@ jobs:
                 ;;
             esac
           )
-          
+
+          additional_repos = [
+            {
+              repo         = "312826_architecture-security-poc"
+              environments = []  # Empty = allow all environments
+              branches     = []  # Empty = allow all branches with matching environments
+            },
+          ] 
+
           # SSM Parameter Prefixes
           # Empty list grants access to all SSM parameters in the account (wildcard)
           # Use specific prefixes for production accounts if stricter control is needed
