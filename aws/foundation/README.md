@@ -91,6 +91,22 @@ The EKS pipeline reads network configuration from SSM:
 | `/riai/${env}/efs/file_system_id` | EFS file system ID |
 | `/riai/${env}/efs/dns_name` | EFS DNS name |
 
+### Dynamic URL Parameters (for Downstream Services)
+
+The foundation module also writes URL configuration for downstream services:
+
+| SSM Path | Description | Example |
+|----------|-------------|---------|
+| `/riai/${env}/environment/domain_name` | Base domain name | `riai.accenture.com` |
+| `/riai/${env}/environment/base_url` | Environment base URL | `https://devops03.riai.accenture.com` |
+| `/riai/${env}/keycloak/external_url` | Keycloak external URL | `https://devops03.riai.accenture.com/keycloak` |
+| `/riai/${env}/keycloak/realm_url` | Keycloak realm URL | `https://devops03.riai.accenture.com/keycloak/realms/riai-sec` |
+| `/riai/${env}/temporal/external_url` | Temporal external URL | `https://devops03.riai.accenture.com/temporal` |
+| `/riai/${env}/milvus/external_url` | Milvus external URL | `https://devops03.riai.accenture.com/milvus` |
+| `/riai/${env}/opa/external_url` | OPA external URL | `https://devops03.riai.accenture.com/opa` |
+
+See [Dynamic URL Convention](../../.github/docs/dynamic-url-convention.md) for detailed documentation.
+
 ## Prerequisites
 
 ### Software Requirements
@@ -159,6 +175,76 @@ Configuration is split by environment type, not by individual environment:
 | `kubernetes_version` | EKS cluster version | "1.30" |
 | `node_desired_size` | Default node count | 2 |
 | `node_max_size` | Maximum node count | 5 |
+
+## GitHub Actions OIDC Authentication
+
+> **IMPORTANT**: OIDC authentication is now managed by the **iam-bootstrap** module.
+> See [aws/iam-bootstrap/README.md](../iam-bootstrap/README.md) for setup instructions.
+
+The bootstrap module creates an **account-level** IAM role that can deploy multiple environments. This solves the chicken-and-egg problem where OIDC was previously created by the foundation module itself.
+
+### Bootstrap Process (One-Time Per Account)
+
+```bash
+cd aws/iam-bootstrap
+terraform init
+terraform apply -var-file=terraform.tfvars
+```
+
+### ARN Derivation Pattern
+
+The IAM role ARN is derived using a simple account-level pattern:
+```
+arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-deploy
+```
+
+For example, for account ID `123456789012`:
+```
+arn:aws:iam::123456789012:role/github-actions-deploy
+```
+
+This single role can deploy all environments (devops01, devops03, prod01, etc.) in that account.
+
+### Usage in GitHub Actions
+
+```yaml
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: devops03
+    permissions:
+      id-token: write  # Required for OIDC
+      contents: read
+
+    steps:
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+```
+
+### Bootstrap Configuration
+
+OIDC configuration is managed in the [iam-bootstrap module](../iam-bootstrap/):
+
+| Setting | Location | Description |
+|---------|----------|-------------|
+| `github_org` | iam-bootstrap/terraform.tfvars | GitHub organization |
+| `github_repo` | iam-bootstrap/terraform.tfvars | GitHub repository |
+| `allowed_branches` | iam-bootstrap/terraform.tfvars | Branch restrictions |
+| `allowed_environments` | iam-bootstrap/terraform.tfvars | Environment restrictions |
+
+### Security by Account Type
+
+Configure these in the iam-bootstrap module per AWS account:
+
+| Account Type | Branch Restrictions | Environments | Security Notes |
+|--------------|---------------------|--------------|----------------|
+| Sandbox | None (all branches) | All sandbox envs | Most permissive for development |
+| Engineering | None (all branches) | Dev/test envs | Standard development access |
+| Production | `main` only | prod01 only | Most restrictive |
 
 ### EKS Configuration
 The EKS cluster is configured with:

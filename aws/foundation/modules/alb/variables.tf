@@ -15,6 +15,11 @@ variable "vpc_id" {
   type        = string
 }
 
+variable "vpc_cidr_block" {
+  description = "CIDR block of the VPC for egress traffic rules"
+  type        = string
+}
+
 variable "subnet_ids" {
   description = "List of subnet IDs for the ALB"
   type        = list(string)

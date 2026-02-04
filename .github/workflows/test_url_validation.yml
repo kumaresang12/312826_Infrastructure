@@ -1,0 +1,618 @@
+# =============================================================================
+# Dynamic URL Validation Workflow
+# =============================================================================
+# This workflow validates the dynamic URL construction system by:
+# 1. Verifying SSM parameters contain correct URL values (T-01.11)
+# 2. Testing that services are accessible via derived URLs (T-01.12)
+#
+# Use this workflow to:
+# - Validate URL derivation after foundation deployment
+# - Verify service accessibility after infrastructure changes
+# - Debug URL-related connectivity issues
+# - Ensure SSM propagation is working correctly
+#
+# Related Tasks: T-01.11, T-01.12
+# Documentation: .github/docs/url-validation-guide.md
+# =============================================================================
+
+name: Test Dynamic URL Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment to test (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: 'devops03'
+      test_level:
+        description: 'Test depth level'
+        required: true
+        type: choice
+        options:
+          - ssm-only      # Only validate SSM parameters contain correct URLs
+          - health-check  # Validate SSM + test service health endpoints
+          - full          # Full validation including service accessibility
+        default: 'health-check'
+      domain_name:
+        description: 'Expected domain name (leave empty to read from SSM)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  # ============================================
+  # JOB 1: VALIDATE ENVIRONMENT CONFIGURATION
+  # ============================================
+  validate-environment:
+    name: Validate Environment Config
+    runs-on: ubuntu-latest
+    outputs:
+      environment_exists: ${{ steps.check-env.outputs.exists }}
+      
+    steps:
+      - name: Check Environment Exists
+        id: check-env
+        run: |
+          echo "🔍 Checking if environment '${{ inputs.environment }}' exists..."
+          
+          response=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/environments/${{ inputs.environment }}")
+          
+          http_code=$(echo "$response" | tail -n1)
+          
+          if [ "$http_code" != "200" ]; then
+            echo "❌ Environment '${{ inputs.environment }}' does not exist."
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo ""
+            echo "📋 To create the environment:"
+            echo "   1. Go to: https://github.com/${{ github.repository }}/settings/environments"
+            echo "   2. Click 'New environment'"
+            echo "   3. Name it: ${{ inputs.environment }}"
+            echo "   4. Configure required variables (see .github/docs/github-environment-setup.md)"
+            exit 1
+          fi
+          
+          echo "✅ Environment '${{ inputs.environment }}' exists."
+          echo "exists=true" >> $GITHUB_OUTPUT
+
+  # ============================================
+  # JOB 2: VALIDATE SSM URL PARAMETERS
+  # ============================================
+  validate-ssm-urls:
+    name: Validate SSM URL Parameters
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    outputs:
+      ssm_valid: ${{ steps.validate-ssm.outputs.valid }}
+      domain_name: ${{ steps.validate-ssm.outputs.domain_name }}
+      base_url: ${{ steps.validate-ssm.outputs.base_url }}
+      keycloak_url: ${{ steps.validate-ssm.outputs.keycloak_url }}
+      temporal_url: ${{ steps.validate-ssm.outputs.temporal_url }}
+      milvus_url: ${{ steps.validate-ssm.outputs.milvus_url }}
+      opa_url: ${{ steps.validate-ssm.outputs.opa_url }}
+      
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to AWS via OIDC
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Validate SSM URL Parameters
+        id: validate-ssm
+        run: |
+          set -euo pipefail
+          
+          ENVIRONMENT="${{ inputs.environment }}"
+          EXPECTED_DOMAIN="${{ inputs.domain_name }}"
+          SSM_PREFIX="/${ENVIRONMENT}/riai"
+          
+          echo "=============================================="
+          echo "🔍 T-01.11: Testing URL Derivation from SSM"
+          echo "=============================================="
+          echo ""
+          echo "📋 Configuration:"
+          echo "   Environment: ${ENVIRONMENT}"
+          echo "   SSM Prefix:  ${SSM_PREFIX}"
+          echo "   Expected Domain: ${EXPECTED_DOMAIN:-'(read from SSM)'}"
+          echo ""
+          
+          TESTS_PASSED=0
+          TESTS_FAILED=0
+          
+          # Helper function to read SSM parameter
+          read_ssm_param() {
+            local path="$1"
+            aws ssm get-parameter \
+              --name "${SSM_PREFIX}${path}" \
+              --query 'Parameter.Value' \
+              --output text 2>/dev/null || echo ""
+          }
+          
+          # Read all URL-related SSM parameters
+          echo "📥 Reading SSM URL parameters..."
+          echo ""
+          
+          DOMAIN_NAME=$(read_ssm_param "/environment/domain_name")
+          BASE_URL=$(read_ssm_param "/environment/base_url")
+          KEYCLOAK_URL=$(read_ssm_param "/keycloak/external_url")
+          KEYCLOAK_REALM_URL=$(read_ssm_param "/keycloak/realm_url")
+          TEMPORAL_URL=$(read_ssm_param "/temporal/external_url")
+          MILVUS_URL=$(read_ssm_param "/milvus/external_url")
+          OPA_URL=$(read_ssm_param "/opa/external_url")
+          
+          # Display values
+          echo "📋 SSM Parameter Values:"
+          echo "   domain_name:          ${DOMAIN_NAME:-'(not set)'}"
+          echo "   base_url:             ${BASE_URL:-'(not set)'}"
+          echo "   keycloak/external_url: ${KEYCLOAK_URL:-'(not set)'}"
+          echo "   keycloak/realm_url:   ${KEYCLOAK_REALM_URL:-'(not set)'}"
+          echo "   temporal/external_url: ${TEMPORAL_URL:-'(not set)'}"
+          echo "   milvus/external_url:  ${MILVUS_URL:-'(not set)'}"
+          echo "   opa/external_url:     ${OPA_URL:-'(not set)'}"
+          echo ""
+          
+          # Test 1: Domain name is configured
+          echo "🧪 Test 1: Domain name is configured in SSM"
+          if [[ -n "$DOMAIN_NAME" ]]; then
+            echo "   ✅ PASSED: domain_name = ${DOMAIN_NAME}"
+            ((TESTS_PASSED++))
+          else
+            echo "   ❌ FAILED: domain_name is not configured"
+            echo "   💡 Fix: Set domain_name in aws/foundation/tfvars/base.tfvars"
+            ((TESTS_FAILED++))
+          fi
+          echo ""
+          
+          # If expected domain provided, validate it matches
+          if [[ -n "$EXPECTED_DOMAIN" ]]; then
+            echo "🧪 Test 2: Domain name matches expected value"
+            if [[ "$DOMAIN_NAME" == "$EXPECTED_DOMAIN" ]]; then
+              echo "   ✅ PASSED: domain_name matches expected '${EXPECTED_DOMAIN}'"
+              ((TESTS_PASSED++))
+            else
+              echo "   ❌ FAILED: Expected '${EXPECTED_DOMAIN}' but got '${DOMAIN_NAME}'"
+              ((TESTS_FAILED++))
+            fi
+            echo ""
+          fi
+          
+          # Test 3: Base URL follows correct pattern
+          echo "🧪 Test 3: Base URL follows pattern https://{env}.{domain}"
+          EXPECTED_BASE_URL="https://${ENVIRONMENT}.${DOMAIN_NAME}"
+          if [[ "$BASE_URL" == "$EXPECTED_BASE_URL" ]]; then
+            echo "   ✅ PASSED: base_url = ${BASE_URL}"
+            ((TESTS_PASSED++))
+          elif [[ -z "$BASE_URL" ]]; then
+            echo "   ❌ FAILED: base_url is not set"
+            ((TESTS_FAILED++))
+          else
+            echo "   ❌ FAILED: Expected '${EXPECTED_BASE_URL}' but got '${BASE_URL}'"
+            ((TESTS_FAILED++))
+          fi
+          echo ""
+          
+          # Test 4: Service URLs follow correct pattern
+          echo "🧪 Test 4: Service URLs follow pattern {base_url}/{service}"
+          
+          validate_service_url() {
+            local service="$1"
+            local actual_url="$2"
+            local expected_url="${BASE_URL}/${service}"
+            
+            if [[ "$actual_url" == "$expected_url" ]]; then
+              echo "   ✅ ${service}: ${actual_url}"
+              ((TESTS_PASSED++))
+            elif [[ -z "$actual_url" ]]; then
+              echo "   ❌ ${service}: (not set) - Expected: ${expected_url}"
+              ((TESTS_FAILED++))
+            else
+              echo "   ❌ ${service}: Expected '${expected_url}' but got '${actual_url}'"
+              ((TESTS_FAILED++))
+            fi
+          }
+          
+          validate_service_url "keycloak" "$KEYCLOAK_URL"
+          validate_service_url "temporal" "$TEMPORAL_URL"
+          validate_service_url "milvus" "$MILVUS_URL"
+          validate_service_url "opa" "$OPA_URL"
+          echo ""
+          
+          # Test 5: Keycloak realm URL follows correct pattern
+          echo "🧪 Test 5: Keycloak realm URL follows pattern {keycloak_url}/realms/riai-sec"
+          EXPECTED_REALM_URL="${KEYCLOAK_URL}/realms/riai-sec"
+          if [[ "$KEYCLOAK_REALM_URL" == "$EXPECTED_REALM_URL" ]]; then
+            echo "   ✅ PASSED: keycloak_realm_url = ${KEYCLOAK_REALM_URL}"
+            ((TESTS_PASSED++))
+          elif [[ -z "$KEYCLOAK_REALM_URL" ]]; then
+            echo "   ⚠️ SKIPPED: keycloak_realm_url not set (may be configured later)"
+          else
+            echo "   ❌ FAILED: Expected '${EXPECTED_REALM_URL}' but got '${KEYCLOAK_REALM_URL}'"
+            ((TESTS_FAILED++))
+          fi
+          echo ""
+          
+          # Summary
+          echo "=============================================="
+          echo "📊 SSM Validation Summary"
+          echo "=============================================="
+          echo "   Tests Passed: ${TESTS_PASSED}"
+          echo "   Tests Failed: ${TESTS_FAILED}"
+          echo ""
+          
+          # Export outputs
+          echo "domain_name=${DOMAIN_NAME}" >> $GITHUB_OUTPUT
+          echo "base_url=${BASE_URL}" >> $GITHUB_OUTPUT
+          echo "keycloak_url=${KEYCLOAK_URL}" >> $GITHUB_OUTPUT
+          echo "temporal_url=${TEMPORAL_URL}" >> $GITHUB_OUTPUT
+          echo "milvus_url=${MILVUS_URL}" >> $GITHUB_OUTPUT
+          echo "opa_url=${OPA_URL}" >> $GITHUB_OUTPUT
+          
+          if [[ $TESTS_FAILED -eq 0 ]]; then
+            echo "valid=true" >> $GITHUB_OUTPUT
+            echo "✅ All SSM URL validation tests passed!"
+          else
+            echo "valid=false" >> $GITHUB_OUTPUT
+            echo "❌ SSM URL validation failed with ${TESTS_FAILED} error(s)"
+            exit 1
+          fi
+
+  # ============================================
+  # JOB 3: HEALTH CHECK VALIDATION
+  # ============================================
+  validate-health-endpoints:
+    name: Validate Service Health Endpoints
+    runs-on: ubuntu-latest
+    needs: [validate-environment, validate-ssm-urls]
+    if: inputs.test_level != 'ssm-only'
+    environment: ${{ inputs.environment }}
+    outputs:
+      health_valid: ${{ steps.health-check.outputs.valid }}
+      
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to AWS via OIDC
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        uses: ./.github/actions/setup-eks-access
+        with:
+          cluster-name: ${{ inputs.environment }}-riai-eks
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Validate Service Health Endpoints
+        id: health-check
+        run: |
+          set -euo pipefail
+          
+          KEYCLOAK_URL="${{ needs.validate-ssm-urls.outputs.keycloak_url }}"
+          TEMPORAL_URL="${{ needs.validate-ssm-urls.outputs.temporal_url }}"
+          MILVUS_URL="${{ needs.validate-ssm-urls.outputs.milvus_url }}"
+          OPA_URL="${{ needs.validate-ssm-urls.outputs.opa_url }}"
+          
+          echo "=============================================="
+          echo "🏥 T-01.12: Validating Service Health Endpoints"
+          echo "=============================================="
+          echo ""
+          
+          TESTS_PASSED=0
+          TESTS_FAILED=0
+          TESTS_SKIPPED=0
+          
+          # Check if curl is working with SSL
+          check_url() {
+            local name="$1"
+            local url="$2"
+            local health_path="${3:-}"
+            local expected_status="${4:-200}"
+            
+            if [[ -z "$url" ]]; then
+              echo "   ⚠️ ${name}: URL not configured (skipped)"
+              ((TESTS_SKIPPED++))
+              return 0
+            fi
+            
+            local full_url="${url}${health_path}"
+            
+            # Try to reach the endpoint
+            local http_code
+            http_code=$(curl -s -o /dev/null -w "%{http_code}" \
+              --connect-timeout 10 \
+              --max-time 30 \
+              -k \
+              "${full_url}" 2>/dev/null || echo "000")
+            
+            if [[ "$http_code" == "000" ]]; then
+              echo "   ❌ ${name}: Connection failed to ${full_url}"
+              ((TESTS_FAILED++))
+            elif [[ "$http_code" == "$expected_status" ]] || [[ "$http_code" == "200" ]] || [[ "$http_code" == "302" ]] || [[ "$http_code" == "301" ]]; then
+              echo "   ✅ ${name}: HTTP ${http_code} at ${full_url}"
+              ((TESTS_PASSED++))
+            elif [[ "$http_code" == "401" ]] || [[ "$http_code" == "403" ]]; then
+              echo "   ✅ ${name}: HTTP ${http_code} at ${full_url} (auth required - service is running)"
+              ((TESTS_PASSED++))
+            else
+              echo "   ⚠️ ${name}: HTTP ${http_code} at ${full_url} (unexpected status)"
+              ((TESTS_SKIPPED++))
+            fi
+          }
+          
+          echo "📋 Testing external URL accessibility..."
+          echo ""
+          
+          # Note: These tests verify that the derived URLs are resolvable and routable
+          # For full service validation, use service-specific health endpoints
+          
+          echo "🔐 Keycloak Health Check:"
+          check_url "Keycloak Base" "$KEYCLOAK_URL" "" "200"
+          check_url "Keycloak Health" "$KEYCLOAK_URL" "/health" "200"
+          check_url "Keycloak Realms" "$KEYCLOAK_URL" "/realms/master" "200"
+          echo ""
+          
+          echo "⏱️ Temporal Health Check:"
+          check_url "Temporal Base" "$TEMPORAL_URL" "" "200"
+          check_url "Temporal Health" "$TEMPORAL_URL" "/api/v1/cluster-info" "200"
+          echo ""
+          
+          echo "🗃️ Milvus Health Check:"
+          check_url "Milvus Base" "$MILVUS_URL" "" "200"
+          check_url "Milvus Health" "$MILVUS_URL" "/healthz" "200"
+          echo ""
+          
+          echo "📜 OPA Health Check:"
+          check_url "OPA Base" "$OPA_URL" "" "200"
+          check_url "OPA Health" "$OPA_URL" "/health" "200"
+          echo ""
+          
+          # Summary
+          echo "=============================================="
+          echo "📊 Health Check Summary"
+          echo "=============================================="
+          echo "   Tests Passed:  ${TESTS_PASSED}"
+          echo "   Tests Failed:  ${TESTS_FAILED}"
+          echo "   Tests Skipped: ${TESTS_SKIPPED}"
+          echo ""
+          
+          if [[ $TESTS_FAILED -eq 0 ]]; then
+            echo "valid=true" >> $GITHUB_OUTPUT
+            echo "✅ All reachable services passed health checks!"
+          else
+            echo "valid=false" >> $GITHUB_OUTPUT
+            echo "⚠️ Some health checks failed (may be expected if services not deployed)"
+            # Don't fail the job - some services may not be deployed yet
+          fi
+
+  # ============================================
+  # JOB 4: INTERNAL CLUSTER VALIDATION
+  # ============================================
+  validate-cluster-urls:
+    name: Validate Internal Cluster URLs
+    runs-on: ubuntu-latest
+    needs: [validate-environment, validate-ssm-urls]
+    if: inputs.test_level == 'full'
+    environment: ${{ inputs.environment }}
+    outputs:
+      cluster_valid: ${{ steps.cluster-check.outputs.valid }}
+      
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to AWS via OIDC
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        uses: ./.github/actions/setup-eks-access
+        with:
+          cluster-name: ${{ inputs.environment }}-riai-eks
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Validate Internal Cluster URLs
+        id: cluster-check
+        run: |
+          set -euo pipefail
+          
+          ENVIRONMENT="${{ inputs.environment }}"
+          
+          echo "=============================================="
+          echo "🔍 Validating Internal Cluster URLs"
+          echo "=============================================="
+          echo ""
+          
+          TESTS_PASSED=0
+          TESTS_FAILED=0
+          TESTS_SKIPPED=0
+          
+          # Check internal service URLs using kubectl
+          check_internal_service() {
+            local namespace="$1"
+            local service="$2"
+            local port="${3:-80}"
+            
+            local svc_exists
+            svc_exists=$(kubectl get svc -n "$namespace" "$service" --ignore-not-found -o name 2>/dev/null || echo "")
+            
+            if [[ -z "$svc_exists" ]]; then
+              echo "   ⚠️ ${namespace}/${service}: Service not found (skipped)"
+              ((TESTS_SKIPPED++))
+              return 0
+            fi
+            
+            # Get the cluster IP
+            local cluster_ip
+            cluster_ip=$(kubectl get svc -n "$namespace" "$service" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || echo "")
+            
+            if [[ -n "$cluster_ip" ]] && [[ "$cluster_ip" != "None" ]]; then
+              echo "   ✅ ${namespace}/${service}: ClusterIP ${cluster_ip}:${port}"
+              ((TESTS_PASSED++))
+            else
+              # Check for ExternalName or NodePort
+              local svc_type
+              svc_type=$(kubectl get svc -n "$namespace" "$service" -o jsonpath='{.spec.type}' 2>/dev/null || echo "")
+              echo "   ✅ ${namespace}/${service}: Type ${svc_type}"
+              ((TESTS_PASSED++))
+            fi
+          }
+          
+          echo "📋 Checking internal Kubernetes services..."
+          echo ""
+          
+          echo "🔐 Keycloak Services:"
+          check_internal_service "keycloak" "keycloak" "8080"
+          check_internal_service "keycloak" "keycloak-headless" "8080"
+          echo ""
+          
+          echo "⏱️ Temporal Services:"
+          check_internal_service "temporal" "temporal-frontend" "7233"
+          check_internal_service "temporal" "temporal-web" "8080"
+          echo ""
+          
+          echo "🗃️ Milvus Services:"
+          check_internal_service "milvus" "milvus" "19530"
+          check_internal_service "milvus" "milvus-attu" "3000"
+          echo ""
+          
+          echo "📜 OPA Services:"
+          check_internal_service "opa" "opa" "8181"
+          echo ""
+          
+          # Check Ingress/ALB Target Groups
+          echo "🔀 Ingress Resources:"
+          kubectl get ingress --all-namespaces -o wide 2>/dev/null || echo "   No ingress resources found"
+          echo ""
+          
+          # Summary
+          echo "=============================================="
+          echo "📊 Internal Cluster Validation Summary"
+          echo "=============================================="
+          echo "   Tests Passed:  ${TESTS_PASSED}"
+          echo "   Tests Failed:  ${TESTS_FAILED}"
+          echo "   Tests Skipped: ${TESTS_SKIPPED}"
+          echo ""
+          
+          if [[ $TESTS_FAILED -eq 0 ]]; then
+            echo "valid=true" >> $GITHUB_OUTPUT
+            echo "✅ All deployed services have valid internal URLs!"
+          else
+            echo "valid=false" >> $GITHUB_OUTPUT
+            echo "❌ Some internal services failed validation"
+            exit 1
+          fi
+
+  # ============================================
+  # JOB 5: GENERATE SUMMARY
+  # ============================================
+  generate-summary:
+    name: Generate Validation Summary
+    runs-on: ubuntu-latest
+    needs: [validate-environment, validate-ssm-urls, validate-health-endpoints, validate-cluster-urls]
+    if: always()
+    
+    steps:
+      - name: Generate Summary Report
+        run: |
+          echo "=============================================="
+          echo "📊 URL Validation Summary Report"
+          echo "=============================================="
+          echo ""
+          echo "Environment: ${{ inputs.environment }}"
+          echo "Test Level:  ${{ inputs.test_level }}"
+          echo "Date:        $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          echo ""
+          echo "Results:"
+          echo "--------"
+          
+          # SSM Validation
+          SSM_RESULT="${{ needs.validate-ssm-urls.result }}"
+          if [[ "$SSM_RESULT" == "success" ]]; then
+            echo "✅ SSM URL Parameters:    PASSED"
+          elif [[ "$SSM_RESULT" == "skipped" ]]; then
+            echo "⏭️ SSM URL Parameters:    SKIPPED"
+          else
+            echo "❌ SSM URL Parameters:    FAILED"
+          fi
+          
+          # Health Endpoints (if ran)
+          HEALTH_RESULT="${{ needs.validate-health-endpoints.result }}"
+          if [[ "${{ inputs.test_level }}" == "ssm-only" ]]; then
+            echo "⏭️ Health Endpoints:      SKIPPED (test_level=ssm-only)"
+          elif [[ "$HEALTH_RESULT" == "success" ]]; then
+            echo "✅ Health Endpoints:      PASSED"
+          elif [[ "$HEALTH_RESULT" == "skipped" ]]; then
+            echo "⏭️ Health Endpoints:      SKIPPED"
+          else
+            echo "⚠️ Health Endpoints:      ISSUES FOUND"
+          fi
+          
+          # Cluster URLs (if ran)
+          CLUSTER_RESULT="${{ needs.validate-cluster-urls.result }}"
+          if [[ "${{ inputs.test_level }}" != "full" ]]; then
+            echo "⏭️ Cluster Services:      SKIPPED (test_level!='full')"
+          elif [[ "$CLUSTER_RESULT" == "success" ]]; then
+            echo "✅ Cluster Services:      PASSED"
+          elif [[ "$CLUSTER_RESULT" == "skipped" ]]; then
+            echo "⏭️ Cluster Services:      SKIPPED"
+          else
+            echo "❌ Cluster Services:      FAILED"
+          fi
+          
+          echo ""
+          echo "Discovered URLs:"
+          echo "----------------"
+          echo "Domain Name:   ${{ needs.validate-ssm-urls.outputs.domain_name }}"
+          echo "Base URL:      ${{ needs.validate-ssm-urls.outputs.base_url }}"
+          echo "Keycloak:      ${{ needs.validate-ssm-urls.outputs.keycloak_url }}"
+          echo "Temporal:      ${{ needs.validate-ssm-urls.outputs.temporal_url }}"
+          echo "Milvus:        ${{ needs.validate-ssm-urls.outputs.milvus_url }}"
+          echo "OPA:           ${{ needs.validate-ssm-urls.outputs.opa_url }}"
+          echo ""
+          
+          # Write to GitHub Summary
+          {
+            echo "# 🌐 Dynamic URL Validation Results"
+            echo ""
+            echo "| Property | Value |"
+            echo "|----------|-------|"
+            echo "| Environment | \`${{ inputs.environment }}\` |"
+            echo "| Test Level | \`${{ inputs.test_level }}\` |"
+            echo "| SSM Validation | ${SSM_RESULT} |"
+            echo "| Health Checks | ${HEALTH_RESULT} |"
+            echo "| Cluster Check | ${CLUSTER_RESULT} |"
+            echo ""
+            echo "## 📋 Discovered URLs"
+            echo ""
+            echo "| Service | URL |"
+            echo "|---------|-----|"
+            echo "| Domain | \`${{ needs.validate-ssm-urls.outputs.domain_name }}\` |"
+            echo "| Base URL | \`${{ needs.validate-ssm-urls.outputs.base_url }}\` |"
+            echo "| Keycloak | \`${{ needs.validate-ssm-urls.outputs.keycloak_url }}\` |"
+            echo "| Temporal | \`${{ needs.validate-ssm-urls.outputs.temporal_url }}\` |"
+            echo "| Milvus | \`${{ needs.validate-ssm-urls.outputs.milvus_url }}\` |"
+            echo "| OPA | \`${{ needs.validate-ssm-urls.outputs.opa_url }}\` |"
+            echo ""
+            echo "---"
+            echo ""
+            echo "📖 See [URL Validation Guide](.github/docs/url-validation-guide.md) for more details."
+          } >> "$GITHUB_STEP_SUMMARY"

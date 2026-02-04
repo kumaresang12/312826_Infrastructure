@@ -110,3 +110,17 @@ output "milvus_connection_info" {
     uri  = "http://${var.milvus_release_name}.${kubernetes_namespace.milvus.metadata[0].name}.svc.cluster.local:${var.milvus_service_port}"
   }
 }
+
+# =============================================================================
+# Dynamic URL Outputs
+# =============================================================================
+
+output "domain_name" {
+  description = "Base domain name used for URL construction"
+  value       = local.resolved_domain_name
+}
+
+output "milvus_external_url" {
+  description = "External URL for Milvus access (e.g., https://devops03.app-coe.com/milvus)"
+  value       = local.milvus_external_url
+}

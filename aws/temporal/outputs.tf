@@ -78,3 +78,31 @@ output "ssm_prefix" {
   description = "SSM Parameter Store prefix used for this deployment"
   value       = local.ssm_prefix
 }
+
+# =============================================================================
+# Dynamic URL Outputs
+# =============================================================================
+
+output "domain_name" {
+  description = "Base domain name used for URL construction"
+  value       = local.resolved_domain_name
+  sensitive   = true
+}
+
+output "temporal_external_url" {
+  description = "External URL for Temporal access (e.g., https://devops03.app-coe.com/temporal)"
+  value       = local.temporal_external_url
+  sensitive   = true
+}
+
+output "temporal_sso_callback_url" {
+  description = "SSO callback URL for Keycloak authentication"
+  value       = local.temporal_sso_callback_url
+  sensitive   = true
+}
+
+output "keycloak_realm_url" {
+  description = "Keycloak realm URL used for authentication"
+  value       = local.keycloak_realm_url
+  sensitive   = true
+}

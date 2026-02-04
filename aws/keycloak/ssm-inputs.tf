@@ -57,6 +57,19 @@ data "aws_ssm_parameter" "aurora_database_name" {
 }
 
 # -----------------------------------------------------------------------------
+# Dynamic URL Configuration (from Foundation pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "domain_name" {
+  count = var.use_ssm_domain && var.domain_name == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/domain_name"
+}
+
+data "aws_ssm_parameter" "environment_base_url" {
+  count = var.use_ssm_domain && var.domain_name == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/base_url"
+}
+
+# -----------------------------------------------------------------------------
 # Local Variables - Resolved Values from SSM
 # -----------------------------------------------------------------------------
 locals {
@@ -78,4 +91,33 @@ locals {
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.aurora_endpoint
+  
+  # =============================================================================
+  # Dynamic URL Derivation
+  # Priority: 1) Explicit variable, 2) SSM parameter
+  # Pattern: https://{environment_name}.{domain_name}/keycloak
+  # =============================================================================
+  
+  # Resolve domain_name from variable or SSM
+  resolved_domain_name = (
+    var.domain_name != "" 
+    ? var.domain_name 
+    : (var.use_ssm_domain ? try(data.aws_ssm_parameter.domain_name[0].value, "") : "")
+  )
+  
+  # URL protocol based on enable_https setting
+  url_protocol = var.enable_https ? "https" : "http"
+  
+  # Base URL for the environment (e.g., https://devops03.app-coe.com)
+  environment_base_url = (
+    local.resolved_domain_name != ""
+    ? "${local.url_protocol}://${var.environment_name}.${local.resolved_domain_name}"
+    : ""
+  )
+  
+  # Keycloak external URL for SSO callbacks and external access
+  keycloak_external_url = local.resolved_domain_name != "" ? "${local.environment_base_url}/keycloak" : ""
+  
+  # Keycloak realm URL for OIDC configuration
+  keycloak_realm_url = local.resolved_domain_name != "" ? "${local.keycloak_external_url}/realms/${var.client_alias}" : ""
 }

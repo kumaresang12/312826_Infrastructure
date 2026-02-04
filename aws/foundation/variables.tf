@@ -409,3 +409,33 @@ variable "cluster_autoscaler_image_tag" {
   type        = string
   default     = ""
 }
+
+# =============================================================================
+# Dynamic URL Configuration
+# =============================================================================
+# These variables enable dynamic URL construction using the pattern:
+#   https://{environment_name}.{domain_name}/{service}
+# Example: https://devops03.riai.accenture.com/keycloak
+# =============================================================================
+
+variable "domain_name" {
+  description = "Base domain name for URL construction (e.g., 'riai.accenture.com'). URLs are derived as: {environment_name}.{domain_name}/{service}"
+  type        = string
+  default     = ""
+}
+
+variable "enable_https" {
+  description = "Whether to use HTTPS for derived URLs. Set to false for development environments without SSL."
+  type        = bool
+  default     = true
+}
+
+# =============================================================================
+# Keycloak Configuration
+# =============================================================================
+
+variable "keycloak_realm_name" {
+  description = "Keycloak realm name for authentication configuration"
+  type        = string
+  default     = "riai-sec"
+}

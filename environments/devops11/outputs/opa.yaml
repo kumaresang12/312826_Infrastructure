@@ -1,7 +1,9 @@
 # OPA Deployment Outputs
-# Generated: 2026-01-28T10:07:03Z
+# Generated: 2026-02-03T16:05:17Z
 # Environment: devops11
 
+domain_name: riai-le.accenture.com
+opa_external_url: https://devops11.riai-le.accenture.com/opa
 opa_iam_role_arn: arn:aws:iam::787673060237:role/riai-devops11-opa-bundle-reader
 opa_iam_role_name: riai-devops11-opa-bundle-reader
 opa_namespace: opa

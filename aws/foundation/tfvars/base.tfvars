@@ -12,6 +12,25 @@
 # =============================================================================
 
 # =============================================================================
+# Dynamic URL Configuration
+# =============================================================================
+# Base domain name for URL construction.
+# URLs are derived using the pattern: https://{environment_name}.{domain_name}/{service}
+# Example: https://devops03.riai.accenture.com/keycloak
+#
+# domain_name is retrieved from GitHub environment variable: DOMAIN_NAME
+# (passed via pipeline, not set here)
+# =============================================================================
+
+enable_https = true
+
+# =============================================================================
+# Keycloak Configuration
+# =============================================================================
+
+keycloak_realm_name = "riai-sec"
+
+# =============================================================================
 # Network Configuration
 # =============================================================================
 
@@ -76,3 +95,28 @@ cert_manager_chart_version = "v1.14.0"
 
 # Cluster Autoscaler
 cluster_autoscaler_chart_version = "9.36.0"
+
+# =============================================================================
+# GitHub OIDC IAM Role - Default Configuration
+# =============================================================================
+# Base configuration for GitHub Actions OIDC authentication.
+# Environment-specific tfvars can override these defaults.
+#
+# To enable OIDC authentication, set in environment-specific tfvars:
+#   github_org  = "your-organization"
+#   github_repo = "your-repository"
+#
+# Role ARN derivation pattern:
+#   arn:aws:iam::${AWS_ACCOUNT_ID}:role/github-actions-${environment_name}-deploy
+# =============================================================================
+
+# Terraform state bucket for GitHub Actions role permissions
+# This allows the OIDC role to access the Terraform state backend
+terraform_state_bucket = "s3-c4a-terraform-remote-state"
+
+# DynamoDB table for state locking (optional)
+# terraform_state_dynamodb_table = "terraform-state-lock"
+
+# OIDC provider configuration
+# Set to false if the OIDC provider already exists in the AWS account
+github_oidc_create_provider = true

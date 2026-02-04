@@ -1,38 +1,323 @@
 # =============================================================================
-# Dummy Workflow
+# IAM Bootstrap Pipeline
 # =============================================================================
-# A simple test workflow for validation purposes.
+# This workflow sets up the GitHub OIDC provider and IAM role for GitHub Actions
+# in an AWS account. This is a ONE-TIME setup per AWS account.
+#
+# Prerequisites:
+# - Repository secrets configured:
+#   - AWS_<ACCOUNT>_ACCESS_KEY_ID / AWS_<ACCOUNT>_SECRET_ACCESS_KEY
+#   - e.g., AWS_SANDBOX_ACCESS_KEY_ID, AWS_ENGINEERING_ACCESS_KEY_ID
+#
+# After successful execution:
+# - GitHub OIDC provider will be created in the target account
+# - IAM role 'github-actions-deploy' will be available for all workflows
+# - Long-term credentials can be rotated/removed from repository secrets
 # =============================================================================
 
-name: Dummy Workflow for OIDC setup
+name: OT IAM Bootstrap
 
 on:
   workflow_dispatch:
     inputs:
-      message:
-        description: 'Message to display'
+      account:
+        description: 'AWS Account to bootstrap (must match secret naming: AWS_<ACCOUNT>_ACCESS_KEY_ID)'
+        required: true
+        type: choice
+        options:
+          - SANDBOX
+          - ENGINEERING
+          - PRODUCTION
+        # To add a new account:
+        # 1. Add the account name here (UPPERCASE)
+        # 2. Create repository secrets: AWS_<ACCOUNT>_ACCESS_KEY_ID and AWS_<ACCOUNT>_SECRET_ACCESS_KEY
+      stage:
+        description: 'Deployment stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: plan
+      ot_log_level:
+        description: 'OpenTofu log level (optional)'
         required: false
-        type: string
-        default: 'Hello from dummy workflow!'
+        type: choice
+        options:
+          - ''
+          - DEBUG
+          - TRACE
+          - INFO
+          - WARN
+          - ERROR
+        default: ''
+
+env:
+  TOFU_VERSION: '1.10.6'
+  WORKING_DIRECTORY: 'aws/iam-bootstrap'
 
 jobs:
-  dummy-job:
-    name: Dummy Job
+  bootstrap:
+    name: Bootstrap IAM for ${{ inputs.account }}
     runs-on: ubuntu-latest
+    
+    # Require manual approval for apply/destroy actions
+    environment: ${{ inputs.stage != 'plan' && 'iam-bootstrap-approval' || '' }}
+    
+    defaults:
+      run:
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Display Message
+      - name: Derive AWS Credential Secret Names
+        id: aws-secrets
+        shell: bash
         run: |
-          echo "================================"
-          echo "🎯 Dummy Workflow Executed"
-          echo "================================"
+          # Derive secret names from account input
+          # Pattern: AWS_<ACCOUNT>_ACCESS_KEY_ID and AWS_<ACCOUNT>_SECRET_ACCESS_KEY
+          ACCOUNT_UPPER="${{ inputs.account }}"
+          
+          ACCESS_KEY_SECRET="AWS_${ACCOUNT_UPPER}_ACCESS_KEY_ID"
+          SECRET_KEY_SECRET="AWS_${ACCOUNT_UPPER}_SECRET_ACCESS_KEY"
+          
+          echo "access_key_secret=${ACCESS_KEY_SECRET}" >> $GITHUB_OUTPUT
+          echo "secret_key_secret=${SECRET_KEY_SECRET}" >> $GITHUB_OUTPUT
+          
+          echo "🔑 Using secrets:"
+          echo "   - ${ACCESS_KEY_SECRET}"
+          echo "   - ${SECRET_KEY_SECRET}"
+
+      - name: Derive Backend Configuration Variable Names
+        id: backend-vars
+        shell: bash
+        run: |
+          # Derive backend variable names from account input
+          # Pattern: OT_BACKEND_BUCKET_<ACCOUNT_UPPER>
+          ACCOUNT_UPPER="${{ inputs.account }}"
+          
+          BACKEND_BUCKET_VAR="OT_BACKEND_BUCKET_${ACCOUNT_UPPER}"
+          
+          echo "backend_bucket_var=${BACKEND_BUCKET_VAR}" >> $GITHUB_OUTPUT
+          
+          echo "📦 Using backend variable: ${BACKEND_BUCKET_VAR}"
+
+      - name: Validate Inputs
+        shell: bash
+        run: |
+          echo "🔍 Validating inputs..."
+          echo "Account: ${{ inputs.account }}"
+          echo "Stage: ${{ inputs.stage }}"
+          echo "Access Key Secret: ${{ steps.aws-secrets.outputs.access_key_secret }}"
+          echo "Secret Key Secret: ${{ steps.aws-secrets.outputs.secret_key_secret }}"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets[steps.aws-secrets.outputs.access_key_secret] }}
+          aws-secret-access-key: ${{ secrets[steps.aws-secrets.outputs.secret_key_secret] }}
+          aws-region: us-east-1
+
+      - name: Verify AWS Identity
+        shell: bash
+        run: |
+          echo "🔐 Verifying AWS credentials..."
+          aws sts get-caller-identity
           echo ""
-          echo "Message: ${{ inputs.message }}"
-          echo "Repository: ${{ github.repository }}"
-          echo "Branch: ${{ github.ref_name }}"
-          echo "Run ID: ${{ github.run_id }}"
-          echo "Triggered by: ${{ github.actor }}"
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "📋 Account ID: ${ACCOUNT_ID}"
+          echo "account_id=${ACCOUNT_ID}" >> $GITHUB_ENV
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Create tfvars for ${{ inputs.account }}
+        shell: bash
+        run: |
+          echo "📝 Creating terraform.tfvars for ${{ inputs.account }} account..."
+          
+          ACCOUNT_LOWER=$(echo "${{ inputs.account }}" | tr '[:upper:]' '[:lower:]')
+          ACCOUNT_UPPER="${{ inputs.account }}"
+          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', inputs.account)] }}"
+          
+          cat > terraform.tfvars << EOF
+          # Auto-generated by iam-bootstrap workflow
+          # Account: ${{ inputs.account }}
+          # Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          
+          # AWS Account Configuration
+          aws_region = "us-east-1"
+
+          enable_terraform_state_access = true
+          terraform_state_buckets = ["${BACKEND_BUCKET}"]
+
+          # GitHub Repository Configuration
+          github_org  = "${{ github.repository_owner }}"
+          github_repo = "${{ github.event.repository.name }}"
+          
+          # Role Configuration
+          role_name            = "github-actions-deploy"
+          max_session_duration = 3600
+          
+          # Environment Configuration
+          # Allow all environments in this account
+          allowed_environments = ["*"]
+          
+          # Branch Restrictions
+          # For production accounts, restrict to main branch only
+          allowed_branches = $(
+            case "${{ inputs.account }}" in
+              "PRODUCTION")
+                echo '["main"]'
+                ;;
+              "ENGINEERING")
+                echo '["main", "develop"]'
+                ;;
+              *)
+                echo '["*"]'
+                ;;
+            esac
+          )
+          
+          # SSM Parameter Prefixes
+          # Empty list grants access to all SSM parameters in the account (wildcard)
+          # Use specific prefixes for production accounts if stricter control is needed
+          ssm_parameter_prefixes = []
+          
+          # Service Access Configuration
+          enable_s3_access = true
+          s3_bucket_arns = []  # Empty list grants access to all S3 buckets in the account
+          
+          # Tags
+          tags = {
+            Project     = "312826-Infrastructure"
+            ManagedBy   = "opentofu"
+            Repository  = "${{ github.repository }}"
+            Account     = "${ACCOUNT_LOWER}"
+          }
+          EOF
+          
+          echo "✅ terraform.tfvars created:"
+          cat terraform.tfvars
+
+      - name: OpenTofu Init
+        id: init
+        shell: bash
+        run: |
+          echo "🔧 Initializing OpenTofu..."
+          
+          ACCOUNT_UPPER="${{ inputs.account }}"
+          ACCOUNT_LOWER=$(echo "${ACCOUNT_UPPER}" | tr '[:upper:]' '[:lower:]')
+          
+          # Backend configuration from dynamically derived variables
+          BACKEND_BUCKET="${{ vars[steps.backend-vars.outputs.backend_bucket_var] }}"
+          BACKEND_REGION="us-east-1"
+
+          STATE_KEY="iam-bootstrap_${ACCOUNT_LOWER}.tfstate"
+          
+          echo "📦 Backend Configuration:"
+          echo "   Account: ${ACCOUNT_UPPER}"
+          echo "   Bucket: ${BACKEND_BUCKET}"
+          echo "   Region: ${BACKEND_REGION}"
+          echo "   Key: ${STATE_KEY}"
+          
+          tofu init -input=false \
+            -backend-config="bucket=${BACKEND_BUCKET}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${BACKEND_REGION}" \
+            -backend-config="encrypt=true"
+          
+          echo "✅ OpenTofu initialized successfully"
+        env:
+          TF_LOG: ${{ inputs.ot_log_level }}
+
+      - name: OpenTofu Validate
+        id: validate
+        shell: bash
+        run: |
+          echo "✔️ Validating OpenTofu configuration..."
+          tofu validate
+
+      - name: OpenTofu Plan
+        id: plan
+        shell: bash
+        run: |
+          echo "📋 Planning OpenTofu changes..."
+          if [ "${{ inputs.stage }}" == "destroy" ]; then
+            tofu plan -input=false -destroy -out=tfplan
+          else
+            tofu plan -input=false -out=tfplan
+          fi
+        env:
+          TF_LOG: ${{ inputs.ot_log_level }}
+
+      - name: Show Plan Summary
+        if: always() && steps.plan.outcome == 'success'
+        shell: bash
+        run: |
+          echo "📊 Plan Summary:"
+          tofu show -no-color tfplan | grep -E "^(Plan:|No changes|Apply complete)" || true
+
+      - name: OpenTofu Apply
+        if: inputs.stage == 'apply'
+        id: apply
+        shell: bash
+        run: |
+          echo "🚀 Applying OpenTofu changes..."
+          tofu apply -input=false -auto-approve tfplan
+        env:
+          TF_LOG: ${{ inputs.ot_log_level }}
+
+      - name: OpenTofu Destroy
+        if: inputs.stage == 'destroy'
+        id: destroy
+        shell: bash
+        run: |
+          echo "💥 Destroying OpenTofu resources..."
+          echo "⚠️  WARNING: This will remove the OIDC provider and IAM role!"
+          echo "⚠️  All GitHub Actions workflows will lose AWS access after this!"
+          tofu apply -input=false -auto-approve tfplan
+        env:
+          TF_LOG: ${{ inputs.ot_log_level }}
+
+      - name: Output Results
+        if: inputs.stage == 'apply' && steps.apply.outcome == 'success'
+        shell: bash
+        run: |
           echo ""
-          echo "✅ Workflow completed successfully!"
+          echo "=============================================="
+          echo "✅ IAM Bootstrap Complete for ${{ inputs.account }}"
+          echo "=============================================="
+          echo ""
+          echo "📋 Outputs:"
+          tofu output
+          echo ""
+          echo "🔑 Role ARN:"
+          tofu output -raw role_arn
+          echo ""
+          echo ""
+          echo "📝 Next Steps:"
+          echo "1. GitHub Actions workflows can now use OIDC authentication"
+          echo "2. Update workflow role-to-assume with the ARN above"
+          echo "3. Consider rotating/removing the static access keys from repository secrets"
+          echo ""
+
+      - name: Post Destroy Notice
+        if: inputs.stage == 'destroy' && steps.destroy.outcome == 'success'
+        shell: bash
+        run: |
+          echo ""
+          echo "=============================================="
+          echo "💥 IAM Bootstrap Resources Destroyed"
+          echo "=============================================="
+          echo ""
+          echo "⚠️  The OIDC provider and IAM role have been removed."
+          echo "⚠️  GitHub Actions workflows will no longer have AWS access."
+          echo ""
+          echo "To restore access, run this workflow again with 'apply' stage."
+          echo ""

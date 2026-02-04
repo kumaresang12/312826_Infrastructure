@@ -115,7 +115,7 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "web.additionalEnv[6].value"
-    value = "https://${var.domain_name}/temporal/auth/sso/callback"
+    value = local.temporal_sso_callback_url
   }
 
   set {
@@ -125,7 +125,7 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "web.additionalEnv[7].value"
-    value = var.keycloak_client_secret
+    value = local.keycloak_client_secret
   }
 
   set {

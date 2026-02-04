@@ -1,0 +1,106 @@
+# =============================================================================
+# IAM Bootstrap - Example Configuration
+# =============================================================================
+# Copy this file to terraform.tfvars and customize for your account.
+#
+# This module creates an ACCOUNT-LEVEL IAM role that can deploy multiple
+# environments (devops01, devops03, prod01, etc.) within the same AWS account.
+# =============================================================================
+
+# =============================================================================
+# Required: GitHub Repository Information
+# =============================================================================
+# The trust policy will only allow this specific repository to assume the role.
+
+github_org  = "your-organization"
+github_repo = "your-infrastructure-repo"
+
+# =============================================================================
+# Optional: Access Restrictions
+# =============================================================================
+# Restrict which GitHub environments and branches can assume the role.
+# Leave empty to allow all environments/branches from the repository.
+
+# List of GitHub environment names (must match exactly)
+# Example: ["devops01", "devops03", "dev01", "test01", "prod01"]
+allowed_environments = []
+
+# List of branch names allowed to deploy
+# Example: ["main", "develop"]
+# For production accounts, recommend: ["main"]
+allowed_branches = []
+
+# =============================================================================
+# Required: Terraform State Configuration
+# =============================================================================
+# S3 bucket(s) used for Terraform remote state storage in this account.
+
+terraform_state_buckets = [
+  "your-terraform-state-bucket"
+]
+
+# DynamoDB table(s) for state locking (optional)
+terraform_state_dynamodb_tables = []
+
+# =============================================================================
+# SSM Parameter Prefixes
+# =============================================================================
+# SSM parameter paths that the role can read/write.
+# Include all environment prefixes that will be deployed to this account.
+
+ssm_parameter_prefixes = [
+  # Add prefixes for each environment in this account
+  # "/devops01/riai",
+  # "/devops03/riai",
+  # "/prod01/riai"
+]
+
+# =============================================================================
+# Permission Toggles
+# =============================================================================
+# Enable/disable specific AWS service permissions.
+# Disable unused services for least-privilege security.
+
+# Core infrastructure permissions (usually all enabled)
+enable_eks_access                 = true
+enable_ssm_access                 = true
+enable_ecr_access                 = true
+enable_iam_access                 = true    # Required for IRSA
+enable_vpc_access                 = true
+enable_rds_access                 = true    # Set to false if not using Aurora
+enable_efs_access                 = true    # Set to false if not using EFS
+enable_elb_access                 = true
+enable_autoscaling_access         = true
+enable_ec2_launch_template_access = true    # Required for EKS node groups
+
+# Supporting service permissions
+enable_secrets_manager_access     = true
+enable_kms_access                 = true
+enable_cloudwatch_logs_access     = true
+enable_route53_access             = true    # Required for ExternalDNS
+enable_acm_access                 = true    # Required for SSL certificates
+
+# Optional: S3 bucket access for artifacts/backups
+enable_s3_access = false
+s3_bucket_arns   = []
+
+# =============================================================================
+# Role Configuration
+# =============================================================================
+
+# IAM role name (account-level, not environment-specific)
+role_name = "github-actions-deploy"
+
+# Maximum session duration in seconds (3600 = 1 hour, 43200 = 12 hours)
+max_session_duration = 3600
+
+# =============================================================================
+# Tags
+# =============================================================================
+
+tags = {
+  Project     = "RIAI"
+  ManagedBy   = "Terraform"
+  Purpose     = "GitHub Actions OIDC Authentication"
+  # AccountType = "sandbox"  # or "engineering", "production"
+}
