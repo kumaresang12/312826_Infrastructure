@@ -40,11 +40,11 @@
         "eks:ListUpdates",
         "eks:AccessKubernetesApi",
         "eks:UpdateClusterConfig",
-        "eks:UpdateNodegroupConfig",
+"eks:UpdateNodegroupConfig",
         "eks:TagResource",
         "eks:UntagResource"
       ],
-      "Resource": "*"
+      "Resource": "arn:aws:eks:${AWS_REGION}:${ACCOUNT_ID}:cluster/*"
     },
     {
       "Sid": "EKSTokenGeneration",
