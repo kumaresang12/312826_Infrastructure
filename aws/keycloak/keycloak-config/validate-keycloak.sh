@@ -48,17 +48,17 @@ TESTS_SKIPPED=0
 
 # Record test result
 pass_test() {
-    ((TESTS_PASSED++))
+    ((TESTS_PASSED++)) || true
     log_success "$1"
 }
 
 fail_test() {
-    ((TESTS_FAILED++))
+    ((TESTS_FAILED++)) || true
     log_error "$1"
 }
 
 skip_test() {
-    ((TESTS_SKIPPED++))
+    ((TESTS_SKIPPED++)) || true
     log_warning "$1 (SKIPPED)"
 }
 
@@ -82,14 +82,19 @@ AWS_REGION="${AWS_REGION:-eu-west-1}"
 # Derived values
 KEYCLOAK_API="${KEYCLOAK_URL}/admin/realms"
 
+# Global token variable
+ACCESS_TOKEN=""
+
 # =============================================================================
 # Helper Functions
 # =============================================================================
 
-# Get admin access token
+# Get admin access token (aligned with configure-keycloak.sh)
 get_access_token() {
     local token_response
     local token
+    
+    log_info "Obtaining admin access token..."
     
     token_response=$(curl -s -X POST "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
         -H "Content-Type: application/x-www-form-urlencoded" \
@@ -98,13 +103,15 @@ get_access_token() {
         -d "grant_type=password" \
         -d "client_id=admin-cli" \
         --connect-timeout 30 \
-        --max-time 60 2>/dev/null)
+        --max-time 60)
     
-    token=$(echo "$token_response" | jq -r '.access_token // empty' 2>/dev/null)
+    token=$(echo "$token_response" | jq -r '.access_token // empty')
     
     if [[ -z "$token" ]]; then
-        echo ""
-        return 1
+        local error_message
+        error_message=$(echo "$token_response" | jq -r '.error_description // .error // "Unknown error (no access_token in response)"')
+        log_error "Failed to obtain access token. Reason: ${error_message}"
+        exit 1
     fi
     
     echo "$token"
@@ -116,47 +123,43 @@ api_call() {
     local endpoint="$2"
     local data="${3:-}"
     
-    local curl_args=(-s -X "$method" "${endpoint}" \
-        -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-        -H "Content-Type: application/json" \
-        --connect-timeout 10 \
-        --max-time 30)
-    
     if [[ -n "$data" ]]; then
-        curl_args+=(-d "$data")
+        curl -s -X "$method" "${endpoint}" \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "$data" \
+            --connect-timeout 10 \
+            --max-time 30
+    else
+        curl -s -X "$method" "${endpoint}" \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --connect-timeout 10 \
+            --max-time 30
     fi
-    
-    curl "${curl_args[@]}" 2>/dev/null
 }
 
 # Print test header
 print_header() {
-    echo "" >&2
-    echo "=============================================================================" >&2
-    echo "  $1" >&2
-    echo "=============================================================================" >&2
-    echo "" >&2
+    log_info "============================================="
+    log_info "$1"
+    log_info "============================================="
 }
 
 # Print summary
 print_summary() {
-    echo "" >&2
-    echo "=============================================================================" >&2
-    echo "  VALIDATION SUMMARY" >&2
-    echo "=============================================================================" >&2
-    echo "" >&2
-    echo -e "  Tests Passed:  ${GREEN}${TESTS_PASSED}${NC}" >&2
-    echo -e "  Tests Failed:  ${RED}${TESTS_FAILED}${NC}" >&2
-    echo -e "  Tests Skipped: ${YELLOW}${TESTS_SKIPPED}${NC}" >&2
-    echo "" >&2
+    log_info "============================================="
+    log_info "VALIDATION SUMMARY"
+    log_info "============================================="
+    log_info "Tests Passed:  ${TESTS_PASSED}"
+    log_info "Tests Failed:  ${TESTS_FAILED}"
+    log_info "Tests Skipped: ${TESTS_SKIPPED}"
     
     if [[ $TESTS_FAILED -eq 0 ]]; then
-        echo -e "  ${GREEN}✓ All tests passed!${NC}" >&2
-        echo "" >&2
+        log_success "All tests passed!"
         return 0
     else
-        echo -e "  ${RED}✗ Some tests failed. Please review the output above.${NC}" >&2
-        echo "" >&2
+        log_error "Some tests failed. Please review the output above."
         return 1
     fi
 }
@@ -172,8 +175,13 @@ test_realm_creation() {
     local realm_response
     realm_response=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}")
     
+    if [[ -z "$realm_response" ]]; then
+        fail_test "Failed to get realm response (empty response)"
+        return 1
+    fi
+    
     local realm_id
-    realm_id=$(echo "$realm_response" | jq -r '.realm // empty' 2>/dev/null)
+    realm_id=$(echo "$realm_response" | jq -r '.realm // empty')
     
     if [[ "$realm_id" == "${REALM_NAME}" ]]; then
         pass_test "Realm '${REALM_NAME}' exists"
@@ -187,7 +195,7 @@ test_realm_creation() {
     log_test "Validating realm settings..."
     
     local enabled
-    enabled=$(echo "$realm_response" | jq -r '.enabled // false' 2>/dev/null)
+    enabled=$(echo "$realm_response" | jq -r '.enabled // false')
     if [[ "$enabled" == "true" ]]; then
         pass_test "Realm is enabled"
     else
@@ -195,7 +203,7 @@ test_realm_creation() {
     fi
     
     local login_with_email
-    login_with_email=$(echo "$realm_response" | jq -r '.loginWithEmailAllowed // false' 2>/dev/null)
+    login_with_email=$(echo "$realm_response" | jq -r '.loginWithEmailAllowed // false')
     if [[ "$login_with_email" == "true" ]]; then
         pass_test "Login with email is enabled"
     else
@@ -203,7 +211,7 @@ test_realm_creation() {
     fi
     
     local registration_allowed
-    registration_allowed=$(echo "$realm_response" | jq -r '.registrationAllowed // false' 2>/dev/null)
+    registration_allowed=$(echo "$realm_response" | jq -r '.registrationAllowed // false')
     if [[ "$registration_allowed" == "false" ]]; then
         pass_test "Self-registration is disabled (secure default)"
     else
@@ -229,7 +237,7 @@ test_realm_creation() {
     oidc_response=$(curl -s "${oidc_url}" --connect-timeout 10)
     
     local issuer
-    issuer=$(echo "$oidc_response" | jq -r '.issuer // empty' 2>/dev/null)
+    issuer=$(echo "$oidc_response" | jq -r '.issuer // empty')
     
     if [[ -n "$issuer" && "$issuer" == *"${REALM_NAME}"* ]]; then
         pass_test "OpenID Connect discovery endpoint is valid"
@@ -252,7 +260,7 @@ test_temporal_client() {
     clients_response=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}/clients?clientId=${TEMPORAL_CLIENT_ID}")
     
     local client_count
-    client_count=$(echo "$clients_response" | jq 'length' 2>/dev/null)
+    client_count=$(echo "$clients_response" | jq 'length')
     
     if [[ "$client_count" == "0" || -z "$client_count" ]]; then
         fail_test "Client '${TEMPORAL_CLIENT_ID}' does not exist"
@@ -262,17 +270,17 @@ test_temporal_client() {
     pass_test "Client '${TEMPORAL_CLIENT_ID}' exists"
     
     local client_data
-    client_data=$(echo "$clients_response" | jq '.[0]' 2>/dev/null)
+    client_data=$(echo "$clients_response" | jq '.[0]')
     
     local client_id_internal
-    client_id_internal=$(echo "$client_data" | jq -r '.id // empty' 2>/dev/null)
+    client_id_internal=$(echo "$client_data" | jq -r '.id // empty')
     
     # Check client settings
     log_test "Validating client settings..."
     
     # Check if client is enabled
     local client_enabled
-    client_enabled=$(echo "$client_data" | jq -r '.enabled // false' 2>/dev/null)
+    client_enabled=$(echo "$client_data" | jq -r '.enabled // false')
     if [[ "$client_enabled" == "true" ]]; then
         pass_test "Client is enabled"
     else
@@ -281,7 +289,7 @@ test_temporal_client() {
     
     # Check if client is confidential (has client secret)
     local public_client
-    public_client=$(echo "$client_data" | jq -r '.publicClient // true' 2>/dev/null)
+    public_client=$(echo "$client_data" | jq -r '.publicClient // true')
     if [[ "$public_client" == "false" ]]; then
         pass_test "Client is confidential (not public)"
     else
@@ -290,7 +298,7 @@ test_temporal_client() {
     
     # Check if service account is enabled
     local service_account_enabled
-    service_account_enabled=$(echo "$client_data" | jq -r '.serviceAccountsEnabled // false' 2>/dev/null)
+    service_account_enabled=$(echo "$client_data" | jq -r '.serviceAccountsEnabled // false')
     if [[ "$service_account_enabled" == "true" ]]; then
         pass_test "Service account is enabled"
     else
@@ -299,7 +307,7 @@ test_temporal_client() {
     
     # Check protocol
     local protocol
-    protocol=$(echo "$client_data" | jq -r '.protocol // empty' 2>/dev/null)
+    protocol=$(echo "$client_data" | jq -r '.protocol // empty')
     if [[ "$protocol" == "openid-connect" ]]; then
         pass_test "Client uses OpenID Connect protocol"
     else
@@ -309,9 +317,9 @@ test_temporal_client() {
     # Check redirect URIs
     log_test "Checking redirect URIs..."
     local redirect_uris
-    redirect_uris=$(echo "$client_data" | jq -r '.redirectUris // []' 2>/dev/null)
+    redirect_uris=$(echo "$client_data" | jq -r '.redirectUris // []')
     local redirect_count
-    redirect_count=$(echo "$redirect_uris" | jq 'length' 2>/dev/null)
+    redirect_count=$(echo "$redirect_uris" | jq 'length')
     
     if [[ "$redirect_count" -gt 0 ]]; then
         pass_test "Redirect URIs are configured (${redirect_count} URI(s))"
@@ -330,7 +338,7 @@ test_temporal_client() {
         secret_response=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}/clients/${client_id_internal}/client-secret")
         
         local client_secret
-        client_secret=$(echo "$secret_response" | jq -r '.value // empty' 2>/dev/null)
+        client_secret=$(echo "$secret_response" | jq -r '.value // empty')
         
         if [[ -n "$client_secret" && "$client_secret" != "null" ]]; then
             pass_test "Client secret is configured"
@@ -371,7 +379,7 @@ test_ssm_secret() {
         --with-decryption \
         --region "${AWS_REGION}" \
         --query "Parameter.Value" \
-        --output text 2>/dev/null || echo "")
+        --output text 2>/dev/null) || ssm_value=""
     
     if [[ -z "$ssm_value" ]]; then
         fail_test "SSM parameter ${ssm_path} does not exist"
@@ -396,14 +404,14 @@ test_ssm_secret() {
     clients_response=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}/clients?clientId=${TEMPORAL_CLIENT_ID}")
     
     local client_id_internal
-    client_id_internal=$(echo "$clients_response" | jq -r '.[0].id // empty' 2>/dev/null)
+    client_id_internal=$(echo "$clients_response" | jq -r '.[0].id // empty')
     
     if [[ -n "$client_id_internal" ]]; then
         local secret_response
         secret_response=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}/clients/${client_id_internal}/client-secret")
         
         local keycloak_secret
-        keycloak_secret=$(echo "$secret_response" | jq -r '.value // empty' 2>/dev/null)
+        keycloak_secret=$(echo "$secret_response" | jq -r '.value // empty')
         
         if [[ "$ssm_value" == "$keycloak_secret" ]]; then
             pass_test "SSM value matches Keycloak client secret"
@@ -422,10 +430,10 @@ test_ssm_secret() {
         --name "${ssm_path}" \
         --region "${AWS_REGION}" \
         --query "Parameter" \
-        --output json 2>/dev/null || echo "{}")
+        --output json 2>/dev/null) || param_info="{}"
     
     local param_type
-    param_type=$(echo "$param_info" | jq -r '.Type // empty' 2>/dev/null)
+    param_type=$(echo "$param_info" | jq -r '.Type // empty')
     
     if [[ "$param_type" == "SecureString" ]]; then
         pass_test "SSM parameter is encrypted (SecureString)"
@@ -460,9 +468,6 @@ test_idempotency() {
     log_test "Capturing initial realm state..."
     local initial_realm
     initial_realm=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}" | jq -S '.')
-    
-    local initial_client
-    initial_client=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}/clients?clientId=${TEMPORAL_CLIENT_ID}" | jq -S '.[0] // {}')
     
     # Run configuration script first time
     log_test "Running configuration script (execution 1)..."
@@ -512,9 +517,6 @@ test_idempotency() {
     local post_run2_realm
     post_run2_realm=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}" | jq -S '.')
     
-    local post_run2_client
-    post_run2_client=$(api_call GET "${KEYCLOAK_API}/${REALM_NAME}/clients?clientId=${TEMPORAL_CLIENT_ID}" | jq -S '.[0] // {}')
-    
     # Compare states (excluding volatile fields like lastModified)
     log_test "Comparing realm state after consecutive runs..."
     
@@ -552,30 +554,19 @@ test_idempotency() {
 # Main Execution
 # =============================================================================
 main() {
-    echo ""
-    echo "============================================================================="
-    echo "  KEYCLOAK CONFIGURATION VALIDATION"
-    echo "============================================================================="
-    echo ""
-    echo "  Environment:        ${ENVIRONMENT_NAME}"
-    echo "  Keycloak URL:       ${KEYCLOAK_URL}"
-    echo "  Realm:              ${REALM_NAME}"
-    echo "  Temporal Client:    ${TEMPORAL_CLIENT_ID}"
-    echo "  Test Idempotency:   ${TEST_IDEMPOTENCY}"
-    echo ""
+    log_info "============================================="
+    log_info "KEYCLOAK CONFIGURATION VALIDATION"
+    log_info "============================================="
+    log_info "Environment:        ${ENVIRONMENT_NAME}"
+    log_info "Keycloak URL:       ${KEYCLOAK_URL}"
+    log_info "Realm:              ${REALM_NAME}"
+    log_info "Temporal Client:    ${TEMPORAL_CLIENT_ID}"
+    log_info "Test Idempotency:   ${TEST_IDEMPOTENCY}"
+    log_info "============================================="
     
     # Get access token
-    log_info "Authenticating with Keycloak..."
     ACCESS_TOKEN=$(get_access_token)
-    
-    if [[ -z "$ACCESS_TOKEN" ]]; then
-        log_error "Failed to authenticate with Keycloak"
-        log_error "Please check KEYCLOAK_URL, KEYCLOAK_ADMIN, and KEYCLOAK_PASSWORD"
-        exit 1
-    fi
-    
-    log_success "Authentication successful"
-    export ACCESS_TOKEN
+    log_success "Access token obtained"
     
     # Run tests
     test_realm_creation
@@ -590,5 +581,5 @@ main() {
     exit $exit_code
 }
 
-# Run main
+# Run main function
 main "$@"
