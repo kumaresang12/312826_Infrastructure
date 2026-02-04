@@ -250,6 +250,9 @@ data "aws_iam_policy_document" "eks_access" {
     sid    = "EKSClusterManagement"
     effect = "Allow"
     actions = [
+      "eks:CreateCluster",
+      "eks:DeleteCluster",
+      "eks:UpdateClusterVersion",
       "eks:DescribeCluster",
       "eks:ListClusters",
       "eks:DescribeNodegroup",
