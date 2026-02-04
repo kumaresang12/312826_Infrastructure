@@ -524,8 +524,15 @@ data "aws_iam_policy_document" "iam_access" {
     sid    = "IAMOpenIDConnectProvider"
     effect = "Allow"
     actions = [
+      "iam:CreateOpenIDConnectProvider",
+      "iam:DeleteOpenIDConnectProvider",
+      "iam:UpdateOpenIDConnectProviderThumbprint",
+      "iam:AddClientIDToOpenIDConnectProvider",
+      "iam:RemoveClientIDFromOpenIDConnectProvider",
       "iam:GetOpenIDConnectProvider",
-      "iam:ListOpenIDConnectProviders"
+      "iam:ListOpenIDConnectProviders",
+      "iam:TagOpenIDConnectProvider",
+      "iam:UntagOpenIDConnectProvider"
     ]
     resources = ["*"]
   }
