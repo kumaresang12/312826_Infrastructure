@@ -26,7 +26,7 @@
         "dynamodb:DeleteItem",
         "dynamodb:DescribeTable"
       ],
-      "Resource": "arn:aws:dynamodb:*:*:table/${TERRAFORM_LOCK_TABLE}"
+      "Resource": "arn:aws:dynamodb:${AWS_REGION}:${ACCOUNT_ID}:table/${TERRAFORM_LOCK_TABLE}"
     },
     {
       "Sid": "EKSClusterAccess",
