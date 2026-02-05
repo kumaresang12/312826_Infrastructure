@@ -93,7 +93,7 @@ inputs:
 outputs:
   image-uri:
     description: 'Full ECR image URI with tag'
-    value: ${{ steps.build.outputs.image_uri }}
+    value: ${{ steps.output.outputs.image_uri }}
   
   image-digest:
     description: 'Docker image digest'
