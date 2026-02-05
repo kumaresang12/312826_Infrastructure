@@ -403,6 +403,7 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:CompleteLayerUpload",
       "ecr:DescribeRepositories",
       "ecr:CreateRepository",
+      "ecr:PutLifecyclePolicy",
       "ecr:ListImages",
       "ecr:DescribeImages",
       "ecr:TagResource"
