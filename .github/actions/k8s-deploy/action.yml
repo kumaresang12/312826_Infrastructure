@@ -173,10 +173,17 @@ runs:
           echo "📄 Raw kustomize output (image lines):"
           grep -E "^\s*image:" "${PROCESSED_DIR}/manifests_raw.yaml" || echo "No image lines found"
           
-          # Replace image reference - use a single sed to replace the full image spec
-          # Match "image: <placeholder>" or "image: <placeholder>:<tag>" and replace with full ECR URI
-          sed -E "s|image: ${PLACEHOLDER}(:[^[:space:]]*)?|image: ${IMAGE}|g" \
+          # Replace image reference - handle indentation and optional whitespace around the colon
+          # Match lines like "  image: PLACEHOLDER" or "image : PLACEHOLDER:tag" and preserve the prefix
+          sed -E "s|(^[[:space:]]*image[[:space:]]*:[[:space:]]*)${PLACEHOLDER}(:[^[:space:]]*)?|\\1${IMAGE}|g" \
             "${PROCESSED_DIR}/manifests_raw.yaml" > "${PROCESSED_DIR}/manifests.yaml"
+          
+          # Validate that at least one image reference was updated
+          if ! grep -q "${IMAGE}" "${PROCESSED_DIR}/manifests.yaml"; then
+            echo "❌ Failed to replace image placeholder '${PLACEHOLDER}' with '${IMAGE}' in kustomize output."
+            echo "   Please ensure your manifests use the expected placeholder and format (image: ${PLACEHOLDER})."
+            exit 1
+          fi
           
           echo "📄 Processed manifests (image lines):"
           grep -E "^\s*image:" "${PROCESSED_DIR}/manifests.yaml" || echo "No image lines found"
