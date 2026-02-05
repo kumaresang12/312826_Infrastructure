@@ -9,7 +9,7 @@ on:
       target_environment:
         description: 'Target Environment (GitHub Environment with all configuration variables)'
         required: true
-        default: 'devops12'
+        default: ''
         type: string
       execution_mode:
         description: 'Execution Mode'
