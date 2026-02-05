@@ -166,5 +166,9 @@ runs:
           --region "$AWS_REGION" \
           --resources-vpc-config publicAccessCidrs="$NEW_CIDRS" \
           --no-cli-pager
+
+        echo "=> Waiting for EKS cluster update..."
+        sleep 10
+        aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
         
         echo "✅ Runner IP added to EKS whitelist"

@@ -9,7 +9,7 @@
 # Usage in application repository:
 #   jobs:
 #     deploy:
-#       uses: your-org/312826_Infrastructure/.github/workflows/app-build-deploy.yml@main
+#       uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
 #       with:
 #         environment: devops03
 #         ecr-repository: my-app
@@ -70,6 +70,12 @@ on:
         type: string
         default: ''
       
+      additional-tags:
+        description: 'Additional Docker image tags'
+        required: false
+        type: string
+        default: ''
+      
       # Deployment configuration
       deploy:
         description: 'Whether to deploy to Kubernetes'
@@ -91,6 +97,12 @@ on:
       
       k8s-deployment-name:
         description: 'Name of the Kubernetes Deployment resource'
+        required: false
+        type: string
+        default: ''
+      
+      image-placeholder:
+        description: 'Image name placeholder in manifests to replace with ECR URI'
         required: false
         type: string
         default: ''
@@ -127,12 +139,6 @@ on:
         description: 'Deployment result (success/failure/skipped)'
         value: ${{ jobs.deploy.outputs.result }}
 
-    secrets:
-      # Optional: Additional secrets for build or deploy
-      BUILD_SECRETS:
-        description: 'Optional build secrets (JSON format)'
-        required: false
-
 jobs:
   # ============================================
   # JOB 1: BUILD AND PUSH
@@ -153,31 +159,16 @@ jobs:
       - name: Checkout Calling Repository
         uses: actions/checkout@v4
 
-      - name: Derive AWS Account Variables
-        id: aws-vars
-        run: |
-          # Get account name from environment variables
-          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
-          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
-          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
-
-      - name: Checkout Infrastructure Repository
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/312826_Infrastructure
-          path: .infrastructure
-          token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.infrastructure/.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_Infrastructure/.github/actions/aws-oidc-auth@dev
         with:
-          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
       - name: Build and Push to ECR
         id: build-push
-        uses: ./.infrastructure/.github/actions/docker-build-push-ecr
+        uses: Accenture-NEU/312826_Infrastructure/.github/actions/docker-build-push-ecr@dev
         with:
           ecr-repository: ${{ inputs.ecr-repository }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -186,10 +177,11 @@ jobs:
           target: ${{ inputs.docker-target }}
           build-args: ${{ inputs.docker-build-args }}
           image-tag: ${{ inputs.image-tag || github.sha }}
+          additional-tags: ${{ inputs.additional-tags }}
 
-      - name: Output Summary
+      - name: Build Summary
         run: |
-          echo "## 📦 Build Summary" >> $GITHUB_STEP_SUMMARY
+          echo "## 📦 Build Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
@@ -216,29 +208,16 @@ jobs:
       - name: Checkout Calling Repository
         uses: actions/checkout@v4
 
-      - name: Derive AWS Account Variables
-        id: aws-vars
-        run: |
-          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
-          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
-
-      - name: Checkout Infrastructure Repository
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ github.repository_owner }}/312826_Infrastructure
-          path: .infrastructure
-          token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.infrastructure/.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_Infrastructure/.github/actions/aws-oidc-auth@dev
         with:
-          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_ACCOUNT_ID }}
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
       - name: Setup EKS Access
         id: eks-access
-        uses: ./.infrastructure/.github/actions/setup-eks-access
+        uses: Accenture-NEU/312826_Infrastructure/.github/actions/setup-eks-access@dev
         with:
           environment: ${{ inputs.environment }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -246,11 +225,12 @@ jobs:
 
       - name: Deploy to Kubernetes
         id: deploy
-        uses: ./.infrastructure/.github/actions/k8s-deploy
+        uses: Accenture-NEU/312826_Infrastructure/.github/actions/k8s-deploy@dev
         with:
           manifests-path: ${{ inputs.k8s-manifests-path }}
           namespace: ${{ inputs.k8s-namespace || inputs.ecr-repository }}
           image: ${{ needs.build.outputs.image-uri }}
+          image-placeholder: ${{ inputs.image-placeholder || inputs.ecr-repository }}
           deployment-name: ${{ inputs.k8s-deployment-name || inputs.ecr-repository }}
           use-kustomize: ${{ inputs.use-kustomize }}
           kustomize-overlay: ${{ inputs.kustomize-overlay }}
@@ -258,20 +238,19 @@ jobs:
 
       - name: Remove Runner IP from EKS whitelist
         if: always()
-        uses: ./.infrastructure/.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_Infrastructure/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
-      - name: Output Summary
+      - name: Deployment Summary
         run: |
-          echo "## 🚀 Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "## 🚀 Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
           echo "| Environment | ${{ inputs.environment }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Namespace | ${{ inputs.k8s-namespace || inputs.ecr-repository }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Image | \`${{ needs.build.outputs.image-uri }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Result | ${{ steps.deploy.outputs.result }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Dry Run | ${{ inputs.dry-run }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Cluster | ${{ steps.eks-access.outputs.eks-cluster-name }} |" >> $GITHUB_STEP_SUMMARY
