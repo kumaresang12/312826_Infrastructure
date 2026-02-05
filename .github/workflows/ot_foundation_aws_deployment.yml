@@ -55,6 +55,10 @@ env:
   APPLICATION_NAME: 'eks'
   WORKING_DIRECTORY: 'aws/foundation'
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   # ============================================
   # JOB 0: VALIDATE ENVIRONMENT

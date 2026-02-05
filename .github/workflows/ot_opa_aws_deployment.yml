@@ -54,6 +54,10 @@ env:
   APPLICATION_NAME: 'opa'
   WORKING_DIRECTORY: 'aws/opa'
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   # ============================================
   # JOB 0: VALIDATE ENVIRONMENT

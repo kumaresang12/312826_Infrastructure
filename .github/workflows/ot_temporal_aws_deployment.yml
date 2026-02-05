@@ -54,6 +54,10 @@ env:
   APPLICATION_NAME: 'temporal'
   WORKING_DIRECTORY: 'aws/temporal'
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   # ============================================
   # JOB 0: VALIDATE ENVIRONMENT

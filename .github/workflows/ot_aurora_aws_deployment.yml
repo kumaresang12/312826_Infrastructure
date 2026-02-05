@@ -55,6 +55,10 @@ env:
   APPLICATION_NAME: 'aurora'
   WORKING_DIRECTORY: 'aws/aurora'
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   # ============================================
   # JOB 0: VALIDATE ENVIRONMENT
