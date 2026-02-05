@@ -167,15 +167,18 @@ runs:
           echo "   Image: ${IMAGE}"
           echo "   Placeholder: ${PLACEHOLDER}"
           
-          # Generate manifests with kustomize and replace image references
-          # The sed commands handle both placeholder replacement and image line replacement
-          kubectl kustomize "${KUSTOMIZE_PATH}" | \
-            sed "s|${PLACEHOLDER}:latest|${IMAGE}|g" | \
-            sed "s|${PLACEHOLDER}|${IMAGE}|g" | \
-            sed "s|image: ${PLACEHOLDER}.*|image: ${IMAGE}|g" \
-            > "${PROCESSED_DIR}/manifests.yaml"
+          # Generate manifests with kustomize
+          kubectl kustomize "${KUSTOMIZE_PATH}" > "${PROCESSED_DIR}/manifests_raw.yaml"
           
-          echo "📄 Image lines in processed manifests:"
+          echo "📄 Raw kustomize output (image lines):"
+          grep -E "^\s*image:" "${PROCESSED_DIR}/manifests_raw.yaml" || echo "No image lines found"
+          
+          # Replace image reference - use a single sed to replace the full image spec
+          # Match "image: <placeholder>" or "image: <placeholder>:<tag>" and replace with full ECR URI
+          sed -E "s|image: ${PLACEHOLDER}(:[^[:space:]]*)?|image: ${IMAGE}|g" \
+            "${PROCESSED_DIR}/manifests_raw.yaml" > "${PROCESSED_DIR}/manifests.yaml"
+          
+          echo "📄 Processed manifests (image lines):"
           grep -E "^\s*image:" "${PROCESSED_DIR}/manifests.yaml" || echo "No image lines found"
         else
           echo "📋 Processing raw manifests..."
