@@ -164,21 +164,19 @@ runs:
           
           echo "📋 Generating manifests with kustomize..."
           echo "   Path: ${KUSTOMIZE_PATH}"
+          echo "   Image: ${IMAGE}"
+          echo "   Placeholder: ${PLACEHOLDER}"
           
-          # Generate manifests and replace image
+          # Generate manifests with kustomize and replace image references
+          # The sed commands handle both placeholder replacement and image line replacement
           kubectl kustomize "${KUSTOMIZE_PATH}" | \
+            sed "s|${PLACEHOLDER}:latest|${IMAGE}|g" | \
             sed "s|${PLACEHOLDER}|${IMAGE}|g" | \
-            sed "s|image: .*${PLACEHOLDER##*/}.*|image: ${IMAGE}|g" \
+            sed "s|image: ${PLACEHOLDER}.*|image: ${IMAGE}|g" \
             > "${PROCESSED_DIR}/manifests.yaml"
           
-          # Also set image using kustomize edit if kustomization.yaml exists
-          if [ -f "${KUSTOMIZE_PATH}/kustomization.yaml" ]; then
-            cd "${KUSTOMIZE_PATH}"
-            # Extract image name from full URI
-            IMAGE_NAME=$(echo "${IMAGE}" | cut -d: -f1 | rev | cut -d/ -f1 | rev)
-            kubectl kustomize . | sed "s|${PLACEHOLDER}|${IMAGE}|g" > "${PROCESSED_DIR}/manifests.yaml"
-            cd -
-          fi
+          echo "📄 Image lines in processed manifests:"
+          grep -E "^\s*image:" "${PROCESSED_DIR}/manifests.yaml" || echo "No image lines found"
         else
           echo "📋 Processing raw manifests..."
           
