@@ -53,16 +53,18 @@ runs:
     - name: Check Environment Exists
       id: validate
       shell: bash
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+        MODULE_NAME: ${{ inputs.module-name }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        GITHUB_REPO: ${{ github.repository }}
       run: |
-        ENVIRONMENT="${{ inputs.environment }}"
-        MODULE_NAME="${{ inputs.module-name }}"
-        
         echo "Checking if environment '${ENVIRONMENT}' exists..."
         
         response=$(curl -s -w "\n%{http_code}" \
-          -H "Authorization: Bearer ${{ inputs.github-token }}" \
+          -H "Authorization: Bearer ${GH_TOKEN}" \
           -H "Accept: application/vnd.github+json" \
-          "https://api.github.com/repos/${{ github.repository }}/environments/${ENVIRONMENT}")
+          "https://api.github.com/repos/${GITHUB_REPO}/environments/${ENVIRONMENT}")
         
         http_code=$(echo "$response" | tail -n1)
         
@@ -70,7 +72,7 @@ runs:
           echo "❌ ERROR: Environment '${ENVIRONMENT}' does not exist in GitHub repository settings."
           echo ""
           echo "Please create the environment at:"
-          echo "https://github.com/${{ github.repository }}/settings/environments"
+          echo "https://github.com/${GITHUB_REPO}/settings/environments"
           echo ""
           echo "Required environment variables for '${ENVIRONMENT}':"
           echo "  - AWS_ACCOUNT_ID (AWS Account ID for OIDC role derivation)"
