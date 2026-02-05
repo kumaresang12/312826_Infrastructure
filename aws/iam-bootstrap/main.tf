@@ -44,21 +44,47 @@ locals {
 
   repo_subject = "repo:${var.github_org}/${var.github_repo}"
 
-  # Build subject conditions for allowed environments
-  environment_subjects = length(var.allowed_environments) > 0 ? [
+  # Build subject conditions for primary repository
+  primary_environment_subjects = length(var.allowed_environments) > 0 ? [
     for env in var.allowed_environments : "${local.repo_subject}:environment:${env}"
   ] : []
 
-  # Build subject conditions for allowed branches
-  branch_subjects = length(var.allowed_branches) > 0 ? [
+  primary_branch_subjects = length(var.allowed_branches) > 0 ? [
     for branch in var.allowed_branches : "${local.repo_subject}:ref:refs/heads/${branch}"
   ] : []
 
-  # Combine all subjects - if none specified, allow any context from this repo
-  all_subjects = concat(local.environment_subjects, local.branch_subjects)
+  # Combine primary repo subjects
+  primary_subjects = concat(local.primary_environment_subjects, local.primary_branch_subjects)
   
-  # Default: allow all environments and branches from this repo
-  subject_conditions = length(local.all_subjects) > 0 ? local.all_subjects : ["${local.repo_subject}:*"]
+  # Default for primary: allow all environments and branches from this repo
+  primary_subject_conditions = length(local.primary_subjects) > 0 ? local.primary_subjects : ["${local.repo_subject}:*"]
+
+  # =============================================================================
+  # Additional Repositories Subject Configuration (Cross-Repo Access)
+  # =============================================================================
+  # Build subject conditions for additional repositories
+  additional_repo_subjects = flatten([
+    for repo_config in var.additional_repos : concat(
+      # Environment-based subjects for this repo
+      length(repo_config.environments) > 0 ? [
+        for env in repo_config.environments : "repo:${var.github_org}/${repo_config.repo}:environment:${env}"
+      ] : [],
+      # Branch-based subjects for this repo
+      length(repo_config.branches) > 0 ? [
+        for branch in repo_config.branches : "repo:${var.github_org}/${repo_config.repo}:ref:refs/heads/${branch}"
+      ] : [],
+      # If no environments or branches specified, allow all from this repo
+      length(repo_config.environments) == 0 && length(repo_config.branches) == 0 ? [
+        "repo:${var.github_org}/${repo_config.repo}:*"
+      ] : []
+    )
+  ])
+
+  # Combine all subjects from primary and additional repos
+  all_subjects = concat(local.primary_subject_conditions, local.additional_repo_subjects)
+  
+  # Final subject conditions for the trust policy
+  subject_conditions = local.all_subjects
 
   # Common tags
   common_tags = merge(var.tags, {
@@ -144,12 +170,6 @@ resource "aws_iam_role" "github_actions" {
     Name        = var.role_name
     Description = "GitHub Actions OIDC role for ${var.github_org}/${var.github_repo}"
   })
-
-  # Ignore changes to assume_role_policy to allow manual modifications
-  # to the allowed repositories/subjects without Terraform reverting them
-  lifecycle {
-    ignore_changes = [assume_role_policy]
-  }
 }
 
 # =============================================================================
@@ -383,6 +403,7 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:CompleteLayerUpload",
       "ecr:DescribeRepositories",
       "ecr:CreateRepository",
+      "ecr:PutLifecyclePolicy",
       "ecr:ListImages",
       "ecr:DescribeImages",
       "ecr:TagResource"

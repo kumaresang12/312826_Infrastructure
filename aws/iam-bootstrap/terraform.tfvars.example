@@ -85,6 +85,38 @@ enable_s3_access = false
 s3_bucket_arns   = []
 
 # =============================================================================
+# Additional Repositories (Cross-Repo Access)
+# =============================================================================
+# Allow other repositories in the same organization to use this IAM role.
+# This enables application repositories to use reusable actions from the
+# infrastructure repository for building, pushing, and deploying.
+#
+# IMPORTANT: Only add trusted repositories that need deployment access.
+
+additional_repos = [
+  # Example: FastAPI golden template application
+  # {
+  #   repo         = "312826_architecture-security-poc"
+  #   environments = ["devops03", "devops11", "dev01", "prod01"]
+  #   branches     = []  # Empty = allow all branches with matching environments
+  # },
+  
+  # Example: Another application with branch-only access
+  # {
+  #   repo         = "my-other-app"
+  #   environments = []
+  #   branches     = ["main", "develop"]  # Only these branches can deploy
+  # },
+  
+  # Example: Fully permissive (use with caution)
+  # {
+  #   repo         = "trusted-app"
+  #   environments = []  # Empty environments + empty branches = allow all
+  #   branches     = []
+  # }
+]
+
+# =============================================================================
 # Role Configuration
 # =============================================================================
 
@@ -102,5 +134,5 @@ tags = {
   Project     = "RIAI"
   ManagedBy   = "Terraform"
   Purpose     = "GitHub Actions OIDC Authentication"
-  # AccountType = "sandbox"  # or "engineering", "production"
+  AccountType = "sandbox"  # or "engineering", "production"
 }

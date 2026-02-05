@@ -63,6 +63,43 @@ variable "allowed_branches" {
 }
 
 # =============================================================================
+# Additional Repositories (Cross-Repo Access)
+# =============================================================================
+
+variable "additional_repos" {
+  description = <<-EOT
+    List of additional GitHub repositories that can assume this role.
+    This enables cross-repository workflows where application repos
+    can use reusable actions from the infrastructure repo.
+    
+    Each entry is an object with:
+    - repo: Repository name (e.g., "my-app-repo")
+    - environments: Optional list of allowed environments (empty = all)
+    - branches: Optional list of allowed branches (empty = all)
+    
+    Example:
+    additional_repos = [
+      {
+        repo = "312826_architecture-security-poc"
+        environments = ["devops03", "devops11", "prod01"]
+        branches = []
+      },
+      {
+        repo = "my-other-app"
+        environments = []
+        branches = ["main"]
+      }
+    ]
+  EOT
+  type = list(object({
+    repo         = string
+    environments = optional(list(string), [])
+    branches     = optional(list(string), [])
+  }))
+  default = []
+}
+
+# =============================================================================
 # OIDC Provider Configuration
 # =============================================================================
 
