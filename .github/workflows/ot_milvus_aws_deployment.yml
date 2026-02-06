@@ -54,6 +54,10 @@ env:
   APPLICATION_NAME: 'milvus'
   WORKING_DIRECTORY: 'aws/milvus'
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   # ============================================
   # JOB 0: VALIDATE ENVIRONMENT

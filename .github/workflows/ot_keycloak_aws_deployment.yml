@@ -55,6 +55,10 @@ env:
   APPLICATION_NAME: 'keycloak'
   WORKING_DIRECTORY: 'aws/keycloak'
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   # ============================================
   # JOB 0: VALIDATE ENVIRONMENT
