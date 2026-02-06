@@ -157,9 +157,12 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
           fi
           
-          # Optional ALB certificate ARN (from repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN)
-          # This is passed as environment variable from the derive step
-          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          # Optional ALB certificate ARN
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
@@ -254,7 +257,11 @@ jobs:
           fi
           
           # Optional ALB certificate ARN
-          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
@@ -400,7 +407,11 @@ jobs:
           fi
           
           # Optional ALB certificate ARN
-          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
