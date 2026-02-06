@@ -8,6 +8,14 @@ name: Placeholder Action
 on:
   workflow_dispatch:
     inputs:
+      workflow_file:
+        description: 'Workflow filename (e.g., target-workflow.yml)'
+        required: true
+        type: string
+      branch:
+        description: 'Branch to use for the workflow call'
+        required: true
+        type: string
       environment:
         description: 'Target environment'
         required: false
@@ -15,7 +23,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   info:
@@ -24,20 +32,70 @@ jobs:
     steps:
       - name: Display Message
         run: |
-          echo "Placeholder overwritten to work on Bug RIAI-1230"
+          echo "Hello, you can use me to call any other workflow existing in feature branch only"
+          echo "Workflow: ${{ inputs.workflow_file }}"
+          echo "Branch: ${{ inputs.branch }}"
           echo "Environment: ${{ inputs.environment }}"
   
-  validate-environment:
-    name: Validate Environment
+  call-workflow:
+    name: Call Workflow
     needs: info
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout target branch
         uses: actions/checkout@v4
-      
-      - name: Validate Environment
-        uses: ./.github/actions/validate-environment
         with:
-          environment: ${{ inputs.environment }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          module-name: 'placeholder-action'
+          ref: ${{ inputs.branch }}
+          sparse-checkout: |
+            .github/workflows
+          sparse-checkout-cone-mode: false
+      
+      - name: Verify workflow exists on branch
+        id: verify
+        run: |
+          WORKFLOW_PATH=".github/workflows/${{ inputs.workflow_file }}"
+          if [ -f "$WORKFLOW_PATH" ]; then
+            echo "✅ Workflow file found: $WORKFLOW_PATH"
+            echo "workflow_exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "❌ Workflow file NOT found: $WORKFLOW_PATH"
+            echo "Available workflows on branch '${{ inputs.branch }}':"
+            ls -la .github/workflows/ || echo "No workflows directory found"
+            exit 1
+          fi
+      
+      - name: Trigger Workflow on Branch via API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "ℹ️ Triggering workflow '${{ inputs.workflow_file }}' on branch '${{ inputs.branch }}'"
+          echo "📋 To view logs, go to: https://github.com/${{ github.repository }}/actions/workflows/${{ inputs.workflow_file }}"
+          echo ""
+          
+          # Build inputs JSON
+          if [ -n "${{ inputs.environment }}" ]; then
+            INPUTS_JSON='{"environment":"${{ inputs.environment }}"}'
+          else
+            INPUTS_JSON='{}'
+          fi
+          
+          # Use GitHub API to trigger workflow_dispatch on the specific branch
+          # This works even if the workflow doesn't exist on the default branch
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "/repos/${{ github.repository }}/actions/workflows/${{ inputs.workflow_file }}/dispatches" \
+            -f ref="${{ inputs.branch }}" \
+            -f inputs="$INPUTS_JSON" || {
+              echo ""
+              echo "❌ Failed to trigger workflow. Common causes:"
+              echo "   - Workflow must have 'workflow_dispatch' trigger defined"
+              echo "   - Workflow file must exist on the target branch"
+              echo "   - Check if the workflow name is correct"
+              exit 1
+            }
+          
+          echo ""
+          echo "✅ Workflow triggered successfully!"
+          echo "📋 View all workflow runs: https://github.com/${{ github.repository }}/actions"
