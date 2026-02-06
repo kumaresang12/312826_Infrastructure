@@ -312,12 +312,10 @@ jobs:
           cat "$OUTPUT_DIR/aurora.yaml"
 
       - name: Commit outputs to repository
-        uses: stefanzweifel/git-auto-commit-action@v5
+        uses: ./.github/actions/commit-outputs
         with:
           commit_message: "chore: Update Aurora outputs for ${{ inputs.environment }} [skip ci]"
-          file_pattern: "environments/${{ inputs.environment }}/outputs/*.yaml"
-          commit_user_name: "github-actions[bot]"
-          commit_user_email: "github-actions[bot]@users.noreply.github.com"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/aurora.yaml"
 
   # ============================================
   # JOB 3: OPENTOFU DESTROY

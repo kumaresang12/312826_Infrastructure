@@ -425,12 +425,10 @@ jobs:
           echo "Outputs exported to $OUTPUT_DIR/temporal.yaml"
 
       - name: Commit outputs to repository
-        uses: stefanzweifel/git-auto-commit-action@v5
+        uses: ./.github/actions/commit-outputs
         with:
           commit_message: "chore: Update Temporal outputs for ${{ inputs.environment }} [skip ci]"
-          file_pattern: "environments/${{ inputs.environment }}/outputs/*.yaml"
-          commit_user_name: "github-actions[bot]"
-          commit_user_email: "github-actions[bot]@users.noreply.github.com"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/temporal.yaml"
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()

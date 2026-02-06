@@ -361,12 +361,10 @@ jobs:
           cat "$OUTPUT_DIR/eks.yaml"
 
       - name: Commit outputs to repository
-        uses: stefanzweifel/git-auto-commit-action@v5
+        uses: ./.github/actions/commit-outputs
         with:
           commit_message: "chore: Update EKS outputs for ${{ inputs.environment }} [skip ci]"
-          file_pattern: "environments/${{ inputs.environment }}/outputs/*.yaml"
-          commit_user_name: "github-actions[bot]"
-          commit_user_email: "github-actions[bot]@users.noreply.github.com"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/eks.yaml"
 
   # ============================================
   # JOB 3: OPENTOFU DESTROY
