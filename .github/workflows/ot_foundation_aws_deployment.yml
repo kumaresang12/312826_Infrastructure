@@ -155,9 +155,20 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # Optional EKS public access CIDRs
+          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for initial deployment
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
+          else
+            # Get runner's public IP for cluster access during deployment
+            RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+            if [ -n "$RUNNER_IP" ]; then
+              RUNNER_CIDR="${RUNNER_IP}/32"
+              # Default VPN CIDR - this allows VPN access after runner IP is removed
+              VPN_CIDR="172.16.0.0/21"
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\"${VPN_CIDR}\", \"${RUNNER_CIDR}\"]"$'\n'
+              echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
+              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+            fi
           fi
           
           # Optional ALB certificate ARN (from repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN)
@@ -251,9 +262,20 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # Optional EKS public access CIDRs
+          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for initial deployment
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
+          else
+            # Get runner's public IP for cluster access during deployment
+            RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+            if [ -n "$RUNNER_IP" ]; then
+              RUNNER_CIDR="${RUNNER_IP}/32"
+              # Default VPN CIDR - this allows VPN access after runner IP is removed
+              VPN_CIDR="172.16.0.0/21"
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\"${VPN_CIDR}\", \"${RUNNER_CIDR}\"]"$'\n'
+              echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
+              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+            fi
           fi
           
           # Optional ALB certificate ARN
@@ -310,6 +332,14 @@ jobs:
             echo "❌ ERROR: EKS cluster did not become active within ${MAX_WAIT}s"
             exit 1
           fi
+
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: steps.vars.outputs.runner_cidr != ''
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
           
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -396,9 +426,18 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # Optional EKS public access CIDRs
+          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for destroy operation
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
+          else
+            # Get runner's public IP for cluster access during destroy
+            RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+            if [ -n "$RUNNER_IP" ]; then
+              RUNNER_CIDR="${RUNNER_IP}/32"
+              VPN_CIDR="172.16.0.0/21"
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\"${VPN_CIDR}\", \"${RUNNER_CIDR}\"]"$'\n'
+              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+            fi
           fi
           
           # Optional ALB certificate ARN
