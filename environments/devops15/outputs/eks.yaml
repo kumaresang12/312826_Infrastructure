@@ -1,0 +1,45 @@
+# EKS Deployment Outputs
+# Generated: 2026-02-06T10:32:32Z
+# Environment: devops15
+
+alb_arn: arn:aws:elasticloadbalancing:eu-west-1:787673060237:loadbalancer/app/devops15-riai-alb/9c5d467c69a4274c
+alb_dns_name: devops15-riai-alb-1288877334.eu-west-1.elb.amazonaws.com
+alb_enabled: true
+alb_https_listener_arn: arn:aws:elasticloadbalancing:eu-west-1:787673060237:listener/app/devops15-riai-alb/9c5d467c69a4274c/4911cac72fdb2fcb
+alb_security_group_id: sg-0f8001a16608721e1
+alb_zone_id: Z32O12XQLNTSW2
+aws_account_id: "787673060237"
+aws_region: eu-west-1
+domain_name: riai-le.accenture.com
+efs_dns_name: fs-04160e674fdc759a8.efs.eu-west-1.amazonaws.com
+efs_enabled: true
+efs_file_system_id: fs-04160e674fdc759a8
+eks_cluster_endpoint: https://9411E8989B6A9AA63374F1F31F875B7A.sk1.eu-west-1.eks.amazonaws.com
+eks_cluster_name: devops15-riai-eks
+eks_cluster_version: "1.34"
+eks_node_group_name: devops15-riai-eks-nodes
+eks_oidc_provider_arn: arn:aws:iam::787673060237:oidc-provider/oidc.eks.eu-west-1.amazonaws.com/id/9411E8989B6A9AA63374F1F31F875B7A
+eks_oidc_provider_url: oidc.eks.eu-west-1.amazonaws.com/id/9411E8989B6A9AA63374F1F31F875B7A
+eks_subnet_ids:
+  - subnet-0cceaba84927af79d
+  - subnet-0b88fd3fdc2a839f5
+environment_base_url: https://devops15.riai-le.accenture.com
+environment_name: devops15
+environment_type: sandbox
+gateway_subnet_ids:
+  - subnet-07d3ad2764b47b2a0
+  - subnet-049dbf5f478b38b0d
+helm_addons_enabled:
+  aws_load_balancer_controller: true
+  cert_manager: true
+  cluster_autoscaler: true
+  external_dns: false
+service_urls:
+  base_url: https://devops15.riai-le.accenture.com
+  keycloak: https://devops15.riai-le.accenture.com/keycloak
+  keycloak_realm: https://devops15.riai-le.accenture.com/keycloak/realms/riai-sec
+  milvus: https://devops15.riai-le.accenture.com/milvus
+  opa: https://devops15.riai-le.accenture.com/opa
+  temporal: https://devops15.riai-le.accenture.com/temporal
+vpc_cidr: 10.115.0.0/21
+vpc_id: vpc-091366db697d937df
