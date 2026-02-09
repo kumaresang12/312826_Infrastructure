@@ -165,7 +165,7 @@ jobs:
               RUNNER_CIDR="${RUNNER_IP}/32"
               # Default VPN CIDR - this allows VPN access after runner IP is removed
               VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\"${VPN_CIDR}\", \"${RUNNER_CIDR}\"]"$'\n'
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
               echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
               echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
             fi
@@ -272,7 +272,7 @@ jobs:
               RUNNER_CIDR="${RUNNER_IP}/32"
               # Default VPN CIDR - this allows VPN access after runner IP is removed
               VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\"${VPN_CIDR}\", \"${RUNNER_CIDR}\"]"$'\n'
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
               echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
               echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
             fi
@@ -433,7 +433,7 @@ jobs:
             if [ -n "$RUNNER_IP" ]; then
               RUNNER_CIDR="${RUNNER_IP}/32"
               VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\"${VPN_CIDR}\", \"${RUNNER_CIDR}\"]"$'\n'
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
               echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
             fi
           fi
