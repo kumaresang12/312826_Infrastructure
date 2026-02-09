@@ -120,3 +120,25 @@ terraform_state_bucket = "s3-c4a-terraform-remote-state"
 # OIDC provider configuration
 # Set to false if the OIDC provider already exists in the AWS account
 github_oidc_create_provider = true
+
+# =============================================================================
+# NGINX Ingress Controller Configuration
+# =============================================================================
+# Deploys NGINX behind the ALB with /api/* rule.
+# Apps add K8s Ingress manifests for sub-path routing (e.g., /api/security-api).
+# Requires alb_enable = true.
+# =============================================================================
+
+nginx_ingress_enable            = true
+nginx_ingress_chart_version     = "4.10.0"
+nginx_ingress_namespace         = "ingress-nginx"
+nginx_ingress_class_name        = "nginx"
+nginx_ingress_node_port_http    = 30080
+nginx_ingress_node_port_https   = 30443
+nginx_ingress_alb_rule_priority = 200
+nginx_ingress_alb_path_patterns = ["/api", "/api/*"]
+nginx_ingress_replica_count     = 1        # Sandbox: single replica (scale up for prod)
+nginx_ingress_requests_cpu      = "50m"    # Sandbox: minimal CPU request
+nginx_ingress_requests_memory   = "90Mi"   # Sandbox: minimal memory request
+nginx_ingress_limits_cpu        = "200m"   # Sandbox: conservative CPU limit
+nginx_ingress_limits_memory     = "128Mi"  # Sandbox: conservative memory limit

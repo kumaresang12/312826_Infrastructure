@@ -487,7 +487,7 @@ variable "nginx_ingress_node_port_https" {
 variable "nginx_ingress_alb_rule_priority" {
   description = "Priority for the /api/* ALB listener rule (must be unique across all rules)"
   type        = number
-  default     = 100
+  default     = 200
 }
 
 variable "nginx_ingress_alb_path_patterns" {
