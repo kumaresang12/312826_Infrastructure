@@ -200,3 +200,53 @@ module "helm_addons" {
     module.eks.access_entry_created
   ]
 }
+
+# =============================================================================
+# NGINX Ingress Controller Module
+# =============================================================================
+# Deploys NGINX Ingress Controller behind the Terraform-managed ALB.
+# Provides a single /api/* entry point — individual applications define their
+# own Kubernetes Ingress resources for sub-path routing.
+# Requires both ALB and this feature to be enabled.
+# =============================================================================
+module "nginx_ingress" {
+  count  = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+  source = "./modules/nginx_ingress"
+
+  # Naming
+  name_prefix = local.name_prefix
+
+  # Helm chart
+  chart_version      = var.nginx_ingress_chart_version
+  namespace          = var.nginx_ingress_namespace
+  ingress_class_name = var.nginx_ingress_class_name
+
+  # NodePort configuration
+  node_port_http  = var.nginx_ingress_node_port_http
+  node_port_https = var.nginx_ingress_node_port_https
+
+  # ALB integration
+  alb_https_listener_arn     = module.alb[0].https_listener_arn
+  alb_listener_rule_priority = var.nginx_ingress_alb_rule_priority
+  alb_path_patterns          = var.nginx_ingress_alb_path_patterns
+  autoscaling_group_name     = module.eks.node_group_autoscaling_group_name
+
+  # Network
+  vpc_id   = local.resolved_vpc_id
+  vpc_cidr = local.resolved_vpc_cidr
+
+  # Controller sizing
+  replica_count              = var.nginx_ingress_replica_count
+  controller_requests_cpu    = var.nginx_ingress_requests_cpu
+  controller_requests_memory = var.nginx_ingress_requests_memory
+  controller_limits_cpu      = var.nginx_ingress_limits_cpu
+  controller_limits_memory   = var.nginx_ingress_limits_memory
+
+  tags = local.common_tags
+
+  depends_on = [
+    module.eks,
+    module.alb,
+    module.helm_addons
+  ]
+}
