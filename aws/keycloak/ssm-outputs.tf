@@ -50,18 +50,22 @@ resource "aws_ssm_parameter" "keycloak_port" {
 # ALB Integration Outputs
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "keycloak_target_group_arn" {
+  count = var.enable_alb_integration ? 1 : 0
+
   name        = "${local.ssm_prefix}/keycloak/target_group_arn"
   type        = "String"
-  value       = aws_lb_target_group.keycloak.arn
+  value       = aws_lb_target_group.keycloak[0].arn
   description = "ARN of Keycloak ALB target group"
 
   tags = local.common_tags
 }
 
 resource "aws_ssm_parameter" "keycloak_listener_rule_arn" {
+  count = var.enable_alb_integration ? 1 : 0
+
   name        = "${local.ssm_prefix}/keycloak/listener_rule_arn"
   type        = "String"
-  value       = aws_lb_listener_rule.keycloak.arn
+  value       = aws_lb_listener_rule.keycloak[0].arn
   description = "ARN of Keycloak ALB listener rule"
 
   tags = local.common_tags

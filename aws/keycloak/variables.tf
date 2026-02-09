@@ -174,6 +174,12 @@ variable "smtp_password" {
 # ALB Integration (read from SSM but can be overridden)
 # =============================================================================
 
+variable "enable_alb_integration" {
+  description = "Enable ALB integration (listener rule, target group). Set to false if ALB is not yet deployed."
+  type        = bool
+  default     = true
+}
+
 variable "alb_https_listener_arn" {
   description = "DEPRECATED: ARN of the ALB HTTPS listener - now read from SSM"
   type        = string

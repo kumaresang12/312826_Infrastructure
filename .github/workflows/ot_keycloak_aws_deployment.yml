@@ -17,7 +17,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops03, pesb01)'
         required: true
         type: string
-        default: 'devops03'
+        default: ''
       stage:
         description: 'Deployment Stage'
         required: true
@@ -146,6 +146,7 @@ jobs:
           application-name: ${{ env.APPLICATION_NAME }}
           environment: ${{ inputs.environment }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Validate Keycloak Secrets
@@ -195,6 +196,11 @@ jobs:
           # Optional client display name
           if [ -n "${{ vars.CLIENT_DISPLAY_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}client_display_name=${{ vars.CLIENT_DISPLAY_NAME }}"$'\n'
+          fi
+          
+          # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
           fi
           
           # Store in environment file for next step
@@ -318,6 +324,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}client_display_name=${{ vars.CLIENT_DISPLAY_NAME }}"$'\n'
           fi
           
+          # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+          
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -331,6 +342,7 @@ jobs:
           environment: ${{ inputs.environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}
@@ -694,6 +706,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}client_display_name=${{ vars.CLIENT_DISPLAY_NAME }}"$'\n'
           fi
           
+          # Optional ALB integration (disable if ALB not deployed yet)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+          
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -707,6 +724,7 @@ jobs:
           environment: ${{ inputs.environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}

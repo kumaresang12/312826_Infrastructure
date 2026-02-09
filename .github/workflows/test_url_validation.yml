@@ -24,7 +24,7 @@ on:
         description: 'Target Environment to test (e.g., devops01, devops03, prod01)'
         required: true
         type: string
-        default: 'devops03'
+        default: ''
       test_level:
         description: 'Test depth level'
         required: true

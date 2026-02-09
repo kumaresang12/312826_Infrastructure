@@ -9,7 +9,7 @@ on:
       target_environment:
         description: 'Target Environment (GitHub Environment with all configuration variables)'
         required: true
-        default: 'devops12'
+        default: ''
         type: string
       execution_mode:
         description: 'Execution Mode'
@@ -570,10 +570,49 @@ jobs:
           }
 
           REMOTE_OWNER="${{ needs.create-vpc.outputs.aws_account_id }}"
-          RID=$(aws ec2 describe-transit-gateway-peering-attachments \
-            --filters "Name=state,Values=pendingAcceptance" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
-            --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" --output text)
-          test -n "$RID" && [ "$RID" != "None" ] || { echo "No pending peering from $REMOTE_OWNER"; exit 1; }
+          echo "Looking for pending peering from account: $REMOTE_OWNER"
+          
+          # Wait for peering to appear in Hub account (may take up to 2 minutes)
+          MAX_ATTEMPTS=24
+          ATTEMPT=0
+          RID=""
+          
+          while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            
+            RID=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=state,Values=pendingAcceptance" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
+              --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" --output text)
+            
+            if [ -n "$RID" ] && [ "$RID" != "None" ]; then
+              echo "✓ Found pending peering: $RID"
+              break
+            fi
+            
+            # Check if peering already exists in available state
+            EXISTING=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=state,Values=available" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
+              --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" --output text)
+            
+            if [ -n "$EXISTING" ] && [ "$EXISTING" != "None" ]; then
+              echo "ℹ Peering already accepted: $EXISTING"
+              echo "remote_peering_attachment_id=$EXISTING" >> "$GITHUB_OUTPUT"
+              print_outputs "Accept Peering Outputs" \
+                "Remote Peering Att. ID" "$EXISTING (already accepted)" \
+                "Remote Owner Account" "$REMOTE_OWNER"
+              exit 0
+            fi
+            
+            echo "  [${ATTEMPT}/${MAX_ATTEMPTS}] Waiting for peering to appear... (5s)"
+            sleep 5
+          done
+          
+          if [ -z "$RID" ] || [ "$RID" == "None" ]; then
+            echo "❌ ERROR: No pending peering found from $REMOTE_OWNER after 2 minutes"
+            echo "Check if peering was created in the target account"
+            exit 1
+          fi
+          
           aws ec2 accept-transit-gateway-peering-attachment --transit-gateway-attachment-id "$RID" >/dev/null
           echo "remote_peering_attachment_id=$RID" >> "$GITHUB_OUTPUT"
           print_outputs "Accept Peering Outputs" \
