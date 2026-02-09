@@ -47,8 +47,13 @@ inputs:
     required: true
   
   aws-region:
-    description: 'AWS region for state bucket and deployment'
+    description: 'AWS region for resource deployment'
     required: true
+  
+  backend-region:
+    description: 'AWS region where the state bucket is located. If not specified, defaults to aws-region.'
+    required: false
+    default: ''
   
   # Plan configuration (same as opentofu-plan)
   environment-type:
@@ -118,12 +123,14 @@ runs:
         APPLICATION_NAME="${{ inputs.application-name }}"
         ENVIRONMENT="${{ inputs.environment }}"
         BACKEND_BUCKET="${{ inputs.backend-bucket }}"
-        BACKEND_REGION="${{ inputs.aws-region }}"
+        # Use backend-region if specified, otherwise fall back to aws-region
+        BACKEND_REGION="${{ inputs.backend-region || inputs.aws-region }}"
         
         STATE_KEY="${APPLICATION_NAME}_${ENVIRONMENT}.tfstate"
         
         echo "📦 Initializing OpenTofu..."
         echo "   Bucket: ${BACKEND_BUCKET}"
+        echo "   Region: ${BACKEND_REGION}"
         echo "   Key: ${STATE_KEY}"
         
         tofu init \

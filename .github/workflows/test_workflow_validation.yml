@@ -21,7 +21,7 @@ on:
         description: 'Target Environment for integration tests'
         required: true
         type: string
-        default: 'devops03'
+        default: ''
       test_mode:
         description: 'Test mode'
         required: true

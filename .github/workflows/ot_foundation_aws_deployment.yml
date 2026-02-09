@@ -18,7 +18,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops03, pesb01)'
         required: true
         type: string
-        default: 'devops03'
+        default: ''
       stage:
         description: 'Deployment Stage'
         required: true
@@ -138,6 +138,7 @@ jobs:
           application-name: ${{ env.APPLICATION_NAME }}
           environment: ${{ inputs.environment }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Build Additional Variables
@@ -171,9 +172,12 @@ jobs:
             fi
           fi
           
-          # Optional ALB certificate ARN (from repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN)
-          # This is passed as environment variable from the derive step
-          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          # Optional ALB certificate ARN
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
@@ -279,7 +283,11 @@ jobs:
           fi
           
           # Optional ALB certificate ARN
-          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
@@ -297,6 +305,7 @@ jobs:
           environment: ${{ inputs.environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}
@@ -439,7 +448,11 @@ jobs:
           fi
           
           # Optional ALB certificate ARN
-          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
@@ -457,6 +470,7 @@ jobs:
           environment: ${{ inputs.environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}

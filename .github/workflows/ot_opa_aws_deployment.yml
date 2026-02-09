@@ -17,7 +17,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops03, pesb01)'
         required: true
         type: string
-        default: 'devops03'
+        default: ''
       stage:
         description: 'Deployment Stage'
         required: true
@@ -144,6 +144,7 @@ jobs:
           application-name: ${{ env.APPLICATION_NAME }}
           environment: ${{ inputs.environment }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: OpenTofu Plan
@@ -239,6 +240,7 @@ jobs:
           environment: ${{ inputs.environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}
@@ -411,6 +413,7 @@ jobs:
           environment: ${{ inputs.environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}

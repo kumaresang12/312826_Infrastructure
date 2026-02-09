@@ -47,8 +47,13 @@ inputs:
     required: true
   
   aws-region:
-    description: 'AWS region for state bucket (from AWS_REGION variable)'
+    description: 'AWS region for resource deployment (from AWS_REGION variable)'
     required: true
+  
+  backend-region:
+    description: 'AWS region where the state bucket is located. If not specified, defaults to aws-region. Use this when deploying to a different region than where the state bucket resides.'
+    required: false
+    default: ''
   
   additional-args:
     description: 'Additional arguments to pass to tofu init'
@@ -75,7 +80,8 @@ runs:
         APPLICATION_NAME="${{ inputs.application-name }}"
         ENVIRONMENT="${{ inputs.environment }}"
         BACKEND_BUCKET="${{ inputs.backend-bucket }}"
-        BACKEND_REGION="${{ inputs.aws-region }}"
+        # Use backend-region if specified, otherwise fall back to aws-region
+        BACKEND_REGION="${{ inputs.backend-region || inputs.aws-region }}"
         
         STATE_KEY="${APPLICATION_NAME}_${ENVIRONMENT}.tfstate"
         

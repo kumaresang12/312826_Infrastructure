@@ -1,0 +1,30 @@
+# Aurora Deployment Outputs
+# Generated: 2026-02-05T16:11:59Z
+# Environment: devops15
+
+aws_region: eu-west-1
+cluster_arn: arn:aws:rds:eu-west-1:787673060237:cluster:devops15-riai-sql
+cluster_database_name: postgres
+cluster_endpoint: devops15-riai-sql.cluster-chy8qeuea7to.eu-west-1.rds.amazonaws.com
+cluster_engine_version: "16.6"
+cluster_hosted_zone_id: Z29XKXDKYMONMX
+cluster_id: devops15-riai-sql
+cluster_identifier: devops15-riai-sql
+cluster_master_username: admincoe
+cluster_port: 5432
+cluster_reader_endpoint: devops15-riai-sql.cluster-ro-chy8qeuea7to.eu-west-1.rds.amazonaws.com
+db_subnet_group_arn: arn:aws:rds:eu-west-1:787673060237:subgrp:devops15-riai-sql-sng
+db_subnet_group_name: devops15-riai-sql-sng
+environment_name: devops15
+environment_type: sandbox
+instance_arn: arn:aws:rds:eu-west-1:787673060237:db:devops15-riai-sql-01
+instance_class: db.t4g.medium
+instance_endpoint: devops15-riai-sql-01.chy8qeuea7to.eu-west-1.rds.amazonaws.com
+instance_id: devops15-riai-sql-01
+instance_identifier: devops15-riai-sql-01
+security_group_arn: arn:aws:ec2:eu-west-1:787673060237:security-group/sg-030bea54050dec7cb
+security_group_id: sg-030bea54050dec7cb
+sql_subnet_ids:
+  - subnet-07e8a6bacb5c5b1cb
+  - subnet-00f39fe9169a7c913
+vpc_id: vpc-091366db697d937df
