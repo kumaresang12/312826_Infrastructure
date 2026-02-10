@@ -36,6 +36,21 @@ on:
           - apply
           - destroy
         default: 'plan'
+      deploy_network:
+        description: 'Deploy Network (VPC, Subnets, Transit Gateway)'
+        required: false
+        type: boolean
+        default: true
+      deploy_foundation:
+        description: 'Deploy Foundation (EKS, ALB, EFS)'
+        required: false
+        type: boolean
+        default: true
+      deploy_aurora:
+        description: 'Deploy Aurora (PostgreSQL)'
+        required: false
+        type: boolean
+        default: true
       deploy_keycloak:
         description: 'Deploy Keycloak'
         required: false
@@ -77,12 +92,12 @@ jobs:
           echo "  Environment: ${{ inputs.environment }}"
           echo "  Stage: ${{ inputs.stage }}"
           echo ""
-          echo "📦 Core Infrastructure (Always Deployed):"
-          echo "  Network: ✓"
-          echo "  Foundation: ✓"
-          echo "  Aurora: ✓"
+          echo "📦 Core Infrastructure:"
+          echo "  Network: ${{ inputs.deploy_network }}"
+          echo "  Foundation: ${{ inputs.deploy_foundation }}"
+          echo "  Aurora: ${{ inputs.deploy_aurora }}"
           echo ""
-          echo "📦 Optional Components:"
+          echo "📦 Services:"
           echo "  Keycloak: ${{ inputs.deploy_keycloak }}"
           echo "  Temporal: ${{ inputs.deploy_temporal }}"
           echo "  Milvus: ${{ inputs.deploy_milvus }}"
@@ -99,9 +114,10 @@ jobs:
   network:
     name: Network
     needs: init
+    if: inputs.deploy_network
     uses: ./.github/workflows/cli_network_aws_deployment.yml
     with:
-      variables_file: ${{ inputs.environment }}.yml
+      target_environment: ${{ inputs.environment }}
       execution_mode: ${{ inputs.stage == 'plan' && 'validate-only' || 'full' }}
     secrets: inherit
 
@@ -116,7 +132,10 @@ jobs:
   foundation:
     name: Foundation
     needs: [init, network]
-    if: needs.network.result == 'success'
+    if: |
+      always() &&
+      inputs.deploy_foundation &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped')
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -130,7 +149,10 @@ jobs:
   aurora:
     name: Aurora
     needs: [init, network]
-    if: needs.network.result == 'success'
+    if: |
+      always() &&
+      inputs.deploy_aurora &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped')
     uses: ./.github/workflows/ot_aurora_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -151,8 +173,8 @@ jobs:
     needs: [foundation, aurora]
     if: |
       always() &&
-      needs.foundation.result == 'success' &&
-      needs.aurora.result == 'success' &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       inputs.stage != 'destroy'
     runs-on: ubuntu-latest
     environment:
