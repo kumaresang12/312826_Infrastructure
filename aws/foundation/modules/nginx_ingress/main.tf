@@ -36,7 +36,6 @@ resource "helm_release" "nginx_ingress" {
   version          = var.chart_version
   namespace        = kubernetes_namespace.nginx_ingress.metadata[0].name
   create_namespace = false
-  force_update     = true
 
   # Expose as NodePort (ALB handles external traffic)
   set {
