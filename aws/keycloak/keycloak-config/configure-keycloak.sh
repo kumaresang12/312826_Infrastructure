@@ -414,7 +414,7 @@ main() {
         fi
         
         # Extract client ID from template file
-        client_id=$(./jq -r '.clientId // empty' "$template_file" 2>/dev/null || echo "")
+        client_id=$(jq -r '.clientId // empty' "$template_file" 2>/dev/null || echo "")
         
         if [[ -z "$client_id" ]]; then
             log_warning "Could not extract clientId from $template_file, skipping..."
