@@ -40,7 +40,7 @@ on:
         description: 'Deploy Network (VPC, Subnets, Transit Gateway)'
         required: false
         type: boolean
-        default: true
+        default: false
       deploy_foundation:
         description: 'Deploy Foundation (EKS, ALB, EFS)'
         required: false
@@ -51,6 +51,11 @@ on:
         required: false
         type: boolean
         default: true
+      require_dns_approval:
+        description: 'Require DNS Approval step before deploying services'
+        required: false
+        type: boolean
+        default: false
       deploy_keycloak:
         description: 'Deploy Keycloak'
         required: false
@@ -96,6 +101,7 @@ jobs:
           echo "  Network: ${{ inputs.deploy_network }}"
           echo "  Foundation: ${{ inputs.deploy_foundation }}"
           echo "  Aurora: ${{ inputs.deploy_aurora }}"
+          echo "  Require DNS Approval: ${{ inputs.require_dns_approval }}"
           echo ""
           echo "📦 Services:"
           echo "  Keycloak: ${{ inputs.deploy_keycloak }}"
@@ -173,6 +179,7 @@ jobs:
     needs: [foundation, aurora]
     if: |
       always() &&
+      inputs.require_dns_approval &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       inputs.stage != 'destroy'
@@ -210,8 +217,8 @@ jobs:
     if: |
       always() &&
       inputs.deploy_keycloak &&
-      (needs.foundation.result == 'success') &&
-      (needs.aurora.result == 'success') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_keycloak_aws_deployment.yml
     with:
@@ -229,9 +236,9 @@ jobs:
     if: |
       always() &&
       inputs.deploy_temporal &&
-      (needs.foundation.result == 'success') &&
-      (needs.aurora.result == 'success') &&
-      (needs.keycloak.result == 'success') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_temporal_aws_deployment.yml
     with:
@@ -249,7 +256,7 @@ jobs:
     if: |
       always() &&
       inputs.deploy_milvus &&
-      (needs.foundation.result == 'success') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
     with:
@@ -267,7 +274,7 @@ jobs:
     if: |
       always() &&
       inputs.deploy_opa &&
-      (needs.foundation.result == 'success') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_opa_aws_deployment.yml
     with:
