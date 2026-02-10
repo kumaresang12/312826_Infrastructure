@@ -167,6 +167,13 @@ runs:
         SMTP_FROM: ${{ inputs.smtp-from }}
         DRY_RUN: ${{ inputs.dry-run }}
         GITHUB_ACTIONS: 'true'
+        # START TEMPORARY HARDCODED DATA 
+        # Used for client creation testing only
+        # This will be change later to a dynamic approach.
+        CLIENT_TEMPLATES: "temporal,marketplace-public-client-temp"
+        MARKETPLACE_BASE_URL: "http://localhost:3000/home"
+        MARKETPLACE_REDIRECT_URI: "http://localhost:3000/redirect"
+        # END TEMPORARY HARDCODED DATA 
       run: |
         echo "🔧 Configuring Keycloak..."
         
