@@ -18,6 +18,17 @@ on:
         type: choice
         options: [validate-only, full]
 
+  workflow_call:
+    inputs:
+      target_environment:
+        description: 'Target Environment (GitHub Environment with all configuration variables)'
+        required: true
+        type: string
+      execution_mode:
+        description: 'Execution Mode'
+        required: true
+        type: string
+
 env:
   OUTPUTS_BUCKET: 'riai-infrastructure-outputs'
 
