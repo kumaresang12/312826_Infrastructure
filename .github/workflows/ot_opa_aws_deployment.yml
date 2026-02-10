@@ -81,12 +81,63 @@ jobs:
           echo "✅ Environment '${{ inputs.environment }}' exists and is valid."
 
   # ============================================
-  # JOB 1: OPENTOFU PLAN
+  # JOB 1: BUILD OPA BUNDLE
+  # ============================================
+  build-opa-bundle:
+    name: Build OPA Bundle - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: write
+    outputs:
+      bundle_name: ${{ steps.build-bundle.outputs.bundle-name }}
+      semantic_version: ${{ steps.build-bundle.outputs.semantic-version }}
+      policy_version: ${{ steps.build-bundle.outputs.policy-version }}
+      revision: ${{ steps.build-bundle.outputs.revision }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build OPA Bundle
+        id: build-bundle
+        uses: ./.github/actions/build-opa-bundle
+        with:
+          policies-repo: ${{ vars.OPA_POLICIES_REPO || 'opa-policies' }}
+          policies-ref: ${{ vars.OPA_POLICIES_REF || 'dev' }}
+          policy-path: opa
+          environment: ${{ inputs.environment }}
+          bundle-type: full
+          output-dir: opa-config
+
+      - name: Tag policies repository
+        run: |
+          cd opa-policies-checkout
+          
+          TAG_NAME="${{ steps.build-bundle.outputs.semantic-version }}"
+          echo "Creating git tag in policies repo: $TAG_NAME"
+          
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          
+          git tag -a "$TAG_NAME" -m "Bundle $TAG_NAME for env:${{ inputs.environment }} policy:${{ steps.build-bundle.outputs.policy-version }} run:${{ github.run_id }}" || echo "Tag already exists, skipping"
+          git push origin "$TAG_NAME" || echo "Tag push failed (may already exist)"
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build-bundle.outputs.bundle-name }}
+          path: ${{ steps.build-bundle.outputs.bundle-path }}
+          retention-days: 30
+
+  # ============================================
+  # JOB 2: OPENTOFU PLAN
   # ============================================
   opentofu-plan:
     name: OpenTofu Plan - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: validate-environment
+    needs: [validate-environment, build-opa-bundle]
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -94,6 +145,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.read-ssm.outputs.eks_cluster_name }}
+
     
     steps:
       - name: Checkout Repository
@@ -148,6 +200,12 @@ jobs:
           action: add
           eks_cluster_name: ${{ steps.read-ssm.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Download OPA Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-opa-bundle.outputs.bundle_name }}
+          path: ${{ env.WORKING_DIRECTORY }}/opa-config
           
       - name: OpenTofu Plan
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -205,6 +263,10 @@ jobs:
             -var="client_id=${{ vars.CLIENT_ID }}"
             -var="product=${{ vars.PRODUCT }}"
             -var="owner=${{ vars.OWNER }}"
+            -var="opa_policy_version=${{ needs.build-opa-bundle.outputs.policy_version }}"
+            -var="opa_semantic_version=${{ needs.build-opa-bundle.outputs.semantic_version }}"
+            -var="opa_git_revision=${{ needs.build-opa-bundle.outputs.revision }}"
+            -var="opa_github_run_id=${{ github.run_id }}"
           )
           
           # Optional variables
@@ -244,12 +306,14 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
-  # JOB 2: OPENTOFU APPLY
+  # JOB 3: OPENTOFU APPLY
   # ============================================
   opentofu-apply:
     name: OpenTofu Apply - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: opentofu-plan
+    needs: 
+      - build-opa-bundle
+      - opentofu-plan
     if: inputs.stage == 'apply'
     environment: 
       name: ${{ inputs.environment }}
@@ -301,6 +365,12 @@ jobs:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Download OPA Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-opa-bundle.outputs.bundle_name }}
+          path: ${{ env.WORKING_DIRECTORY }}/opa-config
 
       - name: OpenTofu Apply
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -362,6 +432,10 @@ jobs:
             -var="client_id=${{ vars.CLIENT_ID }}"
             -var="product=${{ vars.PRODUCT }}"
             -var="owner=${{ vars.OWNER }}"
+            -var="opa_policy_version=${{ needs.build-opa-bundle.outputs.policy_version }}"
+            -var="opa_semantic_version=${{ needs.build-opa-bundle.outputs.semantic_version }}"
+            -var="opa_git_revision=${{ needs.build-opa-bundle.outputs.revision }}"
+            -var="opa_github_run_id=${{ github.run_id }}"
           )
           
           # Optional variables
@@ -490,7 +564,7 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
-  # JOB 3: OPENTOFU DESTROY
+  # JOB 4: OPENTOFU DESTROY
   # ============================================
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}
@@ -608,6 +682,10 @@ jobs:
             -var="client_id=${{ vars.CLIENT_ID }}"
             -var="product=${{ vars.PRODUCT }}"
             -var="owner=${{ vars.OWNER }}"
+            -var="opa_policy_version=v1"
+            -var="opa_semantic_version=0.0.0-destroy"
+            -var="opa_git_revision=destroy"
+            -var="opa_github_run_id=${{ github.run_id }}"
           )
           
           # Optional variables
