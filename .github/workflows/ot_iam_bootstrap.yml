@@ -190,6 +190,11 @@ jobs:
               environments = []  # Empty = allow all environments
               branches     = []  # Empty = allow all branches with matching environments
             },
+            {
+              repo         = "312826_sre-sec-and-gov-control-plane-api"
+              environments = []  # Empty = allow all environments
+              branches     = []  # Empty = allow all branches with matching environments
+            },
           ] 
 
           # SSM Parameter Prefixes

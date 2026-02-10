@@ -56,7 +56,7 @@ module "eks" {
   # Access configuration
   endpoint_private_access           = var.eks_endpoint_private_access
   endpoint_public_access            = var.eks_endpoint_public_access
-  public_access_cidrs               = var.eks_public_access_cidrs
+  public_access_cidrs               = length(var.eks_public_access_cidrs) > 0 ? var.eks_public_access_cidrs : [var.vpn_cidr]
   access_config_authentication_mode = var.eks_access_config_authentication_mode
 
   # Security Group configuration

@@ -76,9 +76,9 @@ variable "eks_endpoint_public_access" {
 }
 
 variable "eks_public_access_cidrs" {
-  description = "List of CIDR blocks that can access the Amazon EKS public API server endpoint"
+  description = "List of CIDR blocks that can access the Amazon EKS public API server endpoint. If empty, defaults to VPN CIDR only."
   type        = list(string)
-  default     = ["0.0.0.0/0"]
+  default     = []
 }
 
 variable "eks_access_config_authentication_mode" {
