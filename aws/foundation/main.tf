@@ -222,9 +222,8 @@ module "nginx_ingress" {
   ingress_class_name = var.nginx_ingress_class_name
 
   # NodePort configuration
-  node_port_http   = var.nginx_ingress_node_port_http
-  node_port_https  = var.nginx_ingress_node_port_https
-  node_port_health = var.nginx_ingress_node_port_health
+  node_port_http  = var.nginx_ingress_node_port_http
+  node_port_https = var.nginx_ingress_node_port_https
 
   # ALB integration
   alb_https_listener_arn     = module.alb[0].https_listener_arn

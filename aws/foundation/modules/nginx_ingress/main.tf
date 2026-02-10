@@ -55,21 +55,16 @@ resource "helm_release" "nginx_ingress" {
     value = tostring(var.node_port_https)
   }
 
-  # Enable and expose the controller health port as NodePort for ALB health checks
+  # Enable health status endpoint for ALB health checks
+  # Adds /nginx-health location that responds with 200 on the HTTP service port
   set {
-    name  = "controller.healthCheckPath"
-    value = "/healthz"
-  }
-
-  # Expose health status endpoint
-  set {
-    name  = "controller.service.ports.health"
-    value = "10254"
+    name  = "controller.healthStatus"
+    value = "true"
   }
 
   set {
-    name  = "controller.service.nodePorts.health"
-    value = tostring(var.node_port_health)
+    name  = "controller.healthStatusURI"
+    value = "/nginx-health"
   }
 
   # Ingress class name
@@ -154,8 +149,8 @@ resource "aws_lb_target_group" "nginx_ingress" {
     unhealthy_threshold = 3
     timeout             = 5
     interval            = 30
-    path                = "/healthz"
-    port                = tostring(var.node_port_health)
+    path                = "/nginx-health"
+    port                = tostring(var.node_port_http)
     protocol            = "HTTP"
     matcher             = "200"
   }

@@ -46,12 +46,6 @@ variable "node_port_https" {
   default     = 30443
 }
 
-variable "node_port_health" {
-  description = "Fixed NodePort for health check endpoint (must be in 30000-32767 range)"
-  type        = number
-  default     = 30254
-}
-
 # -----------------------------------------------------------------------------
 # ALB Integration
 # -----------------------------------------------------------------------------
