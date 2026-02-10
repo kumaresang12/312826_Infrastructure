@@ -484,6 +484,12 @@ variable "nginx_ingress_node_port_https" {
   default     = 30443
 }
 
+variable "nginx_ingress_node_port_health" {
+  description = "Fixed NodePort for health check endpoint (30000-32767)"
+  type        = number
+  default     = 30254
+}
+
 variable "nginx_ingress_alb_rule_priority" {
   description = "Priority for the /api/* ALB listener rule (must be unique across all rules)"
   type        = number

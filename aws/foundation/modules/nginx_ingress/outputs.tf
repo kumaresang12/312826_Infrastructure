@@ -27,6 +27,11 @@ output "node_port_http" {
   value       = var.node_port_http
 }
 
+output "node_port_health" {
+  description = "NodePort used for health checks"
+  value       = var.node_port_health
+}
+
 output "helm_release_name" {
   description = "Name of the Helm release"
   value       = helm_release.nginx_ingress.name

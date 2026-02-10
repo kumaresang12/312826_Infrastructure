@@ -205,7 +205,7 @@ module "helm_addons" {
 # NGINX Ingress Controller Module
 # =============================================================================
 # Deploys NGINX Ingress Controller behind the Terraform-managed ALB.
-# Provides a single /api/* entry point — individual applications define their
+# Provides a single /api/* entry point ï¿½ individual applications define their
 # own Kubernetes Ingress resources for sub-path routing.
 # Requires both ALB and this feature to be enabled.
 # =============================================================================
@@ -222,8 +222,9 @@ module "nginx_ingress" {
   ingress_class_name = var.nginx_ingress_class_name
 
   # NodePort configuration
-  node_port_http  = var.nginx_ingress_node_port_http
-  node_port_https = var.nginx_ingress_node_port_https
+  node_port_http   = var.nginx_ingress_node_port_http
+  node_port_https  = var.nginx_ingress_node_port_https
+  node_port_health = var.nginx_ingress_node_port_health
 
   # ALB integration
   alb_https_listener_arn     = module.alb[0].https_listener_arn
