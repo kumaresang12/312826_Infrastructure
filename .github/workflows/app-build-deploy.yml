@@ -168,7 +168,7 @@ on:
 
 jobs:
   # ============================================
-  # JOB 0: TEST & LINT
+  # JOB 1: TEST & LINT
   # ============================================
   test-lint:
     name: Test & Lint
@@ -187,7 +187,45 @@ jobs:
           coverage-threshold: ${{ inputs.coverage-threshold }}
 
   # ============================================
-  # JOB 1: BUILD AND PUSH
+  # JOB 2: DETERMINE ENVIRONMENT
+  # ============================================
+  determine-environment:
+    name: Determine Environment
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.env.outputs.environment }}
+      should-deploy: ${{ steps.env.outputs.should_deploy }}
+    
+    steps:
+      - name: Determine Target Environment
+        id: env
+        run: |
+          # Manual trigger with explicit environment
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            ENV="${{ inputs.environment }}"
+            DEPLOY="${{ inputs.deploy }}"
+          # Push to main -> dev01 (development), with deployment
+          elif [ "${{ github.ref }}" == "refs/heads/main" ]; then
+            ENV="dev01"
+            DEPLOY="true"
+          # Push to sandbox -> devops11 (sandbox), no auto-deploy
+          elif [ "${{ github.ref }}" == "refs/heads/develop" ]; then
+            ENV="devops11"
+            DEPLOY="true"
+          # PR -> devops03, no deploy
+          else
+            ENV="devops03"
+            DEPLOY="false"
+          fi
+          
+          echo "environment=${ENV}" >> $GITHUB_OUTPUT
+          echo "should_deploy=${DEPLOY}" >> $GITHUB_OUTPUT
+          
+          echo "📋 Target Environment: ${ENV}"
+          echo "🚀 Will Deploy: ${DEPLOY}"
+
+  # ============================================
+  # JOB 3: BUILD AND PUSH
   # ============================================
   build:
     name: Build & Push - ${{ inputs.environment }}
@@ -236,7 +274,7 @@ jobs:
           echo "| Environment | ${{ inputs.environment }} |" >> $GITHUB_STEP_SUMMARY
 
   # ============================================
-  # JOB 2: DEPLOY TO KUBERNETES
+  # JOB 4: DEPLOY TO KUBERNETES
   # ============================================
   deploy:
     name: Deploy - ${{ inputs.environment }}
@@ -301,7 +339,7 @@ jobs:
           echo "| Cluster | ${{ steps.eks-access.outputs.eks-cluster-name }} |" >> $GITHUB_STEP_SUMMARY
 
   # ============================================
-  # JOB 3: SECURITY SCAN (Optional)
+  # JOB 5: SECURITY SCAN (Optional)
   # ============================================
   security-scan:
     name: Security Scan
