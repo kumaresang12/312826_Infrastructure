@@ -325,6 +325,7 @@ jobs:
           NETWORK_STATUS="${{ needs.network.result }}"
           case "$NETWORK_STATUS" in
             success) echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Network (VPC) | ⏭️ Skipped | Not selected |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| Network (VPC) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| Network (VPC) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Network (VPC) | ⚠️ Unknown | Status: $NETWORK_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
@@ -340,7 +341,7 @@ jobs:
           FOUNDATION_STATUS="${{ needs.foundation.result }}"
           case "$FOUNDATION_STATUS" in
             success) echo "| Foundation (EKS) | ✅ Success | EKS cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | Network failed |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | Not selected or dependency skipped |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| Foundation (EKS) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Foundation (EKS) | ⚠️ Unknown | Status: $FOUNDATION_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
@@ -350,7 +351,7 @@ jobs:
           AURORA_STATUS="${{ needs.aurora.result }}"
           case "$AURORA_STATUS" in
             success) echo "| Aurora PostgreSQL | ✅ Success | Database cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | Network failed |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | Not selected or dependency skipped |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| Aurora PostgreSQL | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Aurora PostgreSQL | ⚠️ Unknown | Status: $AURORA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
