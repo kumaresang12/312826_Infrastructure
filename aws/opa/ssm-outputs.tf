@@ -22,7 +22,7 @@ resource "aws_ssm_parameter" "opa_namespace" {
 resource "aws_ssm_parameter" "opa_endpoint" {
   name        = "${local.ssm_prefix}/opa/endpoint"
   type        = "String"
-  value       = "opa.${kubernetes_namespace.opa.metadata[0].name}.svc.cluster.local:8181"
+  value       = "http://opa.${kubernetes_namespace.opa.metadata[0].name}.svc.cluster.local:8181"
   description = "OPA internal service endpoint"
   
   tags = local.common_tags
