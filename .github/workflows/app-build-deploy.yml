@@ -178,7 +178,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Test & Lint (Reusable Action)
-        uses: Accenture-NEU/312826_Infrastructure/.github/actions/test-lint@dev
+        uses: Accenture-NEU/312826_Infrastructure/.github/actions/test-lint-python@dev
         with:
           python-version: ${{ inputs.python-version }}
           install-method: ${{ inputs.install-method }}
