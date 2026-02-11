@@ -73,10 +73,17 @@ runs:
     - name: Install OPA CLI
       shell: bash
       run: |
+        set -euo pipefail
         OPA_VERSION="${{ inputs.opa-version }}"
-        OPA_URL="https://github.com/open-policy-agent/opa/releases/download/v${OPA_VERSION}/opa_linux_amd64_static"
+        OPA_BIN="opa_linux_amd64_static"
+        OPA_URL="https://github.com/open-policy-agent/opa/releases/download/v${OPA_VERSION}/${OPA_BIN}"
         echo "Downloading OPA version ${OPA_VERSION}..."
-        curl -L -o opa "$OPA_URL"
+        curl -fsSL -o "${OPA_BIN}" "${OPA_URL}"
+        echo "Downloading OPA checksum..."
+        curl -fsSL -o "${OPA_BIN}.sha256" "${OPA_URL}.sha256"
+        echo "Verifying OPA binary checksum..."
+        sha256sum -c "${OPA_BIN}.sha256"
+        mv "${OPA_BIN}" opa
         chmod +x ./opa
         echo "$PWD" >> $GITHUB_PATH
         ./opa version
@@ -89,12 +96,16 @@ runs:
         
         # Look for versioned directories (v1, v2, v3, etc.)
         POLICY_VERSION=""
+        version_dirs=()
         for dir in v[0-9]* ; do
           if [[ -d "$dir" ]]; then
-            # Get the highest version
-            POLICY_VERSION="$dir"
+            version_dirs+=("$dir")
           fi
         done
+        if [[ ${#version_dirs[@]} -gt 0 ]]; then
+          # Select the highest version using version-aware sorting
+          POLICY_VERSION="$(printf '%s\n' "${version_dirs[@]}" | sort -V | tail -n1)"
+        fi
         
         if [[ -z "$POLICY_VERSION" ]]; then
           echo "No versioned directory found (v1, v2, etc.), using 'v1' as default"
@@ -219,6 +230,10 @@ runs:
       run: |
         cd opa-policies-checkout/${{ inputs.policy-path }}
         echo "Running OPA tests..."
+        if ! find "${POLICIES_DIR}" -name '*_test.rego' -print -quit | grep -q .; then
+          echo "No OPA test files (*_test.rego) found under ${POLICIES_DIR}, skipping tests."
+          exit 0
+        fi
         ../../opa test -v ${POLICIES_DIR} -v || echo "No tests found or tests failed (continuing...)"
 
     - name: Build bundle
@@ -280,13 +295,26 @@ runs:
           set -euo pipefail
           BASE_REF="${{ inputs.base-ref }}"
 
-          echo "Calculating changes relative to: $BASE_REF"
           # Ensure base ref exists locally
-          git fetch origin "$BASE_REF" --prune
+          REMOTE="origin"
+          FETCH_REF="$BASE_REF"
+          DIFF_REF="$BASE_REF"
+
+          # If BASE_REF is remote-qualified (e.g., "origin/dev"), strip the remote
+          # prefix for fetching, but keep diffing against the remote-tracking ref.
+          if [[ "$BASE_REF" == "${REMOTE}/"* ]]; then
+            FETCH_REF="${BASE_REF#${REMOTE}/}"
+            DIFF_REF="${REMOTE}/${FETCH_REF}"
+          fi
+
+          echo "Calculating changes relative to: $DIFF_REF"
+
+          # Ensure base ref exists locally
+          git fetch "$REMOTE" "$FETCH_REF" --prune
 
           # Capture changes in policies/ and data/
           # Added/Modified: A/M; Deleted: D; Renamed: R*
-          git diff --name-status "$BASE_REF"...HEAD -- "${POLICIES_DIR}" "${DATA_DIR}" > /tmp/changes.txt || true
+          git diff --name-status "$DIFF_REF"...HEAD -- "${POLICIES_DIR}" "${DATA_DIR}" > /tmp/changes.txt || true
 
           # Check if there are any changes
           if [[ ! -s /tmp/changes.txt ]]; then

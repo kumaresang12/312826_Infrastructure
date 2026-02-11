@@ -50,12 +50,11 @@ resource "aws_s3_object" "opa_bundle" {
 
   # Metadata tags for tracking
   metadata = {
-    policy-version     = var.opa_policy_version
-    semantic-version   = var.opa_semantic_version
-    git-revision       = var.opa_git_revision
-    github-run-id      = var.opa_github_run_id
-    environment        = var.environment_name
-    uploaded-at        = timestamp()
+    "policy-version"     = var.opa_policy_version
+    "semantic-version"   = var.opa_semantic_version
+    "git-revision"       = var.opa_git_revision
+    "github-run-id"      = var.opa_github_run_id
+    "environment"        = var.environment_name
   }
 
   tags = merge(
@@ -86,7 +85,6 @@ resource "aws_s3_object" "opa_bundle_versioned" {
     git-revision       = var.opa_git_revision
     github-run-id      = var.opa_github_run_id
     environment        = var.environment_name
-    uploaded-at        = timestamp()
   }
 
   tags = merge(

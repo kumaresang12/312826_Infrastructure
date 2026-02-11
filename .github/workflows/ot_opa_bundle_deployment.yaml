@@ -7,6 +7,8 @@
 # =============================================================================
 
 name: Build OPA Bundle
+permissions:
+  contents: read
 
 on:
   workflow_dispatch:
@@ -14,7 +16,7 @@ on:
       policies_repo:
         description: "Repository containing policies and data (format: owner/repo)"
         required: true
-        default: "opa-policies"
+        default: "OPA"
       policies_ref:
         description: "Branch/tag/commit to checkout from policies repo"
         required: false
