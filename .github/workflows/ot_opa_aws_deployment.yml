@@ -128,7 +128,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.build-bundle.outputs.bundle-name }}
-          path: ${{ steps.build-bundle.outputs.bundle-path }}
+          path: opa-config/
           retention-days: 30
 
   # ============================================
@@ -206,6 +206,28 @@ jobs:
         with:
           name: ${{ needs.build-opa-bundle.outputs.bundle_name }}
           path: ${{ env.WORKING_DIRECTORY }}/opa-config
+      - name: Normalize OPA bundle filename
+        run: |
+          set -e
+          cd "${{ env.WORKING_DIRECTORY }}/opa-config"
+          echo "Contents of opa-config after artifact download:"
+          ls -al
+          
+          BUNDLE_FILE=$(ls *.tar.gz 2>/dev/null | head -n 1 || true)
+          if [ -z "$BUNDLE_FILE" ]; then
+            echo "ERROR: No .tar.gz bundle file found in $(pwd). Expected a versioned bundle tarball."
+            exit 1
+          fi
+          
+          if [ "$BUNDLE_FILE" != "bundle.tar.gz" ]; then
+            echo "Normalizing bundle filename: $BUNDLE_FILE -> bundle.tar.gz"
+            cp "$BUNDLE_FILE" "bundle.tar.gz"
+          else
+            echo "Bundle already named bundle.tar.gz; no rename needed."
+          fi
+          
+          echo "Final opa-config contents:"
+          ls -al
           
       - name: OpenTofu Plan
         working-directory: ${{ env.WORKING_DIRECTORY }}

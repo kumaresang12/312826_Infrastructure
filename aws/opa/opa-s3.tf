@@ -69,36 +69,6 @@ resource "aws_s3_object" "opa_bundle" {
   )
 }
 
-# Also upload with versioned key for historical tracking
-resource "aws_s3_object" "opa_bundle_versioned" {
-  count = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0
-  
-  bucket = aws_s3_bucket.opa_s3_configmap.id
-  key    = "opa/bundles/archive/${var.opa_policy_version}-${var.opa_semantic_version}-bundle.tar.gz"
-  source = "${path.module}/opa-config/bundle.tar.gz"
-  etag   = filemd5("${path.module}/opa-config/bundle.tar.gz")
-
-  # Metadata tags for tracking
-  metadata = {
-    policy-version     = var.opa_policy_version
-    semantic-version   = var.opa_semantic_version
-    git-revision       = var.opa_git_revision
-    github-run-id      = var.opa_github_run_id
-    environment        = var.environment_name
-  }
-
-  tags = merge(
-    local.common_tags,
-    {
-      "opa:policy-version"   = var.opa_policy_version
-      "opa:semantic-version" = var.opa_semantic_version
-      "opa:git-revision"     = var.opa_git_revision
-      "opa:github-run-id"    = var.opa_github_run_id
-      "opa:bundle-type"      = "opa-bundle"
-    }
-  )
-}
-
 data "aws_caller_identity" "current" {}
 
 # =============================================================================

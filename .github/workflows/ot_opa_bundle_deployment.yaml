@@ -8,7 +8,7 @@
 
 name: Build OPA Bundle
 permissions:
-  contents: read
+  contents: write
 
 on:
   workflow_dispatch:
