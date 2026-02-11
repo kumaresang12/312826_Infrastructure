@@ -219,7 +219,7 @@ runs:
       run: |
         cd opa-policies-checkout/${{ inputs.policy-path }}
         echo "Running OPA tests..."
-        ../../opa test --coverage --coverage-report=text ${POLICIES_DIR} -v || echo "No tests found or tests failed (continuing...)"
+        ../../opa test -v ${POLICIES_DIR} -v || echo "No tests found or tests failed (continuing...)"
 
     - name: Build bundle
       shell: bash
@@ -265,7 +265,7 @@ runs:
           fi
 
           # Build a standard OPA bundle (tar.gz) containing policies + data + .manifest
-          ../../opa build -t bundle -o ../../bundle.tar.gz "$WORKDIR"
+          ../../opa build -t rego -o ../../bundle.tar.gz "$WORKDIR"
 
           # Show contents for debugging
           tar -tzf ../../bundle.tar.gz
