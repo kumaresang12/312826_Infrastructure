@@ -26,7 +26,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops03, prod01)'
         required: true
         type: string
-        default: 'devops03'
+        default: 'devops'
       stage:
         description: 'Deployment Stage'
         required: true
