@@ -49,6 +49,10 @@ on:
         required: false
         type: string
         default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
 
 env:
   TOFU_VERSION: '1.10.6'
@@ -96,6 +100,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       aurora_cluster_name: ${{ steps.generate-names.outputs.aurora_cluster_name }}
+      plan_summary: ${{ steps.plan.outputs.plan-summary }}
     
     steps:
       - name: Checkout Repository
@@ -167,6 +172,7 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Plan
+        id: plan
         uses: ./.github/actions/opentofu-plan
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}

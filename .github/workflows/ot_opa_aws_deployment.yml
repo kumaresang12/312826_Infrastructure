@@ -48,6 +48,10 @@ on:
         required: false
         type: string
         default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
 
 env:
   TOFU_VERSION: '1.10.6'
@@ -97,6 +101,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+      plan_summary: ${{ steps.plan.outputs.plan-summary }}
     
     steps:
       - name: Checkout Repository
@@ -148,6 +153,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: OpenTofu Plan
+        id: plan
         uses: ./.github/actions/opentofu-plan
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}

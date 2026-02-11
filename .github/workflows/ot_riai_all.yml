@@ -334,27 +334,31 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Phase 1: Infrastructure Foundation" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
           
           # Foundation status
           FOUNDATION_STATUS="${{ needs.foundation.result }}"
+          FOUNDATION_PLAN="${{ needs.foundation.outputs.plan_summary }}"
+          [ -z "$FOUNDATION_PLAN" ] && FOUNDATION_PLAN="-"
           case "$FOUNDATION_STATUS" in
-            success) echo "| Foundation (EKS) | ✅ Success | EKS cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | Not selected or dependency skipped |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Foundation (EKS) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Foundation (EKS) | ⚠️ Unknown | Status: $FOUNDATION_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Foundation (EKS) | ✅ Success | $FOUNDATION_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Foundation (EKS) | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Foundation (EKS) | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Aurora status
           AURORA_STATUS="${{ needs.aurora.result }}"
+          AURORA_PLAN="${{ needs.aurora.outputs.plan_summary }}"
+          [ -z "$AURORA_PLAN" ] && AURORA_PLAN="-"
           case "$AURORA_STATUS" in
-            success) echo "| Aurora PostgreSQL | ✅ Success | Database cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | Not selected or dependency skipped |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Aurora PostgreSQL | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Aurora PostgreSQL | ⚠️ Unknown | Status: $AURORA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Aurora PostgreSQL | ✅ Success | $AURORA_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Aurora PostgreSQL | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Aurora PostgreSQL | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -376,47 +380,55 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Phase 2: Core Services" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status | Dependencies |" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
           
           # Keycloak status
           KEYCLOAK_STATUS="${{ needs.keycloak.result }}"
+          KEYCLOAK_PLAN="${{ needs.keycloak.outputs.plan_summary }}"
+          [ -z "$KEYCLOAK_PLAN" ] && KEYCLOAK_PLAN="-"
           case "$KEYCLOAK_STATUS" in
-            success) echo "| Keycloak | ✅ Success | Foundation + Aurora |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Keycloak | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Keycloak | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Keycloak | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Keycloak | ⚠️ Unknown | Status: $KEYCLOAK_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Keycloak | ✅ Success | $KEYCLOAK_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Keycloak | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Keycloak | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Keycloak | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Keycloak | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Temporal status
           TEMPORAL_STATUS="${{ needs.temporal.result }}"
+          TEMPORAL_PLAN="${{ needs.temporal.outputs.plan_summary }}"
+          [ -z "$TEMPORAL_PLAN" ] && TEMPORAL_PLAN="-"
           case "$TEMPORAL_STATUS" in
-            success) echo "| Temporal | ✅ Success | Foundation + Aurora + Keycloak |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Temporal | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Temporal | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Temporal | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Temporal | ⚠️ Unknown | Status: $TEMPORAL_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Temporal | ✅ Success | $TEMPORAL_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Temporal | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Temporal | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Temporal | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Temporal | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Milvus status
           MILVUS_STATUS="${{ needs.milvus.result }}"
+          MILVUS_PLAN="${{ needs.milvus.outputs.plan_summary }}"
+          [ -z "$MILVUS_PLAN" ] && MILVUS_PLAN="-"
           case "$MILVUS_STATUS" in
-            success) echo "| Milvus | ✅ Success | Foundation |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Milvus | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Milvus | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Milvus | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Milvus | ⚠️ Unknown | Status: $MILVUS_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Milvus | ✅ Success | $MILVUS_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Milvus | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Milvus | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Milvus | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Milvus | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # OPA status
           OPA_STATUS="${{ needs.opa.result }}"
+          OPA_PLAN="${{ needs.opa.outputs.plan_summary }}"
+          [ -z "$OPA_PLAN" ] && OPA_PLAN="-"
           case "$OPA_STATUS" in
-            success) echo "| OPA | ✅ Success | Foundation |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| OPA | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| OPA | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| OPA | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| OPA | ⚠️ Unknown | Status: $OPA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| OPA | ✅ Success | $OPA_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| OPA | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| OPA | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| OPA | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| OPA | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           echo "" >> $GITHUB_STEP_SUMMARY
