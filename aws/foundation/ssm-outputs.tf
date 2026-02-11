@@ -332,3 +332,42 @@ resource "aws_ssm_parameter" "opa_external_url" {
 
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# NGINX Ingress Controller Outputs (conditional)
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "nginx_ingress_class_name" {
+  count = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/nginx_ingress/ingress_class_name"
+  type        = "String"
+  value       = module.nginx_ingress[0].ingress_class_name
+  description = "IngressClass name for applications to reference in Ingress manifests"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "nginx_ingress_namespace" {
+  count = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/nginx_ingress/namespace"
+  type        = "String"
+  value       = module.nginx_ingress[0].namespace
+  description = "Kubernetes namespace where NGINX Ingress Controller is deployed"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "nginx_ingress_api_base_path" {
+  count = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/nginx_ingress/api_base_path"
+  type        = "String"
+  value       = "/api"
+  description = "Base path on the ALB routed to NGINX Ingress Controller"
+  overwrite   = true
+
+  tags = local.common_tags
+}

@@ -189,3 +189,27 @@ output "service_urls" {
     opa          = local.opa_external_url
   } : null
 }
+
+# =============================================================================
+# NGINX Ingress Controller Outputs (conditional)
+# =============================================================================
+
+output "nginx_ingress_enabled" {
+  description = "Whether NGINX Ingress Controller is enabled"
+  value       = var.alb_enable && var.nginx_ingress_enable
+}
+
+output "nginx_ingress_class_name" {
+  description = "IngressClass name for applications to reference"
+  value       = var.alb_enable && var.nginx_ingress_enable ? module.nginx_ingress[0].ingress_class_name : null
+}
+
+output "nginx_ingress_namespace" {
+  description = "Kubernetes namespace of the NGINX Ingress Controller"
+  value       = var.alb_enable && var.nginx_ingress_enable ? module.nginx_ingress[0].namespace : null
+}
+
+output "nginx_ingress_target_group_arn" {
+  description = "ARN of the ALB target group for NGINX Ingress"
+  value       = var.alb_enable && var.nginx_ingress_enable ? module.nginx_ingress[0].target_group_arn : null
+}
