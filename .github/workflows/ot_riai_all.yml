@@ -321,10 +321,19 @@ jobs:
           echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
           
-          # Network status
+          # Network status - show stage-appropriate message
           NETWORK_STATUS="${{ needs.network.result }}"
+          STAGE="${{ inputs.stage }}"
           case "$NETWORK_STATUS" in
-            success) echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY ;;
+            success)
+              if [ "$STAGE" == "plan" ]; then
+                echo "| Network (VPC) | ✅ Success | Plan validated |" >> $GITHUB_STEP_SUMMARY
+              elif [ "$STAGE" == "apply" ]; then
+                echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Network (VPC) | ✅ Success | Destroy completed |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
             skipped) echo "| Network (VPC) | ⏭️ Skipped | Not selected |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| Network (VPC) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| Network (VPC) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
@@ -370,8 +379,8 @@ jobs:
           # DNS Approval status
           DNS_APPROVAL_STATUS="${{ needs.dns-approval.result }}"
           case "$DNS_APPROVAL_STATUS" in
-            success) echo "| DNS Configuration | ✅ Approved | DNS configured and verified |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| DNS Configuration | ⏭️ Skipped | Destroy stage or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| DNS Configuration | ✅ Approved | DNS verified |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| DNS Configuration | ⏭️ Skipped | Not required |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| DNS Configuration | ❌ Rejected | Approval was rejected |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| DNS Configuration | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| DNS Configuration | ⚠️ Unknown | Status: $DNS_APPROVAL_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
