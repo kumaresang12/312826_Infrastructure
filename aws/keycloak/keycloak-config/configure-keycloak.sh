@@ -21,6 +21,7 @@
 #   SMTP_PORT          - SMTP server port (default: 587)
 #   SMTP_FROM          - From email address
 #   TEMPORAL_CLIENT_ID - Client ID for Temporal (default: temporal)
+#   CLIENT_TEMPLATES   - Comma-separated list of client templates to process (e.g., "temporal-client,my-new-client")
 #   DRY_RUN            - Set to "true" to only validate without making changes
 # =============================================================================
 
@@ -60,6 +61,7 @@ SMTP_HOST="${SMTP_HOST:-smtp.example.com}"
 SMTP_PORT="${SMTP_PORT:-587}"
 SMTP_FROM="${SMTP_FROM:-noreply@example.com}"
 TEMPORAL_CLIENT_ID="${TEMPORAL_CLIENT_ID:-temporal}"
+CLIENT_TEMPLATES="${CLIENT_TEMPLATES:-temporal-client}"
 DRY_RUN="${DRY_RUN:-false}"
 
 # Derived values
@@ -181,9 +183,24 @@ process_template() {
     output="${output//\$\{SMTP_PORT\}/${SMTP_PORT}}"
     output="${output//\$\{SMTP_FROM\}/${SMTP_FROM}}"
     
-    # Temporal variables
+    # Temporal variables (keep existing)
     output="${output//\$\{TEMPORAL_BASE_URL\}/${TEMPORAL_BASE_URL}}"
     output="${output//\$\{TEMPORAL_REDIRECT_URI\}/${TEMPORAL_BASE_URL}/auth/sso/callback}"
+    
+    # Dynamic environment variable substitution
+    # Replace any ${VARIABLE} where VARIABLE exists as environment variable
+    while [[ "$output" =~ \$\{([A-Z_][A-Z0-9_]*)\} ]]; do
+        var_name="${BASH_REMATCH[1]}"
+        var_value="${!var_name:-}"
+        
+        # Only substitute if the variable exists and has a value
+        if [[ -n "$var_value" ]]; then
+            output="${output//\$\{${var_name}\}/${var_value}}"
+        else
+            # If variable doesn't exist, break to avoid infinite loop
+            break
+        fi
+    done
     
     echo "$output"
 }
@@ -349,6 +366,7 @@ main() {
     log_info "Realm: ${REALM_NAME}"
     log_info "Environment: ${ENVIRONMENT_NAME}"
     log_info "Base URL: ${ENVIRONMENT_BASE_URL}"
+    log_info "Client Templates: ${CLIENT_TEMPLATES}"
     if [[ "$DRY_RUN" == "true" ]]; then
         log_warning "DRY RUN MODE - No changes will be made"
     fi
@@ -382,35 +400,52 @@ main() {
     # Create or update realm
     create_or_update_realm "$token"
     
-    # Create or update Temporal client
-    log_info "Configuring Temporal client..."
-    local temporal_secret
-    temporal_secret=$(create_or_update_client "$TEMPORAL_CLIENT_ID" "${CLIENTS_DIR}/temporal-client.json" "$token")
+    # Process client templates from CLIENT_TEMPLATES variable
+    IFS=',' read -ra TEMPLATES <<< "$CLIENT_TEMPLATES"
+    declare -A client_secrets
     
-    # Output client secret securely for use by calling script
-    if [[ -n "$temporal_secret" && "$temporal_secret" != "GENERATED_SECRET_PLACEHOLDER" ]]; then
-        log_success "Temporal client secret obtained"
+    for template_name in "${TEMPLATES[@]}"; do
+        template_name=$(echo "$template_name" | xargs)  # trim whitespace
+        template_file="${CLIENTS_DIR}/${template_name}.json"
         
-        # Track whether the secret has been safely handled for logging/output
-        local mask_applied=true
-        
-        # Mask the secret in GitHub Actions logs when applicable
-        if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-            echo "::add-mask::${temporal_secret}"
+        if [[ ! -f "$template_file" ]]; then
+            log_warning "Template file not found: $template_file, skipping..."
+            continue
         fi
         
-        # Write to GITHUB_OUTPUT if available (preferred method - no file persistence)
-        if [[ -n "${GITHUB_OUTPUT:-}" && "$mask_applied" == "true" ]]; then
-            echo "temporal-client-secret=${temporal_secret}" >> "$GITHUB_OUTPUT"
-            log_info "Client secret passed to workflow output (masked or non-GitHub environment)"
+        # Extract client ID from template file
+        client_id=$(jq -r '.clientId // empty' "$template_file" 2>/dev/null || echo "")
+        
+        if [[ -z "$client_id" ]]; then
+            log_warning "Could not extract clientId from $template_file, skipping..."
+            continue
         fi
-    fi
+        
+        log_info "Configuring client: $client_id (template: $template_name)"
+        client_secret=$(create_or_update_client "$client_id" "$template_file" "$token")
+        
+        # Store secret for output
+        if [[ -n "$client_secret" && "$client_secret" != "GENERATED_SECRET_PLACEHOLDER" ]]; then
+            client_secrets["$client_id"]="$client_secret"
+            log_success "Client '$client_id' secret obtained"
+            
+            # Mask in GitHub Actions
+            if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+                echo "::add-mask::${client_secret}"
+            fi
+            
+            # Output to GitHub Actions
+            if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+                echo "${client_id}-secret=${client_secret}" >> "$GITHUB_OUTPUT"
+            fi
+        fi
+    done
     
     log_info "============================================="
     log_success "Keycloak configuration completed successfully"
     log_info "============================================="
     log_info "Realm URL: ${KEYCLOAK_URL}/realms/${REALM_NAME}"
-    log_info "Temporal Client ID: ${TEMPORAL_CLIENT_ID}"
+    log_info "Configured clients: ${!client_secrets[*]}"
     log_info "============================================="
 }
 
