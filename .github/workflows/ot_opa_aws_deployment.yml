@@ -115,7 +115,7 @@ jobs:
         run: |
           cd opa-policies-checkout
           
-          TAG_NAME="${{ steps.build-bundle.outputs.semantic-version }}"
+          TAG_NAME="${{ steps.build-bundle.outputs.semantic-version }}-${{ steps.build-bundle.outputs.policy-version }}-${{ inputs.environment }}"
           echo "Creating git tag in policies repo: $TAG_NAME"
           
           git config user.name "github-actions[bot]"
