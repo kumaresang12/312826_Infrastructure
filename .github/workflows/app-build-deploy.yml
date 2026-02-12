@@ -153,6 +153,25 @@ on:
         type: boolean
         default: false
 
+      # SSM Parameter configuration
+      ssm-parameters:
+        description: |
+          SSM parameters to read and substitute in manifests using envsubst.
+          Format: ENV_VAR_NAME=/ssm/path (path relative to /{environment} prefix)
+          Example:
+            KEYCLOAK_URL=/riai/keycloak/url
+            DATABASE_HOST=/riai/aurora/endpoint
+          The placeholders ${ENV_VAR_NAME} in k8s manifests will be replaced.
+        required: false
+        type: string
+        default: ''
+
+      ssm-fail-on-missing:
+        description: 'Whether to fail if an SSM parameter is not found'
+        required: false
+        type: boolean
+        default: false
+
     outputs:
       image-uri:
         description: 'The full ECR image URI that was built'
@@ -305,6 +324,44 @@ jobs:
           environment: ${{ inputs.environment }}
           aws-region: ${{ vars.AWS_REGION }}
           whitelist-runner-ip: 'true'
+
+      # ----------------------------------------
+      # SSM Parameter Substitution (Optional)
+      # ----------------------------------------
+      - name: Read SSM Parameters
+        id: ssm-vars
+        if: inputs.ssm-parameters != ''
+        uses: ./.github/actions/ssm-envsubst
+        with:
+          environment: ${{ inputs.environment }}
+          parameters: ${{ inputs.ssm-parameters }}
+          fail-on-missing: ${{ inputs.ssm-fail-on-missing }}
+
+      - name: Substitute SSM values in manifests
+        if: inputs.ssm-parameters != ''
+        shell: bash
+        run: |
+          echo "📝 Substituting SSM parameters in Kubernetes manifests..."
+          
+          # Source the environment file with all SSM values
+          if [ -f "${{ steps.ssm-vars.outputs.env-file }}" ]; then
+            source "${{ steps.ssm-vars.outputs.env-file }}"
+          fi
+          
+          # Find and substitute in all yaml files in manifests path
+          # Using null-delimited loop to safely handle filenames with spaces/special chars
+          MANIFESTS_PATH="${{ inputs.k8s-manifests-path }}"
+          
+          find "${MANIFESTS_PATH}" \( -name '*.yaml' -o -name '*.yml' \) -print0 | \
+          while IFS= read -r -d '' file; do
+            if grep -q '\${' "$file"; then
+              echo "   Substituting in: $file"
+              envsubst < "$file" > "${file}.tmp"
+              mv "${file}.tmp" "$file"
+            fi
+          done
+          
+          echo "✅ SSM parameter substitution complete"
 
       - name: Deploy to Kubernetes
         id: deploy
