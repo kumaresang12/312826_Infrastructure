@@ -108,8 +108,11 @@ runs:
             echo "⚠️ Warning: '${VAR_NAME}' is not a valid environment variable name (use UPPER_SNAKE_CASE)"
           fi
           
+          # Normalize SSM_PATH to ensure it begins with a single '/'
+          NORMALIZED_SSM_PATH="/${SSM_PATH##/}"
+          
           # Construct full SSM path with environment prefix
-          FULL_PATH="/${ENVIRONMENT}${SSM_PATH}"
+          FULL_PATH="/${ENVIRONMENT}${NORMALIZED_SSM_PATH}"
           
           echo "   Reading: ${VAR_NAME} from ${FULL_PATH}"
           
