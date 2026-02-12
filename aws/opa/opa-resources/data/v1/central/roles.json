@@ -1,0 +1,58 @@
+{
+  "admin": {
+    "name": "Administrator",
+    "description": "Full platform access - can perform all operations on all resources",
+    "permissions": [
+      {
+        "path": "/api/*",
+        "methods": ["GET", "POST", "PUT", "PATCH", "DELETE"]
+      },
+      {
+        "path": "/admin/*",
+        "methods": ["*"]
+      }
+    ]
+  },
+  "manager": {
+    "name": "Manager",
+    "description": "Can read, create, and update resources but cannot delete",
+    "permissions": [
+      {
+        "path": "/api/*",
+        "methods": ["GET", "POST", "PUT", "PATCH"]
+      },
+      {
+        "path": "/api/reports/*",
+        "methods": ["GET"]
+      }
+    ]
+  },
+  "user": {
+    "name": "User",
+    "description": "Standard user access - can read and create own resources",
+    "permissions": [
+      {
+        "path": "/api/users/me",
+        "methods": ["GET", "PUT", "PATCH"]
+      },
+      {
+        "path": "/api/resources",
+        "methods": ["GET", "POST"]
+      },
+      {
+        "path": "/api/resources/*",
+        "methods": ["GET"]
+      }
+    ]
+  },
+  "viewer": {
+    "name": "Viewer",
+    "description": "Read-only access to resources",
+    "permissions": [
+      {
+        "path": "/api/*",
+        "methods": ["GET"]
+      }
+    ]
+  }
+}

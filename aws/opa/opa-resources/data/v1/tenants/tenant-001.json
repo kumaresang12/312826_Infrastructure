@@ -1,0 +1,62 @@
+{
+  "tenant_id": "tenant-001",
+  "tenant_name": "Acme Corporation",
+  "metadata": {
+    "industry": "Technology",
+    "region": "North America",
+    "tier": "Enterprise",
+    "created_at": "2024-01-15T00:00:00Z",
+    "status": "active"
+  },
+  "roles": {
+    "custom_analyst": {
+      "name": "Data Analyst",
+      "description": "Tenant-specific role for data analysis tasks",
+      "permissions": [
+        {
+          "path": "/api/analytics/*",
+          "methods": ["GET", "POST"]
+        },
+        {
+          "path": "/api/reports/*",
+          "methods": ["GET", "POST"]
+        },
+        {
+          "path": "/api/exports/*",
+          "methods": ["GET"]
+        }
+      ]
+    },
+    "api_integrator": {
+      "name": "API Integrator",
+      "description": "External system integration access",
+      "permissions": [
+        {
+          "path": "/api/v1/integrations/*",
+          "methods": ["GET", "POST", "PUT"]
+        },
+        {
+          "path": "/api/v1/webhooks/*",
+          "methods": ["GET", "POST"]
+        }
+      ]
+    }
+  },
+  "api_security": [
+    {
+      "path_pattern": "/api/v1/*",
+      "authorized_party": "acme-web-app",
+      "audience": "https://api.acme.com/v1"
+    },
+    {
+      "path_pattern": "/api/analytics/*",
+      "authorized_party": "acme-analytics-service",
+      "audience": "https://api.acme.com/analytics"
+    },
+    {
+      "path_pattern": "/api/integrations/*",
+      "authorized_party": "acme-integration-hub",
+      "audience": "https://api.acme.com/integrations"
+    }
+  ]
+}

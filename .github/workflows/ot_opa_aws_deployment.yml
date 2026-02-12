@@ -84,12 +84,63 @@ jobs:
             /${{ inputs.environment }}/riai/vpc/id
 
   # ============================================
-  # JOB 1: OPENTOFU PLAN
+  # JOB 1: BUILD OPA BUNDLE
+  # ============================================
+  build-opa-bundle:
+    name: Build OPA Bundle - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: write
+    outputs:
+      bundle_name: ${{ steps.build-bundle.outputs.bundle-name }}
+      semantic_version: ${{ steps.build-bundle.outputs.semantic-version }}
+      policy_version: ${{ steps.build-bundle.outputs.policy-version }}
+      revision: ${{ steps.build-bundle.outputs.revision }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build OPA Bundle
+        id: build-bundle
+        uses: ./.github/actions/build-opa-bundle
+        with:
+          policies-repo: ${{ github.repository }}
+          policies-ref: ${{ github.ref_name }}
+          policy-path: aws/opa/opa-resources
+          environment: ${{ inputs.environment }}
+          bundle-type: full
+          output-dir: ${{ env.WORKING_DIRECTORY }}/opa-config
+
+      - name: Tag infrastructure repository
+        run: |
+          TAG_NAME="opa-${{ steps.build-bundle.outputs.semantic-version }}-${{ steps.build-bundle.outputs.policy-version }}-${{ inputs.environment }}"
+          echo "Creating git tag in infrastructure repo: $TAG_NAME"
+          
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          
+          git tag -a "$TAG_NAME" -m "OPA Bundle $TAG_NAME for env:${{ inputs.environment }} policy:${{ steps.build-bundle.outputs.policy-version }} run:${{ github.run_id }}" || echo "Tag already exists, skipping"
+          git push origin "$TAG_NAME" || echo "Tag push failed (may already exist)"
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build-bundle.outputs.bundle-name }}
+          path: ${{ env.WORKING_DIRECTORY }}/opa-config/
+          retention-days: 30
+
+  # ============================================
+  # JOB 2: OPENTOFU PLAN
   # ============================================
   opentofu-plan:
     name: OpenTofu Plan - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: validate-environment
+    needs: [validate-environment, build-opa-bundle]
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -137,6 +188,36 @@ jobs:
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
+      - name: Download OPA Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-opa-bundle.outputs.bundle_name }}
+          path: ${{ env.WORKING_DIRECTORY }}/opa-config
+
+      - name: Normalize OPA bundle filename
+        run: |
+          set -e
+          cd "${{ env.WORKING_DIRECTORY }}/opa-config"
+          echo "Contents of opa-config after artifact download:"
+          ls -al
+          
+          BUNDLE_FILE=$(ls *.tar.gz 2>/dev/null | head -n 1 || true)
+          if [ -z "$BUNDLE_FILE" ]; then
+            echo "ERROR: No .tar.gz bundle file found in $(pwd). Expected a versioned bundle tarball."
+            exit 1
+          fi
+          
+          if [ "$BUNDLE_FILE" != "bundle.tar.gz" ]; then
+            echo "Normalizing bundle filename: $BUNDLE_FILE -> bundle.tar.gz"
+            cp "$BUNDLE_FILE" "bundle.tar.gz"
+          else
+            echo "Bundle already named bundle.tar.gz; no rename needed."
+          fi
+          
+          echo "Final opa-config contents:"
+          ls -al
+          
+
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
@@ -177,12 +258,14 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
-  # JOB 2: OPENTOFU APPLY
+  # JOB 3: OPENTOFU APPLY
   # ============================================
   opentofu-apply:
     name: OpenTofu Apply - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: opentofu-plan
+    needs: 
+      - build-opa-bundle
+      - opentofu-plan
     if: inputs.stage == 'apply'
     environment: 
       name: ${{ inputs.environment }}
@@ -231,6 +314,35 @@ jobs:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Download OPA Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-opa-bundle.outputs.bundle_name }}
+          path: ${{ env.WORKING_DIRECTORY }}/opa-config
+
+      - name: Normalize OPA bundle filename
+        run: |
+          set -e
+          cd "${{ env.WORKING_DIRECTORY }}/opa-config"
+          echo "Contents of opa-config after artifact download:"
+          ls -al
+          
+          BUNDLE_FILE=$(ls *.tar.gz 2>/dev/null | head -n 1 || true)
+          if [ -z "$BUNDLE_FILE" ]; then
+            echo "ERROR: No .tar.gz bundle file found in $(pwd). Expected a versioned bundle tarball."
+            exit 1
+          fi
+          
+          if [ "$BUNDLE_FILE" != "bundle.tar.gz" ]; then
+            echo "Normalizing bundle filename: $BUNDLE_FILE -> bundle.tar.gz"
+            cp "$BUNDLE_FILE" "bundle.tar.gz"
+          else
+            echo "Bundle already named bundle.tar.gz; no rename needed."
+          fi
+          
+          echo "Final opa-config contents:"
+          ls -al
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
@@ -350,7 +462,7 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
-  # JOB 3: OPENTOFU DESTROY
+  # JOB 4: OPENTOFU DESTROY
   # ============================================
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}
