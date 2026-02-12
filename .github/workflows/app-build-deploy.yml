@@ -331,7 +331,7 @@ jobs:
       - name: Read SSM Parameters
         id: ssm-vars
         if: inputs.ssm-parameters != ''
-        uses: Accenture-NEU/312826_Infrastructure/.github/actions/ssm-envsubst
+        uses: Accenture-NEU/312826_Infrastructure/.github/actions/ssm-envsubst@dev
         with:
           environment: ${{ inputs.environment }}
           parameters: ${{ inputs.ssm-parameters }}
