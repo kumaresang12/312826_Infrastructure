@@ -236,6 +236,15 @@ jobs:
           path: ${{ env.WORKING_DIRECTORY }}
           retention-days: 5
 
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: always() && steps.whitelist-add.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
   # ============================================
   # JOB 2: OPENTOFU APPLY
   # ============================================
@@ -393,12 +402,14 @@ jobs:
           fi
 
       - name: Remove Runner IP from EKS Public Access (cleanup)
-        if: steps.vars.outputs.runner_cidr != ''
+        if: always() && steps.whitelist-add-apply.outcome == 'success'
+        continue-on-error: true
         uses: ./.github/actions/eks-ip-whitelist
         with:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
+
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
@@ -550,4 +561,13 @@ jobs:
           stage: destroy
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: always() && steps.whitelist-add-destroy.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
 
