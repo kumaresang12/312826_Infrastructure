@@ -13,6 +13,10 @@ inputs:
     description: "Path within the policies repo where policies and data are located"
     required: false
     default: "opa"
+  policy-version:
+    description: "Policy version (e.g., v1, v2)"
+    required: false
+    default: "v1"
   environment:
     description: "Target environment (dev=alpha, staging=beta, prod=prod)"
     required: true
@@ -53,8 +57,8 @@ outputs:
     description: "Semantic version of the bundle"
     value: ${{ steps.semver.outputs.SEMANTIC_VERSION }}
   policy-version:
-    description: "Policy version detected from directory structure"
-    value: ${{ steps.policy_version.outputs.POLICY_VERSION }}
+    description: "Policy version used for the bundle"
+    value: ${{ inputs.policy-version }}
   revision:
     description: "Git revision (short SHA) of the policies"
     value: ${{ steps.rev.outputs.REVISION }}
@@ -88,31 +92,12 @@ runs:
         echo "$PWD" >> $GITHUB_PATH
         ./opa version
 
-    - name: Detect policy version from directory structure
+    - name: Set policy version
       id: policy_version
       shell: bash
       run: |
-        cd opa-policies-checkout
-        
-        # Look for versioned directories (v1, v2, v3, etc.)
-        POLICY_VERSION=""
-        version_dirs=()
-        for dir in v[0-9]* ; do
-          if [[ -d "$dir" ]]; then
-            version_dirs+=("$dir")
-          fi
-        done
-        if [[ ${#version_dirs[@]} -gt 0 ]]; then
-          # Select the highest version using version-aware sorting
-          POLICY_VERSION="$(printf '%s\n' "${version_dirs[@]}" | sort -V | tail -n1)"
-        fi
-        
-        if [[ -z "$POLICY_VERSION" ]]; then
-          echo "No versioned directory found (v1, v2, etc.), using 'v1' as default"
-          POLICY_VERSION="v1"
-        fi
-        
-        echo "Detected policy version: $POLICY_VERSION"
+        POLICY_VERSION="${{ inputs.policy-version }}"
+        echo "Using policy version: $POLICY_VERSION"
         echo "POLICY_VERSION=$POLICY_VERSION" >> $GITHUB_OUTPUT
 
     - name: Determine semantic version
@@ -170,6 +155,10 @@ runs:
                 ;;
               patch)
                 PATCH=$((PATCH + 1))
+                ;;
+              *)
+                echo "❌ Error: Invalid bump-type '$BUMP_TYPE'. Must be one of: major, minor, patch"
+                exit 1
                 ;;
             esac
             
@@ -234,7 +223,7 @@ runs:
           echo "No OPA test files (*_test.rego) found under ${POLICIES_DIR}, skipping tests."
           exit 0
         fi
-        ../../opa test -v ${POLICIES_DIR} -v || echo "No tests found or tests failed (continuing...)"
+        ../../opa test -v ${POLICIES_DIR}
 
     - name: Build bundle
       shell: bash
@@ -377,7 +366,7 @@ runs:
         {
           "revision": "${{ steps.rev.outputs.REVISION }}",
           "semantic_version": "${{ steps.semver.outputs.SEMANTIC_VERSION }}",
-          "policy_version": "${{ steps.policy_version.outputs.POLICY_VERSION }}",
+          "policy_version": "${{ inputs.policy-version }}",
           "environment": "${{ inputs.environment }}",
           "bundle_type": "delta",
           "build_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
@@ -403,7 +392,7 @@ runs:
       run: |
         BUNDLE_TYPE="${{ inputs.bundle-type }}"
         OUTPUT_DIR="${{ inputs.output-dir }}"
-        POLICY_VERSION="${{ steps.policy_version.outputs.POLICY_VERSION }}"
+        POLICY_VERSION="${{ inputs.policy-version }}"
         SEMANTIC_VERSION="${{ steps.semver.outputs.SEMANTIC_VERSION }}"
         
         mkdir -p "$OUTPUT_DIR"
