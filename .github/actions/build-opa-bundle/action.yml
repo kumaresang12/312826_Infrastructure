@@ -155,7 +155,7 @@ runs:
         POLICIES_DIR: policies
         DATA_DIR: data
       run: |
-        cd ${{ inputs.policy-path }}
+        cd "${{ inputs.policy-path }}"
         if [[ ! -d "${POLICIES_DIR}" ]]; then
           echo "Error: ${POLICIES_DIR} directory not found"
           exit 1
@@ -171,7 +171,7 @@ runs:
       env:
         POLICIES_DIR: policies
       run: |
-        cd ${{ inputs.policy-path }}
+        cd "${{ inputs.policy-path }}"
         echo "Running OPA fmt for linting..."
         opa fmt -w ${POLICIES_DIR} || echo "Formatting issues found (continuing...)"
 
@@ -180,7 +180,7 @@ runs:
       env:
         POLICIES_DIR: policies
       run: |
-        cd ${{ inputs.policy-path }}
+        cd "${{ inputs.policy-path }}"
         echo "Running OPA check on policies..."
         opa check --strict ${POLICIES_DIR}
 
@@ -189,7 +189,7 @@ runs:
       env:
         POLICIES_DIR: policies
       run: |
-        cd ${{ inputs.policy-path }}
+        cd "${{ inputs.policy-path }}"
         echo "Running OPA tests..."
         if ! find "${POLICIES_DIR}" -name '*_test.rego' -print -quit | grep -q .; then
           echo "No OPA test files (*_test.rego) found under ${POLICIES_DIR}, skipping tests."
@@ -204,11 +204,22 @@ runs:
         DATA_DIR: data
         MANIFEST_FILE: bundle.manifest.json
       run: |
-        cd ${{ inputs.policy-path }}
+        cd "${{ inputs.policy-path }}"
         
         BUNDLE_TYPE="${{ inputs.bundle-type }}"
         BUNDLE_OUTPUT="$GITHUB_WORKSPACE/bundle.tar.gz"
         DELTA_BUNDLE_OUTPUT="$GITHUB_WORKSPACE/bundle-delta.tar.gz"
+        
+        # Validate bundle type
+        case "$BUNDLE_TYPE" in
+          full|delta)
+            echo "Bundle type: $BUNDLE_TYPE"
+            ;;
+          *)
+            echo "❌ Error: Invalid bundle-type '$BUNDLE_TYPE'. Must be either 'full' or 'delta'."
+            exit 1
+            ;;
+        esac
         
         if [[ "$BUNDLE_TYPE" == "full" ]]; then
           echo "Building FULL bundle..."
