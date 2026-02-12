@@ -138,11 +138,17 @@ runs:
             echo "   ✅ ${VAR_NAME}: ${VALUE}"
           fi
           
-          # Export as GitHub output
-          echo "${VAR_NAME}=${VALUE}" >> $GITHUB_OUTPUT
+          # Export as GitHub output using multiline format to safely handle newlines
+          OUTPUT_DELIM="EOF_${VAR_NAME}_$RANDOM"
+          {
+            echo "${VAR_NAME}<<${OUTPUT_DELIM}"
+            echo "${VALUE}"
+            echo "${OUTPUT_DELIM}"
+          } >> "$GITHUB_OUTPUT"
           
-          # Add to env file for sourcing
-          echo "export ${VAR_NAME}=\"${VALUE}\"" >> "${ENV_FILE}"
+          # Add to env file for sourcing, safely escaped for the shell
+          ESCAPED_VALUE=$(printf '%q' "$VALUE")
+          echo "export ${VAR_NAME}=${ESCAPED_VALUE}" >> "${ENV_FILE}"
           
           # Add to JSON output
           if [ "$FIRST_PARAM" == "true" ]; then
