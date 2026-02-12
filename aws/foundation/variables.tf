@@ -76,9 +76,9 @@ variable "eks_endpoint_public_access" {
 }
 
 variable "eks_public_access_cidrs" {
-  description = "List of CIDR blocks that can access the Amazon EKS public API server endpoint"
+  description = "List of CIDR blocks that can access the Amazon EKS public API server endpoint. If empty, defaults to VPN CIDR only."
   type        = list(string)
-  default     = ["0.0.0.0/0"]
+  default     = []
 }
 
 variable "eks_access_config_authentication_mode" {
@@ -408,4 +408,120 @@ variable "cluster_autoscaler_image_tag" {
   description = "Image tag for Cluster Autoscaler (should match Kubernetes version)"
   type        = string
   default     = ""
+}
+
+# =============================================================================
+# Dynamic URL Configuration
+# =============================================================================
+# These variables enable dynamic URL construction using the pattern:
+#   https://{environment_name}.{domain_name}/{service}
+# Example: https://devops03.riai.accenture.com/keycloak
+# =============================================================================
+
+variable "domain_name" {
+  description = "Base domain name for URL construction (e.g., 'riai.accenture.com'). URLs are derived as: {environment_name}.{domain_name}/{service}"
+  type        = string
+  default     = ""
+}
+
+variable "enable_https" {
+  description = "Whether to use HTTPS for derived URLs. Set to false for development environments without SSL."
+  type        = bool
+  default     = true
+}
+
+# =============================================================================
+# Keycloak Configuration
+# =============================================================================
+
+variable "keycloak_realm_name" {
+  description = "Keycloak realm name for authentication configuration"
+  type        = string
+  default     = "riai-sec"
+}
+
+# =============================================================================
+# NGINX Ingress Controller Configuration
+# =============================================================================
+# Deploys NGINX Ingress Controller behind the ALB with a single /api/* rule.
+# Applications add their own K8s Ingress resources for sub-path routing.
+# Requires alb_enable = true.
+# =============================================================================
+
+variable "nginx_ingress_enable" {
+  description = "Enable NGINX Ingress Controller (requires alb_enable = true)"
+  type        = bool
+  default     = false
+}
+
+variable "nginx_ingress_chart_version" {
+  description = "Version of the ingress-nginx Helm chart"
+  type        = string
+  default     = "4.10.0"
+}
+
+variable "nginx_ingress_namespace" {
+  description = "Kubernetes namespace for the NGINX Ingress Controller"
+  type        = string
+  default     = "ingress-nginx"
+}
+
+variable "nginx_ingress_class_name" {
+  description = "IngressClass name that applications reference in their Ingress manifests"
+  type        = string
+  default     = "nginx"
+}
+
+variable "nginx_ingress_node_port_http" {
+  description = "Fixed NodePort for HTTP traffic (30000-32767)"
+  type        = number
+  default     = 30080
+}
+
+variable "nginx_ingress_node_port_https" {
+  description = "Fixed NodePort for HTTPS traffic (30000-32767)"
+  type        = number
+  default     = 30443
+}
+
+variable "nginx_ingress_alb_rule_priority" {
+  description = "Priority for the /api/* ALB listener rule (must be unique across all rules)"
+  type        = number
+  default     = 200
+}
+
+variable "nginx_ingress_alb_path_patterns" {
+  description = "Path patterns for the ALB listener rule routed to NGINX"
+  type        = list(string)
+  default     = ["/api", "/api/*"]
+}
+
+variable "nginx_ingress_replica_count" {
+  description = "Number of NGINX Ingress Controller replicas"
+  type        = number
+  default     = 2
+}
+
+variable "nginx_ingress_requests_cpu" {
+  description = "CPU request for NGINX Ingress Controller"
+  type        = string
+  default     = "100m"
+}
+
+variable "nginx_ingress_requests_memory" {
+  description = "Memory request for NGINX Ingress Controller"
+  type        = string
+  default     = "128Mi"
+}
+
+variable "nginx_ingress_limits_cpu" {
+  description = "CPU limit for NGINX Ingress Controller"
+  type        = string
+  default     = "500m"
+}
+
+variable "nginx_ingress_limits_memory" {
+  description = "Memory limit for NGINX Ingress Controller"
+  type        = string
+  default     = "256Mi"
 }

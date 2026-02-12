@@ -1,8 +1,3 @@
-# Data source for VPC information
-data "aws_vpc" "selected" {
-  id = var.vpc_id
-}
-
 # Security Group for ALB
 resource "aws_security_group" "alb" {
   count = var.create_security_group ? 1 : 0
@@ -76,7 +71,7 @@ resource "aws_security_group_rule" "alb_egress_vpc" {
   from_port         = 0
   to_port           = 0
   protocol          = "-1"
-  cidr_blocks       = [data.aws_vpc.selected.cidr_block]
+  cidr_blocks       = [var.vpc_cidr_block]
   description       = "All traffic within VPC"
   security_group_id = aws_security_group.alb[0].id
 }

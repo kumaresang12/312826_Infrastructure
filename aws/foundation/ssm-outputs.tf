@@ -242,3 +242,132 @@ resource "aws_ssm_parameter" "alb_dns_name" {
 
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# Dynamic URL Configuration
+# These parameters enable downstream services to derive URLs consistently.
+# Pattern: https://{environment_name}.{domain_name}/{service}
+# -----------------------------------------------------------------------------
+
+resource "aws_ssm_parameter" "domain_name" {
+  count = var.domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/environment/domain_name"
+  type        = "String"
+  value       = var.domain_name
+  description = "Base domain name for URL construction"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "environment_base_url" {
+  count = var.domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/environment/base_url"
+  type        = "String"
+  value       = local.environment_base_url
+  description = "Base URL for the environment (e.g., https://devops03.riai.accenture.com)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_external_url" {
+  count = var.domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/keycloak/external_url"
+  type        = "String"
+  value       = local.keycloak_external_url
+  description = "External URL for Keycloak access (e.g., https://devops03.riai.accenture.com/keycloak)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_realm_url" {
+  count = var.domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/keycloak/realm_url"
+  type        = "String"
+  value       = local.keycloak_realm_url
+  description = "Keycloak realm URL for OIDC configuration"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "temporal_external_url" {
+  count = var.domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/temporal/external_url"
+  type        = "String"
+  value       = local.temporal_external_url
+  description = "External URL for Temporal UI access (e.g., https://devops03.riai.accenture.com/temporal)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "milvus_external_url" {
+  count = var.domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/milvus/external_url"
+  type        = "String"
+  value       = local.milvus_external_url
+  description = "External URL for Milvus access (e.g., https://devops03.riai.accenture.com/milvus)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_external_url" {
+  count = var.domain_name != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa/external_url"
+  type        = "String"
+  value       = local.opa_external_url
+  description = "External URL for OPA access (e.g., https://devops03.riai.accenture.com/opa)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# -----------------------------------------------------------------------------
+# NGINX Ingress Controller Outputs (conditional)
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "nginx_ingress_class_name" {
+  count = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/nginx_ingress/ingress_class_name"
+  type        = "String"
+  value       = module.nginx_ingress[0].ingress_class_name
+  description = "IngressClass name for applications to reference in Ingress manifests"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "nginx_ingress_namespace" {
+  count = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/nginx_ingress/namespace"
+  type        = "String"
+  value       = module.nginx_ingress[0].namespace
+  description = "Kubernetes namespace where NGINX Ingress Controller is deployed"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "nginx_ingress_api_base_path" {
+  count = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/nginx_ingress/api_base_path"
+  type        = "String"
+  value       = "/api"
+  description = "Base path on the ALB routed to NGINX Ingress Controller"
+  overwrite   = true
+
+  tags = local.common_tags
+}

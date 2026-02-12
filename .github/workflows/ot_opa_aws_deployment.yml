@@ -17,7 +17,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops03, pesb01)'
         required: true
         type: string
-        default: 'devops03'
+        default: ''
       stage:
         description: 'Deployment Stage'
         required: true

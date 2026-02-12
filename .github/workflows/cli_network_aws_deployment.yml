@@ -9,7 +9,7 @@ on:
       target_environment:
         description: 'Target Environment (GitHub Environment with all configuration variables)'
         required: true
-        default: 'devops12'
+        default: ''
         type: string
       execution_mode:
         description: 'Execution Mode'
@@ -34,7 +34,7 @@ jobs:
       managed_by: ${{ steps.target-vars.outputs.managed_by }}
       owner: ${{ steps.target-vars.outputs.owner }}
       product: ${{ steps.target-vars.outputs.product }}
-      target_account_name: ${{ steps.target-vars.outputs.target_account_name }}
+      aws_account_name: ${{ steps.target-vars.outputs.aws_account_name }}
       vpc_block: ${{ steps.target-vars.outputs.vpc_block }}
       public_subnet_01_block: ${{ steps.target-vars.outputs.public_subnet_01_block }}
       public_subnet_02_block: ${{ steps.target-vars.outputs.public_subnet_02_block }}
@@ -58,7 +58,7 @@ jobs:
           MANAGED_BY="${{ vars.MANAGED_BY }}"
           OWNER="${{ vars.OWNER }}"
           PRODUCT="${{ vars.PRODUCT }}"
-          TARGET_ACCOUNT_NAME="${{ vars.TARGET_ACCOUNT_NAME }}"
+          AWS_ACCOUNT_NAME="${{ vars.AWS_ACCOUNT_NAME }}"
           VPC_BLOCK="${{ vars.VPC_BLOCK }}"
           
           # Validate required variables
@@ -70,7 +70,7 @@ jobs:
           [ -z "$MANAGED_BY" ] && MISSING="$MISSING MANAGED_BY"
           [ -z "$OWNER" ] && MISSING="$MISSING OWNER"
           [ -z "$PRODUCT" ] && MISSING="$MISSING PRODUCT"
-          [ -z "$TARGET_ACCOUNT_NAME" ] && MISSING="$MISSING TARGET_ACCOUNT_NAME"
+          [ -z "$AWS_ACCOUNT_NAME" ] && MISSING="$MISSING AWS_ACCOUNT_NAME"
           [ -z "$VPC_BLOCK" ] && MISSING="$MISSING VPC_BLOCK"
           
           if [ -n "$MISSING" ]; then
@@ -98,7 +98,7 @@ jobs:
           echo "managed_by=$MANAGED_BY" >> "$GITHUB_OUTPUT"
           echo "owner=$OWNER" >> "$GITHUB_OUTPUT"
           echo "product=$PRODUCT" >> "$GITHUB_OUTPUT"
-          echo "target_account_name=$TARGET_ACCOUNT_NAME" >> "$GITHUB_OUTPUT"
+          echo "aws_account_name=$AWS_ACCOUNT_NAME" >> "$GITHUB_OUTPUT"
           echo "vpc_block=$VPC_BLOCK" >> "$GITHUB_OUTPUT"
           echo "public_subnet_01_block=$PUBLIC_SUBNET_01" >> "$GITHUB_OUTPUT"
           echo "public_subnet_02_block=$PUBLIC_SUBNET_02" >> "$GITHUB_OUTPUT"
@@ -109,7 +109,7 @@ jobs:
           
           # Display loaded values
           echo "AWS Region:              $AWS_REGION"
-          echo "Target Account Name:     $TARGET_ACCOUNT_NAME"
+          echo "AWS Account Name:        $AWS_ACCOUNT_NAME"
           echo "Hub Account Name:        $HUB_ACCOUNT_NAME"
           echo "Client ID:               $CLIENT_ID"
           echo "Environment Type:        $ENVIRONMENT_TYPE"
@@ -200,42 +200,27 @@ jobs:
     name: Check AWS connection (Target)
     runs-on: ubuntu-latest
     needs: load-target-config
+    environment: ${{ github.event.inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
     if: ${{ github.event.inputs.execution_mode == 'validate-only' }}
-    env:
-      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
-      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
-      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     steps:
-      - name: Set AWS Credentials
-        id: set-creds
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
         run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.target_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
-            echo "Please ensure AWS access key and secret key secrets are configured for this account in GitHub Secrets."
-            exit 1
-          fi
-          
-          echo "✓ Found credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "::add-mask::$SECRET_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Target)
-        uses: aws-actions/configure-aws-credentials@v4
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ github.event.inputs.target_environment }}
 
       - name: Verify AWS CLI
         run: |
@@ -248,12 +233,11 @@ jobs:
     name: Create VPC Infrastructure
     runs-on: ubuntu-latest
     needs: [load-target-config, load-hub-config]
+    environment: ${{ github.event.inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
     if: ${{ github.event.inputs.execution_mode == 'full' }}
-    env:
-      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
-      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
-      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     outputs:
       vpc_id: ${{ steps.outputs-collect.outputs.vpc_id }}
       subnet_ids: ${{ steps.outputs-collect.outputs.subnet_ids }}
@@ -263,37 +247,21 @@ jobs:
       security_groups: ${{ steps.outputs-collect.outputs.security_groups }}
       aws_account_id: ${{ steps.whoami.outputs.aws_account_id }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - name: Set AWS Credentials
-        id: set-creds
+      - name: Derive AWS Account ID
+        id: aws-vars
         run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.target_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
-            echo "Expected secrets: $ACCESS_KEY_VAR and $SECRET_KEY_VAR"
-            exit 1
-          fi
-          
-          echo "✓ Using credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "::add-mask::$SECRET_KEY"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Target)
-        uses: aws-actions/configure-aws-credentials@v4
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ github.event.inputs.target_environment }}
 
       - name: Get AWS Account ID
         id: whoami
@@ -376,12 +344,11 @@ jobs:
     name: Create / Manage Transit Gateway
     runs-on: ubuntu-latest
     needs: [load-target-config, load-hub-config, create-vpc]
+    environment: ${{ github.event.inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
     if: ${{ github.event.inputs.execution_mode == 'full' }}
-    env:
-      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
-      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
-      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     outputs:
       transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
@@ -391,34 +358,21 @@ jobs:
       tgw_attachment_id: ${{ steps.create-or-get.outputs.tgw_attachment_id || steps.attach-vpc.outputs.tgw_attachment_id }}
       peering_attachment_id: ${{ steps.create-or-get.outputs.peering_attachment_id || steps.peer.outputs.peering_attachment_id }}
     steps:
-      - name: Set AWS Credentials
-        id: set-creds
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
         run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.target_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
-            exit 1
-          fi
-          
-          echo "✓ Using credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "::add-mask::$SECRET_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Target)
-        uses: aws-actions/configure-aws-credentials@v4
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ github.event.inputs.target_environment }}
 
       - name: Get or create TGW
         id: create-or-get
@@ -592,34 +546,18 @@ jobs:
     outputs:
       remote_peering_attachment_id: ${{ steps.accept.outputs.remote_peering_attachment_id }}
     steps:
-      - name: Set AWS Credentials
-        id: set-creds
-        run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.hub_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for Hub account: $ACCOUNT_NAME"
-            exit 1
-          fi
-          
-          echo "✓ Using Hub credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "::add-mask::$SECRET_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Hub)
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (Hub - Static)
+        uses: ./.github/actions/aws-credentials
         with:
-          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
+          account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
           aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
+          aws-account-id: ${{ needs.load-hub-config.outputs.hub_account_id }}
+          mode: static
+          access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
 
       - name: Accept peering request
         id: accept
@@ -632,10 +570,49 @@ jobs:
           }
 
           REMOTE_OWNER="${{ needs.create-vpc.outputs.aws_account_id }}"
-          RID=$(aws ec2 describe-transit-gateway-peering-attachments \
-            --filters "Name=state,Values=pendingAcceptance" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
-            --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" --output text)
-          test -n "$RID" && [ "$RID" != "None" ] || { echo "No pending peering from $REMOTE_OWNER"; exit 1; }
+          echo "Looking for pending peering from account: $REMOTE_OWNER"
+          
+          # Wait for peering to appear in Hub account (may take up to 2 minutes)
+          MAX_ATTEMPTS=24
+          ATTEMPT=0
+          RID=""
+          
+          while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            
+            RID=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=state,Values=pendingAcceptance" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
+              --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" --output text)
+            
+            if [ -n "$RID" ] && [ "$RID" != "None" ]; then
+              echo "✓ Found pending peering: $RID"
+              break
+            fi
+            
+            # Check if peering already exists in available state
+            EXISTING=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=state,Values=available" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
+              --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" --output text)
+            
+            if [ -n "$EXISTING" ] && [ "$EXISTING" != "None" ]; then
+              echo "ℹ Peering already accepted: $EXISTING"
+              echo "remote_peering_attachment_id=$EXISTING" >> "$GITHUB_OUTPUT"
+              print_outputs "Accept Peering Outputs" \
+                "Remote Peering Att. ID" "$EXISTING (already accepted)" \
+                "Remote Owner Account" "$REMOTE_OWNER"
+              exit 0
+            fi
+            
+            echo "  [${ATTEMPT}/${MAX_ATTEMPTS}] Waiting for peering to appear... (5s)"
+            sleep 5
+          done
+          
+          if [ -z "$RID" ] || [ "$RID" == "None" ]; then
+            echo "❌ ERROR: No pending peering found from $REMOTE_OWNER after 2 minutes"
+            echo "Check if peering was created in the target account"
+            exit 1
+          fi
+          
           aws ec2 accept-transit-gateway-peering-attachment --transit-gateway-attachment-id "$RID" >/dev/null
           echo "remote_peering_attachment_id=$RID" >> "$GITHUB_OUTPUT"
           print_outputs "Accept Peering Outputs" \
@@ -646,43 +623,31 @@ jobs:
     name: Configure routes (both accounts)
     runs-on: ubuntu-latest
     needs: [load-target-config, load-hub-config, create-vpc, create-transit-gateway, accept-peering]
+    environment: ${{ github.event.inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
     if: ${{ always() && !cancelled() && !failure() && github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
     env:
-      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
-      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
-      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
+      # Hub account credentials (not under our control, must use access keys)
       AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
       AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
     steps:
-      - name: Set Target AWS Credentials
-        id: set-target-creds
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
         run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.target_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
-            exit 1
-          fi
-          
-          echo "✓ Using credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "::add-mask::$SECRET_KEY"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Target)
-        uses: aws-actions/configure-aws-credentials@v4
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC) for Target
+        uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-access-key-id: ${{ steps.set-target-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-target-creds.outputs.secret_access_key }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ github.event.inputs.target_environment }}
 
       - name: Wait for peering to be available
         run: |
@@ -745,34 +710,15 @@ jobs:
             echo "✓ Added VPC route: $HUB_VPC_CIDR → $TGW_ID in $RT"
           done
 
-      - name: Set Hub AWS Credentials
-        id: set-hub-creds
-        run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.hub_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for Hub account: $ACCOUNT_NAME"
-            exit 1
-          fi
-          
-          echo "✓ Using Hub credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "::add-mask::$SECRET_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Hub)
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS Credentials (Hub - Static)
+        uses: ./.github/actions/aws-credentials
         with:
-          aws-access-key-id: ${{ steps.set-hub-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-hub-creds.outputs.secret_access_key }}
+          account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
           aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
+          aws-account-id: ${{ needs.load-hub-config.outputs.hub_account_id }}
+          mode: static
+          access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
 
       - name: Verify and get Hub peering attachment ID
         id: hub-attachment
@@ -864,41 +810,27 @@ jobs:
     name: Save network outputs to S3 (tfvars)
     runs-on: ubuntu-latest
     needs: [load-target-config, create-vpc, create-transit-gateway]
+    environment: ${{ github.event.inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
     if: ${{ github.event.inputs.execution_mode == 'deprecated' }}
-    env:
-      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
-      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
-      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     steps:
-      - name: Set AWS Credentials
-        id: set-creds
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
         run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.target_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
-            exit 1
-          fi
-          
-          echo "::add-mask::$ACCESS_KEY"
-          echo "::add-mask::$SECRET_KEY"
-          echo "✓ Using credentials for account: $ACCOUNT_NAME"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Target)
-        uses: aws-actions/configure-aws-credentials@v4
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ github.event.inputs.target_environment }}
 
       - name: Generate tfvars
         run: |
@@ -978,41 +910,27 @@ jobs:
     name: Write network parameters to SSM
     runs-on: ubuntu-latest
     needs: [load-target-config, create-vpc, create-transit-gateway]
+    environment: ${{ github.event.inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
     if: ${{ github.event.inputs.execution_mode == 'full' }}
-    env:
-      AWS_ENGINEERING_ACCESS_KEY_ID: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
-      AWS_ENGINEERING_SECRET_ACCESS_KEY: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
-      AWS_SANDBOX_ACCESS_KEY_ID: ${{ secrets.AWS_SANDBOX_ACCESS_KEY_ID }}
-      AWS_SANDBOX_SECRET_ACCESS_KEY: ${{ secrets.AWS_SANDBOX_SECRET_ACCESS_KEY }}
     steps:
-      - name: Set AWS Credentials
-        id: set-creds
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
         run: |
-          ACCOUNT_NAME="${{ needs.load-target-config.outputs.target_account_name }}"
-          ACCOUNT_NAME_UPPER="${ACCOUNT_NAME^^}"
-          ACCESS_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_ACCESS_KEY_ID"
-          SECRET_KEY_VAR="AWS_${ACCOUNT_NAME_UPPER}_SECRET_ACCESS_KEY"
-          
-          ACCESS_KEY="${!ACCESS_KEY_VAR}"
-          SECRET_KEY="${!SECRET_KEY_VAR}"
-          
-          if [ -z "$ACCESS_KEY" ] || [ -z "$SECRET_KEY" ]; then
-            echo "❌ ERROR: Secrets not found for account: $ACCOUNT_NAME"
-            exit 1
-          fi
-          
-          echo "✓ Using credentials for account: $ACCOUNT_NAME"
-          echo "::add-mask::$ACCESS_KEY"
-          echo "::add-mask::$SECRET_KEY"
-          echo "access_key_id=$ACCESS_KEY" >> "$GITHUB_OUTPUT"
-          echo "secret_access_key=$SECRET_KEY" >> "$GITHUB_OUTPUT"
-      
-      - name: Configure AWS (Target)
-        uses: aws-actions/configure-aws-credentials@v4
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
         with:
-          aws-access-key-id: ${{ steps.set-creds.outputs.access_key_id }}
-          aws-secret-access-key: ${{ steps.set-creds.outputs.secret_access_key }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ github.event.inputs.target_environment }}
 
       - name: Write SSM Parameters
         run: |

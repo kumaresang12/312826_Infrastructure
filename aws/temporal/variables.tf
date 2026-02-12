@@ -246,16 +246,34 @@ variable "keycloak_client_id" {
 }
 
 variable "keycloak_client_secret" {
-  description = "Keycloak client secret for Temporal"
+  description = "Keycloak client secret for Temporal. If empty and use_keycloak_ssm=true, reads from SSM parameter created by Keycloak pipeline."
   type        = string
   default     = ""
   sensitive   = true
 }
 
+variable "use_keycloak_client_secret_ssm" {
+  description = "Whether to read keycloak_client_secret from SSM Parameter Store (set by Keycloak realm automation)"
+  type        = bool
+  default     = true
+}
+
 variable "domain_name" {
-  description = "Domain name for Temporal UI"
+  description = "Base domain name for URL construction. If not provided, reads from SSM."
   type        = string
   default     = ""
+}
+
+variable "use_ssm_domain" {
+  description = "Whether to read domain_name from SSM Parameter Store"
+  type        = bool
+  default     = true
+}
+
+variable "enable_https" {
+  description = "Whether to use HTTPS for derived URLs"
+  type        = bool
+  default     = true
 }
 
 # =============================================================================

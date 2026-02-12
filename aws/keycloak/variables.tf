@@ -174,6 +174,12 @@ variable "smtp_password" {
 # ALB Integration (read from SSM but can be overridden)
 # =============================================================================
 
+variable "enable_alb_integration" {
+  description = "Enable ALB integration (listener rule, target group). Set to false if ALB is not yet deployed."
+  type        = bool
+  default     = true
+}
+
 variable "alb_https_listener_arn" {
   description = "DEPRECATED: ARN of the ALB HTTPS listener - now read from SSM"
   type        = string
@@ -247,4 +253,30 @@ variable "tags" {
   description = "Additional tags to apply to resources (merged with common_tags)"
   type        = map(string)
   default     = {}
+}
+
+# =============================================================================
+# Dynamic URL Configuration
+# =============================================================================
+# These variables enable dynamic URL construction for Keycloak.
+# URLs are derived using the pattern: https://{environment_name}.{domain_name}/keycloak
+# Example: https://devops03.app-coe.com/keycloak
+# =============================================================================
+
+variable "domain_name" {
+  description = "Base domain name for URL construction. If not provided, reads from SSM."
+  type        = string
+  default     = ""
+}
+
+variable "use_ssm_domain" {
+  description = "Whether to read domain_name from SSM Parameter Store"
+  type        = bool
+  default     = true
+}
+
+variable "enable_https" {
+  description = "Whether to use HTTPS for derived URLs"
+  type        = bool
+  default     = true
 }

@@ -100,21 +100,70 @@ kubectl apply -f keycloak-config/keycloak-secret.yaml -n <namespace>
 kubectl apply -f keycloak-config/keycloak-deployment-aurora.yaml -n <namespace>
 ```
 
+## Realm Automation
+
+This module supports automated Keycloak realm and client configuration. See [keycloak-config/REALM-AUTOMATION.md](keycloak-config/REALM-AUTOMATION.md) for details.
+
+### Quick Start - Realm Configuration
+
+After deploying Keycloak, configure the realm and clients:
+
+```bash
+# Set environment variables
+export KEYCLOAK_URL="https://devops03.app-coe.com/keycloak"
+export KEYCLOAK_ADMIN="admin"
+export KEYCLOAK_PASSWORD="your-admin-password"
+export REALM_NAME="riai-sec"
+export ENVIRONMENT_NAME="devops03"
+export ENVIRONMENT_BASE_URL="https://devops03.app-coe.com"
+
+# Run configuration (dry run first to validate)
+export DRY_RUN="true"
+./keycloak-config/configure-keycloak.sh
+
+# Run actual configuration
+export DRY_RUN="false"
+./keycloak-config/configure-keycloak.sh
+```
+
+### Automated Clients
+
+The following OIDC clients are created automatically:
+
+| Client ID | Description | Use Case |
+|-----------|-------------|----------|
+| `temporal` | Temporal Web UI | SSO for Temporal workflows |
+
+Client secrets are stored in AWS SSM Parameter Store at:
+- `/{environment}/riai/keycloak/temporal/client_secret`
+
 ## File Structure
 
 ```
 keycloak/
-├── main.tf                  # Main Terraform configuration
-├── variables.tf             # Variable definitions
-├── outputs.tf               # Output definitions
-├── versions.tf              # Version constraints
-├── rai_specific.tf          # Backend configuration
-├── terraform.tfvars.example # Example variable values
-├── README.md                # This file
-├── environments/            # Environment-specific tfvars
+├── main.tf                       # Main Terraform configuration
+├── variables.tf                  # Variable definitions
+├── outputs.tf                    # Output definitions
+├── versions.tf                   # Version constraints
+├── rai_specific.tf               # Backend configuration
+├── keycloak-core.tf              # Kubernetes resources
+├── keycloak-realm-automation.tf  # Realm automation SSM parameters
+├── ssm-inputs.tf                 # SSM parameter inputs
+├── ssm-outputs.tf                # SSM parameter outputs
+├── locals.tf                     # Local values
+├── terraform.tfvars.example      # Example variable values
+├── README.md                     # This file
+├── environments/                 # Environment-specific tfvars
 │   └── terraform.tfvars
-└── keycloak-config/         # Kubernetes YAML manifests
-    ├── keycloak-config.yaml
-    ├── keycloak-secret.yaml
-    └── keycloak-deployment-aurora.yaml
+└── keycloak-config/              # Configuration files
+    ├── configure-keycloak.sh     # Realm automation script
+    ├── REALM-AUTOMATION.md       # Automation documentation
+    ├── keycloak-config.yaml      # ConfigMap template
+    ├── keycloak-secret.yaml      # Secret template
+    ├── keycloak-service.yaml     # Service template
+    ├── keycloak-deployment-aurora.yaml  # Deployment template
+    ├── realm-templates/          # Realm JSON templates
+    │   └── riai-sec-realm.json   # RIAI realm configuration
+    └── client-templates/         # Client JSON templates
+        └── temporal-client.json  # Temporal OIDC client
 ```

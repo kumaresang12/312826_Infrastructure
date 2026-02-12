@@ -143,9 +143,26 @@ After successful deployment, you'll see:
 
 ## Customization
 
-### Changing Keycloak Settings (pending)
+### Keycloak Integration
 
-Edit the following variables in `variables.tf`:
+Temporal uses Keycloak for OIDC authentication. The client secret is automatically read from SSM Parameter Store, which is set by the Keycloak pipeline during realm automation.
+
+**SSM Parameter Path:** `/${environment}/riai/keycloak/temporal/client_secret`
+
+This means:
+- ✅ No manual secret configuration required in GitHub Environment settings
+- ✅ Secret is automatically propagated from Keycloak to Temporal
+- ✅ Secret rotation is handled by the Keycloak realm automation
+
+To override the SSM-based secret (not recommended):
+
+```hcl
+# In terraform.tfvars - only if you need to override SSM
+keycloak_client_secret         = "your-manual-secret"
+use_keycloak_client_secret_ssm = false
+```
+
+Other Keycloak settings can be customized:
 
 ```hcl
 variable "keycloak_realm_url" {
@@ -154,11 +171,6 @@ variable "keycloak_realm_url" {
 
 variable "keycloak_client_id" {
   default = "temporal"
-}
-
-variable "keycloak_client_secret" {
-  default = "your-secret"
-  sensitive = true
 }
 ```
 

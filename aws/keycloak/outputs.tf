@@ -47,17 +47,17 @@ output "keycloak_port" {
 
 output "keycloak_target_group_arn" {
   description = "ARN of the Keycloak target group"
-  value       = aws_lb_target_group.keycloak.arn
+  value       = var.enable_alb_integration ? aws_lb_target_group.keycloak[0].arn : null
 }
 
 output "keycloak_target_group_name" {
   description = "Name of the Keycloak target group"
-  value       = aws_lb_target_group.keycloak.name
+  value       = var.enable_alb_integration ? aws_lb_target_group.keycloak[0].name : null
 }
 
 output "keycloak_listener_rule_arn" {
   description = "ARN of the Keycloak ALB listener rule"
-  value       = aws_lb_listener_rule.keycloak.arn
+  value       = var.enable_alb_integration ? aws_lb_listener_rule.keycloak[0].arn : null
 }
 
 # =============================================================================
@@ -77,6 +77,28 @@ output "environment_type" {
 output "keycloak_realm" {
   description = "Keycloak realm name (client alias)"
   value       = var.client_alias
+}
+
+# =============================================================================
+# Dynamic URL Outputs
+# =============================================================================
+
+output "domain_name" {
+  description = "Base domain name used for URL construction"
+  value       = local.resolved_domain_name
+  sensitive = true
+}
+
+output "keycloak_external_url" {
+  description = "External URL for Keycloak access (e.g., https://devops03.app-coe.com/keycloak)"
+  value       = local.keycloak_external_url
+  sensitive = true
+}
+
+output "keycloak_realm_url" {
+  description = "Keycloak realm URL for OIDC configuration"
+  value       = local.keycloak_realm_url
+  sensitive = true
 }
 
 # =============================================================================

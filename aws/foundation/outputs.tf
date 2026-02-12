@@ -154,3 +154,62 @@ output "helm_addons_enabled" {
     cluster_autoscaler           = var.enable_cluster_autoscaler
   }
 }
+
+output "aws_account_id" {
+  description = "AWS Account ID for reference"
+  value       = data.aws_caller_identity.current.account_id
+}
+
+# =============================================================================
+# Dynamic URL Outputs
+# =============================================================================
+# These outputs provide dynamically constructed URLs using the pattern:
+#   https://{environment_name}.{domain_name}/{service}
+# Example: https://devops03.riai.accenture.com/keycloak
+# =============================================================================
+
+output "domain_name" {
+  description = "Base domain name for URL construction"
+  value       = var.domain_name
+}
+
+output "environment_base_url" {
+  description = "Base URL for the environment (e.g., https://devops03.riai.accenture.com)"
+  value       = local.environment_base_url
+}
+
+output "service_urls" {
+  description = "Map of derived service URLs for this environment"
+  value = var.domain_name != "" ? {
+    base_url     = local.environment_base_url
+    keycloak     = local.keycloak_external_url
+    keycloak_realm = local.keycloak_realm_url
+    temporal     = local.temporal_external_url
+    milvus       = local.milvus_external_url
+    opa          = local.opa_external_url
+  } : null
+}
+
+# =============================================================================
+# NGINX Ingress Controller Outputs (conditional)
+# =============================================================================
+
+output "nginx_ingress_enabled" {
+  description = "Whether NGINX Ingress Controller is enabled"
+  value       = var.alb_enable && var.nginx_ingress_enable
+}
+
+output "nginx_ingress_class_name" {
+  description = "IngressClass name for applications to reference"
+  value       = var.alb_enable && var.nginx_ingress_enable ? module.nginx_ingress[0].ingress_class_name : null
+}
+
+output "nginx_ingress_namespace" {
+  description = "Kubernetes namespace of the NGINX Ingress Controller"
+  value       = var.alb_enable && var.nginx_ingress_enable ? module.nginx_ingress[0].namespace : null
+}
+
+output "nginx_ingress_target_group_arn" {
+  description = "ARN of the ALB target group for NGINX Ingress"
+  value       = var.alb_enable && var.nginx_ingress_enable ? module.nginx_ingress[0].target_group_arn : null
+}

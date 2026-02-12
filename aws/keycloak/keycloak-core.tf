@@ -93,11 +93,15 @@ resource "kubectl_manifest" "keycloak_deployment" {
 }
 
 # =============================================================================
-# ALB Integration for Keycloak
+# ALB Integration for Keycloak (Optional)
 # =============================================================================
+# Set enable_alb_integration = false if ALB is not yet deployed.
+# This allows Keycloak to be deployed before the ALB infrastructure.
 
 # Target Group for Keycloak NodePort
 resource "aws_lb_target_group" "keycloak" {
+  count = var.enable_alb_integration ? 1 : 0
+
   name     = "keycloak-${var.environment_name}-tg"
   port     = data.kubernetes_service.keycloak.spec[0].port[0].node_port
   protocol = "HTTP"
@@ -128,12 +132,14 @@ resource "aws_lb_target_group" "keycloak" {
 
 # ALB Listener Rule for /keycloak path
 resource "aws_lb_listener_rule" "keycloak" {
+  count = var.enable_alb_integration ? 1 : 0
+
   listener_arn = local.alb_https_listener_arn
   priority     = var.alb_listener_rule_priority
 
   action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.keycloak.arn
+    target_group_arn = aws_lb_target_group.keycloak[0].arn
   }
 
   condition {
@@ -149,6 +155,8 @@ resource "aws_lb_listener_rule" "keycloak" {
 
 # Auto-register EKS nodes to the Keycloak target group
 resource "aws_autoscaling_attachment" "keycloak" {
+  count = var.enable_alb_integration ? 1 : 0
+
   autoscaling_group_name = local.autoscaling_group_name
-  lb_target_group_arn    = aws_lb_target_group.keycloak.arn
+  lb_target_group_arn    = aws_lb_target_group.keycloak[0].arn
 }
