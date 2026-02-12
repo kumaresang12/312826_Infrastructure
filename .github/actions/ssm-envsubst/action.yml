@@ -81,16 +81,16 @@ runs:
         FAIL_ON_MISSING="${{ inputs.fail-on-missing }}"
         MASK_VALUES="${{ inputs.mask-values }}"
         
-        echo "📋 Reading SSM parameters for envsubst (environment: ${ENVIRONMENT})"
+        echo "Reading SSM parameters for envsubst (environment: ${ENVIRONMENT})"
         echo ""
         
         # Create temp file for environment exports
         ENV_FILE=$(mktemp)
         echo "env_file=${ENV_FILE}" >> $GITHUB_OUTPUT
         
-        # Initialize JSON output
-        JSON_OUTPUT="{"
-        FIRST_PARAM=true
+        # Initialize JSON output file for proper escaping
+        JSON_FILE=$(mktemp)
+        echo '{}' > "${JSON_FILE}"
         
         # Process each parameter line
         while IFS= read -r line; do
@@ -141,34 +141,35 @@ runs:
             echo "   ✅ ${VAR_NAME}: ${VALUE}"
           fi
           
-          # Export as GitHub output using multiline format to safely handle newlines
-          OUTPUT_DELIM="EOF_${VAR_NAME}_$RANDOM"
-          {
-            echo "${VAR_NAME}<<${OUTPUT_DELIM}"
-            echo "${VALUE}"
-            echo "${OUTPUT_DELIM}"
-          } >> "$GITHUB_OUTPUT"
-          
-          # Add to env file for sourcing, safely escaped for the shell
-          ESCAPED_VALUE=$(printf '%q' "$VALUE")
-          echo "export ${VAR_NAME}=${ESCAPED_VALUE}" >> "${ENV_FILE}"
-          
-          # Add to JSON output
-          if [ "$FIRST_PARAM" == "true" ]; then
-            JSON_OUTPUT="${JSON_OUTPUT}\"${VAR_NAME}\": \"${VALUE}\""
-            FIRST_PARAM=false
+          # Export as GitHub output (escape newlines for multi-line values)
+          if [[ "$VALUE" == *$'\n'* ]]; then
+            # Multi-line value: use delimiter syntax
+            EOF_MARKER="EOF_$(date +%s%N)"
+            echo "${VAR_NAME}<<${EOF_MARKER}" >> $GITHUB_OUTPUT
+            echo "${VALUE}" >> $GITHUB_OUTPUT
+            echo "${EOF_MARKER}" >> $GITHUB_OUTPUT
           else
-            JSON_OUTPUT="${JSON_OUTPUT}, \"${VAR_NAME}\": \"${VALUE}\""
+            echo "${VAR_NAME}=${VALUE}" >> $GITHUB_OUTPUT
           fi
+          
+          # Add to env file for sourcing (escape special characters)
+          # Use single quotes and escape any single quotes in the value
+          ESCAPED_VALUE="${VALUE//\'/\'\\\'\'}"
+          echo "export ${VAR_NAME}='${ESCAPED_VALUE}'" >> "${ENV_FILE}"
+          
+          # Add to JSON output using jq for proper escaping
+          jq --arg key "$VAR_NAME" --arg val "$VALUE" '. + {($key): $val}' "${JSON_FILE}" > "${JSON_FILE}.tmp"
+          mv "${JSON_FILE}.tmp" "${JSON_FILE}"
           
         done <<< "${{ inputs.parameters }}"
         
-        # Close JSON object
-        JSON_OUTPUT="${JSON_OUTPUT}}"
+        # Output JSON (compact, single line)
+        JSON_OUTPUT=$(jq -c '.' "${JSON_FILE}")
         echo "json_output=${JSON_OUTPUT}" >> $GITHUB_OUTPUT
+        rm -f "${JSON_FILE}"
         
         echo ""
         echo "✅ SSM parameters retrieved successfully"
-        echo "📄 Environment file: ${ENV_FILE}"
+        echo "Environment file: ${ENV_FILE}"
         echo ""
-        echo "💡 Usage: source ${ENV_FILE} && envsubst < template.yaml > output.yaml"
+        echo "Usage: source ${ENV_FILE} && envsubst < template.yaml > output.yaml"

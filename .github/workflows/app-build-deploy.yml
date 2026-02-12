@@ -349,9 +349,11 @@ jobs:
           fi
           
           # Find and substitute in all yaml files in manifests path
+          # Using null-delimited loop to safely handle filenames with spaces/special chars
           MANIFESTS_PATH="${{ inputs.k8s-manifests-path }}"
           
-          for file in $(find "${MANIFESTS_PATH}" -name '*.yaml' -o -name '*.yml'); do
+          find "${MANIFESTS_PATH}" \( -name '*.yaml' -o -name '*.yml' \) -print0 | \
+          while IFS= read -r -d '' file; do
             if grep -q '\${' "$file"; then
               echo "   Substituting in: $file"
               envsubst < "$file" > "${file}.tmp"
