@@ -2,13 +2,6 @@ name: Build OPA Bundle
 description: Builds OPA policy bundles (full or delta) with versioning and validation
 
 inputs:
-  policies-repo:
-    description: "Repository containing policies and data (format: owner/repo)"
-    required: true
-  policies-ref:
-    description: "Branch/tag/commit to checkout from policies repo"
-    required: false
-    default: "dev"
   policy-path:
     description: "Path within the policies repo where policies and data are located"
     required: false
@@ -25,14 +18,10 @@ inputs:
     description: "Version bump type (major, minor, patch)"
     required: false
     default: "patch"
-  version-override:
-    description: "Optional version override (e.g., 1.2.3). Leave empty for auto-increment."
-    required: false
-    default: ""
   bundle-type:
     description: "Type of bundle to build (full or delta)"
     required: false
-    default: "full"
+    default: "delta"
   base-ref:
     description: "Base ref/commit for delta (e.g., origin/dev or a tag). Ignored for full."
     required: false
@@ -66,14 +55,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Checkout policies repository
-      uses: actions/checkout@v4
-      with:
-        repository: ${{ inputs.policies-repo }}
-        ref: ${{ inputs.policies-ref }}
-        path: opa-policies-checkout
-        fetch-depth: 0
-
     - name: Install OPA CLI
       shell: bash
       run: |
@@ -104,7 +85,6 @@ runs:
       id: semver
       shell: bash
       run: |
-        cd opa-policies-checkout
         
         # Map environment to pre-release suffix
         ENVIRONMENT="${{ inputs.environment }}"
@@ -117,54 +97,47 @@ runs:
         
         echo "Environment: $ENVIRONMENT -> Prerelease: $PRERELEASE"
         
-        # Check for manual version override
-        VERSION_OVERRIDE="${{ inputs.version-override }}"
-        if [[ -n "$VERSION_OVERRIDE" ]]; then
-          NEW_VERSION="${VERSION_OVERRIDE}-${PRERELEASE}"
-          echo "Using manual version override: $NEW_VERSION"
+        # Auto-increment using git tags
+        git fetch --tags
+          
+        # Get last tag matching this environment's pattern
+        LAST_TAG=$(git tag -l "*-${PRERELEASE}" | sort -V | tail -n1)
+        
+        if [[ -z "$LAST_TAG" ]]; then
+          # No previous tag, start at 0.0.1
+          NEW_VERSION="0.0.1-${PRERELEASE}"
+          echo "No previous tags found, starting at $NEW_VERSION"
         else
-          # Auto-increment using git tags
-          git fetch --tags
+          # Extract version and increment based on bump_type
+          BASE_VERSION=$(echo "$LAST_TAG" | sed "s/-${PRERELEASE}//")
+          MAJOR=$(echo "$BASE_VERSION" | cut -d. -f1)
+          MINOR=$(echo "$BASE_VERSION" | cut -d. -f2)
+          PATCH=$(echo "$BASE_VERSION" | cut -d. -f3)
           
-          # Get last tag matching this environment's pattern
-          LAST_TAG=$(git tag -l "*-${PRERELEASE}" | sort -V | tail -n1)
+          echo "Last version: $BASE_VERSION (from tag: $LAST_TAG)"
           
-          if [[ -z "$LAST_TAG" ]]; then
-            # No previous tag, start at 0.0.1
-            NEW_VERSION="0.0.1-${PRERELEASE}"
-            echo "No previous tags found, starting at $NEW_VERSION"
-          else
-            # Extract version and increment based on bump_type
-            BASE_VERSION=$(echo "$LAST_TAG" | sed "s/-${PRERELEASE}//")
-            MAJOR=$(echo "$BASE_VERSION" | cut -d. -f1)
-            MINOR=$(echo "$BASE_VERSION" | cut -d. -f2)
-            PATCH=$(echo "$BASE_VERSION" | cut -d. -f3)
-            
-            echo "Last version: $BASE_VERSION (from tag: $LAST_TAG)"
-            
-            BUMP_TYPE="${{ inputs.bump-type }}"
-            case "$BUMP_TYPE" in
-              major)
-                MAJOR=$((MAJOR + 1))
-                MINOR=0
-                PATCH=0
-                ;;
-              minor)
-                MINOR=$((MINOR + 1))
-                PATCH=0
-                ;;
-              patch)
-                PATCH=$((PATCH + 1))
-                ;;
-              *)
-                echo "❌ Error: Invalid bump-type '$BUMP_TYPE'. Must be one of: major, minor, patch"
-                exit 1
-                ;;
-            esac
-            
-            NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}-${PRERELEASE}"
-            echo "Bumped $BUMP_TYPE version to: $NEW_VERSION"
-          fi
+          BUMP_TYPE="${{ inputs.bump-type }}"
+          case "$BUMP_TYPE" in
+            major)
+              MAJOR=$((MAJOR + 1))
+              MINOR=0
+              PATCH=0
+              ;;
+            minor)
+              MINOR=$((MINOR + 1))
+              PATCH=0
+              ;;
+            patch)
+              PATCH=$((PATCH + 1))
+              ;;
+            *)
+              echo "❌ Error: Invalid bump-type '$BUMP_TYPE'. Must be one of: major, minor, patch"
+              exit 1
+              ;;
+          esac
+          
+          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}-${PRERELEASE}"
+          echo "Bumped $BUMP_TYPE version to: $NEW_VERSION"
         fi
         
         echo "SEMANTIC_VERSION=$NEW_VERSION" >> $GITHUB_OUTPUT
@@ -174,7 +147,6 @@ runs:
       id: rev
       shell: bash
       run: |
-        cd opa-policies-checkout
         echo "REVISION=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
     - name: Check policies and data directories
@@ -183,7 +155,7 @@ runs:
         POLICIES_DIR: policies
         DATA_DIR: data
       run: |
-        cd opa-policies-checkout/${{ inputs.policy-path }}
+        cd ${{ inputs.policy-path }}
         if [[ ! -d "${POLICIES_DIR}" ]]; then
           echo "Error: ${POLICIES_DIR} directory not found"
           exit 1
@@ -199,31 +171,31 @@ runs:
       env:
         POLICIES_DIR: policies
       run: |
-        cd opa-policies-checkout/${{ inputs.policy-path }}
+        cd ${{ inputs.policy-path }}
         echo "Running OPA fmt for linting..."
-        ../../opa fmt -w ${POLICIES_DIR} || echo "Formatting issues found (continuing...)"
+        opa fmt -w ${POLICIES_DIR} || echo "Formatting issues found (continuing...)"
 
     - name: Validate policies with OPA check
       shell: bash
       env:
         POLICIES_DIR: policies
       run: |
-        cd opa-policies-checkout/${{ inputs.policy-path }}
+        cd ${{ inputs.policy-path }}
         echo "Running OPA check on policies..."
-        ../../opa check --strict ${POLICIES_DIR}
+        opa check --strict ${POLICIES_DIR}
 
     - name: Run OPA tests
       shell: bash
       env:
         POLICIES_DIR: policies
       run: |
-        cd opa-policies-checkout/${{ inputs.policy-path }}
+        cd ${{ inputs.policy-path }}
         echo "Running OPA tests..."
         if ! find "${POLICIES_DIR}" -name '*_test.rego' -print -quit | grep -q .; then
           echo "No OPA test files (*_test.rego) found under ${POLICIES_DIR}, skipping tests."
           exit 0
         fi
-        ../../opa test -v ${POLICIES_DIR}
+        opa test -v ${POLICIES_DIR}
 
     - name: Build bundle
       shell: bash
@@ -232,9 +204,11 @@ runs:
         DATA_DIR: data
         MANIFEST_FILE: bundle.manifest.json
       run: |
-        cd opa-policies-checkout/${{ inputs.policy-path }}
+        cd ${{ inputs.policy-path }}
         
         BUNDLE_TYPE="${{ inputs.bundle-type }}"
+        BUNDLE_OUTPUT="$GITHUB_WORKSPACE/bundle.tar.gz"
+        DELTA_BUNDLE_OUTPUT="$GITHUB_WORKSPACE/bundle-delta.tar.gz"
         
         if [[ "$BUNDLE_TYPE" == "full" ]]; then
           echo "Building FULL bundle..."
@@ -269,14 +243,14 @@ runs:
           fi
 
           # Build a standard OPA bundle (tar.gz) containing policies + data + .manifest
-          ../../opa build -t rego -o ../../bundle.tar.gz "$WORKDIR"
+          opa build -t rego -o "$BUNDLE_OUTPUT" "$WORKDIR"
 
           # Show contents for debugging
-          tar -tzf ../../bundle.tar.gz
+          tar -tzf "$BUNDLE_OUTPUT"
           
           # Validate the built bundle
           echo "Validating bundle..."
-          ../../opa inspect ../../bundle.tar.gz
+          opa inspect "$BUNDLE_OUTPUT"
           
         else
           echo "Building DELTA bundle..."
@@ -311,7 +285,7 @@ runs:
             echo "Creating empty delta marker..."
             mkdir -p delta-empty
             echo '{"message": "no changes", "revision": "'"${{ steps.rev.outputs.REVISION }}"'"}' > delta-empty/.no-changes
-            tar -czf ../../bundle-delta.tar.gz -C delta-empty .
+            tar -czf "$DELTA_BUNDLE_OUTPUT" -C delta-empty .
             exit 0
           fi
 
@@ -378,12 +352,12 @@ runs:
 
           # Create a delta tarball (not a standard opa build; this is a custom patch bundle)
           # This tarball will contain only changed files plus .manifest and .deletions
-          tar -czf ../../bundle-delta.tar.gz -C "$DELTA_DIR" .
+          tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
 
           echo "Delta bundle contents:"
-          tar -tzf ../../bundle-delta.tar.gz
+          tar -tzf "$DELTA_BUNDLE_OUTPUT"
           
-          echo "Files changed: $(tar -tzf ../../bundle-delta.tar.gz | grep -E '\.(rego|json)$' | wc -l)"
+          echo "Files changed: $(tar -tzf "$DELTA_BUNDLE_OUTPUT" | grep -E '\.(rego|json)$' | wc -l)"
         fi
 
     - name: Copy bundle to output directory
@@ -394,6 +368,8 @@ runs:
         OUTPUT_DIR="${{ inputs.output-dir }}"
         POLICY_VERSION="${{ inputs.policy-version }}"
         SEMANTIC_VERSION="${{ steps.semver.outputs.SEMANTIC_VERSION }}"
+        BUNDLE_FILE="$GITHUB_WORKSPACE/bundle.tar.gz"
+        DELTA_BUNDLE_FILE="$GITHUB_WORKSPACE/bundle-delta.tar.gz"
         
         mkdir -p "$OUTPUT_DIR"
         
@@ -401,13 +377,13 @@ runs:
         BUNDLE_NAME="${POLICY_VERSION}-${SEMANTIC_VERSION}-bundle.tar.gz"
         
         if [[ "$BUNDLE_TYPE" == "full" ]]; then
-          cp bundle.tar.gz "$OUTPUT_DIR/$BUNDLE_NAME"
+          cp "$BUNDLE_FILE" "$OUTPUT_DIR/$BUNDLE_NAME"
           # Also create generic name for compatibility
-          cp bundle.tar.gz "$OUTPUT_DIR/bundle.tar.gz"
+          cp "$BUNDLE_FILE" "$OUTPUT_DIR/bundle.tar.gz"
         else
-          cp bundle-delta.tar.gz "$OUTPUT_DIR/$BUNDLE_NAME"
+          cp "$DELTA_BUNDLE_FILE" "$OUTPUT_DIR/$BUNDLE_NAME"
           # Also create generic name for compatibility
-          cp bundle-delta.tar.gz "$OUTPUT_DIR/bundle.tar.gz"
+          cp "$DELTA_BUNDLE_FILE" "$OUTPUT_DIR/bundle.tar.gz"
         fi
         
         echo "bundle_path=$OUTPUT_DIR/$BUNDLE_NAME" >> $GITHUB_OUTPUT
