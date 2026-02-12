@@ -148,8 +148,8 @@ jobs:
       - name: Wait for EKS API access propagation
         if: steps.whitelist-add.outcome == 'success'
         run: |
-          echo "=> Waiting 60s for EKS public access CIDR changes to propagate..."
-          sleep 60
+          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
+          sleep 10
           echo "=> Testing EKS API connectivity..."
           for i in 1 2 3 4 5; do
             if aws eks describe-cluster --name "${{ steps.generate-names.outputs.eks_cluster_name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
@@ -291,8 +291,8 @@ jobs:
       - name: Wait for EKS API access propagation
         if: steps.whitelist-add-apply.outcome == 'success'
         run: |
-          echo "=> Waiting 60s for EKS public access CIDR changes to propagate..."
-          sleep 60
+          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
+          sleep 10
           echo "=> Testing EKS API connectivity..."
           for i in 1 2 3 4 5; do
             if aws eks describe-cluster --name "${{ needs.opentofu-plan.outputs.eks_cluster_name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
@@ -479,8 +479,8 @@ jobs:
       - name: Wait for EKS API access propagation
         if: steps.whitelist-add-destroy.outcome == 'success'
         run: |
-          echo "=> Waiting 60s for EKS public access CIDR changes to propagate..."
-          sleep 60
+          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
+          sleep 10
           echo "=> Testing EKS API connectivity..."
           for i in 1 2 3 4 5; do
             if aws eks describe-cluster --name "${{ needs.opentofu-plan.outputs.eks_cluster_name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
