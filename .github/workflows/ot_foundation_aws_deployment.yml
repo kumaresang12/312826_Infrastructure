@@ -351,7 +351,6 @@ jobs:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
-          runner_cidr: ${{ steps.vars.outputs.runner_cidr }}
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
