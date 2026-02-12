@@ -136,6 +136,15 @@ jobs:
           echo "eks_cluster_name=$EKS_CLUSTER_NAME" >> $GITHUB_OUTPUT
           echo "✅ EKS Cluster Name: $EKS_CLUSTER_NAME"
 
+      - name: Add Runner IP to EKS Public Access (if cluster exists)
+        id: whitelist-add
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
@@ -254,6 +263,14 @@ jobs:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
+
+      - name: Add Runner IP to EKS Public Access
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
 
       - name: Build Additional Variables
         id: vars
@@ -418,6 +435,14 @@ jobs:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
+
+      - name: Add Runner IP to EKS Public Access
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
 
       - name: Build Additional Variables
         id: vars
