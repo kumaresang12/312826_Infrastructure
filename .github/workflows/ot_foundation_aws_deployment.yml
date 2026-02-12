@@ -161,7 +161,7 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for initial deployment
+          # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
           else
@@ -169,11 +169,9 @@ jobs:
             RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
             if [ -n "$RUNNER_IP" ]; then
               RUNNER_CIDR="${RUNNER_IP}/32"
-              # Default VPN CIDR - this allows VPN access after runner IP is removed
-              VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
               echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
-              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
             fi
           fi
           
@@ -272,7 +270,7 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for initial deployment
+          # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
           else
@@ -280,11 +278,9 @@ jobs:
             RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
             if [ -n "$RUNNER_IP" ]; then
               RUNNER_CIDR="${RUNNER_IP}/32"
-              # Default VPN CIDR - this allows VPN access after runner IP is removed
-              VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
               echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
-              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
             fi
           fi
           
@@ -439,7 +435,7 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for destroy operation
+          # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
           else
@@ -447,9 +443,8 @@ jobs:
             RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
             if [ -n "$RUNNER_IP" ]; then
               RUNNER_CIDR="${RUNNER_IP}/32"
-              VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
-              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
             fi
           fi
           
