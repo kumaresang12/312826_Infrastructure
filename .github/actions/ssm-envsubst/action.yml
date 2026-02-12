@@ -105,7 +105,8 @@ runs:
           
           # Validate variable name (must be valid env var name)
           if ! [[ "$VAR_NAME" =~ ^[A-Z_][A-Z0-9_]*$ ]]; then
-            echo "⚠️ Warning: '${VAR_NAME}' is not a valid environment variable name (use UPPER_SNAKE_CASE)"
+            echo "❌ ERROR: '${VAR_NAME}' is not a valid environment variable name (use UPPER_SNAKE_CASE)"
+            exit 1
           fi
           
           # Normalize SSM_PATH to ensure it begins with a single '/'
