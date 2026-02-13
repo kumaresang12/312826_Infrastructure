@@ -268,6 +268,7 @@ runs:
           
           set -euo pipefail
           BASE_REF="${{ inputs.base-ref }}"
+          POLICY_PATH="${{ inputs.policy-path }}"
 
           # Ensure base ref exists locally
           REMOTE="origin"
@@ -286,9 +287,9 @@ runs:
           # Ensure base ref exists locally
           git fetch "$REMOTE" "$FETCH_REF" --prune
 
-          # Capture changes in policies/ and data/
+          # Capture changes in policies/ and data/ (use full paths for git diff)
           # Added/Modified: A/M; Deleted: D; Renamed: R*
-          git diff --name-status "$DIFF_REF"...HEAD -- "${POLICIES_DIR}" "${DATA_DIR}" > /tmp/changes.txt || true
+          git diff --name-status "$DIFF_REF"...HEAD -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > /tmp/changes.txt || true
 
           # Check if there are any changes
           if [[ ! -s /tmp/changes.txt ]]; then
@@ -313,14 +314,19 @@ runs:
           touch "$DELETIONS_FILE"
 
           # Parse changes and copy only added/modified files; list deletions
+          # Paths from git diff are relative to repo root, we need to:
+          # 1. Use full path to check if file exists
+          # 2. Strip POLICY_PATH prefix for the bundle structure
           while IFS=$'\t' read -r status rest; do
             case "$status" in
               A|M)
-                path="$rest"
-                echo "Including changed file: $path"
-                if [[ -f "$path" ]]; then
-                  mkdir -p "$DELTA_DIR/$(dirname "$path")"
-                  cp "$path" "$DELTA_DIR/$path"
+                full_path="$rest"
+                # Strip the POLICY_PATH prefix to get the relative path for the bundle
+                rel_path="${full_path#${POLICY_PATH}/}"
+                echo "Including changed file: $full_path -> $rel_path"
+                if [[ -f "$GITHUB_WORKSPACE/$full_path" ]]; then
+                  mkdir -p "$DELTA_DIR/$(dirname "$rel_path")"
+                  cp "$GITHUB_WORKSPACE/$full_path" "$DELTA_DIR/$rel_path"
                 fi
                 ;;
               R[0-9]*)
@@ -328,17 +334,21 @@ runs:
                 old=$(echo "$rest" | cut -f1)
                 new=$(echo "$rest" | cut -f2)
                 echo "Rename detected: $old -> $new"
+                # Strip POLICY_PATH prefix
+                old_rel="${old#${POLICY_PATH}/}"
+                new_rel="${new#${POLICY_PATH}/}"
                 # treat as add new + delete old
-                if [[ -f "$new" ]]; then
-                  mkdir -p "$DELTA_DIR/$(dirname "$new")"
-                  cp "$new" "$DELTA_DIR/$new"
+                if [[ -f "$GITHUB_WORKSPACE/$new" ]]; then
+                  mkdir -p "$DELTA_DIR/$(dirname "$new_rel")"
+                  cp "$GITHUB_WORKSPACE/$new" "$DELTA_DIR/$new_rel"
                 fi
-                echo "$old" >> "$DELETIONS_FILE"
+                echo "$old_rel" >> "$DELETIONS_FILE"
                 ;;
               D)
-                path="$rest"
-                echo "Deleted: $path"
-                echo "$path" >> "$DELETIONS_FILE"
+                full_path="$rest"
+                rel_path="${full_path#${POLICY_PATH}/}"
+                echo "Deleted: $rel_path"
+                echo "$rel_path" >> "$DELETIONS_FILE"
                 ;;
               *)
                 echo "Unhandled status: $status $rest"
@@ -368,7 +378,7 @@ runs:
           echo "Delta bundle contents:"
           tar -tzf "$DELTA_BUNDLE_OUTPUT"
           
-          FILES_CHANGED_COUNT=$(tar -tzf "$DELTA_BUNDLE_OUTPUT" | grep -E '\.(rego|json)$' | wc -l)
+          FILES_CHANGED_COUNT=$(tar -tzf "$DELTA_BUNDLE_OUTPUT" | grep -E '\.(rego|json)$' | wc -l || echo "0")
           echo "FILES_CHANGED_COUNT=$FILES_CHANGED_COUNT"
         fi
 
