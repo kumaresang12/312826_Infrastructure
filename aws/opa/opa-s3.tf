@@ -19,6 +19,15 @@ resource "aws_s3_bucket" "opa_s3_configmap" {
   tags = local.common_tags
 }
 
+# Enable versioning on S3 bucket
+resource "aws_s3_bucket_versioning" "opa_s3_versioning" {
+  bucket = aws_s3_bucket.opa_s3_configmap.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_object" "prefix_opa" {
   bucket = aws_s3_bucket.opa_s3_configmap.id
   key    = "opa/"
@@ -33,12 +42,31 @@ resource "aws_s3_object" "prefix_bundles" {
 
 # Upload OPA bundle to S3
 resource "aws_s3_object" "opa_bundle" {
+  count = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0  
   bucket = aws_s3_bucket.opa_s3_configmap.id
   key    = "opa/bundles/bundle.tar.gz"
   source = "${path.module}/opa-config/bundle.tar.gz"
   etag   = filemd5("${path.module}/opa-config/bundle.tar.gz")
 
-  tags = local.common_tags
+  # Metadata tags for tracking
+  metadata = {
+    "policy-version"     = var.opa_policy_version
+    "semantic-version"   = var.opa_semantic_version
+    "git-revision"       = var.opa_git_revision
+    "github-run-id"      = var.opa_github_run_id
+    "environment"        = var.environment_name
+  }
+
+  tags = merge(
+    local.common_tags,
+    {
+      "opa:policy-version"   = var.opa_policy_version
+      "opa:semantic-version" = var.opa_semantic_version
+      "opa:git-revision"     = var.opa_git_revision
+      "opa:github-run-id"    = var.opa_github_run_id
+      "opa:bundle-type"      = "opa-bundle"
+    }
+  )
 }
 
 data "aws_caller_identity" "current" {}
