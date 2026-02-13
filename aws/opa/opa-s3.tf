@@ -52,7 +52,7 @@ resource "aws_s3_object" "opa_bundle" {
   metadata = {
     "policy-version"     = var.opa_policy_version
     "semantic-version"   = var.opa_semantic_version
-    "git-revision"       = var.opa_git_revision
+    "git-revision"       = var.opa_revision
     "github-run-id"      = var.opa_github_run_id
     "environment"        = var.environment_name
   }
@@ -62,7 +62,7 @@ resource "aws_s3_object" "opa_bundle" {
     {
       "opa:policy-version"   = var.opa_policy_version
       "opa:semantic-version" = var.opa_semantic_version
-      "opa:git-revision"     = var.opa_git_revision
+      "opa:git-revision"     = var.opa_revision
       "opa:github-run-id"    = var.opa_github_run_id
       "opa:bundle-type"      = "opa-bundle"
     }
