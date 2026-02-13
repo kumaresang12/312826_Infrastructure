@@ -368,7 +368,8 @@ runs:
           echo "Delta bundle contents:"
           tar -tzf "$DELTA_BUNDLE_OUTPUT"
           
-          echo "Files changed: $(tar -tzf "$DELTA_BUNDLE_OUTPUT" | grep -E '\.(rego|json)$' | wc -l)"
+          FILES_CHANGED_COUNT=$(tar -tzf "$DELTA_BUNDLE_OUTPUT" | grep -E '\.(rego|json)$' | wc -l)
+          echo "FILES_CHANGED_COUNT=$FILES_CHANGED_COUNT"
         fi
 
     - name: Copy bundle to output directory
