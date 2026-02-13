@@ -323,7 +323,7 @@ jobs:
           additional-vars: |
             opa_policy_version=${{ needs.build-opa-bundle.outputs.policy_version }}
             opa_semantic_version=${{ needs.build-opa-bundle.outputs.semantic_version }}
-            opa_revision=${{ needs.build-opa-bundle.outputs.revision }}
+            opa_git_revision=${{ needs.build-opa-bundle.outputs.revision }}
             opa_github_run_id=${{ github.run_id }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
@@ -463,7 +463,7 @@ jobs:
           additional-vars: |
             opa_policy_version=${{ needs.build-opa-bundle.outputs.policy_version }}
             opa_semantic_version=${{ needs.build-opa-bundle.outputs.semantic_version }}
-            opa_revision=${{ needs.build-opa-bundle.outputs.revision }}
+            opa_git_revision=${{ needs.build-opa-bundle.outputs.revision }}
             opa_github_run_id=${{ github.run_id }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
