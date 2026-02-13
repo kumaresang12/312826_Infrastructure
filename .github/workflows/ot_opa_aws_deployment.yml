@@ -252,6 +252,21 @@ jobs:
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
+      - name: Wait for EKS API access propagation
+        if: steps.whitelist-ip.outcome == 'success'
+        run: |
+          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
+          sleep 10
+          echo "=> Testing EKS API connectivity..."
+          for i in 1 2 3 4 5; do
+            if aws eks describe-cluster --name "${{ steps.eks-access.outputs.eks-cluster-name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
+              echo "✅ EKS API is reachable"
+              break
+            fi
+            echo "Attempt $i/5 failed, waiting 30s..."
+            sleep 30
+          done
+
       - name: Download OPA Bundle
         uses: actions/download-artifact@v4
         with:
@@ -379,11 +394,27 @@ jobs:
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
+        id: whitelist-ip-apply
         uses: ./.github/actions/eks-ip-whitelist
         with:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        if: steps.whitelist-ip-apply.outcome == 'success'
+        run: |
+          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
+          sleep 10
+          echo "=> Testing EKS API connectivity..."
+          for i in 1 2 3 4 5; do
+            if aws eks describe-cluster --name "${{ needs.opentofu-plan.outputs.eks_cluster_name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
+              echo "✅ EKS API is reachable"
+              break
+            fi
+            echo "Attempt $i/5 failed, waiting 30s..."
+            sleep 30
+          done
 
       - name: Download OPA Bundle
         uses: actions/download-artifact@v4
@@ -586,11 +617,27 @@ jobs:
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
+        id: whitelist-ip-destroy
         uses: ./.github/actions/eks-ip-whitelist
         with:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        if: steps.whitelist-ip-destroy.outcome == 'success'
+        run: |
+          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
+          sleep 10
+          echo "=> Testing EKS API connectivity..."
+          for i in 1 2 3 4 5; do
+            if aws eks describe-cluster --name "${{ needs.opentofu-plan.outputs.eks_cluster_name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
+              echo "✅ EKS API is reachable"
+              break
+            fi
+            echo "Attempt $i/5 failed, waiting 30s..."
+            sleep 30
+          done
 
       - name: OpenTofu Apply (Destroy)
         uses: ./.github/actions/opentofu-apply
