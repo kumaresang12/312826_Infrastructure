@@ -66,7 +66,7 @@ path_matches(pattern, path) if {
 	glob.match(pattern, [], path)
 }
 
-method_allowed(methods, method) if {
+method_allowed(methods, _) if {
 	# Wildcard method - allow all
 	methods[_] == "*"
 }
