@@ -67,6 +67,11 @@ path_matches(pattern, path) if {
 }
 
 method_allowed(methods, method) if {
+	# Wildcard method - allow all
+	methods[_] == "*"
+}
+
+method_allowed(methods, method) if {
 	# Specific method match
 	methods[_] == method
 }
