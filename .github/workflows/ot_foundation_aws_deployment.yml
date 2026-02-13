@@ -146,19 +146,10 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: steps.whitelist-add.outcome == 'success'
-        run: |
-          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
-          sleep 10
-          echo "=> Testing EKS API connectivity..."
-          for i in 1 2 3 4 5; do
-            if aws eks describe-cluster --name "${{ steps.generate-names.outputs.eks_cluster_name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
-              echo "✅ EKS API is reachable"
-              break
-            fi
-            echo "Attempt $i/5 failed, waiting 30s..."
-            sleep 30
-          done
+        uses: ./.github/actions/wait-for-eks-api
+        with:
+          eks-cluster-name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
@@ -298,19 +289,10 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: steps.whitelist-add-apply.outcome == 'success'
-        run: |
-          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
-          sleep 10
-          echo "=> Testing EKS API connectivity..."
-          for i in 1 2 3 4 5; do
-            if aws eks describe-cluster --name "${{ needs.opentofu-plan.outputs.eks_cluster_name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
-              echo "✅ EKS API is reachable"
-              break
-            fi
-            echo "Attempt $i/5 failed, waiting 30s..."
-            sleep 30
-          done
+        uses: ./.github/actions/wait-for-eks-api
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Build Additional Variables
         id: vars
@@ -488,19 +470,10 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: steps.whitelist-add-destroy.outcome == 'success'
-        run: |
-          echo "=> Waiting 10s for EKS public access CIDR changes to propagate..."
-          sleep 10
-          echo "=> Testing EKS API connectivity..."
-          for i in 1 2 3 4 5; do
-            if aws eks describe-cluster --name "${{ needs.opentofu-plan.outputs.eks_cluster_name }}" --region "${{ vars.AWS_REGION }}" --query 'cluster.status' --output text 2>/dev/null; then
-              echo "✅ EKS API is reachable"
-              break
-            fi
-            echo "Attempt $i/5 failed, waiting 30s..."
-            sleep 30
-          done
+        uses: ./.github/actions/wait-for-eks-api
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Build Additional Variables
         id: vars
