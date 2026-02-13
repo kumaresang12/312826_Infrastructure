@@ -551,7 +551,7 @@ jobs:
       - name: Store Temporal Client Secret in SSM
         run: |
           # The client secret is output by the configure-keycloak action
-          # and needs to be stored in SSM for Temporal to consume
+          # The script outputs 'temporal-secret' based on clientId='temporal'
           
           CLIENT_SECRET_PATH="/${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
           CLIENT_SECRET="${{ steps.configure-realm.outputs.temporal-client-secret }}"
