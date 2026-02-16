@@ -254,7 +254,8 @@ runs:
           fi
 
           # Build a standard OPA bundle (tar.gz) containing policies + data + .manifest
-          opa build -t rego -o "$BUNDLE_OUTPUT" "$WORKDIR"
+          # Change to WORKDIR so paths in bundle are relative (policies/, data/) not /tmp/xxx/policies/
+          (cd "$WORKDIR" && opa build -t rego -o "$BUNDLE_OUTPUT" .)
 
           # Show contents for debugging
           tar -tzf "$BUNDLE_OUTPUT"
