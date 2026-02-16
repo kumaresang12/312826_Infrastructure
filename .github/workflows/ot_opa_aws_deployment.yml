@@ -62,7 +62,7 @@ on:
         description: 'OPA CLI version'
         required: false
         type: string
-        default: '0.68.0'
+        default: '1.13.1'
 
   # Enable calling from ot_riai_all master workflow
   workflow_call:

@@ -55,18 +55,10 @@ resource "aws_s3_object" "opa_bundle" {
     "git-revision"       = var.opa_revision
     "github-run-id"      = var.opa_github_run_id
     "environment"        = var.environment_name
+    "bundle-type"        = "opa-bundle"
   }
-
-  tags = merge(
-    local.common_tags,
-    {
-      "opa:policy-version"   = var.opa_policy_version
-      "opa:semantic-version" = var.opa_semantic_version
-      "opa:git-revision"     = var.opa_revision
-      "opa:github-run-id"    = var.opa_github_run_id
-      "opa:bundle-type"      = "opa-bundle"
-    }
-  )
+  
+  tags = local.common_tags
 }
 
 data "aws_caller_identity" "current" {}
