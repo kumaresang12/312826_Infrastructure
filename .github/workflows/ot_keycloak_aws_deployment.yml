@@ -474,9 +474,11 @@ jobs:
   # JOB 3: CONFIGURE KEYCLOAK REALM
   # ============================================
   # This job runs after Keycloak is deployed to configure the realm
-  # and clients via the Admin REST API. It creates:
-  # - riai-sec realm with security settings
-  # - temporal client for OIDC authentication
+  # via the Admin REST API. It creates the riai-sec realm with security settings.
+  #
+  # Note: OIDC clients (e.g., for Temporal) are now created by downstream
+  # services using the keycloak/keycloak OpenTofu provider. The Keycloak
+  # admin credentials are stored in SSM for downstream use.
   #
   # Can be run standalone with stage='configure' to quickly test
   # configuration changes without running the full apply.
@@ -547,7 +549,7 @@ jobs:
           echo "✅ Keycloak URL: ${KEYCLOAK_URL}"
           echo "✅ Environment Base URL: ${ENV_BASE_URL}"
 
-      - name: Configure Keycloak Realm and Clients
+      - name: Configure Keycloak Realm
         id: configure-realm
         uses: ./.github/actions/configure-keycloak
         with:
@@ -558,57 +560,8 @@ jobs:
           environment-name: ${{ inputs.environment }}
           environment-base-url: ${{ steps.ssm.outputs.environment-base-url }}
           realm-display-name: 'RIAI Security'
-          temporal-client-id: 'temporal'
+          client-templates: ''
           dry-run: 'false'
-
-      - name: Store Temporal Client Secret in SSM
-        run: |
-          # The client secret is output by the configure-keycloak action
-          # The script outputs 'temporal-secret' based on clientId='temporal'
-          
-          CLIENT_SECRET_PATH="/${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
-          CLIENT_SECRET="${{ steps.configure-realm.outputs.temporal-client-secret }}"
-          
-          # Mask the secret in logs (extra safety - should already be masked)
-          if [[ -n "$CLIENT_SECRET" ]]; then
-            echo "::add-mask::${CLIENT_SECRET}"
-          fi
-          
-          if [[ -z "$CLIENT_SECRET" || "$CLIENT_SECRET" == "" ]]; then
-            echo "⚠️ No client secret returned from configure-keycloak action"
-            echo "Checking if secret already exists in SSM..."
-            
-            CURRENT_VALUE=$(aws ssm get-parameter \
-              --name "${CLIENT_SECRET_PATH}" \
-              --with-decryption \
-              --query "Parameter.Value" \
-              --output text 2>/dev/null || echo "")
-            
-            # Mask whatever we retrieved
-            if [[ -n "$CURRENT_VALUE" ]]; then
-              echo "::add-mask::${CURRENT_VALUE}"
-            fi
-            
-            if [[ "$CURRENT_VALUE" == "PLACEHOLDER_WILL_BE_SET_BY_AUTOMATION" || -z "$CURRENT_VALUE" ]]; then
-              echo "❌ ERROR: Client secret is still placeholder and no new secret was generated"
-              echo "This may indicate the realm configuration script did not complete successfully."
-              exit 1
-            else
-              echo "✅ Temporal client secret already exists in SSM (previously configured)"
-            fi
-          else
-            echo "📝 Writing Temporal client secret to SSM..."
-            # Use --no-cli-pager and redirect output to avoid any secret leakage
-            aws ssm put-parameter \
-              --name "${CLIENT_SECRET_PATH}" \
-              --value "${CLIENT_SECRET}" \
-              --type "SecureString" \
-              --overwrite \
-              --description "Keycloak client secret for Temporal (set by realm automation)" \
-              --no-cli-pager > /dev/null 2>&1
-            
-            echo "✅ Temporal client secret stored in SSM: ${CLIENT_SECRET_PATH}"
-          fi
 
       - name: Validate Keycloak Configuration
         env:
@@ -618,7 +571,6 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           AWS_REGION: ${{ vars.AWS_REGION }}
           REALM_NAME: 'riai-sec'
-          TEMPORAL_CLIENT_ID: 'temporal'
           TEST_IDEMPOTENCY: 'false'
         run: |
           echo "🔍 Validating Keycloak configuration..."
@@ -633,8 +585,9 @@ jobs:
           echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
           echo "| Environment | ${{ inputs.environment }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Realm | riai-sec |" >> $GITHUB_STEP_SUMMARY
-          echo "| Temporal Client | temporal |" >> $GITHUB_STEP_SUMMARY
           echo "| Keycloak URL | ${{ steps.ssm.outputs.keycloak-url }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Note:** OIDC clients are now created by downstream services using the keycloak/keycloak OpenTofu provider." >> $GITHUB_STEP_SUMMARY
 
   # ============================================
   # JOB 4: OPENTOFU DESTROY
@@ -757,26 +710,6 @@ jobs:
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
-      - name: Clean up Keycloak SSM Secrets
-        run: |
-          echo "🧹 Cleaning up Keycloak-related SSM secrets..."
-          
-          # List of SSM parameters created by Keycloak that should be removed on destroy
-          SSM_PARAMS=(
-            "/${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
-          )
-          
-          for param in "${SSM_PARAMS[@]}"; do
-            echo "Deleting SSM parameter: ${param}"
-            if aws ssm delete-parameter --name "${param}" 2>/dev/null; then
-              echo "✅ Deleted: ${param}"
-            else
-              echo "⚠️ Parameter not found or already deleted: ${param}"
-            fi
-          done
-          
-          echo "✅ SSM secrets cleanup complete"
-
       - name: Restore cluster access (cleanup runner IP)
         if: always()
         uses: ./.github/actions/eks-ip-whitelist
@@ -784,4 +717,3 @@ jobs:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
-

@@ -20,6 +20,10 @@ terraform {
       source  = "hashicorp/http"
       version = "~> 3.0"
     }
+    keycloak = {
+      source  = "keycloak/keycloak"
+      version = "~> 5.0"
+    }
   }
 }
 
@@ -57,6 +61,20 @@ provider "kubectl" {
   load_config_file       = false
 }
 
+# =============================================================================
+# Keycloak Provider Configuration
+# =============================================================================
+# Connects to Keycloak to create the Temporal OIDC client.
+# Credentials are read from SSM parameters created by the Keycloak pipeline.
+# =============================================================================
+provider "keycloak" {
+  client_id = "admin-cli"
+  username  = local.keycloak_admin_user
+  password  = local.keycloak_admin_password
+  url       = local.keycloak_external_url
+}
+
 # Get current AWS account ID and region for IAM resources
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
+

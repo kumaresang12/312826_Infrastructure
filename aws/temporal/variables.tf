@@ -226,36 +226,27 @@ variable "rds_ca_cert_url" {
 # =============================================================================
 # Keycloak Configuration
 # =============================================================================
+# Keycloak admin credentials and URL are read from SSM parameters created by
+# the Keycloak pipeline. The Temporal pipeline uses the keycloak/keycloak 
+# provider to create its own OIDC client in Keycloak.
+# =============================================================================
 
 variable "use_keycloak_ssm" {
   description = "Whether to read Keycloak realm URL from SSM Parameter Store"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "keycloak_realm_url" {
-  description = "Keycloak realm URL for authentication"
+  description = "Keycloak realm URL for authentication. If empty and use_keycloak_ssm=true, reads from SSM."
   type        = string
   default     = ""
 }
 
 variable "keycloak_client_id" {
-  description = "Keycloak client ID for Temporal"
+  description = "Keycloak client ID for Temporal OIDC client"
   type        = string
   default     = "temporal"
-}
-
-variable "keycloak_client_secret" {
-  description = "Keycloak client secret for Temporal. If empty and use_keycloak_ssm=true, reads from SSM parameter created by Keycloak pipeline."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "use_keycloak_client_secret_ssm" {
-  description = "Whether to read keycloak_client_secret from SSM Parameter Store (set by Keycloak realm automation)"
-  type        = bool
-  default     = true
 }
 
 variable "domain_name" {

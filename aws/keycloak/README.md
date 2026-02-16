@@ -102,11 +102,11 @@ kubectl apply -f keycloak-config/keycloak-deployment-aurora.yaml -n <namespace>
 
 ## Realm Automation
 
-This module supports automated Keycloak realm and client configuration. See [keycloak-config/REALM-AUTOMATION.md](keycloak-config/REALM-AUTOMATION.md) for details.
+This module supports automated Keycloak realm configuration via the Admin REST API. See [keycloak-config/REALM-AUTOMATION.md](keycloak-config/REALM-AUTOMATION.md) for details.
 
 ### Quick Start - Realm Configuration
 
-After deploying Keycloak, configure the realm and clients:
+After deploying Keycloak, configure the realm:
 
 ```bash
 # Set environment variables
@@ -116,6 +116,7 @@ export KEYCLOAK_PASSWORD="your-admin-password"
 export REALM_NAME="riai-sec"
 export ENVIRONMENT_NAME="devops03"
 export ENVIRONMENT_BASE_URL="https://devops03.app-coe.com"
+export CLIENT_TEMPLATES=""  # No clients created by keycloak pipeline
 
 # Run configuration (dry run first to validate)
 export DRY_RUN="true"
@@ -126,16 +127,18 @@ export DRY_RUN="false"
 ./keycloak-config/configure-keycloak.sh
 ```
 
-### Automated Clients
+### OIDC Client Management
 
-The following OIDC clients are created automatically:
+OIDC clients are **not** created by this pipeline. Instead, downstream services (like Temporal) use the `keycloak/keycloak` OpenTofu provider to create their own clients. This allows:
 
-| Client ID | Description | Use Case |
-|-----------|-------------|----------|
-| `temporal` | Temporal Web UI | SSO for Temporal workflows |
+- Each service to manage its own Keycloak client independently
+- Services to be deployed optionally without requiring placeholder clients
+- Better separation of concerns between services
 
-Client secrets are stored in AWS SSM Parameter Store at:
-- `/{environment}/riai/keycloak/temporal/client_secret`
+The Keycloak pipeline stores admin credentials in SSM for downstream use:
+- `/{environment}/riai/keycloak/admin_user` - Admin username
+- `/{environment}/riai/keycloak/admin_password` - Admin password (SecureString)
+- `/{environment}/riai/keycloak/external_url` - Keycloak external URL
 
 ## File Structure
 
@@ -162,8 +165,6 @@ keycloak/
     ├── keycloak-secret.yaml      # Secret template
     ├── keycloak-service.yaml     # Service template
     ├── keycloak-deployment-aurora.yaml  # Deployment template
-    ├── realm-templates/          # Realm JSON templates
-    │   └── riai-sec-realm.json   # RIAI realm configuration
-    └── client-templates/         # Client JSON templates
-        └── temporal-client.json  # Temporal OIDC client
+    └── realm-templates/          # Realm JSON templates
+        └── riai-sec-realm.json   # RIAI realm configuration
 ```

@@ -88,8 +88,11 @@ jobs:
             /${{ inputs.environment }}/riai/vpc/id
             /${{ inputs.environment }}/riai/alb/https_listener_arn
             /${{ inputs.environment }}/riai/autoscaling/group_name
-            /${{ inputs.environment }}/riai/aurora/endpoint
-            /${{ inputs.environment }}/riai/keycloak/temporal/client_secret
+            /${{ inputs.environment }}/riai/aurora/cluster_endpoint
+            /${{ inputs.environment }}/riai/keycloak/external_url
+            /${{ inputs.environment }}/riai/keycloak/admin_user
+            /${{ inputs.environment }}/riai/keycloak/admin_password
+            /${{ inputs.environment }}/riai/keycloak/realm_name
 
   # ============================================
   # JOB 1: OPENTOFU PLAN
@@ -171,9 +174,8 @@ jobs:
           fi
           echo "✅ Required secrets are configured"
           echo ""
-          echo "ℹ️  Note: Keycloak client secret is automatically read from SSM"
-          echo "   SSM Path: /${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
-          echo "   This secret is created by the Keycloak pipeline during realm automation."
+          echo "ℹ️  Note: Keycloak credentials are read from SSM parameters"
+          echo "   The Temporal OIDC client is created by the keycloak/keycloak OpenTofu provider"
 
       - name: Build Additional Variables
         id: vars
@@ -183,16 +185,7 @@ jobs:
           # Temporal-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
           
-          # Keycloak client secret is now read from SSM by default
-          # Only pass if explicitly set as a secret (override)
-          if [ -n "${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}" ]; then
-            echo "ℹ️  Using KEYCLOAK_TEMPORAL_CLIENT_SECRET from GitHub secret (override)"
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_secret=${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}"$'\n'
-          else
-            echo "✅ Using keycloak_client_secret from SSM (set by Keycloak realm automation)"
-          fi
-          
-          # Optional Keycloak realm URL
+          # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}"$'\n'
           fi
@@ -313,15 +306,7 @@ jobs:
           # Temporal-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
           
-          # Keycloak client secret (override from GitHub secret if set)
-          if [ -n "${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}" ]; then
-            echo "ℹ️  Using KEYCLOAK_TEMPORAL_CLIENT_SECRET from GitHub secret (override)"
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_secret=${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}"$'\n'
-          else
-            echo "✅ Using keycloak_client_secret from SSM (set by Keycloak realm automation)"
-          fi
-          
-          # Optional Keycloak realm URL
+          # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}"$'\n'
           fi
@@ -530,12 +515,7 @@ jobs:
           # Temporal-specific secrets (required for plan consistency)
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
           
-          # Keycloak client secret (override from GitHub secret if set)
-          if [ -n "${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_secret=${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}"$'\n'
-          fi
-          
-          # Optional Keycloak realm URL
+          # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}"$'\n'
           fi

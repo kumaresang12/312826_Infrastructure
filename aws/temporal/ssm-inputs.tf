@@ -2,7 +2,7 @@
 # SSM Parameter Store - Read Dependencies from Previous Pipelines
 # =============================================================================
 # This file reads configuration values that were written by upstream pipelines
-# (EKS, Aurora, ALB) to enable loose coupling between deployment stages.
+# (EKS, Aurora, ALB, Keycloak) to enable loose coupling between deployment stages.
 # =============================================================================
 
 # Note: ssm_prefix is defined in locals.tf
@@ -57,18 +57,33 @@ data "aws_ssm_parameter" "aurora_database_name" {
 }
 
 # -----------------------------------------------------------------------------
-# Keycloak Configuration (from Keycloak pipeline) - Optional
+# Keycloak Configuration (from Keycloak pipeline)
 # -----------------------------------------------------------------------------
+# These parameters are required for the keycloak/keycloak provider to create
+# the Temporal OIDC client. The Keycloak pipeline stores these values in SSM.
+# -----------------------------------------------------------------------------
+
+data "aws_ssm_parameter" "keycloak_external_url" {
+  name = "${local.ssm_prefix}/keycloak/external_url"
+}
+
+data "aws_ssm_parameter" "keycloak_admin_user" {
+  name            = "${local.ssm_prefix}/keycloak/admin_user"
+  with_decryption = true
+}
+
+data "aws_ssm_parameter" "keycloak_admin_password" {
+  name            = "${local.ssm_prefix}/keycloak/admin_password"
+  with_decryption = true
+}
+
+data "aws_ssm_parameter" "keycloak_realm_name" {
+  name = "${local.ssm_prefix}/keycloak/realm_name"
+}
+
 data "aws_ssm_parameter" "keycloak_realm_url" {
   count = var.use_keycloak_ssm ? 1 : 0
   name  = "${local.ssm_prefix}/keycloak/realm_url"
-}
-
-# Keycloak Temporal Client Secret (from Keycloak realm automation)
-# This secret is created by the Keycloak pipeline when it configures the realm
-data "aws_ssm_parameter" "keycloak_temporal_client_secret" {
-  count = var.use_keycloak_ssm && var.use_keycloak_client_secret_ssm ? 1 : 0
-  name  = "${local.ssm_prefix}/keycloak/temporal/client_secret"
 }
 
 # -----------------------------------------------------------------------------
@@ -106,7 +121,16 @@ locals {
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.postgresql_host
-  
+
+  # =============================================================================
+  # Keycloak Provider Configuration (from SSM)
+  # Used by keycloak/keycloak provider to create Temporal OIDC client
+  # =============================================================================
+  keycloak_external_url  = data.aws_ssm_parameter.keycloak_external_url.value
+  keycloak_admin_user    = data.aws_ssm_parameter.keycloak_admin_user.value
+  keycloak_admin_password = data.aws_ssm_parameter.keycloak_admin_password.value
+  keycloak_realm_name    = data.aws_ssm_parameter.keycloak_realm_name.value
+
   # =============================================================================
   # Dynamic URL Derivation
   # Priority: 1) Explicit variable, 2) SSM parameter
@@ -133,7 +157,7 @@ locals {
   # Temporal external URL for SSO callbacks and external access
   temporal_external_url = local.resolved_domain_name != "" ? "${local.environment_base_url}/temporal" : ""
 
-  # Keycloak Configuration (optional SSM override)
+  # Keycloak realm URL for OIDC configuration
   # Priority: 1) SSM parameter, 2) explicit variable, 3) derived from domain_name
   keycloak_realm_url = (
     var.use_keycloak_ssm
@@ -141,20 +165,10 @@ locals {
     : (var.keycloak_realm_url != "" 
        ? var.keycloak_realm_url 
        : (local.resolved_domain_name != "" 
-          ? "${local.environment_base_url}/keycloak/realms/riai-sec" 
+          ? "${local.environment_base_url}/keycloak/realms/${local.keycloak_realm_name}" 
           : ""))
   )
   
   # SSO Callback URL for Temporal (derived from external URL)
   temporal_sso_callback_url = local.temporal_external_url != "" ? "${local.temporal_external_url}/auth/sso/callback" : ""
-  
-  # Keycloak Client Secret (from SSM or variable)
-  # Priority: 1) Explicit variable, 2) SSM parameter from Keycloak realm automation
-  keycloak_client_secret = (
-    var.keycloak_client_secret != "" 
-    ? var.keycloak_client_secret 
-    : (var.use_keycloak_ssm && var.use_keycloak_client_secret_ssm 
-       ? try(data.aws_ssm_parameter.keycloak_temporal_client_secret[0].value, "") 
-       : "")
-  )
 }

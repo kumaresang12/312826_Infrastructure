@@ -2,9 +2,9 @@
 # SSM Parameter Store - Write Outputs for Downstream Pipelines
 # =============================================================================
 # This file writes Keycloak configuration to SSM for consumption by:
-# - Application deployments
+# - Application deployments (e.g., Temporal, OPA)
 # - ConfigMap generation pipelines
-# - Other dependent services
+# - Services using the keycloak/keycloak OpenTofu provider
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -42,6 +42,31 @@ resource "aws_ssm_parameter" "keycloak_port" {
   type        = "String"
   value       = tostring(var.keycloak_service_port)
   description = "Keycloak service port"
+
+  tags = local.common_tags
+}
+
+# -----------------------------------------------------------------------------
+# Keycloak External URL (for keycloak/keycloak provider in downstream pipelines)
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "keycloak_external_url" {
+  count = local.keycloak_external_url != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/keycloak/external_url"
+  type        = "String"
+  value       = local.keycloak_external_url
+  description = "Keycloak external URL for provider authentication"
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_realm_url" {
+  count = local.keycloak_realm_url != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/keycloak/realm_url"
+  type        = "String"
+  value       = local.keycloak_realm_url
+  description = "Keycloak realm URL for OIDC configuration"
 
   tags = local.common_tags
 }
