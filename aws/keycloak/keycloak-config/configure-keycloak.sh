@@ -20,8 +20,7 @@
 #   SMTP_HOST          - SMTP server host
 #   SMTP_PORT          - SMTP server port (default: 587)
 #   SMTP_FROM          - From email address
-#   TEMPORAL_CLIENT_ID - Client ID for Temporal (default: temporal)
-#   CLIENT_TEMPLATES   - Comma-separated list of client templates to process (e.g., "temporal-client,my-new-client")
+#   CLIENT_TEMPLATES   - Comma-separated list of client templates to process (default: empty, no clients created)
 #   DRY_RUN            - Set to "true" to only validate without making changes
 # =============================================================================
 
@@ -60,13 +59,11 @@ REALM_DISPLAY_NAME="${REALM_DISPLAY_NAME:-${REALM_NAME}}"
 SMTP_HOST="${SMTP_HOST:-smtp.example.com}"
 SMTP_PORT="${SMTP_PORT:-587}"
 SMTP_FROM="${SMTP_FROM:-noreply@example.com}"
-TEMPORAL_CLIENT_ID="${TEMPORAL_CLIENT_ID:-temporal}"
-CLIENT_TEMPLATES="${CLIENT_TEMPLATES:-temporal-client}"
+CLIENT_TEMPLATES="${CLIENT_TEMPLATES:-}"
 DRY_RUN="${DRY_RUN:-false}"
 
 # Derived values
 KEYCLOAK_API="${KEYCLOAK_URL}/admin/realms"
-TEMPORAL_BASE_URL="${ENVIRONMENT_BASE_URL}/temporal"
 
 # =============================================================================
 # Helper Functions
@@ -182,10 +179,6 @@ process_template() {
     output="${output//\$\{SMTP_HOST\}/${SMTP_HOST}}"
     output="${output//\$\{SMTP_PORT\}/${SMTP_PORT}}"
     output="${output//\$\{SMTP_FROM\}/${SMTP_FROM}}"
-    
-    # Temporal variables (keep existing)
-    output="${output//\$\{TEMPORAL_BASE_URL\}/${TEMPORAL_BASE_URL}}"
-    output="${output//\$\{TEMPORAL_REDIRECT_URI\}/${TEMPORAL_BASE_URL}/auth/sso/callback}"
     
     # Dynamic environment variable substitution
     # Replace any ${VARIABLE} where VARIABLE exists as environment variable

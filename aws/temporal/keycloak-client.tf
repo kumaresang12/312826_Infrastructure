@@ -41,14 +41,12 @@ resource "keycloak_openid_client" "temporal" {
     "${local.temporal_external_url}/*"
   ]
 
-  frontchannel_logout_enabled = true
-  backchannel_logout_session_required = true
+  frontchannel_logout_enabled          = true
+  backchannel_logout_session_required  = true
 
   login_theme = ""
 
-  extra_config = {
-    "access.token.lifespan" = "300"
-  }
+  access_token_lifespan = "300"
 }
 
 # =============================================================================
