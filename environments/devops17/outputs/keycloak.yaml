@@ -1,5 +1,5 @@
 # Keycloak Deployment Outputs
-# Generated: 2026-02-16T16:57:38Z
+# Generated: 2026-02-16T17:22:16Z
 # Environment: devops17
 
 domain_name: riai-le.accenture.com
@@ -12,6 +12,7 @@ keycloak_external_url: https://devops17.riai-le.accenture.com/keycloak
 keycloak_host: keycloak.keycloak.svc.cluster.local
 keycloak_issuer_url: https://devops17.riai-le.accenture.com/keycloak/realms/riai-sec
 keycloak_jwks_url: https://devops17.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/certs
+keycloak_listener_rule_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener-rule/app/devops17-riai-alb/2a85c400533d3e41/a1d958fac9745496/336b4c4dc1918f8d
 keycloak_port: 8080
 keycloak_realm: devops17
 keycloak_realm_config_name: keycloak-realm-config
@@ -19,6 +20,8 @@ keycloak_realm_display_name: RIAI Security
 keycloak_realm_name: riai-sec
 keycloak_realm_url: https://devops17.riai-le.accenture.com/keycloak/realms/devops17
 keycloak_secret_name: keycloak-secret
+keycloak_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:targetgroup/keycloak-devops17-tg/d56bda106bc9aca0
+keycloak_target_group_name: keycloak-devops17-tg
 keycloak_token_url: https://devops17.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/token
 namespace: keycloak
 ssm_prefix: /devops17/riai
