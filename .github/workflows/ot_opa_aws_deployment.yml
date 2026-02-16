@@ -62,7 +62,7 @@ on:
         description: 'OPA CLI version'
         required: false
         type: string
-        default: '0.68.0'
+        default: '1.13.1'
 
   # Enable calling from ot_riai_all master workflow
   workflow_call:
@@ -314,7 +314,7 @@ jobs:
           additional-vars: |
             opa_policy_version=${{ needs.build-opa-bundle.outputs.policy_version }}
             opa_semantic_version=${{ needs.build-opa-bundle.outputs.semantic_version }}
-            opa_git_revision=${{ needs.build-opa-bundle.outputs.revision }}
+            opa_revision=${{ needs.build-opa-bundle.outputs.revision }}
             opa_github_run_id=${{ github.run_id }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
@@ -445,7 +445,7 @@ jobs:
           additional-vars: |
             opa_policy_version=${{ needs.build-opa-bundle.outputs.policy_version }}
             opa_semantic_version=${{ needs.build-opa-bundle.outputs.semantic_version }}
-            opa_git_revision=${{ needs.build-opa-bundle.outputs.revision }}
+            opa_revision=${{ needs.build-opa-bundle.outputs.revision }}
             opa_github_run_id=${{ github.run_id }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
