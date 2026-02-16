@@ -66,38 +66,29 @@ resource "keycloak_realm" "riai" {
   reset_password_allowed         = true
   edit_username_allowed          = false
 
-  # Brute Force Protection
-  brute_force_protected            = true
-  permanent_lockout                = false
-  max_failure_wait_seconds         = 900
-  minimum_quick_login_wait_seconds = 60
-  wait_increment_seconds           = 60
-  quick_login_check_milli_seconds  = 1000
-  max_delta_time_seconds           = 43200
-  failure_factor                   = 5
-
   # Password Policy
   password_policy = "length(12) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername"
 
   # Token Lifespans
-  access_token_lifespan                    = "300"
-  access_token_lifespan_for_implicit_flow  = "900"
-  sso_session_idle_timeout                 = "1800"
-  sso_session_max_lifespan                 = "36000"
-  offline_session_idle_timeout             = "2592000"
+  access_token_lifespan                    = "5m"
+  access_token_lifespan_for_implicit_flow  = "15m"
+  sso_session_idle_timeout                 = "30m"
+  sso_session_max_lifespan                 = "10h"
+  offline_session_idle_timeout             = "720h"
   offline_session_max_lifespan_enabled     = false
-  access_code_lifespan                     = "60"
-  access_code_lifespan_user_action         = "300"
-  access_code_lifespan_login               = "1800"
-  action_token_generated_by_admin_lifespan = "43200"
-  action_token_generated_by_user_lifespan  = "300"
+  access_code_lifespan                     = "1m"
+  access_code_lifespan_user_action         = "5m"
+  access_code_lifespan_login               = "30m"
+  action_token_generated_by_admin_lifespan = "12h"
+  action_token_generated_by_user_lifespan  = "5m"
 
   # Internationalization
-  internationalization_enabled = true
-  supported_locales            = ["en"]
-  default_locale               = "en"
+  internationalization {
+    supported_locales = ["en"]
+    default_locale    = "en"
+  }
 
-  # Security Headers
+  # Security Headers and Brute Force Detection
   security_defenses {
     headers {
       x_frame_options                     = "SAMEORIGIN"
