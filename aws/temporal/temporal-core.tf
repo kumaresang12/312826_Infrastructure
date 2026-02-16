@@ -43,7 +43,7 @@ resource "helm_release" "temporal" {
   repository = "https://go.temporal.io/helm-charts"
   chart      = "temporal"
   namespace  = kubernetes_namespace.temporal.metadata[0].name
-  timeout    = 300 # 5 minutes
+  timeout    = 600 # 10 minutes - Elasticsearch needs time to initialize before Temporal can start
 
   values = [file("${path.module}/values.postgresql.yaml")]
 

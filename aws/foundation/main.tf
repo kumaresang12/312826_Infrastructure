@@ -56,7 +56,8 @@ module "eks" {
   # Access configuration
   endpoint_private_access           = var.eks_endpoint_private_access
   endpoint_public_access            = var.eks_endpoint_public_access
-  public_access_cidrs               = length(var.eks_public_access_cidrs) > 0 ? var.eks_public_access_cidrs : [var.vpn_cidr]
+  # Note: public_access_cidrs must contain only public IPs - private CIDRs (RFC 1918) are not allowed by AWS
+  public_access_cidrs               = var.eks_public_access_cidrs
   access_config_authentication_mode = var.eks_access_config_authentication_mode
 
   # Security Group configuration

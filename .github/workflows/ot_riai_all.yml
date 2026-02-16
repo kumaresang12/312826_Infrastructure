@@ -26,7 +26,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops03, prod01)'
         required: true
         type: string
-        default: 'devops03'
+        default: ''
       stage:
         description: 'Deployment Stage'
         required: true
@@ -36,6 +36,26 @@ on:
           - apply
           - destroy
         default: 'plan'
+      deploy_network:
+        description: 'Deploy Network (VPC, Subnets, Transit Gateway)'
+        required: false
+        type: boolean
+        default: false
+      deploy_foundation:
+        description: 'Deploy Foundation (EKS, ALB, EFS)'
+        required: false
+        type: boolean
+        default: true
+      deploy_aurora:
+        description: 'Deploy Aurora (PostgreSQL)'
+        required: false
+        type: boolean
+        default: true
+      require_dns_approval:
+        description: 'Require DNS Approval step before deploying services'
+        required: false
+        type: boolean
+        default: false
       deploy_keycloak:
         description: 'Deploy Keycloak'
         required: false
@@ -77,12 +97,13 @@ jobs:
           echo "  Environment: ${{ inputs.environment }}"
           echo "  Stage: ${{ inputs.stage }}"
           echo ""
-          echo "📦 Core Infrastructure (Always Deployed):"
-          echo "  Network: ✓"
-          echo "  Foundation: ✓"
-          echo "  Aurora: ✓"
+          echo "📦 Core Infrastructure:"
+          echo "  Network: ${{ inputs.deploy_network }}"
+          echo "  Foundation: ${{ inputs.deploy_foundation }}"
+          echo "  Aurora: ${{ inputs.deploy_aurora }}"
+          echo "  Require DNS Approval: ${{ inputs.require_dns_approval }}"
           echo ""
-          echo "📦 Optional Components:"
+          echo "📦 Services:"
           echo "  Keycloak: ${{ inputs.deploy_keycloak }}"
           echo "  Temporal: ${{ inputs.deploy_temporal }}"
           echo "  Milvus: ${{ inputs.deploy_milvus }}"
@@ -99,9 +120,10 @@ jobs:
   network:
     name: Network
     needs: init
+    if: inputs.deploy_network
     uses: ./.github/workflows/cli_network_aws_deployment.yml
     with:
-      variables_file: ${{ inputs.environment }}.yml
+      target_environment: ${{ inputs.environment }}
       execution_mode: ${{ inputs.stage == 'plan' && 'validate-only' || 'full' }}
     secrets: inherit
 
@@ -116,7 +138,10 @@ jobs:
   foundation:
     name: Foundation
     needs: [init, network]
-    if: needs.network.result == 'success'
+    if: |
+      always() &&
+      inputs.deploy_foundation &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped')
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -130,7 +155,10 @@ jobs:
   aurora:
     name: Aurora
     needs: [init, network]
-    if: needs.network.result == 'success'
+    if: |
+      always() &&
+      inputs.deploy_aurora &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped')
     uses: ./.github/workflows/ot_aurora_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -151,8 +179,9 @@ jobs:
     needs: [foundation, aurora]
     if: |
       always() &&
-      needs.foundation.result == 'success' &&
-      needs.aurora.result == 'success' &&
+      inputs.require_dns_approval &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       inputs.stage != 'destroy'
     runs-on: ubuntu-latest
     environment:
@@ -188,8 +217,8 @@ jobs:
     if: |
       always() &&
       inputs.deploy_keycloak &&
-      (needs.foundation.result == 'success') &&
-      (needs.aurora.result == 'success') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_keycloak_aws_deployment.yml
     with:
@@ -207,9 +236,9 @@ jobs:
     if: |
       always() &&
       inputs.deploy_temporal &&
-      (needs.foundation.result == 'success') &&
-      (needs.aurora.result == 'success') &&
-      (needs.keycloak.result == 'success') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_temporal_aws_deployment.yml
     with:
@@ -227,7 +256,7 @@ jobs:
     if: |
       always() &&
       inputs.deploy_milvus &&
-      (needs.foundation.result == 'success') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
     with:
@@ -245,7 +274,7 @@ jobs:
     if: |
       always() &&
       inputs.deploy_opa &&
-      (needs.foundation.result == 'success') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_opa_aws_deployment.yml
     with:
@@ -292,10 +321,20 @@ jobs:
           echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
           
-          # Network status
+          # Network status - show stage-appropriate message
           NETWORK_STATUS="${{ needs.network.result }}"
+          STAGE="${{ inputs.stage }}"
           case "$NETWORK_STATUS" in
-            success) echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY ;;
+            success)
+              if [ "$STAGE" == "plan" ]; then
+                echo "| Network (VPC) | ✅ Success | Plan validated |" >> $GITHUB_STEP_SUMMARY
+              elif [ "$STAGE" == "apply" ]; then
+                echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Network (VPC) | ✅ Success | Destroy completed |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            skipped) echo "| Network (VPC) | ⏭️ Skipped | Not selected |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| Network (VPC) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| Network (VPC) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Network (VPC) | ⚠️ Unknown | Status: $NETWORK_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
@@ -304,27 +343,31 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Phase 1: Infrastructure Foundation" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
           
           # Foundation status
           FOUNDATION_STATUS="${{ needs.foundation.result }}"
+          FOUNDATION_PLAN="${{ needs.foundation.outputs.plan_summary }}"
+          [ -z "$FOUNDATION_PLAN" ] && FOUNDATION_PLAN="-"
           case "$FOUNDATION_STATUS" in
-            success) echo "| Foundation (EKS) | ✅ Success | EKS cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | Network failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Foundation (EKS) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Foundation (EKS) | ⚠️ Unknown | Status: $FOUNDATION_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Foundation (EKS) | ✅ Success | $FOUNDATION_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Foundation (EKS) | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Foundation (EKS) | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Aurora status
           AURORA_STATUS="${{ needs.aurora.result }}"
+          AURORA_PLAN="${{ needs.aurora.outputs.plan_summary }}"
+          [ -z "$AURORA_PLAN" ] && AURORA_PLAN="-"
           case "$AURORA_STATUS" in
-            success) echo "| Aurora PostgreSQL | ✅ Success | Database cluster ready |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | Network failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Aurora PostgreSQL | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Aurora PostgreSQL | ⚠️ Unknown | Status: $AURORA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Aurora PostgreSQL | ✅ Success | $AURORA_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Aurora PostgreSQL | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Aurora PostgreSQL | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -336,8 +379,8 @@ jobs:
           # DNS Approval status
           DNS_APPROVAL_STATUS="${{ needs.dns-approval.result }}"
           case "$DNS_APPROVAL_STATUS" in
-            success) echo "| DNS Configuration | ✅ Approved | DNS configured and verified |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| DNS Configuration | ⏭️ Skipped | Destroy stage or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| DNS Configuration | ✅ Approved | DNS verified |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| DNS Configuration | ⏭️ Skipped | Not required |" >> $GITHUB_STEP_SUMMARY ;;
             failure) echo "| DNS Configuration | ❌ Rejected | Approval was rejected |" >> $GITHUB_STEP_SUMMARY ;;
             cancelled) echo "| DNS Configuration | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| DNS Configuration | ⚠️ Unknown | Status: $DNS_APPROVAL_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
@@ -346,47 +389,55 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Phase 2: Core Services" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status | Dependencies |" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
           
           # Keycloak status
           KEYCLOAK_STATUS="${{ needs.keycloak.result }}"
+          KEYCLOAK_PLAN="${{ needs.keycloak.outputs.plan_summary }}"
+          [ -z "$KEYCLOAK_PLAN" ] && KEYCLOAK_PLAN="-"
           case "$KEYCLOAK_STATUS" in
-            success) echo "| Keycloak | ✅ Success | Foundation + Aurora |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Keycloak | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Keycloak | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Keycloak | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Keycloak | ⚠️ Unknown | Status: $KEYCLOAK_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Keycloak | ✅ Success | $KEYCLOAK_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Keycloak | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Keycloak | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Keycloak | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Keycloak | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Temporal status
           TEMPORAL_STATUS="${{ needs.temporal.result }}"
+          TEMPORAL_PLAN="${{ needs.temporal.outputs.plan_summary }}"
+          [ -z "$TEMPORAL_PLAN" ] && TEMPORAL_PLAN="-"
           case "$TEMPORAL_STATUS" in
-            success) echo "| Temporal | ✅ Success | Foundation + Aurora + Keycloak |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Temporal | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Temporal | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Temporal | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Temporal | ⚠️ Unknown | Status: $TEMPORAL_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Temporal | ✅ Success | $TEMPORAL_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Temporal | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Temporal | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Temporal | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Temporal | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Milvus status
           MILVUS_STATUS="${{ needs.milvus.result }}"
+          MILVUS_PLAN="${{ needs.milvus.outputs.plan_summary }}"
+          [ -z "$MILVUS_PLAN" ] && MILVUS_PLAN="-"
           case "$MILVUS_STATUS" in
-            success) echo "| Milvus | ✅ Success | Foundation |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Milvus | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Milvus | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Milvus | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Milvus | ⚠️ Unknown | Status: $MILVUS_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Milvus | ✅ Success | $MILVUS_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Milvus | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Milvus | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Milvus | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Milvus | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # OPA status
           OPA_STATUS="${{ needs.opa.result }}"
+          OPA_PLAN="${{ needs.opa.outputs.plan_summary }}"
+          [ -z "$OPA_PLAN" ] && OPA_PLAN="-"
           case "$OPA_STATUS" in
-            success) echo "| OPA | ✅ Success | Foundation |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| OPA | ⏭️ Skipped | Not selected or deps failed |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| OPA | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| OPA | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| OPA | ⚠️ Unknown | Status: $OPA_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| OPA | ✅ Success | $OPA_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| OPA | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| OPA | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| OPA | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| OPA | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           echo "" >> $GITHUB_STEP_SUMMARY

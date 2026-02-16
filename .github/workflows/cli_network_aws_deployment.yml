@@ -18,6 +18,17 @@ on:
         type: choice
         options: [validate-only, full]
 
+  workflow_call:
+    inputs:
+      target_environment:
+        description: 'Target Environment (GitHub Environment with all configuration variables)'
+        required: true
+        type: string
+      execution_mode:
+        description: 'Execution Mode'
+        required: true
+        type: string
+
 env:
   OUTPUTS_BUCKET: 'riai-infrastructure-outputs'
 
@@ -25,7 +36,7 @@ jobs:
   load-target-config:
     name: Load Target configuration from Environment
     runs-on: ubuntu-latest
-    environment: ${{ github.event.inputs.target_environment }}
+    environment: ${{ inputs.target_environment }}
     outputs:
       aws_region: ${{ steps.target-vars.outputs.aws_region }}
       client_id: ${{ steps.target-vars.outputs.client_id }}
@@ -47,7 +58,7 @@ jobs:
         id: target-vars
         run: |
           echo "========== Target Configuration =========="
-          echo "Loading from environment: ${{ github.event.inputs.target_environment }}"
+          echo "Loading from environment: ${{ inputs.target_environment }}"
           echo ""
           
           # Read Target configuration from Environment Variables
@@ -74,7 +85,7 @@ jobs:
           [ -z "$VPC_BLOCK" ] && MISSING="$MISSING VPC_BLOCK"
           
           if [ -n "$MISSING" ]; then
-            echo "❌ ERROR: Missing required environment variables in ${{ github.event.inputs.target_environment }}:"
+            echo "❌ ERROR: Missing required environment variables in ${{ inputs.target_environment }}:"
             echo "  $MISSING"
             exit 1
           fi
@@ -200,11 +211,11 @@ jobs:
     name: Check AWS connection (Target)
     runs-on: ubuntu-latest
     needs: load-target-config
-    environment: ${{ github.event.inputs.target_environment }}
+    environment: ${{ inputs.target_environment }}
     permissions:
       id-token: write
       contents: read
-    if: ${{ github.event.inputs.execution_mode == 'validate-only' }}
+    if: ${{ inputs.execution_mode == 'validate-only' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -220,7 +231,7 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
-          environment: ${{ github.event.inputs.target_environment }}
+          environment: ${{ inputs.target_environment }}
 
       - name: Verify AWS CLI
         run: |
@@ -233,11 +244,11 @@ jobs:
     name: Create VPC Infrastructure
     runs-on: ubuntu-latest
     needs: [load-target-config, load-hub-config]
-    environment: ${{ github.event.inputs.target_environment }}
+    environment: ${{ inputs.target_environment }}
     permissions:
       id-token: write
       contents: read
-    if: ${{ github.event.inputs.execution_mode == 'full' }}
+    if: ${{ inputs.execution_mode == 'full' }}
     outputs:
       vpc_id: ${{ steps.outputs-collect.outputs.vpc_id }}
       subnet_ids: ${{ steps.outputs-collect.outputs.subnet_ids }}
@@ -261,7 +272,7 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
-          environment: ${{ github.event.inputs.target_environment }}
+          environment: ${{ inputs.target_environment }}
 
       - name: Get AWS Account ID
         id: whoami
@@ -272,7 +283,7 @@ jobs:
 
       - name: Deploy VPC stack
         run: |
-          STACK_NAME="${{ github.event.inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}"
+          STACK_NAME="${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}"
           aws cloudformation deploy \
             --stack-name "$STACK_NAME" \
             --template-file aws/network/infra/cloudformation/riai-vpc.yaml \
@@ -287,7 +298,7 @@ jobs:
             --tags \
               Application="network" \
               EnvironmentType="${{ needs.load-target-config.outputs.environment_type }}" \
-              EnvironmentName="${{ github.event.inputs.target_environment }}" \
+              EnvironmentName="${{ inputs.target_environment }}" \
               ClientId="${{ needs.load-target-config.outputs.client_id }}" \
               Owner="${{ needs.load-target-config.outputs.owner }}" \
               Product="${{ needs.load-target-config.outputs.product }}" \
@@ -298,7 +309,7 @@ jobs:
       - name: Collect stack outputs
         id: outputs-collect
         run: |
-          STACK_NAME="${{ github.event.inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}"
+          STACK_NAME="${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}"
           query() { aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "$1" --output text; }
           VPC_ID=$(query "Stacks[0].Outputs[?OutputKey=='VpcId'].OutputValue")
           SUBNET_IDS=$(query "Stacks[0].Outputs[?OutputKey=='SubnetIds'].OutputValue")
@@ -344,11 +355,11 @@ jobs:
     name: Create / Manage Transit Gateway
     runs-on: ubuntu-latest
     needs: [load-target-config, load-hub-config, create-vpc]
-    environment: ${{ github.event.inputs.target_environment }}
+    environment: ${{ inputs.target_environment }}
     permissions:
       id-token: write
       contents: read
-    if: ${{ github.event.inputs.execution_mode == 'full' }}
+    if: ${{ inputs.execution_mode == 'full' }}
     outputs:
       transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
@@ -372,7 +383,7 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
-          environment: ${{ github.event.inputs.target_environment }}
+          environment: ${{ inputs.target_environment }}
 
       - name: Get or create TGW
         id: create-or-get
@@ -390,7 +401,7 @@ jobs:
             echo "$(printf '=%.0s' {1..50})"
           }
 
-          NAME="${{ github.event.inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-tgw"
+          NAME="${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-tgw"
           VPC_ID="${{ needs.create-vpc.outputs.vpc_id }}"
           HUB_TGW_ID="${{ needs.load-hub-config.outputs.hub_transit_gw_id }}"
           
@@ -458,7 +469,7 @@ jobs:
           TGW_ID=$(aws ec2 create-transit-gateway \
             --description "$NAME" \
             --options "AmazonSideAsn=64512,DefaultRouteTableAssociation=enable,DefaultRouteTablePropagation=enable,VpnEcmpSupport=enable" \
-            --tag-specifications "ResourceType=transit-gateway,Tags=[{Key=Name,Value=$NAME},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ github.event.inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
+            --tag-specifications "ResourceType=transit-gateway,Tags=[{Key=Name,Value=$NAME},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
             --query 'TransitGateway.TransitGatewayId' --output text)
           echo "Waiting for TGW $TGW_ID to become available..."
           while true; do
@@ -501,7 +512,7 @@ jobs:
             --transit-gateway-id "$TGW_ID" \
             --vpc-id "$VPC_ID" \
             --subnet-ids "${SUBNET_ARR[0]}" "${SUBNET_ARR[1]}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ github.event.inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-vpc-attachment},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ github.event.inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-vpc-attachment},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
             --query 'TransitGatewayVpcAttachment.TransitGatewayAttachmentId' --output text)
           echo "tgw_attachment_id=$ATTACH_ID" >> "$GITHUB_OUTPUT"
           print_outputs "VPC Attachment Outputs" \
@@ -527,7 +538,7 @@ jobs:
             --peer-transit-gateway-id "$HUB_TGW_ID" \
             --peer-account-id "${{ needs.load-hub-config.outputs.hub_account_id }}" \
             --peer-region "${{ needs.load-hub-config.outputs.hub_aws_region }}" \
-            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ github.event.inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-PeeringToHub},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ github.event.inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-PeeringToHub},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
             --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' --output text)
           echo "peering_attachment_id=$PEER_ID" >> "$GITHUB_OUTPUT"
           print_outputs "Peering Attachment Outputs" \
@@ -539,7 +550,7 @@ jobs:
     name: Accept peering in Hub account
     runs-on: ubuntu-latest
     needs: [load-target-config, load-hub-config, create-transit-gateway, create-vpc]
-    if: ${{ github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
+    if: ${{ inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
     env:
       AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
       AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
@@ -623,11 +634,11 @@ jobs:
     name: Configure routes (both accounts)
     runs-on: ubuntu-latest
     needs: [load-target-config, load-hub-config, create-vpc, create-transit-gateway, accept-peering]
-    environment: ${{ github.event.inputs.target_environment }}
+    environment: ${{ inputs.target_environment }}
     permissions:
       id-token: write
       contents: read
-    if: ${{ always() && !cancelled() && !failure() && github.event.inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
+    if: ${{ always() && !cancelled() && !failure() && inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
     env:
       # Hub account credentials (not under our control, must use access keys)
       AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
@@ -647,7 +658,7 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
-          environment: ${{ github.event.inputs.target_environment }}
+          environment: ${{ inputs.target_environment }}
 
       - name: Wait for peering to be available
         run: |
@@ -810,11 +821,11 @@ jobs:
     name: Save network outputs to S3 (tfvars)
     runs-on: ubuntu-latest
     needs: [load-target-config, create-vpc, create-transit-gateway]
-    environment: ${{ github.event.inputs.target_environment }}
+    environment: ${{ inputs.target_environment }}
     permissions:
       id-token: write
       contents: read
-    if: ${{ github.event.inputs.execution_mode == 'deprecated' }}
+    if: ${{ inputs.execution_mode == 'deprecated' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -830,7 +841,7 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
-          environment: ${{ github.event.inputs.target_environment }}
+          environment: ${{ inputs.target_environment }}
 
       - name: Generate tfvars
         run: |
@@ -872,7 +883,7 @@ jobs:
           transit_gateway_id                = "${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
           transit_gateway_vpc_attachment_id = "${{ needs.create-transit-gateway.outputs.tgw_attachment_id }}"
 
-          environment_name   = "${{ github.event.inputs.target_environment }}"
+          environment_name   = "${{ inputs.target_environment }}"
           aws_region     = "${{ needs.load-target-config.outputs.aws_region }}"
           aws_account_id = "${{ needs.create-vpc.outputs.aws_account_id }}"
           EOF
@@ -884,8 +895,8 @@ jobs:
         run: |
           ACCOUNT_ID="${{ needs.create-vpc.outputs.aws_account_id }}"
           BUCKET="${{ env.OUTPUTS_BUCKET }}-${ACCOUNT_ID}"
-          KEY="network/${{ github.event.inputs.target_environment }}/network.tfvars"
-          KEY_VER="network/${{ github.event.inputs.target_environment }}/history/network-$(date +%Y%m%d-%H%M%S).auto.tfvars"
+          KEY="network/${{ inputs.target_environment }}/network.tfvars"
+          KEY_VER="network/${{ inputs.target_environment }}/history/network-$(date +%Y%m%d-%H%M%S).auto.tfvars"
 
           if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
             if [ "${{ needs.load-target-config.outputs.aws_region }}" = "us-east-1" ]; then
@@ -910,11 +921,11 @@ jobs:
     name: Write network parameters to SSM
     runs-on: ubuntu-latest
     needs: [load-target-config, create-vpc, create-transit-gateway]
-    environment: ${{ github.event.inputs.target_environment }}
+    environment: ${{ inputs.target_environment }}
     permissions:
       id-token: write
       contents: read
-    if: ${{ github.event.inputs.execution_mode == 'full' }}
+    if: ${{ inputs.execution_mode == 'full' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -930,7 +941,7 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
-          environment: ${{ github.event.inputs.target_environment }}
+          environment: ${{ inputs.target_environment }}
 
       - name: Write SSM Parameters
         run: |
@@ -941,7 +952,7 @@ jobs:
             echo "$(printf '=%.0s' {1..50})"
           }
 
-          SSM_PREFIX="/${{ github.event.inputs.target_environment }}/${{ needs.load-target-config.outputs.client_id }}/network"
+          SSM_PREFIX="/${{ inputs.target_environment }}/${{ needs.load-target-config.outputs.client_id }}/network"
           
           # Parse subnet IDs
           IFS=',' read -r -a SUBNETS <<< "${{ needs.create-vpc.outputs.subnet_ids }}"

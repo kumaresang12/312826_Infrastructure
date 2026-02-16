@@ -49,6 +49,10 @@ on:
         required: false
         type: string
         default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
 
 env:
   TOFU_VERSION: '1.10.6'
@@ -98,6 +102,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+      plan_summary: ${{ steps.plan.outputs.plan-summary }}
     
     steps:
       - name: Checkout Repository
@@ -131,6 +136,21 @@ jobs:
           echo "eks_cluster_name=$EKS_CLUSTER_NAME" >> $GITHUB_OUTPUT
           echo "✅ EKS Cluster Name: $EKS_CLUSTER_NAME"
 
+      - name: Add Runner IP to EKS Public Access (if cluster exists)
+        id: whitelist-add
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: ./.github/actions/wait-for-eks-api
+        with:
+          eks-cluster-name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
@@ -156,7 +176,7 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for initial deployment
+          # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
           else
@@ -164,11 +184,9 @@ jobs:
             RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
             if [ -n "$RUNNER_IP" ]; then
               RUNNER_CIDR="${RUNNER_IP}/32"
-              # Default VPN CIDR - this allows VPN access after runner IP is removed
-              VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
               echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
-              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
             fi
           fi
           
@@ -188,6 +206,7 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Plan
+        id: plan
         uses: ./.github/actions/opentofu-plan
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -204,9 +223,18 @@ jobs:
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tofu-plan-${{ github.run_number }}
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
           retention-days: 5
+
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: always() && steps.whitelist-add.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
   # JOB 2: OPENTOFU APPLY
@@ -230,7 +258,7 @@ jobs:
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
         with:
-          name: tofu-plan-${{ github.run_number }}
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
 
       - name: Setup OpenTofu
@@ -251,6 +279,21 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
+      - name: Add Runner IP to EKS Public Access
+        id: whitelist-add-apply
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: ./.github/actions/wait-for-eks-api
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
       - name: Build Additional Variables
         id: vars
         run: |
@@ -266,7 +309,7 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for initial deployment
+          # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
           else
@@ -274,11 +317,9 @@ jobs:
             RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
             if [ -n "$RUNNER_IP" ]; then
               RUNNER_CIDR="${RUNNER_IP}/32"
-              # Default VPN CIDR - this allows VPN access after runner IP is removed
-              VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
               echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
-              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
             fi
           fi
           
@@ -343,13 +384,14 @@ jobs:
           fi
 
       - name: Remove Runner IP from EKS Public Access (cleanup)
-        if: steps.vars.outputs.runner_cidr != ''
+        if: always() && steps.whitelist-add-apply.outcome == 'success'
+        continue-on-error: true
         uses: ./.github/actions/eks-ip-whitelist
         with:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
-          runner_cidr: ${{ steps.vars.outputs.runner_cidr }}
+
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
@@ -397,7 +439,7 @@ jobs:
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
         with:
-          name: tofu-plan-${{ github.run_number }}
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
 
       - name: Setup OpenTofu
@@ -418,6 +460,21 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
+      - name: Add Runner IP to EKS Public Access
+        id: whitelist-add-destroy
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: ./.github/actions/wait-for-eks-api
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
       - name: Build Additional Variables
         id: vars
         run: |
@@ -433,7 +490,7 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
-          # EKS public access CIDRs - use provided value or default to VPN CIDR + runner IP for destroy operation
+          # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
           else
@@ -441,9 +498,8 @@ jobs:
             RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
             if [ -n "$RUNNER_IP" ]; then
               RUNNER_CIDR="${RUNNER_IP}/32"
-              VPN_CIDR="172.16.0.0/21"
-              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${VPN_CIDR}\\\", \\\"${RUNNER_CIDR}\\\"]"$'\n'
-              echo "=> EKS public access CIDRs set to: VPN ($VPN_CIDR) + Runner ($RUNNER_CIDR)"
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
             fi
           fi
           
@@ -478,4 +534,13 @@ jobs:
           stage: destroy
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: always() && steps.whitelist-add-destroy.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
 
