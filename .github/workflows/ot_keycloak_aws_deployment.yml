@@ -25,7 +25,6 @@ on:
         options:
           - plan
           - apply
-          - configure
           - destroy
         default: 'plan'
       ot_command_arguments:
@@ -41,7 +40,7 @@ on:
         required: true
         type: string
       stage:
-        description: 'Deployment Stage (plan, apply, configure, destroy)'
+        description: 'Deployment Stage (plan, apply, destroy)'
         required: true
         type: string
       ot_command_arguments:
@@ -471,126 +470,7 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
-  # JOB 3: CONFIGURE KEYCLOAK REALM
-  # ============================================
-  # This job runs after Keycloak is deployed to configure the realm
-  # via the Admin REST API. It creates the riai-sec realm with security settings.
-  #
-  # Note: OIDC clients (e.g., for Temporal) are now created by downstream
-  # services using the keycloak/keycloak OpenTofu provider. The Keycloak
-  # admin credentials are stored in SSM for downstream use.
-  #
-  # Can be run standalone with stage='configure' to quickly test
-  # configuration changes without running the full apply.
-  # ============================================
-  configure-realm:
-    name: Configure Keycloak Realm - ${{ inputs.environment }}
-    runs-on: ubuntu-latest
-    needs: [validate-environment, opentofu-apply]
-    # Run after apply completes, or run standalone when stage is 'configure'
-    # Using always() ensures this job runs even when opentofu-apply is skipped
-    if: |
-      always() &&
-      needs.validate-environment.result == 'success' &&
-      (needs.opentofu-apply.result == 'success' || needs.opentofu-apply.result == 'skipped') &&
-      (inputs.stage == 'apply' || inputs.stage == 'configure')
-    environment: 
-      name: ${{ inputs.environment }}
-    permissions:
-      id-token: write
-      contents: read
-    
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Derive AWS Account ID
-        id: aws-vars
-        run: |
-          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
-          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
-
-      - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
-        with:
-          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
-          aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ inputs.environment }}
-
-      - name: Get Keycloak URL from SSM
-        id: ssm
-        run: |
-          # Retrieve Keycloak external URL from SSM
-          KEYCLOAK_URL=$(aws ssm get-parameter \
-            --name "/${{ inputs.environment }}/riai/keycloak/external_url" \
-            --query "Parameter.Value" \
-            --output text 2>/dev/null || echo "")
-          
-          if [[ -z "$KEYCLOAK_URL" ]]; then
-            # Fallback: construct URL from domain_name
-            DOMAIN_NAME=$(aws ssm get-parameter \
-              --name "/${{ inputs.environment }}/riai/domain_name" \
-              --query "Parameter.Value" \
-              --output text 2>/dev/null || echo "")
-            
-            if [[ -n "$DOMAIN_NAME" ]]; then
-              KEYCLOAK_URL="https://${{ inputs.environment }}.${DOMAIN_NAME}/keycloak"
-            else
-              echo "❌ ERROR: Could not determine Keycloak URL"
-              exit 1
-            fi
-          fi
-          
-          # Get environment base URL
-          ENV_BASE_URL="${KEYCLOAK_URL%/keycloak}"
-          
-          echo "keycloak-url=${KEYCLOAK_URL}" >> $GITHUB_OUTPUT
-          echo "environment-base-url=${ENV_BASE_URL}" >> $GITHUB_OUTPUT
-          echo "✅ Keycloak URL: ${KEYCLOAK_URL}"
-          echo "✅ Environment Base URL: ${ENV_BASE_URL}"
-
-      - name: Configure Keycloak Realm
-        id: configure-realm
-        uses: ./.github/actions/configure-keycloak
-        with:
-          keycloak-url: ${{ steps.ssm.outputs.keycloak-url }}
-          keycloak-admin: 'admin'
-          keycloak-password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-          realm-name: 'riai-sec'
-          environment-name: ${{ inputs.environment }}
-          environment-base-url: ${{ steps.ssm.outputs.environment-base-url }}
-          realm-display-name: 'RIAI Security'
-          client-templates: ''
-          dry-run: 'false'
-
-      - name: Validate Keycloak Configuration
-        env:
-          KEYCLOAK_URL: ${{ steps.ssm.outputs.keycloak-url }}
-          KEYCLOAK_ADMIN: 'admin'
-          KEYCLOAK_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-          ENVIRONMENT_NAME: ${{ inputs.environment }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          REALM_NAME: 'riai-sec'
-          TEST_IDEMPOTENCY: 'false'
-        run: |
-          echo "🔍 Validating Keycloak configuration..."
-          chmod +x aws/keycloak/keycloak-config/validate-keycloak.sh
-          ./aws/keycloak/keycloak-config/validate-keycloak.sh
-
-      - name: Summary
-        run: |
-          echo "## Keycloak Realm Configuration Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Environment | ${{ inputs.environment }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Realm | riai-sec |" >> $GITHUB_STEP_SUMMARY
-          echo "| Keycloak URL | ${{ steps.ssm.outputs.keycloak-url }} |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Note:** OIDC clients are now created by downstream services using the keycloak/keycloak OpenTofu provider." >> $GITHUB_STEP_SUMMARY
-
-  # ============================================
-  # JOB 4: OPENTOFU DESTROY
+  # JOB 3: OPENTOFU DESTROY
   # ============================================
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}

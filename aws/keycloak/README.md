@@ -90,42 +90,14 @@ terraform apply -var-file="environments/terraform.tfvars" -backend-config="key=k
 | `keycloak_secret_name` | Name of the Keycloak Secret |
 | `keycloak_realm_config_name` | Name of the Keycloak Realm ConfigMap |
 
-## Manual Deployment (Alternative)
+## Realm Management
 
-If you prefer to deploy manually using kubectl:
+This module creates and manages the Keycloak realm (`riai-sec`) using the `keycloak/keycloak` OpenTofu provider. The realm is created automatically during the `apply` stage with:
 
-```bash
-kubectl apply -f keycloak-config/keycloak-config.yaml -n <namespace>
-kubectl apply -f keycloak-config/keycloak-secret.yaml -n <namespace>
-kubectl apply -f keycloak-config/keycloak-deployment-aurora.yaml -n <namespace>
-```
-
-## Realm Automation
-
-This module supports automated Keycloak realm configuration via the Admin REST API. See [keycloak-config/REALM-AUTOMATION.md](keycloak-config/REALM-AUTOMATION.md) for details.
-
-### Quick Start - Realm Configuration
-
-After deploying Keycloak, configure the realm:
-
-```bash
-# Set environment variables
-export KEYCLOAK_URL="https://devops03.app-coe.com/keycloak"
-export KEYCLOAK_ADMIN="admin"
-export KEYCLOAK_PASSWORD="your-admin-password"
-export REALM_NAME="riai-sec"
-export ENVIRONMENT_NAME="devops03"
-export ENVIRONMENT_BASE_URL="https://devops03.app-coe.com"
-export CLIENT_TEMPLATES=""  # No clients created by keycloak pipeline
-
-# Run configuration (dry run first to validate)
-export DRY_RUN="true"
-./keycloak-config/configure-keycloak.sh
-
-# Run actual configuration
-export DRY_RUN="false"
-./keycloak-config/configure-keycloak.sh
-```
+- **Security Settings**: Brute force protection, password policies
+- **OIDC Configuration**: Token lifespans, session settings
+- **Realm Roles**: admin, developer, viewer, temporal-admin, temporal-developer, temporal-read
+- **Groups**: platform-admins, developers, viewers (with role assignments)
 
 ### OIDC Client Management
 
@@ -135,36 +107,33 @@ OIDC clients are **not** created by this pipeline. Instead, downstream services 
 - Services to be deployed optionally without requiring placeholder clients
 - Better separation of concerns between services
 
-The Keycloak pipeline stores admin credentials in SSM for downstream use:
-- `/{environment}/riai/keycloak/admin_user` - Admin username
-- `/{environment}/riai/keycloak/admin_password` - Admin password (SecureString)
-- `/{environment}/riai/keycloak/external_url` - Keycloak external URL
+### SSM Parameters for Downstream Services
+
+The Keycloak pipeline stores credentials in SSM for downstream services to use with the `keycloak/keycloak` provider:
+
+| Parameter | Description |
+|-----------|-------------|
+| `/{environment}/riai/keycloak/admin_user` | Admin username |
+| `/{environment}/riai/keycloak/admin_password` | Admin password (SecureString) |
+| `/{environment}/riai/keycloak/external_url` | Keycloak external URL |
+| `/{environment}/riai/keycloak/realm_name` | Realm name |
 
 ## File Structure
 
 ```
 keycloak/
-├── main.tf                       # Main Terraform configuration
+├── main.tf                       # Main Terraform configuration with providers
 ├── variables.tf                  # Variable definitions
 ├── outputs.tf                    # Output definitions
 ├── versions.tf                   # Version constraints
 ├── rai_specific.tf               # Backend configuration
-├── keycloak-core.tf              # Kubernetes resources
-├── keycloak-realm-automation.tf  # Realm automation SSM parameters
+├── keycloak-core.tf              # Kubernetes resources (deployment, services)
+├── keycloak-setup.tf             # Keycloak realm, roles, groups, and SSM parameters
 ├── ssm-inputs.tf                 # SSM parameter inputs
 ├── ssm-outputs.tf                # SSM parameter outputs
 ├── locals.tf                     # Local values
 ├── terraform.tfvars.example      # Example variable values
 ├── README.md                     # This file
-├── environments/                 # Environment-specific tfvars
-│   └── terraform.tfvars
-└── keycloak-config/              # Configuration files
-    ├── configure-keycloak.sh     # Realm automation script
-    ├── REALM-AUTOMATION.md       # Automation documentation
-    ├── keycloak-config.yaml      # ConfigMap template
-    ├── keycloak-secret.yaml      # Secret template
-    ├── keycloak-service.yaml     # Service template
-    ├── keycloak-deployment-aurora.yaml  # Deployment template
-    └── realm-templates/          # Realm JSON templates
-        └── riai-sec-realm.json   # RIAI realm configuration
+└── environments/                 # Environment-specific tfvars
+    └── terraform.tfvars
 ```
