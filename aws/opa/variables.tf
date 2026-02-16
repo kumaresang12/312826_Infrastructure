@@ -54,7 +54,7 @@ variable "opa_semantic_version" {
   default     = "0.0.1-alpha"
 }
 
-variable "opa_git_revision" {
+variable "opa_revision" {
   description = "Git revision (short SHA) of the policies repository"
   type        = string
   default     = "unknown"
