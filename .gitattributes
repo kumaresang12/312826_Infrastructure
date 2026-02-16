@@ -2,3 +2,6 @@
 
 # Preserve placeholder workflow during merges - always keep the receiving branch version
 .github/workflows/placeholder-action.yml merge=ours
+
+# Reusable actions were moved to ci-cd pipeline. Don't change these ones, they have to be removed.
+.github/actions/* merge=ours
