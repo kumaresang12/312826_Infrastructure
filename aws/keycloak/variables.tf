@@ -148,13 +148,19 @@ variable "client_display_name" {
 variable "smtp_host" {
   description = "SMTP server host for email notifications"
   type        = string
-  default     = "smtp.example.com"
+  default     = ""
 }
 
 variable "smtp_port" {
   description = "SMTP server port"
   type        = string
   default     = "587"
+}
+
+variable "smtp_from" {
+  description = "SMTP from email address"
+  type        = string
+  default     = "noreply@example.com"
 }
 
 variable "smtp_user" {
