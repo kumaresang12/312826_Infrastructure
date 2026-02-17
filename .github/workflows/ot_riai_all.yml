@@ -248,16 +248,28 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Milvus: Vector Database
-  # Depends on: Foundation (EKS only)
+  # Depends on: Foundation (EKS), DNS approval, Temporal (workflow engine)
+  # --------------------------------------------------------------------------
+  # OLD CONFIG (parallel execution):
+  #   needs: [foundation, dns-approval]
+  #   if: |
+  #     always() &&
+  #     inputs.deploy_milvus &&
+  #     (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+  #     (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
   # --------------------------------------------------------------------------
   milvus:
     name: Milvus
-    needs: [foundation, dns-approval]
+    needs: [foundation, dns-approval, temporal]
     if: |
       always() &&
       inputs.deploy_milvus &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (
+        inputs.stage == 'destroy' ||
+        (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
+      )
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -266,16 +278,29 @@ jobs:
 
   # --------------------------------------------------------------------------
   # OPA: Open Policy Agent
-  # Depends on: Foundation (EKS only)
+  # Depends on: Foundation (EKS only), runs after Milvus
+  # --------------------------------------------------------------------------
+  # OLD CONFIG (parallel execution):
+  #   needs: [foundation, dns-approval]
+  #   if: |
+  #     always() &&
+  #     inputs.deploy_opa &&
+  #     (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+  #     (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
   # --------------------------------------------------------------------------
   opa:
     name: OPA
-    needs: [foundation, dns-approval]
+    needs: [foundation, dns-approval, milvus]
     if: |
       always() &&
       inputs.deploy_opa &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (
+        inputs.stage == 'destroy' ||
+        needs.milvus.result == 'success' ||
+        needs.milvus.result == 'skipped'
+      )
     uses: ./.github/workflows/ot_opa_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}

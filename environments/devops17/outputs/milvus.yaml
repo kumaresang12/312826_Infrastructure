@@ -1,0 +1,25 @@
+# Milvus Deployment Outputs
+# Generated: 2026-02-16T17:31:24Z
+# Environment: devops17
+
+domain_name: riai-le.accenture.com
+eks_cluster_name: devops17-riai-eks
+environment_name: devops17
+environment_type: sandbox
+helm_release_status: deployed
+helm_release_version: 5.0.14
+milvus_connection_info:
+  host: milvus.milvus.svc.cluster.local
+  port: 19530
+  uri: http://milvus.milvus.svc.cluster.local:19530
+milvus_external_url: https://devops17.riai-le.accenture.com/milvus
+milvus_iam_policy_arn: arn:aws:iam::787673060237:policy/MilvusS3ReadWrite-devops17
+milvus_iam_role_arn: arn:aws:iam::787673060237:role/milvus-s3-role-devops17
+milvus_service_endpoint: milvus.milvus.svc.cluster.local:19530
+milvus_service_name: milvus
+milvus_service_port: 19530
+namespace: milvus
+s3_bucket_arn: arn:aws:s3:::milvus-devops17-97ac8ee84b8434b1
+s3_bucket_name: milvus-devops17-97ac8ee84b8434b1
+s3_bucket_region: us-east-1
+storage_class_name: ebs-gp3-sc
