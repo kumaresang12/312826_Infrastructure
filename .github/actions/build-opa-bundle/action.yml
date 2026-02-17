@@ -11,9 +11,12 @@ inputs:
     required: false
     default: "v1"
   environment:
-    description: "Target environment (dev=alpha, staging=beta, prod=prod)"
+    description: "Environment type for prerelease mapping (dev=alpha, staging=beta, prod=prod)"
     required: true
     default: "dev"
+  environment-name:
+    description: "Environment name for artifact naming (e.g., devops1, devops2, prod01)"
+    required: true
   bump-type:
     description: "Version bump type (major, minor, patch)"
     required: false
@@ -364,6 +367,7 @@ runs:
           "semantic_version": "${{ steps.semver.outputs.SEMANTIC_VERSION }}",
           "policy_version": "${{ inputs.policy-version }}",
           "environment": "${{ inputs.environment }}",
+          "environment_name": "${{ inputs.environment-name }}",
           "bundle_type": "delta",
           "build_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
           "roots": ["policies", "data"],
@@ -391,13 +395,14 @@ runs:
         OUTPUT_DIR="${{ inputs.output-dir }}"
         POLICY_VERSION="${{ inputs.policy-version }}"
         SEMANTIC_VERSION="${{ steps.semver.outputs.SEMANTIC_VERSION }}"
+        ENVIRONMENT_NAME="${{ inputs.environment-name }}"
         BUNDLE_FILE="$GITHUB_WORKSPACE/bundle.tar.gz"
         DELTA_BUNDLE_FILE="$GITHUB_WORKSPACE/bundle-delta.tar.gz"
         
         mkdir -p "$OUTPUT_DIR"
         
-        # Create versioned bundle name: v1-0.0.1-alpha-bundle.tar.gz
-        BUNDLE_NAME="${POLICY_VERSION}-${SEMANTIC_VERSION}-bundle.tar.gz"
+        # Create versioned bundle name: v1-0.0.1-alpha-bundle-devops1.tar.gz
+        BUNDLE_NAME="${POLICY_VERSION}-${SEMANTIC_VERSION}-bundle-${ENVIRONMENT_NAME}.tar.gz"
         
         if [[ "$BUNDLE_TYPE" == "full" ]]; then
           cp "$BUNDLE_FILE" "$OUTPUT_DIR/$BUNDLE_NAME"
