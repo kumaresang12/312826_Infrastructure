@@ -29,10 +29,10 @@ on:
         type: string
         default: ''
       client_id:
-        description: 'Keycloak client ID to import (default: temporal-web)'
+        description: 'Keycloak client ID to import (default: temporal)'
         required: false
         type: string
-        default: 'temporal-web'
+        default: 'temporal'
       dry_run:
         description: 'Dry run mode - show what would be imported without actually importing'
         required: true
