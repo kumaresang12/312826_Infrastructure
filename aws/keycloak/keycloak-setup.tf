@@ -3,6 +3,7 @@
 # =============================================================================
 # This file manages the complete Keycloak realm configuration:
 # - Variables for realm configuration
+# - Health check to ensure Keycloak is ready before realm creation
 # - Realm creation using the keycloak/keycloak OpenTofu provider
 # - Realm roles and groups for RBAC
 # - SSM parameters for downstream services
@@ -10,6 +11,69 @@
 # Note: OIDC clients (e.g., for Temporal) are created by downstream services
 # using the keycloak/keycloak OpenTofu provider with credentials stored in SSM.
 # =============================================================================
+
+# =============================================================================
+# Keycloak Readiness Check
+# =============================================================================
+# This resource ensures Keycloak is fully operational before attempting to
+# create the realm. It polls the health endpoint until Keycloak responds.
+# This is necessary because:
+# 1. kubectl_manifest.keycloak_deployment only ensures the manifest is applied
+# 2. With initial_login = false, the provider doesn't verify connectivity
+# 3. Keycloak takes time to start, connect to Aurora, and become ready
+# =============================================================================
+
+resource "null_resource" "keycloak_readiness" {
+  triggers = {
+    deployment_id = kubectl_manifest.keycloak_deployment.id
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      echo "Waiting for Keycloak to be ready at ${local.keycloak_external_url}..."
+      
+      MAX_RETRIES=60
+      RETRY_INTERVAL=10
+      RETRY_COUNT=0
+      
+      while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
+        # Try to reach Keycloak health endpoint
+        HTTP_CODE=$(curl -s -o /dev/null -w "%%{http_code}" \
+          --connect-timeout 5 \
+          --max-time 10 \
+          "${local.keycloak_external_url}/health/ready" 2>/dev/null || echo "000")
+        
+        if [ "$HTTP_CODE" = "200" ]; then
+          echo "Keycloak is ready (HTTP $HTTP_CODE)"
+          
+          # Additional check: verify admin console is accessible
+          ADMIN_CODE=$(curl -s -o /dev/null -w "%%{http_code}" \
+            --connect-timeout 5 \
+            --max-time 10 \
+            "${local.keycloak_external_url}/admin/master/console/" 2>/dev/null || echo "000")
+          
+          if [ "$ADMIN_CODE" = "200" ] || [ "$ADMIN_CODE" = "302" ]; then
+            echo "Keycloak admin console is accessible (HTTP $ADMIN_CODE)"
+            exit 0
+          else
+            echo "Admin console not ready yet (HTTP $ADMIN_CODE), continuing to wait..."
+          fi
+        else
+          echo "Keycloak not ready yet (HTTP $HTTP_CODE), attempt $((RETRY_COUNT + 1))/$MAX_RETRIES"
+        fi
+        
+        RETRY_COUNT=$((RETRY_COUNT + 1))
+        sleep $RETRY_INTERVAL
+      done
+      
+      echo "ERROR: Keycloak did not become ready within $((MAX_RETRIES * RETRY_INTERVAL)) seconds"
+      exit 1
+    EOT
+  }
+
+  depends_on = [kubectl_manifest.keycloak_deployment]
+}
 
 # =============================================================================
 # Variables for Realm Configuration
@@ -157,9 +221,8 @@ resource "keycloak_realm" "riai" {
     "microprofile-jwt"
   ]
 
-  depends_on = [
-    kubectl_manifest.keycloak_deployment
-  ]
+  # Wait for Keycloak to be fully operational before creating realm
+  depends_on = [null_resource.keycloak_readiness]
 }
 
 # =============================================================================
