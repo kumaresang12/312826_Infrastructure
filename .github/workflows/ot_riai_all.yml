@@ -266,7 +266,10 @@ jobs:
       inputs.deploy_milvus &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
-      (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
+      (
+        inputs.stage == 'destroy' ||
+        (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
+      )
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
