@@ -101,15 +101,18 @@ runs:
         git fetch --tags
           
         # Get last tag matching this environment's pattern
-        LAST_TAG=$(git tag -l "*-${PRERELEASE}" | sort -V | tail -n1)
+        # Tag format: opa-{version}-{prerelease}-{policy-version}-{environment}
+        LAST_TAG=$(git tag -l "opa-*-${PRERELEASE}-*" | sort -V | tail -n1)
         
         if [[ -z "$LAST_TAG" ]]; then
           # No previous tag, start at 0.0.1
           NEW_VERSION="0.0.1-${PRERELEASE}"
           echo "No previous tags found, starting at $NEW_VERSION"
         else
-          # Extract version and increment based on bump_type
-          BASE_VERSION=$(echo "$LAST_TAG" | sed "s/-${PRERELEASE}//")
+          # Extract version from tag format: opa-X.Y.Z-prerelease-policyVersion-environment
+          # Strip 'opa-' prefix and extract everything before the first '-prerelease'
+          TAG_WITHOUT_PREFIX="${LAST_TAG#opa-}"
+          BASE_VERSION=$(echo "$TAG_WITHOUT_PREFIX" | sed "s/-${PRERELEASE}.*//")
           MAJOR=$(echo "$BASE_VERSION" | cut -d. -f1)
           MINOR=$(echo "$BASE_VERSION" | cut -d. -f2)
           PATCH=$(echo "$BASE_VERSION" | cut -d. -f3)
@@ -254,7 +257,8 @@ runs:
           fi
 
           # Build a standard OPA bundle (tar.gz) containing policies + data + .manifest
-          opa build -t rego -o "$BUNDLE_OUTPUT" "$WORKDIR"
+          # Change to WORKDIR so paths in bundle are relative (policies/, data/) not /tmp/xxx/policies/
+          (cd "$WORKDIR" && opa build -t rego -o "$BUNDLE_OUTPUT" .)
 
           # Show contents for debugging
           tar -tzf "$BUNDLE_OUTPUT"
