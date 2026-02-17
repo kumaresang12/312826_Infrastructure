@@ -334,17 +334,14 @@ resource "aws_ssm_parameter" "keycloak_realm_display_name" {
 }
 
 # =============================================================================
-# Keycloak Admin Credentials SSM Parameters
+# NOTE: Keycloak admin password is NOT stored in SSM
 # =============================================================================
-
-resource "aws_ssm_parameter" "keycloak_admin_password" {
-  name        = "${local.ssm_prefix}/keycloak/admin_password"
-  type        = "SecureString"
-  value       = var.keycloak_admin_password
-  description = "Keycloak admin password for provider authentication"
-
-  tags = local.common_tags
-}
+# The admin password is passed from GitHub environment secrets directly to each
+# pipeline that needs Keycloak provider access. This prevents the sensitive
+# credential from being accessible via SSM to other services.
+# Downstream modules (temporal, products) receive the password via their own
+# pipeline secrets, not from SSM.
+# =============================================================================
 
 # =============================================================================
 # OIDC Endpoint SSM Parameters

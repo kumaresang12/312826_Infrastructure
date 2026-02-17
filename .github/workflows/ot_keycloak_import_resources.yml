@@ -150,19 +150,19 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
           TF_VAR_postgresql_password: "dummy-for-init"
-          TF_VAR_keycloak_admin_password: "dummy-for-init"
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
         run: |
           REALM_NAME="${{ steps.realm.outputs.realm_name }}"
           
-          # Get Keycloak URL and credentials from SSM
+          # Get Keycloak URL from SSM, password from environment secrets
           SSM_PREFIX="/${{ inputs.environment }}/riai"
           
           KEYCLOAK_URL=$(aws ssm get-parameter --name "${SSM_PREFIX}/keycloak/external_url" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
           KEYCLOAK_USER=$(aws ssm get-parameter --name "${SSM_PREFIX}/keycloak/admin_user" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "admin")
-          KEYCLOAK_PASS=$(aws ssm get-parameter --name "${SSM_PREFIX}/keycloak/admin_password" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          KEYCLOAK_PASS="${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"
           
           if [ -z "$KEYCLOAK_URL" ] || [ -z "$KEYCLOAK_PASS" ]; then
-            echo "❌ ERROR: Could not fetch Keycloak URL or credentials from SSM"
+            echo "❌ ERROR: Could not fetch Keycloak URL or KEYCLOAK_ADMIN_PASSWORD secret is not configured"
             echo "Make sure the Keycloak Helm deployment has been applied first"
             exit 1
           fi

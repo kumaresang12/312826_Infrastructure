@@ -21,10 +21,8 @@ data "aws_ssm_parameter" "keycloak_admin_user" {
   with_decryption = true
 }
 
-data "aws_ssm_parameter" "keycloak_admin_password" {
-  name            = "${local.ssm_prefix}/keycloak/admin_password"
-  with_decryption = true
-}
+# NOTE: keycloak_admin_password is passed via variable from pipeline secrets
+# to avoid storing sensitive credentials in SSM that could be accessed by other services
 
 data "aws_ssm_parameter" "keycloak_realm_name" {
   name = "${local.ssm_prefix}/keycloak/realm_name"
@@ -50,8 +48,9 @@ data "aws_ssm_parameter" "environment_base_url" {
 
 locals {
   # Keycloak Configuration
+  # NOTE: keycloak_admin_password comes from variable (pipeline secrets)
   keycloak_external_url   = data.aws_ssm_parameter.keycloak_external_url.value
   keycloak_admin_user     = data.aws_ssm_parameter.keycloak_admin_user.value
-  keycloak_admin_password = data.aws_ssm_parameter.keycloak_admin_password.value
+  keycloak_admin_password = var.keycloak_admin_password
   keycloak_realm_name     = data.aws_ssm_parameter.keycloak_realm_name.value
 }

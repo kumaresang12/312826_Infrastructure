@@ -74,6 +74,16 @@ variable "use_ssm_domain" {
 }
 
 # -----------------------------------------------------------------------------
+# Keycloak Configuration
+# -----------------------------------------------------------------------------
+
+variable "keycloak_admin_password" {
+  description = "Keycloak admin password for provider authentication. Passed from pipeline environment secrets."
+  type        = string
+  sensitive   = true
+}
+
+# -----------------------------------------------------------------------------
 # Marketplace Configuration
 # -----------------------------------------------------------------------------
 

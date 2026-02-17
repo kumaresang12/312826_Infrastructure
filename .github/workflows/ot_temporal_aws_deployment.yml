@@ -91,7 +91,6 @@ jobs:
             /${{ inputs.environment }}/riai/aurora/cluster_endpoint
             /${{ inputs.environment }}/riai/keycloak/external_url
             /${{ inputs.environment }}/riai/keycloak/admin_user
-            /${{ inputs.environment }}/riai/keycloak/admin_password
             /${{ inputs.environment }}/riai/keycloak/realm_name
 
   # ============================================
@@ -172,10 +171,12 @@ jobs:
             echo "Please configure this secret in the GitHub Environment settings"
             exit 1
           fi
+          if [ -z "${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" ]; then
+            echo "❌ ERROR: KEYCLOAK_ADMIN_PASSWORD secret is required"
+            echo "Please configure this secret in the GitHub Environment settings"
+            exit 1
+          fi
           echo "✅ Required secrets are configured"
-          echo ""
-          echo "ℹ️  Note: Keycloak credentials are read from SSM parameters"
-          echo "   The Temporal OIDC client is created by the keycloak/keycloak OpenTofu provider"
 
       - name: Build Additional Variables
         id: vars
@@ -184,6 +185,7 @@ jobs:
           
           # Temporal-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
           # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
@@ -305,6 +307,7 @@ jobs:
           
           # Temporal-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
           # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
@@ -514,6 +517,7 @@ jobs:
           
           # Temporal-specific secrets (required for plan consistency)
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
           # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
