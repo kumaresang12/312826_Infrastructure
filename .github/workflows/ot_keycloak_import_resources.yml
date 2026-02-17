@@ -210,7 +210,7 @@ jobs:
             ROLES_JSON=$(curl -s -H "Authorization: Bearer ${ACCESS_TOKEN}" \
               "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/roles")
             
-            for ROLE in admin developer viewer temporal_admin temporal_developer temporal_read; do
+            for ROLE in admin developer viewer temporal-admin temporal-developer temporal-read; do
               ROLE_ID=$(echo "$ROLES_JSON" | jq -r ".[] | select(.name==\"${ROLE}\") | .id")
               if [ -n "$ROLE_ID" ] && [ "$ROLE_ID" != "null" ]; then
                 echo "  ✅ Role '${ROLE}': ${ROLE_ID}"
