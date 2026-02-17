@@ -228,20 +228,20 @@ jobs:
               "${KEYCLOAK_URL}/admin/realms/${REALM_NAME}/groups")
             
             for GROUP in platform_admins developers viewers; do
-              # Convert snake_case to display names for matching
+              # Map logical group identifiers to actual Keycloak group names
               case $GROUP in
-                platform_admins) DISPLAY_NAME="Platform Admins" ;;
-                developers) DISPLAY_NAME="Developers" ;;
-                viewers) DISPLAY_NAME="Viewers" ;;
-                *) DISPLAY_NAME="$GROUP" ;;
+                platform_admins) KEYCLOAK_NAME="platform-admins" ;;
+                developers) KEYCLOAK_NAME="developers" ;;
+                viewers) KEYCLOAK_NAME="viewers" ;;
+                *) KEYCLOAK_NAME="$GROUP" ;;
               esac
               
-              GROUP_ID=$(echo "$GROUPS_JSON" | jq -r ".[] | select(.name==\"${DISPLAY_NAME}\") | .id")
+              GROUP_ID=$(echo "$GROUPS_JSON" | jq -r ".[] | select(.name==\"${KEYCLOAK_NAME}\") | .id")
               if [ -n "$GROUP_ID" ] && [ "$GROUP_ID" != "null" ]; then
-                echo "  ✅ Group '${DISPLAY_NAME}': ${GROUP_ID}"
+                echo "  ✅ Group '${KEYCLOAK_NAME}': ${GROUP_ID}"
                 echo "group_${GROUP}_id=${GROUP_ID}" >> $GITHUB_OUTPUT
               else
-                echo "  ⚠️  Group '${DISPLAY_NAME}' not found"
+                echo "  ⚠️  Group '${KEYCLOAK_NAME}' not found"
               fi
             done
           fi
