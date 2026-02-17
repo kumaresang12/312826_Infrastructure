@@ -296,7 +296,11 @@ jobs:
       inputs.deploy_opa &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
-      (needs.milvus.result == 'success' || needs.milvus.result == 'skipped')
+      (
+        inputs.stage == 'destroy' ||
+        needs.milvus.result == 'success' ||
+        needs.milvus.result == 'skipped'
+      )
     uses: ./.github/workflows/ot_opa_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
