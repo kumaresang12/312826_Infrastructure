@@ -248,7 +248,7 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Milvus: Vector Database
-  # Depends on: Foundation (EKS only), runs after Temporal
+  # Depends on: Foundation (EKS), DNS approval, Temporal (workflow engine)
   # --------------------------------------------------------------------------
   # OLD CONFIG (parallel execution):
   #   needs: [foundation, dns-approval]
