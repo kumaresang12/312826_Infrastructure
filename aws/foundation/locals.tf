@@ -23,14 +23,12 @@ locals {
 
   # =============================================================================
   # Dynamic URL Construction
-  # Pattern: https://{environment_name}.{domain_name}/{service}
-  # Example: https://devops03.riai.accenture.com/keycloak
+  # Pattern: https://{environment_name}.{domain_name}
+  # Example: https://devops03.riai.accenture.com
   # 
-  # These URLs are stored in SSM for consumption by downstream modules:
-  #   - /environment/base_url -> https://devops03.riai.accenture.com
-  #   - /keycloak/external_url -> https://devops03.riai.accenture.com/keycloak
-  #   - /temporal/external_url -> https://devops03.riai.accenture.com/temporal
-  #   - /milvus/external_url -> https://devops03.riai.accenture.com/milvus
+  # NOTE: Module-specific URLs (keycloak, temporal, milvus, opa) are managed
+  # by their respective modules, not foundation. Foundation only provides
+  # the base URL for the environment.
   # =============================================================================
   
   # URL protocol based on enable_https setting
@@ -39,16 +37,6 @@ locals {
   # Base URL for the environment (e.g., https://devops03.riai.accenture.com)
   # Returns empty string if domain_name is not configured
   environment_base_url = var.domain_name != "" ? "${local.url_protocol}://${var.environment_name}.${var.domain_name}" : ""
-  
-  # Service-specific external URLs
-  # These are used for external access (ALB routing, SSO callbacks, etc.)
-  keycloak_external_url = var.domain_name != "" ? "${local.environment_base_url}/keycloak" : ""
-  temporal_external_url = var.domain_name != "" ? "${local.environment_base_url}/temporal" : ""
-  milvus_external_url   = var.domain_name != "" ? "${local.environment_base_url}/milvus" : ""
-  opa_external_url      = var.domain_name != "" ? "${local.environment_base_url}/opa" : ""
-  
-  # Keycloak realm URL for OIDC configuration (used by Temporal and other services)
-  keycloak_realm_url = var.domain_name != "" ? "${local.keycloak_external_url}/realms/${var.keycloak_realm_name}" : ""
 
   # =============================================================================
   # Common tags for all resources

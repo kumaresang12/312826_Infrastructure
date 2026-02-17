@@ -1,0 +1,444 @@
+# =============================================================================
+# GitHub Actions Workflow for Products Deployment
+# =============================================================================
+# Deploys application products (Marketplace, etc.) using OpenTofu
+# Uses feature flags to selectively enable/disable products
+#
+# This workflow does NOT deploy to EKS - it only configures Keycloak clients
+# and related resources via external APIs.
+# =============================================================================
+
+name: OT Products AWS Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, pesb01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      # ---------------------------------------------
+      # Product Feature Flags
+      # ---------------------------------------------
+      enable_marketplace:
+        description: '📦 Enable Marketplace'
+        required: true
+        type: boolean
+        default: true
+      # Future products - uncomment when ready
+      # enable_analytics:
+      #   description: '📊 Enable Analytics'
+      #   required: true
+      #   type: boolean
+      #   default: false
+      # enable_reporting:
+      #   description: '📈 Enable Reporting'
+      #   required: true
+      #   type: boolean
+      #   default: false
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  # Enable calling from master workflow
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      enable_marketplace:
+        description: 'Enable Marketplace'
+        required: false
+        type: boolean
+        default: true
+      # enable_analytics:
+      #   description: 'Enable Analytics'
+      #   required: false
+      #   type: boolean
+      #   default: false
+      # enable_reporting:
+      #   description: 'Enable Reporting'
+      #   required: false
+      #   type: boolean
+      #   default: false
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+      enabled_products:
+        description: 'Comma-separated list of enabled products'
+        value: ${{ jobs.opentofu-plan.outputs.enabled_products }}
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'products'
+  WORKING_DIRECTORY: 'aws/products'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+      
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Environment Exists
+        uses: ./.github/actions/validate-environment
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'products'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/keycloak/external_url
+            /${{ inputs.environment }}/riai/keycloak/admin_user
+            /${{ inputs.environment }}/riai/keycloak/admin_password
+            /${{ inputs.environment }}/riai/keycloak/realm_name
+
+      - name: Display Selected Products
+        run: |
+          echo "📦 Selected Products for deployment:"
+          echo "====================================="
+          
+          ENABLED_PRODUCTS=""
+          
+          if [ "${{ inputs.enable_marketplace }}" == "true" ]; then
+            echo "  ✅ Marketplace: ENABLED"
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}marketplace,"
+          else
+            echo "  ❌ Marketplace: DISABLED"
+          fi
+          
+          # Future products
+          # if [ "${{ inputs.enable_analytics }}" == "true" ]; then
+          #   echo "  ✅ Analytics: ENABLED"
+          #   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}analytics,"
+          # else
+          #   echo "  ❌ Analytics: DISABLED"
+          # fi
+          
+          echo ""
+          if [ -z "$ENABLED_PRODUCTS" ]; then
+            echo "⚠️  WARNING: No products selected for deployment!"
+          fi
+
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      plan_summary: ${{ steps.plan.outputs.plan-summary }}
+      enabled_products: ${{ steps.products.outputs.enabled_products }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Product Variables
+        id: products
+        run: |
+          ADDITIONAL_VARS=""
+          ENABLED_PRODUCTS=""
+          
+          # Marketplace
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
+          if [ "${{ inputs.enable_marketplace }}" == "true" ]; then
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}marketplace,"
+          fi
+          
+          # Future products - uncomment when ready
+          # ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_analytics=${{ inputs.enable_analytics }}"$'\n'
+          # if [ "${{ inputs.enable_analytics }}" == "true" ]; then
+          #   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}analytics,"
+          # fi
+          
+          # Optional domain name
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Remove trailing comma from enabled products
+          ENABLED_PRODUCTS="${ENABLED_PRODUCTS%,}"
+          
+          echo "enabled_products=${ENABLED_PRODUCTS}" >> $GITHUB_OUTPUT
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+          
+          echo "📋 Product variables:"
+          echo "$ADDITIONAL_VARS"
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: ${{ inputs.stage }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: write
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Build Product Variables
+        id: products
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Marketplace
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
+          
+          # Future products
+          # ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_analytics=${{ inputs.enable_analytics }}"$'\n'
+          
+          # Optional domain name
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Export outputs to YAML
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          OUTPUT_DIR="../../environments/${ENV_NAME}/outputs"
+          
+          mkdir -p "$OUTPUT_DIR"
+          
+          # Generate YAML output file
+          echo "# Products Deployment Outputs" > "$OUTPUT_DIR/products.yaml"
+          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/products.yaml"
+          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/products.yaml"
+          echo "# Enabled Products: ${{ needs.opentofu-plan.outputs.enabled_products }}" >> "$OUTPUT_DIR/products.yaml"
+          echo "" >> "$OUTPUT_DIR/products.yaml"
+          
+          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/products.yaml"
+          
+          echo "Outputs exported to $OUTPUT_DIR/products.yaml"
+
+      - name: Commit outputs to repository
+        uses: ./.github/actions/commit-outputs
+        with:
+          commit_message: "chore: Update Products outputs for ${{ inputs.environment }} [skip ci]"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/products.yaml"
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
+  opentofu-destroy:
+    name: OpenTofu Destroy - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'destroy'
+    environment: 
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Build Product Variables
+        id: products
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Marketplace
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
+          
+          # Future products
+          # ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_analytics=${{ inputs.enable_analytics }}"$'\n'
+          
+          # Optional domain name
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply (Destroy)
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}

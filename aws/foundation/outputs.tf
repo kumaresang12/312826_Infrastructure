@@ -178,18 +178,6 @@ output "environment_base_url" {
   value       = local.environment_base_url
 }
 
-output "service_urls" {
-  description = "Map of derived service URLs for this environment"
-  value = var.domain_name != "" ? {
-    base_url     = local.environment_base_url
-    keycloak     = local.keycloak_external_url
-    keycloak_realm = local.keycloak_realm_url
-    temporal     = local.temporal_external_url
-    milvus       = local.milvus_external_url
-    opa          = local.opa_external_url
-  } : null
-}
-
 # =============================================================================
 # NGINX Ingress Controller Outputs (conditional)
 # =============================================================================

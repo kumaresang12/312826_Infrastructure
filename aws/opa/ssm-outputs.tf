@@ -19,6 +19,17 @@ resource "aws_ssm_parameter" "opa_namespace" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "opa_external_url" {
+  count = local.opa_external_url != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa/external_url"
+  type        = "String"
+  value       = local.opa_external_url
+  description = "OPA external URL for API access"
+  
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_endpoint" {
   name        = "${local.ssm_prefix}/opa/endpoint"
   type        = "String"
