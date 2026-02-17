@@ -247,24 +247,6 @@ resource "keycloak_role" "viewer" {
   description = "Read-only access to resources"
 }
 
-resource "keycloak_role" "temporal_admin" {
-  realm_id    = keycloak_realm.riai.id
-  name        = "temporal-admin"
-  description = "Administrator access to Temporal workflows and namespaces"
-}
-
-resource "keycloak_role" "temporal_developer" {
-  realm_id    = keycloak_realm.riai.id
-  name        = "temporal-developer"
-  description = "Developer access to Temporal workflows"
-}
-
-resource "keycloak_role" "temporal_read" {
-  realm_id    = keycloak_realm.riai.id
-  name        = "temporal-read"
-  description = "Read-only access to Temporal workflows"
-}
-
 # =============================================================================
 # Groups with Role Assignments
 # =============================================================================
@@ -332,16 +314,6 @@ resource "aws_ssm_parameter" "keycloak_realm_display_name" {
 
   tags = local.common_tags
 }
-
-# =============================================================================
-# NOTE: Keycloak admin password is NOT stored in SSM
-# =============================================================================
-# The admin password is passed from GitHub environment secrets directly to each
-# pipeline that needs Keycloak provider access. This prevents the sensitive
-# credential from being accessible via SSM to other services.
-# Downstream modules (temporal, products) receive the password via their own
-# pipeline secrets, not from SSM.
-# =============================================================================
 
 # =============================================================================
 # OIDC Endpoint SSM Parameters
