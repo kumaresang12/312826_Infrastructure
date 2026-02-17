@@ -260,8 +260,7 @@ resource "keycloak_group_roles" "platform_admins_roles" {
   realm_id = keycloak_realm.riai.id
   group_id = keycloak_group.platform_admins.id
   role_ids = [
-    keycloak_role.admin.id,
-    keycloak_role.temporal_admin.id
+    keycloak_role.admin.id
   ]
 }
 
@@ -274,8 +273,7 @@ resource "keycloak_group_roles" "developers_roles" {
   realm_id = keycloak_realm.riai.id
   group_id = keycloak_group.developers.id
   role_ids = [
-    keycloak_role.developer.id,
-    keycloak_role.temporal_developer.id
+    keycloak_role.developer.id
   ]
 }
 
@@ -288,8 +286,7 @@ resource "keycloak_group_roles" "viewers_roles" {
   realm_id = keycloak_realm.riai.id
   group_id = keycloak_group.viewers.id
   role_ids = [
-    keycloak_role.viewer.id,
-    keycloak_role.temporal_read.id
+    keycloak_role.viewer.id
   ]
 }
 
