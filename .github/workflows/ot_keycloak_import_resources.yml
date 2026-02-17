@@ -151,6 +151,7 @@ jobs:
         env:
           TF_VAR_postgresql_password: "dummy-for-init"
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_enable_alb_integration: "true"
         run: |
           REALM_NAME="${{ steps.realm.outputs.realm_name }}"
           
@@ -344,6 +345,7 @@ jobs:
           TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
           TF_VAR_client_alias: ${{ vars.CLIENT_ALIAS || inputs.environment }}
+          TF_VAR_enable_alb_integration: "true"
         run: |
           echo "🚀 Executing imports..."
           echo ""
