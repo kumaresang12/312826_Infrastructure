@@ -8,7 +8,6 @@ environment_type: sandbox
 helm_release_status: deployed
 helm_release_version: 0.73.1
 keycloak_client_id: temporal
-keycloak_client_secret: FghtTRxD9ZglHzCHmXyzOOkLfYe8UT76
 keycloak_client_secret_ssm_path: /devops16/riai/temporal/keycloak/client_secret
 keycloak_realm_url: https://devops16.riai-le.accenture.com/keycloak/realms/riai-sec
 namespace: temporal

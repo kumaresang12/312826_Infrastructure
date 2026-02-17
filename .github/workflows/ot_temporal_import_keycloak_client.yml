@@ -183,10 +183,10 @@ jobs:
           CLIENT_UUID="${{ steps.fetch-client.outputs.client_uuid }}"
           
           echo "📋 Import command:"
-          echo "  tofu import 'keycloak_openid_client.temporal_web' '${REALM_NAME}/${CLIENT_UUID}'"
+          echo "  tofu import 'keycloak_openid_client.temporal' '${REALM_NAME}/${CLIENT_UUID}'"
           
           # Save command to file
-          echo "tofu import 'keycloak_openid_client.temporal_web' '${REALM_NAME}/${CLIENT_UUID}'" > import_commands.txt
+          echo "tofu import 'keycloak_openid_client.temporal' '${REALM_NAME}/${CLIENT_UUID}'" > import_commands.txt
           
           # Protocol mappers would need their own UUIDs - we'll let OpenTofu recreate them if needed
 

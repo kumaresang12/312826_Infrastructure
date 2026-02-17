@@ -135,12 +135,6 @@ output "keycloak_client_id" {
   value       = keycloak_openid_client.temporal.client_id
 }
 
-output "keycloak_client_secret" {
-  description = "Keycloak client secret for Temporal"
-  value       = keycloak_openid_client.temporal.client_secret
-  sensitive   = true
-}
-
 output "keycloak_client_secret_ssm_path" {
   description = "SSM parameter path for Temporal Keycloak client secret"
   value       = aws_ssm_parameter.temporal_client_secret.name
