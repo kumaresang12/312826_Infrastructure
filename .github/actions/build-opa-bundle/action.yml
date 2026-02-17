@@ -32,7 +32,7 @@ inputs:
   opa-version:
     description: "OPA CLI version to use"
     required: false
-    default: "0.68.0"
+    default: "1.13.1"
   output-dir:
     description: "Directory where bundle should be placed"
     required: false

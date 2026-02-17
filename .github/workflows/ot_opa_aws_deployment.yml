@@ -18,7 +18,7 @@ on:
         required: true
         type: string
         default: ''
-      environment-type:
+      env-class:
         description: 'Environment Type (dev, staging, prod)'
         required: true
         type: choice
@@ -80,10 +80,11 @@ on:
         description: 'Target Environment'
         required: true
         type: string
-      environment-type:
+      env-class:
         description: 'Environment Type (dev, staging, prod)'
         required: true
         type: string
+        default: 'dev'
       stage:
         description: 'Deployment Stage (plan, apply, destroy)'
         required: true
@@ -117,7 +118,7 @@ on:
         description: 'OPA CLI version'
         required: false
         type: string
-        default: '0.68.0'
+        default: '1.13.1'
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -185,7 +186,7 @@ jobs:
         with:
           policy-path: "aws/opa/opa-resources"
           policy-version: ${{ inputs.policy_version }}
-          environment: ${{ inputs.environment-type }}
+          environment: ${{ inputs.env-class }}
           environment-name: ${{ inputs.environment }}
           bump-type: ${{ inputs.bump_type }}
           bundle-type: ${{ inputs.bundle_type }}
