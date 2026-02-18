@@ -20,7 +20,8 @@ postgresql_port = "5432"
 postgresql_user = "admincoe"
 
 # PostgreSQL SSL Configuration
-postgresql_ssl_enabled = false
+# Aurora PostgreSQL requires SSL by default (rds.force_ssl=1)
+postgresql_ssl_enabled = true
 postgresql_ssl_mode    = "verify-full"
 rds_ca_cert_url        = "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"
 
