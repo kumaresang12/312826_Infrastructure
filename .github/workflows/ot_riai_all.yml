@@ -77,6 +77,12 @@ on:
         type: boolean
         default: true
 
+# Minimal permissions for the GITHUB_TOKEN
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
 jobs:
   # ==========================================================================
   # INITIALIZATION
