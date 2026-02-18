@@ -247,24 +247,6 @@ resource "keycloak_role" "viewer" {
   description = "Read-only access to resources"
 }
 
-resource "keycloak_role" "temporal_admin" {
-  realm_id    = keycloak_realm.riai.id
-  name        = "temporal-admin"
-  description = "Administrator access to Temporal workflows and namespaces"
-}
-
-resource "keycloak_role" "temporal_developer" {
-  realm_id    = keycloak_realm.riai.id
-  name        = "temporal-developer"
-  description = "Developer access to Temporal workflows"
-}
-
-resource "keycloak_role" "temporal_read" {
-  realm_id    = keycloak_realm.riai.id
-  name        = "temporal-read"
-  description = "Read-only access to Temporal workflows"
-}
-
 # =============================================================================
 # Groups with Role Assignments
 # =============================================================================
@@ -278,8 +260,7 @@ resource "keycloak_group_roles" "platform_admins_roles" {
   realm_id = keycloak_realm.riai.id
   group_id = keycloak_group.platform_admins.id
   role_ids = [
-    keycloak_role.admin.id,
-    keycloak_role.temporal_admin.id
+    keycloak_role.admin.id
   ]
 }
 
@@ -292,8 +273,7 @@ resource "keycloak_group_roles" "developers_roles" {
   realm_id = keycloak_realm.riai.id
   group_id = keycloak_group.developers.id
   role_ids = [
-    keycloak_role.developer.id,
-    keycloak_role.temporal_developer.id
+    keycloak_role.developer.id
   ]
 }
 
@@ -306,8 +286,7 @@ resource "keycloak_group_roles" "viewers_roles" {
   realm_id = keycloak_realm.riai.id
   group_id = keycloak_group.viewers.id
   role_ids = [
-    keycloak_role.viewer.id,
-    keycloak_role.temporal_read.id
+    keycloak_role.viewer.id
   ]
 }
 
@@ -329,19 +308,6 @@ resource "aws_ssm_parameter" "keycloak_realm_display_name" {
   type        = "String"
   value       = local.keycloak_realm_display_name
   description = "Keycloak realm display name"
-
-  tags = local.common_tags
-}
-
-# =============================================================================
-# Keycloak Admin Credentials SSM Parameters
-# =============================================================================
-
-resource "aws_ssm_parameter" "keycloak_admin_password" {
-  name        = "${local.ssm_prefix}/keycloak/admin_password"
-  type        = "SecureString"
-  value       = var.keycloak_admin_password
-  description = "Keycloak admin password for provider authentication"
 
   tags = local.common_tags
 }

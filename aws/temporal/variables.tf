@@ -39,7 +39,7 @@ variable "temporal_namespace" {
 variable "temporal_release_name" {
   description = "Helm release name for Temporal"
   type        = string
-  default     = "riai-temporal"
+  default     = "temporal"
 }
 
 variable "temporal_frontend_port" {
@@ -226,10 +226,17 @@ variable "rds_ca_cert_url" {
 # =============================================================================
 # Keycloak Configuration
 # =============================================================================
-# Keycloak admin credentials and URL are read from SSM parameters created by
-# the Keycloak pipeline. The Temporal pipeline uses the keycloak/keycloak 
-# provider to create its own OIDC client in Keycloak.
+# Keycloak admin URL and user are read from SSM parameters created by
+# the Keycloak pipeline. The admin password is passed from pipeline secrets.
+# The Temporal pipeline uses the keycloak/keycloak provider to create its 
+# own OIDC client in Keycloak.
 # =============================================================================
+
+variable "keycloak_admin_password" {
+  description = "Keycloak admin password for provider authentication. Passed from pipeline environment secrets."
+  type        = string
+  sensitive   = true
+}
 
 variable "use_keycloak_ssm" {
   description = "Whether to read Keycloak realm URL from SSM Parameter Store"

@@ -120,7 +120,6 @@ jobs:
           required-ssm-parameters: |
             /${{ inputs.environment }}/riai/keycloak/external_url
             /${{ inputs.environment }}/riai/keycloak/admin_user
-            /${{ inputs.environment }}/riai/keycloak/admin_password
             /${{ inputs.environment }}/riai/keycloak/realm_name
 
       - name: Display Selected Products
@@ -199,11 +198,23 @@ jobs:
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Validate Required Secrets
+        run: |
+          if [ -z "${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" ]; then
+            echo "❌ ERROR: KEYCLOAK_ADMIN_PASSWORD secret is required"
+            echo "Please configure this secret in the GitHub Environment settings"
+            exit 1
+          fi
+          echo "✅ Required secrets are configured"
+
       - name: Build Product Variables
         id: products
         run: |
           ADDITIONAL_VARS=""
           ENABLED_PRODUCTS=""
+          
+          # Keycloak admin password from environment secrets
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
           # Marketplace
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
@@ -233,7 +244,7 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
           
           echo "📋 Product variables:"
-          echo "$ADDITIONAL_VARS"
+          echo "$ADDITIONAL_VARS" | grep -v "keycloak_admin_password"
 
       - name: OpenTofu Plan
         id: plan
@@ -304,6 +315,9 @@ jobs:
         id: products
         run: |
           ADDITIONAL_VARS=""
+          
+          # Keycloak admin password from environment secrets
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
           # Marketplace
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
@@ -409,6 +423,9 @@ jobs:
         id: products
         run: |
           ADDITIONAL_VARS=""
+          
+          # Keycloak admin password from environment secrets
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
           # Marketplace
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'

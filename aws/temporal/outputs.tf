@@ -29,7 +29,7 @@ output "helm_release_version" {
 
 output "temporal_web_nodeport" {
   description = "NodePort assigned to Temporal Web service"
-  value       = data.kubernetes_service.temporal_web.spec[0].port[0].node_port
+  value       = try(data.kubernetes_service.temporal_web.spec[0].port[0].node_port, null)
 }
 
 # =============================================================================

@@ -1,5 +1,5 @@
 # EKS Deployment Outputs
-# Generated: 2026-02-11T09:09:42Z
+# Generated: 2026-02-18T09:06:40Z
 # Environment: dev01
 
 alb_arn: arn:aws:elasticloadbalancing:us-east-1:952787156724:loadbalancer/app/dev01-riai-alb/42bfd1b8e8936921
@@ -38,12 +38,5 @@ nginx_ingress_class_name: nginx
 nginx_ingress_enabled: true
 nginx_ingress_namespace: ingress-nginx
 nginx_ingress_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:952787156724:targetgroup/dev01-riai-nginx-tg/d96c9bf463174a2d
-service_urls:
-  base_url: https://dev01.riai-le.accenture.com
-  keycloak: https://dev01.riai-le.accenture.com/keycloak
-  keycloak_realm: https://dev01.riai-le.accenture.com/keycloak/realms/riai-sec
-  milvus: https://dev01.riai-le.accenture.com/milvus
-  opa: https://dev01.riai-le.accenture.com/opa
-  temporal: https://dev01.riai-le.accenture.com/temporal
 vpc_cidr: 10.11.0.0/21
 vpc_id: vpc-074144bea448a13f0
