@@ -1,5 +1,5 @@
 # Keycloak Deployment Outputs
-# Generated: 2026-02-17T15:27:20Z
+# Generated: 2026-02-18T09:02:56Z
 # Environment: devops11
 
 domain_name: riai-le.accenture.com
@@ -12,7 +12,7 @@ keycloak_external_url: https://devops11.riai-le.accenture.com/keycloak
 keycloak_host: keycloak.keycloak.svc.cluster.local
 keycloak_issuer_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
 keycloak_jwks_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/certs
-keycloak_listener_rule_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener-rule/app/devops11-riai-alb/4b4a05436cc73817/55eb8e7d87b5353a/2b1b7a10da9d5799
+keycloak_listener_rule_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener-rule/app/devops11-riai-alb/4b4a05436cc73817/55eb8e7d87b5353a/f0407621149047d0
 keycloak_port: 8080
 keycloak_realm: devops11
 keycloak_realm_config_name: keycloak-realm-config
@@ -21,7 +21,7 @@ keycloak_realm_id: riai-sec
 keycloak_realm_name: riai-sec
 keycloak_realm_url: https://devops11.riai-le.accenture.com/keycloak/realms/devops11
 keycloak_secret_name: keycloak-secret
-keycloak_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:targetgroup/keycloak-devops11-tg/18ecd7244ea545a7
+keycloak_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:targetgroup/keycloak-devops11-tg/3cd20c340f17156f
 keycloak_target_group_name: keycloak-devops11-tg
 keycloak_token_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/token
 namespace: keycloak
