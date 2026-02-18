@@ -1,11 +1,15 @@
 """Dummy sanity script for testing CI/CD pipeline."""
+import os
 from typing import Final
 import sys
 import logging
 
+AWS_REGION: Final[str] = os.getenv("AWS_REGION", "us-dummy-0815")
+
 # Define the component name constant
 COMPONENT_NAME: Final[str] = "dummy_component"
 
+# Define the log file path (for simplicity, using a fixed name here)
 LOG_FILE: Final[str] = "dummy.log"
 
 file_handler = logging.FileHandler(LOG_FILE)
@@ -28,13 +32,13 @@ logger.addHandler(console_handler)
 
 def main() -> int:
     """Main function for the dummy sanity script."""
-    logger.info("Running sanity script for '%s' (Logs at '%s')", COMPONENT_NAME, LOG_FILE)
+    logger.info("Running sanity script for '%s' and region '%s' (Logs at '%s')", COMPONENT_NAME, AWS_REGION, LOG_FILE)
 
     # Simulate some checks
-    logger.info("--> Performing dummy check 1...")
+    logger.info("--> Performing dummy check 1 ... in region %s", AWS_REGION)
     logger.info("--> Dummy check 1 passed successfully!")
     
-    logger.info("--> Performing dummy check 2...")
+    logger.info("--> Performing dummy check 2 ... in region %s", AWS_REGION)
     logger.info("--> Dummy check 2 passed successfully!")
 
     return 0
@@ -44,4 +48,3 @@ if __name__ == "__main__":
     exit_code: int = main()
     logger.info("Sanity script for '%s' completed with exit code %d", COMPONENT_NAME, exit_code)
     sys.exit(exit_code)
-
