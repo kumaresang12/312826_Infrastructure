@@ -122,15 +122,6 @@ jobs:
             /${{ inputs.environment }}/riai/keycloak/admin_user
             /${{ inputs.environment }}/riai/keycloak/realm_name
 
-      - name: Validate Required Secrets
-        run: |
-          if [ -z "${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" ]; then
-            echo "❌ ERROR: KEYCLOAK_ADMIN_PASSWORD secret is required"
-            echo "Please configure this secret in the GitHub Environment settings"
-            exit 1
-          fi
-          echo "✅ Required secrets are configured"
-
       - name: Display Selected Products
         run: |
           echo "📦 Selected Products for deployment:"
@@ -206,6 +197,15 @@ jobs:
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Validate Required Secrets
+        run: |
+          if [ -z "${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" ]; then
+            echo "❌ ERROR: KEYCLOAK_ADMIN_PASSWORD secret is required"
+            echo "Please configure this secret in the GitHub Environment settings"
+            exit 1
+          fi
+          echo "✅ Required secrets are configured"
 
       - name: Build Product Variables
         id: products
