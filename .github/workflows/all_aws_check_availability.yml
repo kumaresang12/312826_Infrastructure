@@ -25,35 +25,3 @@ jobs:
           echo "Hello World! I'm defined in feature branches only to support different PoCs"
           echo "Triggered from branch: ${{ github.ref_name }}"
 
-  # ============================================
-  # JOB: Run Dummy Sanity Check
-  # ============================================
-  dummy-sanity-check:
-    name: Dummy Sanity Check
-    runs-on: ubuntu-latest
-    needs: hello-world
-    environment: ${{ inputs.environment }}
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Run Dummy Sanity Script
-        env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
-        run: |
-          echo "Running dummy.py with AWS_REGION=$AWS_REGION"
-          python .github/scripts/dummy.py
-
-      - name: Upload Log File
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dummy-sanity-log
-          path: dummy.log
-          retention-days: 30
