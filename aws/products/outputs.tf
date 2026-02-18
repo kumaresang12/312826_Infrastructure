@@ -58,6 +58,7 @@ output "marketplace_keycloak_issuer_url" {
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = local.keycloak_realm_name
+  sensitive   = true
 }
 
 output "keycloak_url" {
