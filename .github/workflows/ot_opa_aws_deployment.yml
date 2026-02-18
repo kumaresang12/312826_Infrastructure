@@ -132,7 +132,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate Environment Exists
-        uses: ./.github/actions/validate-environment
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
         with:
           environment: ${{ inputs.environment }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -168,7 +168,7 @@ jobs:
 
       - name: Build OPA Bundle
         id: build-bundle
-        uses: ./.github/actions/build-opa-bundle
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/build-opa-bundle@dev
         with:
           policy-path: aws/opa/opa-resources
           policy-version: ${{ inputs.policy_version }}
@@ -218,7 +218,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup OpenTofu
-        uses: ./.github/actions/setup-opentofu
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
         with:
           version: ${{ env.TOFU_VERSION }}
 
@@ -230,7 +230,7 @@ jobs:
           echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -238,7 +238,7 @@ jobs:
 
       - name: Setup EKS Access
         id: eks-access
-        uses: ./.github/actions/setup-eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
           environment: ${{ inputs.environment }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -246,14 +246,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -289,7 +289,7 @@ jobs:
           
 
       - name: OpenTofu Init
-        uses: ./.github/actions/opentofu-init
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-init@dev
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
@@ -300,7 +300,7 @@ jobs:
 
       - name: OpenTofu Plan
         id: plan
-        uses: ./.github/actions/opentofu-plan
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-plan@dev
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           environment: ${{ inputs.environment }}
