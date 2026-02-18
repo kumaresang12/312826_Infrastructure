@@ -99,3 +99,14 @@ jobs:
           echo ""
           echo "✅ Workflow triggered successfully!"
           echo "📋 View all workflow runs: https://github.com/${{ github.repository }}/actions"
+  
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'placeholder'
