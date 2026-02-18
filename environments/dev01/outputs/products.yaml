@@ -1,0 +1,15 @@
+# Products Deployment Outputs
+# Generated: 2026-02-18T12:02:04Z
+# Environment: dev01
+# Enabled Products: marketplace
+
+enabled_products:
+  - marketplace
+environment_name: dev01
+environment_type: development
+keycloak_realm: riai-sec
+keycloak_url: https://dev01.riai-le.accenture.com/keycloak
+marketplace_enabled: true
+marketplace_keycloak_client_id: marketplace-public-client
+marketplace_keycloak_issuer_url: https://dev01.riai-le.accenture.com/keycloak/realms/riai-sec
+marketplace_url: https://dev01.riai-le.accenture.com/marketplace
