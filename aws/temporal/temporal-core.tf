@@ -306,7 +306,7 @@ data "kubernetes_service" "temporal_web" {
 # Target Group for Temporal Web NodePort
 resource "aws_lb_target_group" "temporal" {
   name     = "temporal-${var.environment_name}-web-tg"
-  port     = data.kubernetes_service.temporal_web.spec[0].port[0].node_port
+  port     = try(data.kubernetes_service.temporal_web.spec[0].port[0].node_port, 30080)
   protocol = "HTTP"
   vpc_id   = local.vpc_id
   

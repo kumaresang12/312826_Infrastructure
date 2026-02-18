@@ -39,7 +39,7 @@ variable "temporal_namespace" {
 variable "temporal_release_name" {
   description = "Helm release name for Temporal"
   type        = string
-  default     = "riai-temporal"
+  default     = "temporal"
 }
 
 variable "temporal_frontend_port" {
