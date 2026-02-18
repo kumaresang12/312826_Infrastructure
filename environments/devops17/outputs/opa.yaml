@@ -1,0 +1,12 @@
+# OPA Deployment Outputs
+# Generated: 2026-02-16T18:24:22Z
+# Environment: devops17
+
+domain_name: riai-le.accenture.com
+opa_external_url: https://devops17.riai-le.accenture.com/opa
+opa_iam_role_arn: arn:aws:iam::787673060237:role/riai-devops17-opa-bundle-reader
+opa_iam_role_name: riai-devops17-opa-bundle-reader
+opa_namespace: opa
+opa_s3_bucket_arn: arn:aws:s3:::riai-devops17-opa-configmap
+opa_s3_bucket_name: riai-devops17-opa-configmap
+opa_service_account_name: riai-devops17-opa-sa

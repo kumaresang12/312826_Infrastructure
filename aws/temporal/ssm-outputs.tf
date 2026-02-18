@@ -19,6 +19,17 @@ resource "aws_ssm_parameter" "temporal_namespace" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "temporal_external_url" {
+  count = local.temporal_external_url != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/temporal/external_url"
+  type        = "String"
+  value       = local.temporal_external_url
+  description = "Temporal external URL for Web UI access"
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "temporal_frontend_endpoint" {
   name        = "${local.ssm_prefix}/temporal/frontend_endpoint"
   type        = "String"

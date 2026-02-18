@@ -515,6 +515,7 @@ data "aws_iam_policy_document" "iam_access" {
       "iam:DeleteRolePolicy",
       "iam:GetRolePolicy",
       "iam:ListRolePolicies",
+      "iam:ListInstanceProfilesForRole",
       "iam:ListAttachedRolePolicies"
     ]
     resources = [
@@ -668,6 +669,8 @@ data "aws_iam_policy_document" "rds_access" {
       "rds:DescribeDBSubnetGroups",
       "rds:DescribeDBParameterGroups",
       "rds:DescribeDBClusterParameterGroups",
+      "rds:DescribeDBParameters",
+      "rds:DescribeDBClusterParameters",
       "rds:DescribeGlobalClusters",
       "rds:CreateDBCluster",
       "rds:DeleteDBCluster",
@@ -678,6 +681,12 @@ data "aws_iam_policy_document" "rds_access" {
       "rds:CreateDBSubnetGroup",
       "rds:DeleteDBSubnetGroup",
       "rds:ModifyDBSubnetGroup",
+      "rds:CreateDBClusterParameterGroup",
+      "rds:DeleteDBClusterParameterGroup",
+      "rds:ModifyDBClusterParameterGroup",
+      "rds:CreateDBParameterGroup",
+      "rds:DeleteDBParameterGroup",
+      "rds:ModifyDBParameterGroup",
       "rds:AddTagsToResource",
       "rds:RemoveTagsFromResource",
       "rds:ListTagsForResource"

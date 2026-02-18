@@ -47,17 +47,17 @@ output "keycloak_port" {
 
 output "keycloak_target_group_arn" {
   description = "ARN of the Keycloak target group"
-  value       = var.enable_alb_integration ? aws_lb_target_group.keycloak[0].arn : null
+  value       = try(aws_lb_target_group.keycloak[0].arn, null)
 }
 
 output "keycloak_target_group_name" {
   description = "Name of the Keycloak target group"
-  value       = var.enable_alb_integration ? aws_lb_target_group.keycloak[0].name : null
+  value       = try(aws_lb_target_group.keycloak[0].name, null)
 }
 
 output "keycloak_listener_rule_arn" {
   description = "ARN of the Keycloak ALB listener rule"
-  value       = var.enable_alb_integration ? aws_lb_listener_rule.keycloak[0].arn : null
+  value       = try(aws_lb_listener_rule.keycloak[0].arn, null)
 }
 
 # =============================================================================

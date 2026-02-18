@@ -1,17 +1,23 @@
 # Temporal Deployment Outputs
-# Generated: 2026-01-28T12:24:40Z
+# Generated: 2026-02-18T11:17:39Z
 # Environment: dev01
 
+domain_name: riai-le.accenture.com
 environment_name: dev01
 environment_type: development
 helm_release_status: deployed
 helm_release_version: 0.73.1
+keycloak_client_id: temporal
+keycloak_client_secret_ssm_path: /dev01/riai/temporal/keycloak/client_secret
+keycloak_realm_url: https://dev01.riai-le.accenture.com/keycloak/realms/riai-sec
 namespace: temporal
 ssm_prefix: /dev01/riai
+temporal_external_url: https://dev01.riai-le.accenture.com/temporal
 temporal_frontend_service: temporal-frontend-headless.temporal.svc.cluster.local:7233
-temporal_listener_rule_arn: arn:aws:elasticloadbalancing:us-east-1:952787156724:listener-rule/app/dev01-riai-alb/42bfd1b8e8936921/52218ca727d23b66/f2f27e87f5f20ef1
+temporal_listener_rule_arn: arn:aws:elasticloadbalancing:us-east-1:952787156724:listener-rule/app/dev01-riai-alb/42bfd1b8e8936921/52218ca727d23b66/a830a6c0a091f06e
 temporal_release_name: temporal
-temporal_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:952787156724:targetgroup/temporal-dev01-web-tg/976942231998da6c
+temporal_sso_callback_url: https://dev01.riai-le.accenture.com/temporal/auth/sso/callback
+temporal_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:952787156724:targetgroup/temporal-dev01-web-tg/bfd31b64ef634c6a
 temporal_target_group_name: temporal-dev01-web-tg
 temporal_web_endpoint: temporal-web.temporal.svc.cluster.local:8080
-temporal_web_nodeport: 30538
+temporal_web_nodeport: 31394

@@ -1,5 +1,5 @@
 # Temporal Deployment Outputs
-# Generated: 2026-02-04T07:42:56Z
+# Generated: 2026-02-18T09:58:18Z
 # Environment: devops11
 
 domain_name: riai-le.accenture.com
@@ -7,6 +7,8 @@ environment_name: devops11
 environment_type: sandbox
 helm_release_status: deployed
 helm_release_version: 0.73.1
+keycloak_client_id: temporal
+keycloak_client_secret_ssm_path: /devops11/riai/temporal/keycloak/client_secret
 keycloak_realm_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
 namespace: temporal
 ssm_prefix: /devops11/riai

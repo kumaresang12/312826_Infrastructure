@@ -15,15 +15,15 @@ resource "kubernetes_namespace" "temporal" {
 # RDS CA Certificate for SSL connections
 # =============================================================================
 
-# Download RDS CA certificate bundle
+# Download RDS CA certificate bundle (only needed for verify-full mode)
 data "http" "rds_ca_cert" {
-  count = var.postgresql_ssl_enabled ? 1 : 0
+  count = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? 1 : 0
   url   = var.rds_ca_cert_url
 }
 
-# Create Kubernetes secret with the RDS CA certificate
+# Create Kubernetes secret with the RDS CA certificate (only needed for verify-full mode)
 resource "kubernetes_secret" "rds_ca_cert" {
-  count = var.postgresql_ssl_enabled ? 1 : 0
+  count = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? 1 : 0
 
   metadata {
     name      = "rds-ca-cert"
@@ -43,7 +43,7 @@ resource "helm_release" "temporal" {
   repository = "https://go.temporal.io/helm-charts"
   chart      = "temporal"
   namespace  = kubernetes_namespace.temporal.metadata[0].name
-  timeout    = 600 # 10 minutes - Elasticsearch needs time to initialize before Temporal can start
+  timeout    = 1200 # 20 minutes - Elasticsearch needs time to initialize before Temporal can start
 
   values = [file("${path.module}/values.postgresql.yaml")]
 
@@ -105,7 +105,7 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "web.additionalEnv[5].value"
-    value = var.keycloak_client_id
+    value = keycloak_openid_client.temporal.client_id
   }
 
   set {
@@ -125,7 +125,7 @@ resource "helm_release" "temporal" {
 
   set {
     name  = "web.additionalEnv[7].value"
-    value = local.keycloak_client_secret
+    value = keycloak_openid_client.temporal.client_secret
   }
 
   set {
@@ -177,9 +177,9 @@ resource "helm_release" "temporal" {
   # PostgreSQL SSL/TLS Configuration (for Aurora with force_ssl enabled)
   # =============================================================================
 
-  # Mount RDS CA certificate volume (only when SSL is enabled)
+  # Mount RDS CA certificate volume (only when SSL is enabled AND using verify-full mode)
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.additionalVolumes[0].name"
       value = "rds-ca-cert"
@@ -187,7 +187,7 @@ resource "helm_release" "temporal" {
   }
 
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.additionalVolumes[0].secret.secretName"
       value = "rds-ca-cert"
@@ -195,7 +195,7 @@ resource "helm_release" "temporal" {
   }
 
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.additionalVolumeMounts[0].name"
       value = "rds-ca-cert"
@@ -203,7 +203,7 @@ resource "helm_release" "temporal" {
   }
 
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.additionalVolumeMounts[0].mountPath"
       value = "/etc/ssl/certs/rds"
@@ -211,7 +211,7 @@ resource "helm_release" "temporal" {
   }
 
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.additionalVolumeMounts[0].readOnly"
       value = "true"
@@ -236,7 +236,7 @@ resource "helm_release" "temporal" {
   }
 
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.config.persistence.default.sql.tls.serverName"
       value = local.aurora_endpoint
@@ -244,7 +244,7 @@ resource "helm_release" "temporal" {
   }
 
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.config.persistence.default.sql.tls.caFile"
       value = "/etc/ssl/certs/rds/rds-ca-bundle.pem"
@@ -269,7 +269,7 @@ resource "helm_release" "temporal" {
   }
 
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.config.persistence.visibility.sql.tls.serverName"
       value = local.aurora_endpoint
@@ -277,7 +277,7 @@ resource "helm_release" "temporal" {
   }
 
   dynamic "set" {
-    for_each = var.postgresql_ssl_enabled ? [1] : []
+    for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
       name  = "server.config.persistence.visibility.sql.tls.caFile"
       value = "/etc/ssl/certs/rds/rds-ca-bundle.pem"
@@ -285,8 +285,7 @@ resource "helm_release" "temporal" {
   }
 
   depends_on = [
-    kubernetes_namespace.temporal,
-    kubernetes_secret.rds_ca_cert
+    kubernetes_namespace.temporal
   ]
 }
 
@@ -306,7 +305,7 @@ data "kubernetes_service" "temporal_web" {
 # Target Group for Temporal Web NodePort
 resource "aws_lb_target_group" "temporal" {
   name     = "temporal-${var.environment_name}-web-tg"
-  port     = data.kubernetes_service.temporal_web.spec[0].port[0].node_port
+  port     = try(data.kubernetes_service.temporal_web.spec[0].port[0].node_port, 30080)
   protocol = "HTTP"
   vpc_id   = local.vpc_id
   
@@ -330,6 +329,9 @@ resource "aws_lb_target_group" "temporal" {
 
   lifecycle {
     create_before_destroy = true
+    # Ignore port changes during plan when the data source value is computed
+    # The NodePort doesn't change unless the Kubernetes service is recreated
+    ignore_changes = [port]
   }
 }
 
