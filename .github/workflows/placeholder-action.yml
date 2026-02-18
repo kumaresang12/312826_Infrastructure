@@ -1,59 +1,71 @@
 name: Placeholder Action
 
-# ⚠️ WARNING: This is a placeholder workflow used for testing feature branch workflows.
-# DO NOT overwrite this file during merges from feature branches.
-# This file is protected by .gitattributes (merge=ours) to preserve the main branch version.
-#
-# Placeholder workflow for experimental and temporary workflows at early stage
 on:
   workflow_dispatch:
     inputs:
-      workflow_file:
-        description: 'Workflow filename (e.g., target-workflow.yml)'
+      directory:
+        description: "Directory to scan for IaC files"
         required: true
-        type: string
-      branch:
-        description: 'Branch to use for the workflow call'
+      framework:
+        description: "IaC framework to scan (terraform, cloudformation, kubernetes, helm, arm, etc.)"
         required: true
-        type: string
-      environment:
-        description: 'Target environment'
+      soft-fail:
+        description: "Runs checks but always returns exit code 0. Set to true to prevent pipeline failure"
         required: false
-        type: string
-
-permissions:
-  contents: read
-  actions: write
+        default: "false"
+      output-format:
+        description: "Output format (cli, json, junitxml, github_failed_only, sarif)"
+        required: false
+        default: "cli"
+      output-file-path:
+        description: "Path to save the output file"
+        required: false
+        default: "checkov-results"
+      skip-check:
+        description: "Comma-separated list of check IDs to skip (e.g., CKV_AWS_1,CKV_AWS_2)"
+        required: false
+        default: ""
+      compact:
+        description: "Compact output (only failed checks)"
+        required: false
+        default: "false"
+      quiet:
+        description: "Quiet mode, only display failed checks"
+        required: false
+        default: "false"
+      download-external-modules:
+        description: "Download external Terraform modules"
+        required: false
+        default: "true"
+      checkov-version:
+        description: "Checkov version to use (e.g., 2.3.123 or latest)"
+        required: false
+        default: "latest"
+      baseline:
+        description: "Path to a baseline file to compare against"
+        required: false
+        default: ""
 
 jobs:
-  info:
-    name: Information
+  checkov-scan:
+    name: Checkov Scan
     runs-on: ubuntu-latest
     steps:
-      - name: Display Message
-        run: |
-          echo "Hello, you can use me to call any other workflow existing in feature branch only"
-          echo "Environment: ${{ inputs.environment }}"
-  
-  call-workflow:
-    name: Call Workflow
-    needs: info
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout target branch
+      - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Run Checkov Scan
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/checkov-scan@dev
         with:
-          ref: ${{ inputs.branch }}
-          sparse-checkout: |
-            .github/workflows
-          sparse-checkout-cone-mode: false
-      
-  -  name: Validate Environment
-    runs-on: ubuntu-latest
-    steps:
-      - name: Validate Environment Exists
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
-        with:
-          environment: ${{ inputs.environment }}
+          directory: ${{ inputs.directory }}
+          framework: ${{ inputs.framework }}
+          soft-fail: ${{ inputs.soft-fail }}
+          output-format: ${{ inputs.output-format }}
+          output-file-path: ${{ inputs.output-file-path }}
+          skip-check: ${{ inputs.skip-check }}
+          compact: ${{ inputs.compact }}
+          quiet: ${{ inputs.quiet }}
+          download-external-modules: ${{ inputs.download-external-modules }}
+          checkov-version: ${{ inputs.checkov-version }}
+          baseline: ${{ inputs.baseline }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          module-name: 'placeholder'
