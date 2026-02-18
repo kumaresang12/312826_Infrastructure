@@ -1,5 +1,5 @@
 # Milvus Deployment Outputs
-# Generated: 2026-02-03T16:16:06Z
+# Generated: 2026-02-18T11:29:47Z
 # Environment: dev01
 
 domain_name: riai-le.accenture.com
@@ -7,7 +7,7 @@ eks_cluster_name: dev01-riai-eks
 environment_name: dev01
 environment_type: sandbox
 helm_release_status: deployed
-helm_release_version: 5.0.12
+helm_release_version: 5.0.14
 milvus_connection_info:
   host: milvus.milvus.svc.cluster.local
   port: 19530
@@ -19,7 +19,7 @@ milvus_service_endpoint: milvus.milvus.svc.cluster.local:19530
 milvus_service_name: milvus
 milvus_service_port: 19530
 namespace: milvus
-s3_bucket_arn: arn:aws:s3:::milvus-dev01-66ca1704efb289a8
-s3_bucket_name: milvus-dev01-66ca1704efb289a8
+s3_bucket_arn: arn:aws:s3:::milvus-dev01-a7e4777d28970be7
+s3_bucket_name: milvus-dev01-a7e4777d28970be7
 s3_bucket_region: us-east-1
 storage_class_name: ebs-gp3-sc
