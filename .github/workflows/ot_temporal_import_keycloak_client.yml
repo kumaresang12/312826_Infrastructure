@@ -208,27 +208,70 @@ jobs:
         if: steps.fetch-client.outputs.client_exists == 'true' && inputs.dry_run == false
         working-directory: ${{ env.WORKING_DIRECTORY }}
         env:
-          TF_VAR_environment_name: ${{ inputs.environment }}
-          TF_VAR_environment_type: ${{ vars.ENVIRONMENT_TYPE }}
-          TF_VAR_aws_region: ${{ vars.AWS_REGION }}
-          TF_VAR_client_id: ${{ vars.CLIENT_ID }}
-          TF_VAR_product: ${{ vars.PRODUCT }}
-          TF_VAR_owner: ${{ vars.OWNER }}
-          TF_VAR_managed_by: ${{ vars.MANAGED_BY }}
           TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
         run: |
           echo "🚀 Executing import..."
           
+          # Determine which tfvars file to use based on environment type
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          case "$ENV_TYPE" in
+            sandbox)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              ;;
+            development)
+              TF_VARS_FILE="tfvars/development.tfvars"
+              ;;
+            test)
+              TF_VARS_FILE="tfvars/test.tfvars"
+              ;;
+            performance)
+              TF_VARS_FILE="tfvars/performance.tfvars"
+              ;;
+            production)
+              TF_VARS_FILE="tfvars/production.tfvars"
+              ;;
+            *)
+              TF_VARS_FILE="tfvars/sandbox.tfvars"
+              echo "⚠️ Unknown environment type '${ENV_TYPE}', defaulting to sandbox.tfvars"
+              ;;
+          esac
+          
+          echo "📋 Import Configuration:"
+          echo "   Environment: ${{ inputs.environment }}"
+          echo "   Environment Type: ${ENV_TYPE}"
+          echo "   Base TFVars: tfvars/base.tfvars"
+          echo "   Env TFVars: ${TF_VARS_FILE}"
+          
+          # Build common var-file arguments
+          VAR_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="${TF_VARS_FILE}"
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
+          
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            VAR_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          fi
+          
           # Check if already in state
-          if tofu state show "keycloak_openid_client.temporal_web" > /dev/null 2>&1; then
+          if tofu state show "keycloak_openid_client.temporal" > /dev/null 2>&1; then
             echo "⏭️  Client already in state, skipping"
             exit 0
           fi
           
-          # Execute the import
-          if bash import_commands.txt; then
-            echo "✅ Successfully imported temporal-web client"
+          # Execute the import with var-file arguments
+          REALM_NAME="${{ steps.fetch-client.outputs.realm_name }}"
+          CLIENT_UUID="${{ steps.fetch-client.outputs.client_uuid }}"
+          
+          echo "🔄 Running: tofu import ${VAR_ARGS[*]} 'keycloak_openid_client.temporal' '${REALM_NAME}/${CLIENT_UUID}'"
+          
+          if tofu import "${VAR_ARGS[@]}" 'keycloak_openid_client.temporal' "${REALM_NAME}/${CLIENT_UUID}"; then
+            echo "✅ Successfully imported temporal client"
           else
             echo "❌ Failed to import client"
             exit 1
@@ -239,7 +282,7 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           echo "🔍 Verifying imported resource in state..."
-          tofu state show "keycloak_openid_client.temporal_web" | head -20 || echo "Resource not found in state"
+          tofu state show "keycloak_openid_client.temporal" | head -20 || echo "Resource not found in state"
           
           echo ""
           echo "✅ Import complete. Run the regular Temporal deployment pipeline with 'plan' stage to verify."
