@@ -1,5 +1,5 @@
 # Keycloak Deployment Outputs
-# Generated: 2026-02-04T08:18:04Z
+# Generated: 2026-02-18T11:03:03Z
 # Environment: dev01
 
 domain_name: riai-le.accenture.com
@@ -17,6 +17,7 @@ keycloak_port: 8080
 keycloak_realm: dev01
 keycloak_realm_config_name: keycloak-realm-config
 keycloak_realm_display_name: RIAI Security
+keycloak_realm_id: riai-sec
 keycloak_realm_name: riai-sec
 keycloak_realm_url: https://dev01.riai-le.accenture.com/keycloak/realms/dev01
 keycloak_secret_name: keycloak-secret
@@ -25,5 +26,3 @@ keycloak_target_group_name: keycloak-dev01-tg
 keycloak_token_url: https://dev01.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/token
 namespace: keycloak
 ssm_prefix: /dev01/riai
-temporal_client_id: temporal
-temporal_client_secret_ssm_path: /dev01/riai/keycloak/temporal/client_secret
