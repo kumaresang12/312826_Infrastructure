@@ -19,7 +19,7 @@ keycloak_realm_config_name: keycloak-realm-config
 keycloak_realm_display_name: RIAI Security
 keycloak_realm_id: riai-sec
 keycloak_realm_name: riai-sec
-keycloak_realm_url: https://dev01.riai-le.accenture.com/keycloak/realms/dev01
+keycloak_realm_url: https://dev01.riai-le.accenture.com/keycloak/realms/riai-sec
 keycloak_secret_name: keycloak-secret
 keycloak_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:952787156724:targetgroup/keycloak-dev01-tg/4c988f8c8071da42
 keycloak_target_group_name: keycloak-dev01-tg
