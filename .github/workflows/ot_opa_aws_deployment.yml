@@ -18,15 +18,6 @@ on:
         required: true
         type: string
         default: ''
-      env-class:
-        description: 'Environment Type (dev, staging, prod)'
-        required: true
-        type: choice
-        options:
-          - dev
-          - staging
-          - prod
-        default: 'dev'
       stage:
         description: 'Deployment Stage'
         required: true
@@ -40,38 +31,6 @@ on:
         description: 'Additional OpenTofu command arguments'
         required: false
         default: ''
-      bundle_type:
-        description: 'OPA Bundle Type'
-        required: false
-        type: choice
-        options:
-          - full
-          - delta
-        default: 'delta'
-      policy_version:
-        description: 'Policy version (e.g., v1, v2)'
-        required: false
-        type: string
-        default: 'v1'
-      bump_type:
-        description: 'Version bump type'
-        required: false
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-        default: 'patch'
-      base_ref:
-        description: 'Base ref for delta bundle (e.g., origin/dev)'
-        required: false
-        type: string
-        default: 'origin/dev'
-      opa_version:
-        description: 'OPA CLI version'
-        required: false
-        type: string
-        default: '1.13.1'
 
   # Enable calling from ot_riai_all master workflow
   workflow_call:
@@ -80,11 +39,6 @@ on:
         description: 'Target Environment'
         required: true
         type: string
-      env-class:
-        description: 'Environment Type (dev, staging, prod)'
-        required: true
-        type: string
-        default: 'dev'
       stage:
         description: 'Deployment Stage (plan, apply, destroy)'
         required: true
@@ -94,31 +48,6 @@ on:
         required: false
         type: string
         default: ''
-      bundle_type:
-        description: 'OPA Bundle Type (full or delta)'
-        required: false
-        type: string
-        default: 'delta'
-      policy_version:
-        description: 'Policy version (e.g., v1, v2)'
-        required: false
-        type: string
-        default: 'v1'
-      bump_type:
-        description: 'Version bump type (patch, minor, major)'
-        required: false
-        type: string
-        default: 'patch'
-      base_ref:
-        description: 'Base ref for delta bundle (e.g., origin/dev)'
-        required: false
-        type: string
-        default: 'origin/dev'
-      opa_version:
-        description: 'OPA CLI version'
-        required: false
-        type: string
-        default: '1.13.1'
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -158,59 +87,7 @@ jobs:
             /${{ inputs.environment }}/riai/eks/oidc_provider_url
             /${{ inputs.environment }}/riai/vpc/id
 
-  # ============================================
-  # JOB 1: BUILD OPA BUNDLE
-  # ============================================
-  build-opa-bundle:
-    name: Build OPA Bundle - ${{ inputs.environment }}
-    runs-on: ubuntu-latest
-    needs: validate-environment
-    environment: ${{ inputs.environment }}
-    permissions:
-      contents: write
-    outputs:
-      bundle_name: ${{ steps.build-bundle.outputs.bundle-name }}
-      semantic_version: ${{ steps.build-bundle.outputs.semantic-version }}
-      policy_version: ${{ steps.build-bundle.outputs.policy-version }}
-      revision: ${{ steps.build-bundle.outputs.revision }}
-    
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Build OPA Bundle
-        id: build-bundle
-        uses: ./.github/actions/build-opa-bundle
-        with:
-          policy-path: "aws/opa/opa-resources"
-          policy-version: ${{ inputs.policy_version }}
-          environment: ${{ inputs.env-class }}
-          environment-name: ${{ inputs.environment }}
-          bump-type: ${{ inputs.bump_type }}
-          bundle-type: ${{ inputs.bundle_type }}
-          base-ref: ${{ inputs.base_ref }}
-          opa-version: ${{ inputs.opa_version }}
-          output-dir: ${{ env.WORKING_DIRECTORY }}/opa-config
-
-      - name: Tag infrastructure repository
-        run: |
-          TAG_NAME="opa-${{ steps.build-bundle.outputs.semantic-version }}-${{ steps.build-bundle.outputs.policy-version }}-${{ inputs.environment }}"
-          echo "Creating git tag in infrastructure repo: $TAG_NAME"
-          
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          
-          git tag -a "$TAG_NAME" -m "OPA Bundle $TAG_NAME for env:${{ inputs.environment }} policy:${{ steps.build-bundle.outputs.policy-version }} run:${{ github.run_id }}" || echo "Tag already exists, skipping"
-          git push origin "$TAG_NAME" || echo "Tag push failed (may already exist)"
-
-      - name: Upload bundle artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.build-bundle.outputs.bundle-name }}
-          path: ${{ env.WORKING_DIRECTORY }}/opa-config/
-          retention-days: 30
 
   # ============================================
   # JOB 2: OPENTOFU PLAN
@@ -218,7 +95,7 @@ jobs:
   opentofu-plan:
     name: OpenTofu Plan - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: [validate-environment, build-opa-bundle]
+    needs: validate-environment
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -273,36 +150,6 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Download OPA Bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build-opa-bundle.outputs.bundle_name }}
-          path: ${{ env.WORKING_DIRECTORY }}/opa-config
-
-      - name: Normalize OPA bundle filename
-        run: |
-          set -e
-          cd "${{ env.WORKING_DIRECTORY }}/opa-config"
-          echo "Contents of opa-config after artifact download:"
-          ls -al
-          
-          BUNDLE_FILE=$(ls *.tar.gz 2>/dev/null | head -n 1 || true)
-          if [ -z "$BUNDLE_FILE" ]; then
-            echo "ERROR: No .tar.gz bundle file found in $(pwd). Expected a versioned bundle tarball."
-            exit 1
-          fi
-          
-          if [ "$BUNDLE_FILE" != "bundle.tar.gz" ]; then
-            echo "Normalizing bundle filename: $BUNDLE_FILE -> bundle.tar.gz"
-            cp "$BUNDLE_FILE" "bundle.tar.gz"
-          else
-            echo "Bundle already named bundle.tar.gz; no rename needed."
-          fi
-          
-          echo "Final opa-config contents:"
-          ls -al
-          
-
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
@@ -326,11 +173,6 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: ${{ inputs.stage }}
           managed-by: ${{ vars.MANAGED_BY }}
-          additional-vars: |
-            opa_policy_version=${{ needs.build-opa-bundle.outputs.policy_version }}
-            opa_semantic_version=${{ needs.build-opa-bundle.outputs.semantic_version }}
-            opa_revision=${{ needs.build-opa-bundle.outputs.revision }}
-            opa_github_run_id=${{ github.run_id }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Upload Plan Artifact
@@ -354,9 +196,7 @@ jobs:
   opentofu-apply:
     name: OpenTofu Apply - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: 
-      - build-opa-bundle
-      - opentofu-plan
+    needs: opentofu-plan
     if: inputs.stage == 'apply'
     environment: 
       name: ${{ inputs.environment }}
@@ -413,35 +253,6 @@ jobs:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Download OPA Bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.build-opa-bundle.outputs.bundle_name }}
-          path: ${{ env.WORKING_DIRECTORY }}/opa-config
-
-      - name: Normalize OPA bundle filename
-        run: |
-          set -e
-          cd "${{ env.WORKING_DIRECTORY }}/opa-config"
-          echo "Contents of opa-config after artifact download:"
-          ls -al
-          
-          BUNDLE_FILE=$(ls *.tar.gz 2>/dev/null | head -n 1 || true)
-          if [ -z "$BUNDLE_FILE" ]; then
-            echo "ERROR: No .tar.gz bundle file found in $(pwd). Expected a versioned bundle tarball."
-            exit 1
-          fi
-          
-          if [ "$BUNDLE_FILE" != "bundle.tar.gz" ]; then
-            echo "Normalizing bundle filename: $BUNDLE_FILE -> bundle.tar.gz"
-            cp "$BUNDLE_FILE" "bundle.tar.gz"
-          else
-            echo "Bundle already named bundle.tar.gz; no rename needed."
-          fi
-          
-          echo "Final opa-config contents:"
-          ls -al
-
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
@@ -457,11 +268,6 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: apply
           managed-by: ${{ vars.MANAGED_BY }}
-          additional-vars: |
-            opa_policy_version=${{ needs.build-opa-bundle.outputs.policy_version }}
-            opa_semantic_version=${{ needs.build-opa-bundle.outputs.semantic_version }}
-            opa_revision=${{ needs.build-opa-bundle.outputs.revision }}
-            opa_github_run_id=${{ github.run_id }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Verify OPA Deployment
