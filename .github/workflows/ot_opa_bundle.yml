@@ -10,15 +10,6 @@ name: OT OPA Bundle Build
 on:
   workflow_dispatch:
     inputs:
-      env-class:
-        description: 'Environment Type (dev, staging, prod)'
-        required: true
-        type: choice
-        options:
-          - dev
-          - staging
-          - prod
-        default: 'dev'
       stage:
         description: 'Deployment Stage'
         required: true
@@ -72,11 +63,6 @@ on:
 
   workflow_call:
     inputs:
-      env-class:
-        description: 'Environment Type (dev, staging, prod)'
-        required: true
-        type: string
-        default: 'dev'
       stage:
         description: 'Deployment Stage (plan, apply, destroy)'
         required: true
@@ -185,8 +171,6 @@ jobs:
         with:
           policy-path: "aws/opa/opa-resources"
           policy-version: ${{ inputs.policy_version }}
-          environment: ${{ inputs.env-class }}
-          environment-name: ${{ inputs.environment }}
           bump-type: ${{ inputs.bump_type }}
           bundle-type: ${{ inputs.bundle_type }}
           base-ref: ${{ inputs.base_ref }}
@@ -196,13 +180,13 @@ jobs:
 
       - name: Tag infrastructure repository
         run: |
-          TAG_NAME="opa-${{ steps.build-bundle.outputs.semantic-version }}-${{ steps.build-bundle.outputs.policy-version }}-${{ inputs.environment }}"
+          TAG_NAME="opa-${{ steps.build-bundle.outputs.semantic-version }}"
           echo "Creating git tag in infrastructure repo: $TAG_NAME"
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git tag -a "$TAG_NAME" -m "OPA Bundle $TAG_NAME for env:${{ inputs.environment }} policy:${{ steps.build-bundle.outputs.policy-version }} run:${{ github.run_id }}" || echo "Tag already exists, skipping"
+          git tag -a "$TAG_NAME" -m "OPA Bundle version ${{ steps.build-bundle.outputs.semantic-version }} for env:${{ inputs.environment }} policy:${{ steps.build-bundle.outputs.policy-version }} run:${{ github.run_id }}" || echo "Tag already exists, skipping"
           git push origin "$TAG_NAME" || echo "Tag push failed (may already exist)"
 
       - name: Upload bundle artifact
