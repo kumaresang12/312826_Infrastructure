@@ -5,7 +5,7 @@
 domain_name: riai-le.accenture.com
 eks_cluster_name: dev01-riai-eks
 environment_name: dev01
-environment_type: sandbox
+environment_type: development
 helm_release_status: deployed
 helm_release_version: 5.0.14
 milvus_connection_info:
