@@ -21,8 +21,10 @@ postgresql_user = "admincoe"
 
 # PostgreSQL SSL Configuration
 # Aurora PostgreSQL requires SSL by default (rds.force_ssl=1)
+# Using 'require' mode instead of 'verify-full' because the Temporal Helm chart
+# schema job doesn't support mounting CA certificates for verification
 postgresql_ssl_enabled = true
-postgresql_ssl_mode    = "verify-full"
+postgresql_ssl_mode    = "require"
 rds_ca_cert_url        = "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"
 
 # Temporal Service Configuration
