@@ -34,23 +34,29 @@ COMPONENT_NAME: Final[str] = "temporal"
 COMPONENT_NAME_FRIENDLY: Final[str] = COMPONENT_NAME.capitalize()
 
 SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
-LOG_FILE: Final[str] = log_file(component_name=COMPONENT_NAME, base_dir=SCRIPT_DIR)
+LOG_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_details", base_dir=SCRIPT_DIR)
+SUMMARY_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_summary", base_dir=SCRIPT_DIR)
 
 file_handler = logging.FileHandler(LOG_FILE)
 file_handler.setLevel(logging.DEBUG)
 
+summary_handler = logging.FileHandler(SUMMARY_FILE)
+summary_handler.setLevel(logging.INFO)
+
 console_handler = logging.StreamHandler()
 console_handler.setLevel(logging.INFO)
 
-formatter_log: logging.Formatter = logging.Formatter(
+formatter: logging.Formatter = logging.Formatter(
     '%(asctime)s %(name)s %(levelname)s  %(message)s', datefmt='%Y-%m-%d %H:%M:%S'
 )
-file_handler.setFormatter(formatter_log)
-console_handler.setFormatter(logging.Formatter("%(message)s"))
+file_handler.setFormatter(formatter)
+summary_handler.setFormatter(logging.Formatter("%(message)s"))
+console_handler.setFormatter(formatter)
 
 logger = logging.getLogger(COMPONENT_NAME)
 logger.setLevel(logging.DEBUG)
 logger.addHandler(file_handler)
+logger.addHandler(summary_handler)
 logger.addHandler(console_handler)
 
 results: TestResult = TestResult(COMPONENT_NAME)
@@ -66,7 +72,7 @@ def check_system_info() -> None:
     system_info_url: str = f"{TEMPORAL_ENDPOINT}/api/v1/system-info"
     FUNCTION_NAME: Final[str] = "System Info"
 
-    logger.debug("===> Checking %s system info at %s <===", COMPONENT_NAME_FRIENDLY, system_info_url)
+    logger.info("===> Checking %s system info at %s <===", COMPONENT_NAME_FRIENDLY, system_info_url)
 
     try:
         req = Request(system_info_url, method="GET")
@@ -118,7 +124,7 @@ def check_list_namespaces() -> None:
     namespaces_url: str = f"{TEMPORAL_ENDPOINT}/api/v1/namespaces"
     FUNCTION_NAME: Final[str] = "Namespace Listing"
 
-    logger.debug("===> Listing %s namespaces at %s <===", COMPONENT_NAME_FRIENDLY, namespaces_url)
+    logger.info("===> Listing %s namespaces at %s <===", COMPONENT_NAME_FRIENDLY, namespaces_url)
 
     try:
         req = Request(namespaces_url, method="GET")
@@ -169,7 +175,7 @@ def check_namespace() -> None:
     namespace_url: str = f"{TEMPORAL_ENDPOINT}/api/v1/namespaces/{TEMPORAL_NAMESPACE}"
     FUNCTION_NAME: Final[str] = "Namespace Check"
 
-    logger.debug("===> Checking %s namespace '%s' at %s <===", COMPONENT_NAME_FRIENDLY, TEMPORAL_NAMESPACE, namespace_url)
+    logger.info("===> Checking %s namespace '%s' at %s <===", COMPONENT_NAME_FRIENDLY, TEMPORAL_NAMESPACE, namespace_url)
 
     try:
         req = Request(namespace_url, method="GET")
@@ -225,7 +231,7 @@ def temporal_sanity_main() -> TestResult:
     Returns:
         TestResult object containing the results of all sanity checks.
     """
-    logger.debug("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
+    logger.info("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
     logger.debug("Logs will be written to: %s", LOG_FILE)
 
     # Step 1: System info (also serves as health check - verifies Temporal is reachable)

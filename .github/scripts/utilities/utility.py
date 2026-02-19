@@ -8,7 +8,7 @@ def log_file(component_name: str, base_dir: Path | None = None, cleanup: bool = 
        (defaults to the current working directory if not specified)."""
 
     root: Path = base_dir if base_dir is not None else Path().cwd()
-    file_path: Path = root / "__logs__" / f"{component_name}_sanity.log"
+    file_path: Path = root / "__logs__" / f"{component_name}.log"
 
     # Ensure the logs directory exists; create it if it doesn't
     file_path.parent.mkdir(parents=True, exist_ok=True)
@@ -23,8 +23,8 @@ def log_file(component_name: str, base_dir: Path | None = None, cleanup: bool = 
 def unit_test():
     """Unit test for the log_file function."""
     print(f"Running unit tests for log_file function... ({Path(__file__).name})")
-    component_name = "milvus"
-    expected_log_path = Path().cwd() / "__logs__" / f"{component_name}_sanity.log"
+    component_name = "milvus_sanity"
+    expected_log_path = Path().cwd() / "__logs__" / f"{component_name}.log"
 
     # Get the log file path from the function
     log_path = log_file(component_name)

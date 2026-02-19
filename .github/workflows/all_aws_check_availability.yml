@@ -123,7 +123,7 @@ jobs:
           OPA_ENDPOINT: "http://127.0.0.1:8181"
         run: |
           echo "Running opa_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, OPA_ENDPOINT=$OPA_ENDPOINT"
-          python .github/scripts/opa/opa_sanity.py 2>&1 | tee opa_sanity_output.txt
+          python .github/scripts/opa/opa_sanity.py
 
       - name: Stop OPA port-forward
         if: always()
@@ -144,8 +144,8 @@ jobs:
           echo "### Script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          if [ -f opa_sanity_output.txt ]; then
-            cat opa_sanity_output.txt >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/opa_summary.log ]; then
+            cat .github/scripts/__logs__/opa_summary.log >> $GITHUB_STEP_SUMMARY
           else
             echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
           fi
@@ -192,7 +192,7 @@ jobs:
           TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
         run: |
           echo "Running temporal_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_ENDPOINT=$TEMPORAL_ENDPOINT"
-          python .github/scripts/temporal/temporal_sanity.py 2>&1 | tee temporal_sanity_output.txt
+          python .github/scripts/temporal/temporal_sanity.py
 
       - name: Stop Temporal port-forward
         if: always()
@@ -213,8 +213,8 @@ jobs:
           echo "### Script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          if [ -f temporal_sanity_output.txt ]; then
-            cat temporal_sanity_output.txt >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/temporal_summary.log ]; then
+            cat .github/scripts/__logs__/temporal_summary.log >> $GITHUB_STEP_SUMMARY
           else
             echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
           fi
@@ -246,5 +246,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sanity-logs
-          path: .github/scripts/__logs__/*.log
+          path: .github/scripts/__logs__/*_details.log
           retention-days: 30

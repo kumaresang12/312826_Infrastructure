@@ -33,24 +33,30 @@ COMPONENT_NAME: Final[str] = "opa"
 COMPONENT_NAME_FRIENDLY: Final[str] = COMPONENT_NAME.upper()
 
 SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
-LOG_FILE: Final[str] = log_file(component_name=COMPONENT_NAME, base_dir=SCRIPT_DIR)
+LOG_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_details", base_dir=SCRIPT_DIR)
+SUMMARY_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_summary", base_dir=SCRIPT_DIR)
 
 file_handler = logging.FileHandler(LOG_FILE)
 file_handler.setLevel(logging.DEBUG)
 
-console_handler = logging.StreamHandler()
-console_handler.setLevel(logging.INFO)
+summary_handler = logging.FileHandler(SUMMARY_FILE)
+summary_handler.setLevel(logging.INFO)
 
-formatter_log: logging.Formatter = logging.Formatter(
+console_handler = logging.StreamHandler()
+console_handler.setLevel(logging.DEBUG)
+
+formatter: logging.Formatter = logging.Formatter(
     '%(asctime)s %(name)s %(levelname)s  %(message)s', datefmt='%Y-%m-%d %H:%M:%S'
 )
 
-file_handler.setFormatter(formatter_log)
-console_handler.setFormatter(logging.Formatter("%(message)s"))
+file_handler.setFormatter(formatter)
+summary_handler.setFormatter(logging.Formatter("%(message)s"))
+console_handler.setFormatter(formatter)
 
 logger = logging.getLogger(COMPONENT_NAME)
 logger.setLevel(logging.DEBUG)
 logger.addHandler(file_handler)
+logger.addHandler(summary_handler)
 logger.addHandler(console_handler)
 
 results: TestResult = TestResult(COMPONENT_NAME)
@@ -68,7 +74,7 @@ def check_health() -> None:
     bundles_url: str = f"{OPA_ENDPOINT}/health?bundles=true"
     FUNCTION_NAME: Final[str] = "Health Check"
 
-    logger.debug("===> Checking %s health at %s <===", COMPONENT_NAME_FRIENDLY, health_url)
+    logger.info("===> Checking %s health at %s <===", COMPONENT_NAME_FRIENDLY, health_url)
 
     try:
         # Basic health check
@@ -125,7 +131,7 @@ def check_policies() -> None:
     policies_url: str = f"{OPA_ENDPOINT}/v1/policies"
     FUNCTION_NAME: Final[str] = "Policy Listing"
     
-    logger.debug("===> Listing %s policies at %s <===", COMPONENT_NAME_FRIENDLY, policies_url)
+    logger.info("===> Listing %s policies at %s <===", COMPONENT_NAME_FRIENDLY, policies_url)
 
     try:
         req = Request(policies_url, method="GET")
@@ -173,7 +179,7 @@ def check_query() -> None:
     query_url: str = f"{OPA_ENDPOINT}/v1/query?q=x%20%3D%201%2B1"  # q=x = 1+1
     FUNCTION_NAME: Final[str] = "Query Check"
 
-    logger.debug("===> Running trivial %s query check at %s <===", COMPONENT_NAME_FRIENDLY, query_url)
+    logger.info("===> Running trivial %s query check at %s <===", COMPONENT_NAME_FRIENDLY, query_url)
 
 
     try:
@@ -228,7 +234,7 @@ def opa_sanity_main() -> TestResult:
     Returns:
         TestResult object containing the results of all sanity checks.
     """
-    logger.debug("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
+    logger.info("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
     logger.debug("Logs will be written to: %s", LOG_FILE)
 
     # Step 1: Health check
