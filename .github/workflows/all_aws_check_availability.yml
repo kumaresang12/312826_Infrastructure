@@ -138,12 +138,32 @@ jobs:
           done
 
       - name: Run OPA Sanity Script
+        id: opa-sanity
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
           OPA_ENDPOINT: "http://127.0.0.1:8181"
         run: |
-          echo "Running opa_sanity.py with AWS_REGION=$AWS_REGION, OPA_ENDPOINT=$OPA_ENDPOINT"
+          echo "Running opa_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, OPA_ENDPOINT=$OPA_ENDPOINT"
           python .github/scripts/opa/opa_sanity.py
+          echo "exit_code=$?" >> $GITHUB_OUTPUT
+
+      - name: OPA Sanity Step Summary
+        if: always()
+        run: |
+          EXIT_CODE="${{ steps.opa-sanity.outcome == 'success' && '0' || '1' }}"
+
+          echo "## OPA Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$EXIT_CODE" == "0" ]; then
+            echo "| Overall result | ✅ PASS | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
 
       - name: Stop port-forward
         if: always()

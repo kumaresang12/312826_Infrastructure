@@ -27,6 +27,8 @@ OPA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("OPA_CONNECTION_TIMEOUT", "15
 # Initialize the log file path using the component name
 COMPONENT_NAME: Final[str] = "opa"
 COMPONENT_NAME_FRIENDLY: Final[str] = "OPA"
+REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
+ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
 
 SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 LOG_FILE: Final[str] = log_file(component_name=COMPONENT_NAME, base_dir=SCRIPT_DIR)
@@ -223,7 +225,8 @@ def opa_sanity_main() -> TestResult:
     Returns:
         TestResult object containing the results of all sanity checks.
     """
-    logger.info("Running sanity script for '%s' (Logs at '%s')", COMPONENT_NAME_FRIENDLY, LOG_FILE)
+    logger.info("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
+    logger.info("Logs will be written to: %s", LOG_FILE)
 
     # Step 1: Health check
     check_health()
