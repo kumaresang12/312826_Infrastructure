@@ -112,7 +112,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate Environment Exists
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
         with:
           environment: ${{ inputs.environment }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -170,7 +170,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup OpenTofu
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
         with:
           version: ${{ env.TOFU_VERSION }}
 
@@ -182,14 +182,14 @@ jobs:
           echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
       - name: OpenTofu Init
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-init
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-init@dev
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
@@ -248,7 +248,7 @@ jobs:
 
       - name: OpenTofu Plan
         id: plan
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-plan
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-plan@dev
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           environment: ${{ inputs.environment }}
@@ -294,7 +294,7 @@ jobs:
           path: ${{ env.WORKING_DIRECTORY }}
 
       - name: Setup OpenTofu
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
         with:
           version: ${{ env.TOFU_VERSION }}
 
@@ -305,7 +305,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
       - name: Configure AWS Credentials (OIDC)
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -335,7 +335,7 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Apply
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-apply
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-apply@dev
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
@@ -372,7 +372,7 @@ jobs:
           echo "Outputs exported to $OUTPUT_DIR/products.yaml"
 
       - name: Commit outputs to repository
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/commit-outputs
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/commit-outputs@dev
         with:
           commit_message: "chore: Update Products outputs for ${{ inputs.environment }} [skip ci]"
           file_pattern: "environments/${{ inputs.environment }}/outputs/products.yaml"
@@ -402,7 +402,7 @@ jobs:
           path: ${{ env.WORKING_DIRECTORY }}
 
       - name: Setup OpenTofu
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
         with:
           version: ${{ env.TOFU_VERSION }}
 
@@ -413,7 +413,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
       - name: Configure AWS Credentials (OIDC)
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -443,7 +443,7 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Apply (Destroy)
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-apply
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-apply@dev
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
