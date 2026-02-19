@@ -361,7 +361,7 @@ def check_pulsar_bookie() -> None:
                 results.add_failed(FUNCTION_NAME, f"health check returned non-200 status: {status_code}")
                 return
 
-        logger.info("--> Pulsar Bookie sanity check passed successfully!")
+        logger.debug("--> Pulsar Bookie sanity check passed successfully!")
         results.add_passed(FUNCTION_NAME)
 
     except HTTPError as e:
