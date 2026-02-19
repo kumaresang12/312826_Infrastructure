@@ -39,11 +39,12 @@ file_handler.setLevel(logging.DEBUG)
 console_handler = logging.StreamHandler()
 console_handler.setLevel(logging.INFO)
 
-formatter: logging.Formatter = logging.Formatter(
+formatter_log: logging.Formatter = logging.Formatter(
     '%(asctime)s %(name)s %(levelname)s  %(message)s', datefmt='%Y-%m-%d %H:%M:%S'
 )
-file_handler.setFormatter(formatter)
-console_handler.setFormatter(formatter)
+
+file_handler.setFormatter(formatter_log)
+console_handler.setFormatter(logging.Formatter("%(message)s"))
 
 logger = logging.getLogger(COMPONENT_NAME)
 logger.setLevel(logging.DEBUG)
@@ -65,7 +66,7 @@ def check_health() -> None:
     bundles_url: str = f"{OPA_ENDPOINT}/health?bundles=true"
     FUNCTION_NAME: Final[str] = "Health Check"
 
-    logger.info("===> Checking %s health at %s <===", COMPONENT_NAME_FRIENDLY, health_url)
+    logger.debug("===> Checking %s health at %s <===", COMPONENT_NAME_FRIENDLY, health_url)
 
     try:
         # Basic health check
@@ -73,7 +74,7 @@ def check_health() -> None:
         with urlopen(req, timeout=OPA_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
-            logger.info("%s /health responded with HTTP %d: %s", COMPONENT_NAME_FRIENDLY, status_code, body or "(empty - healthy)")
+            logger.debug("%s /health responded with HTTP %d: %s", COMPONENT_NAME_FRIENDLY, status_code, body or "(empty - healthy)")
 
             if status_code != 200:
                 logger.error("--> %s health check returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
@@ -81,19 +82,19 @@ def check_health() -> None:
                 return
 
         # Bundle readiness check
-        logger.info("Checking %s bundle readiness at %s", COMPONENT_NAME_FRIENDLY, bundles_url)
+        logger.debug("Checking %s bundle readiness at %s", COMPONENT_NAME_FRIENDLY, bundles_url)
         req = Request(bundles_url, method="GET")
         with urlopen(req, timeout=OPA_CONNECTION_TIMEOUT) as response:
             status_code = response.status
             body = response.read().decode("utf-8").strip()
-            logger.info("%s /health?bundles=true responded with HTTP %d: %s", COMPONENT_NAME_FRIENDLY, status_code, body or "(empty - all bundles active)")
+            logger.debug("%s /health?bundles=true responded with HTTP %d: %s", COMPONENT_NAME_FRIENDLY, status_code, body or "(empty - all bundles active)")
 
             if status_code != 200:
                 logger.error("--> %s bundle readiness check returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
                 results.add_failed(FUNCTION_NAME, f"bundle readiness check returned non-200 status: {status_code}")
                 return
 
-        logger.info("--> %s health checks passed successfully!", COMPONENT_NAME_FRIENDLY)
+        logger.debug("--> %s health checks passed successfully!", COMPONENT_NAME_FRIENDLY)
 
         results.add_passed(FUNCTION_NAME)
 
@@ -122,7 +123,7 @@ def check_policies() -> None:
     policies_url: str = f"{OPA_ENDPOINT}/v1/policies"
     FUNCTION_NAME: Final[str] = "Policy Listing"
     
-    logger.info("===> Listing %s policies at %s <===", COMPONENT_NAME_FRIENDLY, policies_url)
+    logger.debug("===> Listing %s policies at %s <===", COMPONENT_NAME_FRIENDLY, policies_url)
 
     try:
         req = Request(policies_url, method="GET")
@@ -138,9 +139,9 @@ def check_policies() -> None:
             data: dict = json.loads(body)
             policies: list = data.get("result", [])
             policy_ids: list[str] = [p.get("id", "unknown") for p in policies]
-            logger.info("%s has %d loaded policies: %s", COMPONENT_NAME_FRIENDLY, len(policies), policy_ids)
+            logger.debug("%s has %d loaded policies: %s", COMPONENT_NAME_FRIENDLY, len(policies), policy_ids)
 
-        logger.info("--> %s policy listing check passed!", COMPONENT_NAME_FRIENDLY)
+        logger.debug("--> %s policy listing check passed!", COMPONENT_NAME_FRIENDLY)
         results.add_passed(FUNCTION_NAME)
 
     except HTTPError as e:
@@ -170,7 +171,7 @@ def check_query() -> None:
     query_url: str = f"{OPA_ENDPOINT}/v1/query?q=x%20%3D%201%2B1"  # q=x = 1+1
     FUNCTION_NAME: Final[str] = "Query Check"
 
-    logger.info("===> Running trivial %s query check at %s <===", COMPONENT_NAME_FRIENDLY, query_url)
+    logger.debug("===> Running trivial %s query check at %s <===", COMPONENT_NAME_FRIENDLY, query_url)
 
 
     try:
@@ -186,15 +187,15 @@ def check_query() -> None:
 
             data: dict = json.loads(body)
             result = data.get("result", [])
-            logger.info("%s query response: %s", COMPONENT_NAME_FRIENDLY, result)
+            logger.debug("%s query response: %s", COMPONENT_NAME_FRIENDLY, result)
 
             # Validate the expected result (x = 2)
             if result and isinstance(result, list) and result[0].get("x") == 2:
-                logger.info("%s query engine returned correct result (x=2).", COMPONENT_NAME_FRIENDLY)
+                logger.debug("%s query engine returned correct result (x=2).", COMPONENT_NAME_FRIENDLY)
             else:
                 logger.warning("%s query returned unexpected result: %s", COMPONENT_NAME_FRIENDLY, result)
 
-        logger.info("--> %s query check passed!", COMPONENT_NAME_FRIENDLY)#
+        logger.debug("--> %s query check passed!", COMPONENT_NAME_FRIENDLY)#
         results.add_passed(FUNCTION_NAME)
 
     except HTTPError as e:
@@ -225,8 +226,8 @@ def opa_sanity_main() -> TestResult:
     Returns:
         TestResult object containing the results of all sanity checks.
     """
-    logger.info("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
-    logger.info("Logs will be written to: %s", LOG_FILE)
+    logger.debug("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
+    logger.debug("Logs will be written to: %s", LOG_FILE)
 
     # Step 1: Health check
     check_health()
@@ -248,6 +249,6 @@ if __name__ == "__main__":
     sanity_result: TestResult = opa_sanity_main()
     return_code: int = sanity_result.get_return_code()
 
-    logger.info("%s sanity script completed with return code %d.", COMPONENT_NAME_FRIENDLY, return_code)
+    logger.debug("%s sanity script completed with return code %d.", COMPONENT_NAME_FRIENDLY, return_code)
 
     sys.exit(return_code)

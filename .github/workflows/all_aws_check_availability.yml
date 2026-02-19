@@ -146,8 +146,7 @@ jobs:
           OPA_ENDPOINT: "http://127.0.0.1:8181"
         run: |
           echo "Running opa_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, OPA_ENDPOINT=$OPA_ENDPOINT"
-          python .github/scripts/opa/opa_sanity.py
-          echo "exit_code=$?" >> $GITHUB_OUTPUT
+          python .github/scripts/opa/opa_sanity.py 2>&1 | tee opa_sanity_output.txt
 
       - name: OPA Sanity Step Summary
         if: always()
@@ -155,6 +154,18 @@ jobs:
           EXIT_CODE="${{ steps.opa-sanity.outcome == 'success' && '0' || '1' }}"
 
           echo "## OPA Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f opa_sanity_output.txt ]; then
+            cat opa_sanity_output.txt >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
