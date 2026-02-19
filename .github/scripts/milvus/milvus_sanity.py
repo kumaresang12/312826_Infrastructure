@@ -52,7 +52,7 @@ COMPONENT_NAME: Final[str] = "milvus"
 COMPONENT_NAME_FRIENDLY: Final[str] = COMPONENT_NAME.capitalize()
 
 SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
-LOG_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_details", base_dir=SCRIPT_DIR)
+LOG_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_sanity_details", base_dir=SCRIPT_DIR)
 SUMMARY_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_summary", base_dir=SCRIPT_DIR)
 
 file_handler = logging.FileHandler(LOG_FILE)
