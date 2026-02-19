@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, devops11)'
+        description: 'Target Environment (e.g., devops01, devops11, devops15)'
         required: true
         type: string
-        default: 'devops11'
+        default: 'devops15'
 
 permissions:
   id-token: write
@@ -31,43 +31,13 @@ jobs:
           echo "Triggered from branch: ${{ github.ref_name }}"
 
   # ============================================
-  # JOB: Run Dummy Sanity Check
+  # JOB: Component Sanity Checks
   # ============================================
-  dummy-sanity-check:
-    name: Dummy Sanity Check
-    runs-on: ubuntu-latest
-    needs: check-all
-    environment: ${{ inputs.environment }}
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Run Dummy Sanity Script
-        env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
-        run: |
-          echo "Running dummy.py with AWS_REGION=$AWS_REGION"
-          python .github/scripts/dummy.py
-
-      - name: Upload Log File
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dummy-sanity-log
-          path: dummy.log
-          retention-days: 30
-
+  # Runs OPA and Temporal sanity checks with shared
+  # AWS/EKS setup and cleanup to avoid duplicate work.
   # ============================================
-  # JOB: OPA Sanity Check
-  # ============================================
-  opa-sanity-check:
-    name: OPA Sanity Check
+  sanity-checks:
+    name: Component Sanity Checks
     runs-on: ubuntu-latest
     needs: check-all
     if: inputs.environment != ''
@@ -77,6 +47,9 @@ jobs:
       contents: read
 
     steps:
+      # ------------------------------------------
+      # SHARED SETUP: AWS & EKS Access
+      # ------------------------------------------
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -121,12 +94,16 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      # ------------------------------------------
+      # OPA SANITY CHECK
+      # ------------------------------------------
       - name: Port-forward OPA service
+        id: opa-port-forward
         run: |
           echo "Starting kubectl port-forward to OPA service..."
           kubectl port-forward svc/opa 8181:8181 -n opa &
-          PF_PID=$!
-          echo "PF_PID=${PF_PID}" >> $GITHUB_ENV
+          OPA_PF_PID=$!
+          echo "OPA_PF_PID=${OPA_PF_PID}" >> $GITHUB_ENV
           # Wait for the port-forward to be ready
           for i in $(seq 1 30); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8181/health | grep -q "200"; then
@@ -147,6 +124,14 @@ jobs:
         run: |
           echo "Running opa_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, OPA_ENDPOINT=$OPA_ENDPOINT"
           python .github/scripts/opa/opa_sanity.py 2>&1 | tee opa_sanity_output.txt
+
+      - name: Stop OPA port-forward
+        if: always()
+        run: |
+          if [ -n "${OPA_PF_PID}" ]; then
+            echo "Stopping OPA port-forward (PID: ${OPA_PF_PID})..."
+            kill "${OPA_PF_PID}" 2>/dev/null || true
+          fi
 
       - name: OPA Sanity Step Summary
         if: always()
@@ -176,14 +161,78 @@ jobs:
             echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
-      - name: Stop port-forward
+      # ------------------------------------------
+      # TEMPORAL SANITY CHECK
+      # ------------------------------------------
+      - name: Port-forward Temporal service
+        id: temporal-port-forward
         if: always()
         run: |
-          if [ -n "${PF_PID}" ]; then
-            echo "Stopping port-forward (PID: ${PF_PID})..."
-            kill "${PF_PID}" 2>/dev/null || true
+          echo "Starting kubectl port-forward to Temporal service..."
+          kubectl port-forward svc/temporal-frontend 7243:7243 -n temporal &
+          TEMPORAL_PF_PID=$!
+          echo "TEMPORAL_PF_PID=${TEMPORAL_PF_PID}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7243/api/v1/system-info | grep -q "200"; then
+              echo "✅ Temporal port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+
+      - name: Run Temporal Sanity Script
+        id: temporal-sanity
+        if: always()
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
+        run: |
+          echo "Running temporal_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_ENDPOINT=$TEMPORAL_ENDPOINT"
+          python .github/scripts/temporal/temporal_sanity.py 2>&1 | tee temporal_sanity_output.txt
+
+      - name: Stop Temporal port-forward
+        if: always()
+        run: |
+          if [ -n "${TEMPORAL_PF_PID}" ]; then
+            echo "Stopping Temporal port-forward (PID: ${TEMPORAL_PF_PID})..."
+            kill "${TEMPORAL_PF_PID}" 2>/dev/null || true
           fi
 
+      - name: Temporal Sanity Step Summary
+        if: always()
+        run: |
+          EXIT_CODE="${{ steps.temporal-sanity.outcome == 'success' && '0' || '1' }}"
+
+          echo "## Temporal Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f temporal_sanity_output.txt ]; then
+            cat temporal_sanity_output.txt >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$EXIT_CODE" == "0" ]; then
+            echo "| Overall result | ✅ PASS | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
+      # SHARED CLEANUP
+      # ------------------------------------------
       - name: Remove runner IP from EKS whitelist
         if: always()
         uses: ./.github/actions/eks-ip-whitelist
@@ -192,10 +241,10 @@ jobs:
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
-      - name: Upload OPA Sanity Logs
+      - name: Upload Sanity Logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: opa-sanity-log
-          path: .github/scripts/__logs__/opa_sanity.log
+          name: sanity-logs
+          path: .github/scripts/__logs__/*.log
           retention-days: 30

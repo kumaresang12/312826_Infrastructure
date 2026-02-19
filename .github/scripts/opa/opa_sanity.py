@@ -19,6 +19,10 @@ from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disabl
 from utilities.utility import log_file            # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 from utilities.test_result import TestResult      # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
+# Context information for logging
+REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
+ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
+
 # OPA configuration - reads from environment variables with fallback defaults
 # OPA REST API typically runs on port 8181/TCP
 OPA_ENDPOINT: Final[str] = os.getenv("OPA_ENDPOINT", "http://127.0.0.1:8181")
@@ -26,9 +30,7 @@ OPA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("OPA_CONNECTION_TIMEOUT", "15
 
 # Initialize the log file path using the component name
 COMPONENT_NAME: Final[str] = "opa"
-COMPONENT_NAME_FRIENDLY: Final[str] = "OPA"
-REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
-ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
+COMPONENT_NAME_FRIENDLY: Final[str] = COMPONENT_NAME.upper()
 
 SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 LOG_FILE: Final[str] = log_file(component_name=COMPONENT_NAME, base_dir=SCRIPT_DIR)
