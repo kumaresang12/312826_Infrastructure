@@ -306,6 +306,126 @@ jobs:
       # ------------------------------------------
       # SHARED CLEANUP (continued)
       # ------------------------------------------
+
+      # ------------------------------------------
+      # MILVUS SANITY CHECK
+      # ------------------------------------------
+      - name: Install pymilvus
+        if: always()
+        run: pip install pymilvus
+
+      - name: Port-forward Milvus services
+        id: milvus-port-forward
+        if: always()
+        run: |
+          echo "Starting kubectl port-forwards for Milvus services..."
+
+          # Main Milvus service (gRPC API)
+          kubectl port-forward svc/milvus 19530:19530 9091:9091 -n milvus &
+          echo "MILVUS_PF_MAIN_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-datanode 9092:9091 -n milvus &
+          echo "MILVUS_PF_DATANODE_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-querynode 9093:9091 -n milvus &
+          echo "MILVUS_PF_QUERYNODE_PID=$!" >> $GITHUB_ENV
+
+          # Milvus internal services (metrics/health on port 9091)
+          kubectl port-forward svc/milvus-streamingnode 9094:9091 -n milvus &
+          echo "MILVUS_PF_STREAMING_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-mixcoord 9095:9091 -n milvus &
+          echo "MILVUS_PF_MIXCOORD_PID=$!" >> $GITHUB_ENV
+
+          # Milvus dependency services
+          kubectl port-forward svc/milvus-etcd 2379:2379 -n milvus &
+          echo "MILVUS_PF_ETCD_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-pulsar-zookeeper 8000:8000 -n milvus &
+          echo "MILVUS_PF_ZK_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-pulsar-bookie 8001:8000 -n milvus &
+          echo "MILVUS_PF_BOOKIE_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-pulsar-broker 8082:8080 -n milvus &
+          echo "MILVUS_PF_BROKER_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-pulsar-proxy 8083:8080 -n milvus &
+          echo "MILVUS_PF_PROXY_PID=$!" >> $GITHUB_ENV
+
+          # Wait for the main Milvus port-forward to be ready
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9091/healthz 2>/dev/null | grep -q "200"; then
+              echo "✅ Milvus port-forwards are ready"
+              break
+            fi
+            echo "Waiting for port-forwards... (${i}/30)"
+            sleep 2
+          done
+
+      - name: Run Milvus Sanity Script
+        id: milvus-sanity
+        if: always()
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MILVUS_ENDPOINT: "http://127.0.0.1:19530"
+          MILVUS_STREAMINGNODE_ENDPOINT: "http://127.0.0.1:9091"
+          MILVUS_QUERYNODE_ENDPOINT: "http://127.0.0.1:9092"
+          MILVUS_MIXCOORD_ENDPOINT: "http://127.0.0.1:9093"
+          MILVUS_DATANODE_ENDPOINT: "http://127.0.0.1:9094"
+          MILVUS_ETCD_ENDPOINT: "http://127.0.0.1:2379"
+          MILVUS_PULSAR_ZOOKEEPER_ENDPOINT: "http://127.0.0.1:8000"
+          MILVUS_PULSAR_BOOKIE_ENDPOINT: "http://127.0.0.1:8001"
+          MILVUS_PULSAR_BROKER_ENDPOINT: "http://127.0.0.1:8082"
+          MILVUS_PULSAR_PROXY_ENDPOINT: "http://127.0.0.1:8083"
+        run: |
+          echo "Running milvus_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_ENDPOINT=$MILVUS_ENDPOINT"
+          python .github/scripts/milvus/milvus_sanity.py
+
+      - name: Stop Milvus port-forwards
+        if: always()
+        run: |
+          for PID_VAR in MILVUS_PF_MAIN_PID MILVUS_PF_STREAMING_PID MILVUS_PF_QUERYNODE_PID MILVUS_PF_MIXCOORD_PID MILVUS_PF_DATANODE_PID MILVUS_PF_ETCD_PID MILVUS_PF_ZK_PID MILVUS_PF_BOOKIE_PID MILVUS_PF_BROKER_PID MILVUS_PF_PROXY_PID; do
+            PID="${!PID_VAR}"
+            if [ -n "${PID}" ]; then
+              echo "Stopping port-forward ${PID_VAR} (PID: ${PID})..."
+              kill "${PID}" 2>/dev/null || true
+            fi
+          done
+
+      - name: Milvus Sanity Step Summary
+        if: always()
+        run: |
+          EXIT_CODE="${{ steps.milvus-sanity.outcome == 'success' && '0' || '1' }}"
+
+          echo "## Milvus Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/milvus_summary.log ]; then
+            cat .github/scripts/__logs__/milvus_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$EXIT_CODE" == "0" ]; then
+            echo "| Overall result | ✅ PASS | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
+      # SHARED CLEANUP (final)
+      # ------------------------------------------
       - name: Remove runner IP from EKS whitelist
         if: always()
         uses: ./.github/actions/eks-ip-whitelist

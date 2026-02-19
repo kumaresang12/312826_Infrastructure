@@ -47,7 +47,7 @@ summary_handler = logging.FileHandler(SUMMARY_FILE)
 summary_handler.setLevel(logging.INFO)
 
 console_handler = logging.StreamHandler()
-console_handler.setLevel(logging.INFO)
+console_handler.setLevel(logging.DEBUG)
 
 formatter: logging.Formatter = logging.Formatter(
     '%(asctime)s %(name)s %(levelname)s  %(message)s', datefmt='%Y-%m-%d %H:%M:%S'
