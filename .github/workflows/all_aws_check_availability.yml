@@ -16,15 +16,18 @@ on:
         default: 'devops11'
 
 permissions:
+  id-token: write
   contents: read
+  actions: read
+
 jobs:
-  hello-world:
-    name: Hello World Job
+  check-all:
+    name: Check component availability in AWS environment
     runs-on: ubuntu-latest
     steps:
-      - name: Hello World Message
+      - name: Ready to check AWS environment availability
         run: |
-          echo "Hello World! I'm defined in feature branches only to support different PoCs"
+          echo "This workflow will check the availability of components in the specified AWS environment."
           echo "Triggered from branch: ${{ github.ref_name }}"
 
   # ============================================
@@ -33,7 +36,7 @@ jobs:
   dummy-sanity-check:
     name: Dummy Sanity Check
     runs-on: ubuntu-latest
-    needs: hello-world
+    needs: check-all
     environment: ${{ inputs.environment }}
 
     steps:
@@ -58,4 +61,110 @@ jobs:
         with:
           name: dummy-sanity-log
           path: dummy.log
+          retention-days: 30
+
+  # ============================================
+  # JOB: OPA Sanity Check
+  # ============================================
+  opa-sanity-check:
+    name: OPA Sanity Check
+    runs-on: ubuntu-latest
+    needs: check-all
+    if: inputs.environment != ''
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: ./.github/actions/setup-eks-access
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: ./.github/actions/wait-for-eks-api
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Port-forward OPA service
+        run: |
+          echo "Starting kubectl port-forward to OPA service..."
+          kubectl port-forward svc/opa 8181:8181 -n opa &
+          PF_PID=$!
+          echo "PF_PID=${PF_PID}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8181/health | grep -q "200"; then
+              echo "✅ OPA port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+
+      - name: Run OPA Sanity Script
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          OPA_ENDPOINT: "http://127.0.0.1:8181"
+        run: |
+          echo "Running opa_sanity.py with AWS_REGION=$AWS_REGION, OPA_ENDPOINT=$OPA_ENDPOINT"
+          python .github/scripts/opa/opa_sanity.py
+
+      - name: Stop port-forward
+        if: always()
+        run: |
+          if [ -n "${PF_PID}" ]; then
+            echo "Stopping port-forward (PID: ${PF_PID})..."
+            kill "${PF_PID}" 2>/dev/null || true
+          fi
+
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Upload OPA Sanity Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: opa-sanity-log
+          path: .github/scripts/__logs__/opa_sanity.log
           retention-days: 30
