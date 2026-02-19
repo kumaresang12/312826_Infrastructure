@@ -18,6 +18,16 @@ allow if {
 	role_has_permission(role, input.path, input.method)
 }
 
+# Audit trail object for denied requests (optional enrichment)
+audit_event if {
+	not allow
+} else := {
+	"user_id": input.user.id,
+	"requested_path": input.path,
+	"requested_method": input.method,
+	"action": "access_denied",
+}
+
 # Get user roles from input
 user_roles contains role if {
 	some role in input.user.roles
