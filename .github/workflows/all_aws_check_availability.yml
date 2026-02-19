@@ -245,6 +245,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sanity-logs
+          name: sanity-details-logs
           path: .github/scripts/__logs__/*_details.log
           retention-days: 30
