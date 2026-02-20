@@ -222,12 +222,12 @@ runs:
             sed "s/\"unset\"/\"${{ steps.rev.outputs.REVISION }}\"/g" "${MANIFEST_FILE}" > "$WORKDIR/.manifest"
           else
             # Fallback manifest if not provided
-            cat > "$WORKDIR/.manifest" <<EOF
             {
-              "revision": "${{ steps.rev.outputs.REVISION }}",
-              "roots": ["policies", "data"]
-            }
-            EOF
+              printf '{\n'
+              printf '  "revision": "%s",\n' "${{ steps.rev.outputs.REVISION }}"
+              printf '  "roots": ["policies", "data"]\n'
+              printf '}\n'
+            } > "$WORKDIR/.manifest"
           fi
 
           # Build a standard OPA bundle (tar.gz) containing policies + data + .manifest
@@ -351,18 +351,18 @@ runs:
           done < "$CHANGES_FILE"
 
           # Embed a delta manifest describing the revision and that this bundle is a "patch"
-          cat > "$DELTA_DIR/.manifest" <<EOF
-        {
-          "revision": "${{ steps.rev.outputs.REVISION }}",
-          "semantic_version": "${{ steps.semver.outputs.SEMANTIC_VERSION }}",
-          "policy_version": "${{ inputs.policy-version }}",
-          "bundle_type": "delta",
-          "build_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-          "roots": ["policies", "data"],
-          "delta": true,
-          "base_ref": "$BASE_REF"
-        }
-        EOF
+          {
+            printf '{\n'
+            printf '  "revision": "%s",\n' "${{ steps.rev.outputs.REVISION }}"
+            printf '  "semantic_version": "%s",\n' "${{ steps.semver.outputs.SEMANTIC_VERSION }}"
+            printf '  "policy_version": "%s",\n' "${{ inputs.policy-version }}"
+            printf '  "bundle_type": "delta",\n'
+            printf '  "build_date": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            printf '  "roots": ["policies", "data"],\n'
+            printf '  "delta": true,\n'
+            printf '  "base_ref": "%s"\n' "$BASE_REF"
+            printf '}\n'
+          } > "$DELTA_DIR/.manifest"
 
           # Create a delta tarball (not a standard opa build; this is a custom patch bundle)
           # This tarball will contain only changed files plus .manifest and .deletions
