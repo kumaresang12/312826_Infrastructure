@@ -51,10 +51,10 @@ on:
           - major
         default: 'patch'
       base_ref:
-        description: 'Base ref for delta bundle (e.g., origin/dev)'
+        description: 'Base ref for delta bundle (e.g., dev)'
         required: false
         type: string
-        default: 'origin/dev'
+        default: 'dev'
       opa_version:
         description: 'OPA CLI version'
         required: false
@@ -92,10 +92,10 @@ on:
         type: string
         default: 'patch'
       base_ref:
-        description: 'Base ref for delta bundle (e.g., origin/dev)'
+        description: 'Base ref for delta bundle (e.g., dev)'
         required: false
         type: string
-        default: 'origin/dev'
+        default: 'dev'
       opa_version:
         description: 'OPA CLI version'
         required: false

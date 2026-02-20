@@ -19,9 +19,9 @@ inputs:
     required: false
     default: "delta"
   base-ref:
-    description: "Base ref/commit for delta (e.g., origin/dev or a tag). Ignored for full."
+    description: "Base ref/commit for delta (e.g., dev or main). Ignored for full."
     required: false
-    default: "origin/dev"
+    default: "dev"
   opa-version:
     description: "OPA CLI version to use"
     required: false
@@ -30,6 +30,10 @@ inputs:
     description: "Directory where bundle should be placed"
     required: false
     default: "."
+  changed-files:
+    description: "Comma-separated list of changed files (optional override for delta detection)"
+    required: false
+    default: ""
 
 outputs:
   bundle-path:
@@ -245,167 +249,249 @@ runs:
           echo "Building DELTA bundle..."
           
           set -euo pipefail
-          BASE_REF="${{ inputs.base-ref }}"
+          BASE_BRANCH="${{ inputs.base-ref }}"
           POLICY_PATH="${{ inputs.policy-path }}"
+          MANUAL_CHANGED_FILES="${{ inputs.changed-files }}"
           CHANGES_FILE="$(mktemp)"
 
-          echo "=== DELTA DEBUG: Inputs ==="
-          echo "BASE_REF=$BASE_REF"
-          echo "POLICY_PATH=$POLICY_PATH"
-          echo "POLICIES_DIR=$POLICIES_DIR"
-          echo "DATA_DIR=$DATA_DIR"
-          echo "GITHUB_REF=${GITHUB_REF:-unknown}"
-          echo "GITHUB_SHA=${GITHUB_SHA:-unknown}"
-          echo "HEAD_SHORT_SHA=$(git rev-parse --short HEAD)"
+          echo ""
+          echo "╔════════════════════════════════════════════════════════════╗"
+          echo "║            DELTA BUNDLE BUILD - INPUT DETAILS              ║"
+          echo "╚════════════════════════════════════════════════════════════╝"
+          echo "Base branch: $BASE_BRANCH"
+          echo "Policy path: $POLICY_PATH"
+          echo "Policies dir: $POLICIES_DIR"
+          echo "Data dir: $DATA_DIR"
+          echo "Manual changed files: ${MANUAL_CHANGED_FILES:-none}"
+          echo "Current HEAD: $(git rev-parse --short HEAD)"
+          echo ""
 
-          # Resolve the base ref to a concrete commit-ish we can diff against.
-          # Supported inputs: origin/branch, branch, tag, or commit SHA.
-          REMOTE="origin"
-          DIFF_REF=""
+          # Fetch all branches and tags to ensure refs are available
+          echo "📥 Fetching repository refs..."
+          git fetch --all --tags --force 2>&1 | head -20
+          echo "✓ Repository refs updated"
+          echo ""
 
-          # If BASE_REF is remote-qualified (e.g., "origin/dev"), fetch that branch.
-          if [[ "$BASE_REF" == "${REMOTE}/"* ]]; then
-            FETCH_REF="${BASE_REF#${REMOTE}/}"
-            git fetch "$REMOTE" "refs/heads/${FETCH_REF}:refs/remotes/${REMOTE}/${FETCH_REF}" --prune
-            DIFF_REF="refs/remotes/${REMOTE}/${FETCH_REF}"
-          elif git rev-parse -q --verify "${BASE_REF}^{commit}" >/dev/null; then
-            # Local branch/tag/commit already available.
-            DIFF_REF="$BASE_REF"
-          else
-            # Try as remote branch name.
-            if git ls-remote --exit-code --heads "$REMOTE" "$BASE_REF" >/dev/null 2>&1; then
-              git fetch "$REMOTE" "refs/heads/${BASE_REF}:refs/remotes/${REMOTE}/${BASE_REF}" --prune
-              DIFF_REF="refs/remotes/${REMOTE}/${BASE_REF}"
-            else
-              # Try as tag name.
-              git fetch "$REMOTE" --tags
-              if git rev-parse -q --verify "refs/tags/${BASE_REF}^{commit}" >/dev/null; then
-                DIFF_REF="refs/tags/${BASE_REF}"
-              else
-                echo "❌ Error: Unable to resolve base-ref '${BASE_REF}' as branch, tag, or commit."
-                exit 1
-              fi
+          # Show available refs
+          echo "Available remote branches:"
+          git branch -r | head -20
+          echo ""
+
+          # Get the commit hash of the base branch
+          echo "🔍 Resolving base branch commit..."
+          BASE_COMMIT=$(git rev-parse "origin/$BASE_BRANCH" 2>/dev/null) || BASE_COMMIT=$(git rev-parse "$BASE_BRANCH" 2>/dev/null) || {
+            echo "❌ Error: Unable to resolve base branch '$BASE_BRANCH'"
+            echo "Available remote branches:"
+            git branch -r
+            echo "Falling back to full bundle..."
+            DELTA_FALLBACK_TO_FULL=1
+          }
+
+          if [[ "${DELTA_FALLBACK_TO_FULL:-0}" == "1" ]]; then
+            echo "⚠️  Creating FULL bundle due to base branch resolution failure"
+            WORKDIR=$(mktemp -d)
+            mkdir -p "$WORKDIR/${POLICIES_DIR}" "$WORKDIR/${DATA_DIR}"
+            
+            if [[ -d "${POLICIES_DIR}" ]] && [[ -n "$(ls -A ${POLICIES_DIR} 2>/dev/null)" ]]; then
+              cp -r "${POLICIES_DIR}/"* "$WORKDIR/${POLICIES_DIR}/" || true
             fi
-          fi
+            
+            if [[ -d "${DATA_DIR}" ]] && [[ -n "$(ls -A ${DATA_DIR} 2>/dev/null)" ]]; then
+              cp -r "${DATA_DIR}/"* "$WORKDIR/${DATA_DIR}/" || true
+            fi
 
-          echo "Calculating changes relative to: $DIFF_REF"
-          echo "=== DELTA DEBUG: Resolved refs ==="
-          echo "DIFF_REF=$DIFF_REF"
-          echo "DIFF_RANGE=${DIFF_REF}...HEAD"
-          MERGE_BASE=$(git merge-base "$DIFF_REF" HEAD || true)
-          echo "MERGE_BASE=${MERGE_BASE:-not-found}"
+            if [[ -f "${MANIFEST_FILE}" ]]; then
+              sed "s/\"unset\"/\"${{ steps.rev.outputs.REVISION }}\"/g" "${MANIFEST_FILE}" > "$WORKDIR/.manifest"
+            else
+              {
+                printf '{\n'
+                printf '  "revision": "%s",\n' "${{ steps.rev.outputs.REVISION }}"
+                printf '  "roots": ["policies", "data"]\n'
+                printf '}\n'
+              } > "$WORKDIR/.manifest"
+            fi
 
-          # Capture changes in policies/ and data/ (use full paths for git diff)
-          # Added/Modified: A/M; Deleted: D; Renamed: R*
-          git diff --name-status --find-renames --diff-filter=AMDR "$DIFF_REF"...HEAD -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > "$CHANGES_FILE"
-
-          echo "=== DELTA DEBUG: Diff scope ==="
-          echo "PATH_1=${POLICY_PATH}/${POLICIES_DIR}"
-          echo "PATH_2=${POLICY_PATH}/${DATA_DIR}"
-          echo "CHANGES_FILE=$CHANGES_FILE"
-          echo "CHANGES_LINE_COUNT=$(wc -l < "$CHANGES_FILE" | tr -d ' ')"
-
-          # Check if there are any changes
-          if [[ ! -s "$CHANGES_FILE" ]]; then
-            echo "No changes detected for delta bundle"
-            echo "Creating empty delta marker..."
-            mkdir -p delta-empty
-            echo '{"message": "no changes", "revision": "'"${{ steps.rev.outputs.REVISION }}"'"}' > delta-empty/.no-changes
-            tar -czf "$DELTA_BUNDLE_OUTPUT" -C delta-empty .
+            (cd "$WORKDIR" && opa build -t rego -o "$DELTA_BUNDLE_OUTPUT" .)
+            tar -tzf "$DELTA_BUNDLE_OUTPUT"
+            opa inspect "$DELTA_BUNDLE_OUTPUT"
             exit 0
           fi
 
-          echo "Changes:"
-          cat "$CHANGES_FILE"
-          echo "=== DELTA DEBUG: Status counts ==="
-          awk '{count[$1]++} END {for (s in count) printf "%s=%d\n", s, count[s]}' "$CHANGES_FILE" | sort
+          echo ""
+          echo "╔════════════════════════════════════════════════════════════╗"
+          echo "║            DELTA BUNDLE BUILD - GIT DIFF DETAILS           ║"
+          echo "╚════════════════════════════════════════════════════════════╝"
+          echo "Base commit:    $BASE_COMMIT"
+          echo "Current HEAD:   $(git rev-parse --short HEAD)"
+          echo "Commit range:   $BASE_COMMIT...HEAD"
+          echo ""
 
-          # Prepare delta workspace
-          DELTA_DIR=$(mktemp -d)
-          echo "Delta dir: $DELTA_DIR"
-          mkdir -p "$DELTA_DIR/${POLICIES_DIR}" "$DELTA_DIR/${DATA_DIR}"
+          # Show commits between base and head
+          echo "📋 Commits between base and HEAD:"
+          COMMIT_COUNT=$(git log --oneline "$BASE_COMMIT"..HEAD 2>/dev/null | wc -l)
+          echo "Total commits: $COMMIT_COUNT"
+          git log --oneline "$BASE_COMMIT"..HEAD 2>/dev/null | head -5
+          echo ""
 
-          # Track deletions in a file (your distribution layer must interpret this)
-          DELETIONS_FILE="$DELTA_DIR/.deletions"
-          touch "$DELETIONS_FILE"
-
-          # Parse changes and copy only added/modified files; list deletions
-          # Paths from git diff are relative to repo root, we need to:
-          # 1. Use full path to check if file exists
-          # 2. Strip POLICY_PATH prefix for the bundle structure
-          while IFS=$'\t' read -r status path1 path2; do
-            case "$status" in
-              A|M)
-                full_path="$path1"
-                # Strip the POLICY_PATH prefix to get the relative path for the bundle
-                rel_path="${full_path#${POLICY_PATH}/}"
-                echo "Including changed file: $full_path -> $rel_path"
-                if [[ -f "$GITHUB_WORKSPACE/$full_path" ]]; then
-                  mkdir -p "$DELTA_DIR/$(dirname "$rel_path")"
-                  cp "$GITHUB_WORKSPACE/$full_path" "$DELTA_DIR/$rel_path"
-                fi
-                ;;
-              R[0-9]*)
-                # renamed: "R100\told\tnew" (tab-separated)
-                old="$path1"
-                new="$path2"
-                echo "Rename detected: $old -> $new"
-                # Strip POLICY_PATH prefix
-                old_rel="${old#${POLICY_PATH}/}"
-                new_rel="${new#${POLICY_PATH}/}"
-                # treat as add new + delete old
-                if [[ -f "$GITHUB_WORKSPACE/$new" ]]; then
-                  mkdir -p "$DELTA_DIR/$(dirname "$new_rel")"
-                  cp "$GITHUB_WORKSPACE/$new" "$DELTA_DIR/$new_rel"
-                fi
-                echo "$old_rel" >> "$DELETIONS_FILE"
-                ;;
-              D)
-                full_path="$path1"
-                rel_path="${full_path#${POLICY_PATH}/}"
-                echo "Deleted: $rel_path"
-                echo "$rel_path" >> "$DELETIONS_FILE"
-                ;;
-              *)
-                echo "Unhandled status: $status $path1 $path2"
-                ;;
-            esac
-          done < "$CHANGES_FILE"
-
-          echo "=== DELTA DEBUG: Deletions file ==="
-          if [[ -s "$DELETIONS_FILE" ]]; then
-            cat "$DELETIONS_FILE"
+          # Detect changes - use manual override if provided
+          if [[ -n "$MANUAL_CHANGED_FILES" ]]; then
+            echo "📝 Using manually specified changed files..."
+            echo "$MANUAL_CHANGED_FILES" | tr ',' '\n' > "$CHANGES_FILE"
+            echo "Parsed files:"
+            cat "$CHANGES_FILE"
+            echo ""
           else
-            echo "(empty)"
+            echo "🔎 Detecting changes using git diff..."
+            echo "Command: git diff --name-only --diff-filter=AMDR $BASE_COMMIT...HEAD -- $POLICY_PATH/"
+            # Direct comparison without merge-base complications
+            git diff --name-only --diff-filter=AMDR "$BASE_COMMIT"...HEAD -- "${POLICY_PATH}/" > "$CHANGES_FILE" 2>/dev/null || {
+              echo "⚠️  Direct diff (three-dot) failed, trying two-dot fallback..."
+              echo "Command: git diff --name-only $BASE_COMMIT HEAD -- $POLICY_PATH/"
+              git diff --name-only "$BASE_COMMIT" HEAD -- "${POLICY_PATH}/" > "$CHANGES_FILE" 2>/dev/null || {
+                echo "❌ Unable to detect changes, falling back to full bundle"
+                DELTA_FALLBACK_TO_FULL=1
+              }
+            }
+            echo ""
           fi
 
-          # Embed a delta manifest describing the revision and that this bundle is a "patch"
+          if [[ "${DELTA_FALLBACK_TO_FULL:-0}" == "1" ]]; then
+            echo "⚠️  Creating FULL bundle due to delta detection failure"
+            WORKDIR=$(mktemp -d)
+            mkdir -p "$WORKDIR/${POLICIES_DIR}" "$WORKDIR/${DATA_DIR}"
+            
+            if [[ -d "${POLICIES_DIR}" ]] && [[ -n "$(ls -A ${POLICIES_DIR} 2>/dev/null)" ]]; then
+              cp -r "${POLICIES_DIR}/"* "$WORKDIR/${POLICIES_DIR}/" || true
+            fi
+            
+            if [[ -d "${DATA_DIR}" ]] && [[ -n "$(ls -A ${DATA_DIR} 2>/dev/null)" ]]; then
+              cp -r "${DATA_DIR}/"* "$WORKDIR/${DATA_DIR}/" || true
+            fi
+
+            if [[ -f "${MANIFEST_FILE}" ]]; then
+              sed "s/\"unset\"/\"${{ steps.rev.outputs.REVISION }}\"/g" "${MANIFEST_FILE}" > "$WORKDIR/.manifest"
+            else
+              {
+                printf '{\n'
+                printf '  "revision": "%s",\n' "${{ steps.rev.outputs.REVISION }}"
+                printf '  "roots": ["policies", "data"]\n'
+                printf '}\n'
+              } > "$WORKDIR/.manifest"
+            fi
+
+            (cd "$WORKDIR" && opa build -t rego -o "$DELTA_BUNDLE_OUTPUT" .)
+            tar -tzf "$DELTA_BUNDLE_OUTPUT"
+            opa inspect "$DELTA_BUNDLE_OUTPUT"
+            exit 0
+          fi
+
+          echo "=== DELTA BUILD: Changes detected ==="
+          if [[ ! -s "$CHANGES_FILE" ]]; then
+            echo "⚠️  No changes detected in policy path ($POLICY_PATH)"
+            echo "📦 Creating empty delta bundle..."
+            DELTA_DIR=$(mktemp -d)
+            mkdir -p "$DELTA_DIR/.meta"
+            {
+              printf '{\n'
+              printf '  "revision": "%s",\n' "${{ steps.rev.outputs.REVISION }}"
+              printf '  "semantic_version": "%s",\n' "${{ steps.semver.outputs.SEMANTIC_VERSION }}"
+              printf '  "bundle_type": "delta",\n'
+              printf '  "status": "empty",\n'
+              printf '  "message": "No changes detected"\n'
+              printf '}\n'
+            } > "$DELTA_DIR/.meta/manifest.json"
+            tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
+            echo "✓ Empty delta bundle created"
+            exit 0
+          fi
+
+          echo ""
+          echo "╔════════════════════════════════════════════════════════════╗"
+          echo "║            DELTA BUNDLE BUILD - FILE PROCESSING            ║"
+          echo "╚════════════════════════════════════════════════════════════╝"
+          
+          CHANGED_FILES_COUNT=$(wc -l < "$CHANGES_FILE")
+          echo "📊 Total changed files detected: $CHANGED_FILES_COUNT"
+          echo ""
+          echo "Changed files:"
+          cat "$CHANGES_FILE"
+          echo ""
+
+          # Build delta bundle with changed files
+          DELTA_DIR=$(mktemp -d)
+          mkdir -p "$DELTA_DIR/${POLICIES_DIR}" "$DELTA_DIR/${DATA_DIR}" "$DELTA_DIR/.meta"
+
+          echo "📁 Delta working directory: $DELTA_DIR"
+          echo ""
+
+          # Copy only changed files
+          COPIED_COUNT=0
+          MISSING_COUNT=0
+          
+          while IFS= read -r changed_file; do
+            [[ -z "$changed_file" ]] && continue
+            
+            if [[ -f "$changed_file" ]]; then
+              mkdir -p "$DELTA_DIR/$(dirname "$changed_file")"
+              cp "$changed_file" "$DELTA_DIR/$changed_file"
+              echo "✓ Copied: $changed_file"
+              ((COPIED_COUNT++))
+            else
+              echo "⚠️  File not found (likely deleted): $changed_file"
+              ((MISSING_COUNT++))
+            fi
+          done < "$CHANGES_FILE"
+
+          echo ""
+          echo "📈 File copy summary:"
+          echo "  Copied: $COPIED_COUNT"
+          echo "  Missing/Deleted: $MISSING_COUNT"
+          echo ""
+
+          # Create delta metadata
+          echo "📝 Creating delta metadata..."
           {
             printf '{\n'
             printf '  "revision": "%s",\n' "${{ steps.rev.outputs.REVISION }}"
             printf '  "semantic_version": "%s",\n' "${{ steps.semver.outputs.SEMANTIC_VERSION }}"
             printf '  "policy_version": "%s",\n' "${{ inputs.policy-version }}"
             printf '  "bundle_type": "delta",\n'
+            printf '  "base_branch": "%s",\n' "$BASE_BRANCH"
+            printf '  "base_commit": "%s",\n' "$BASE_COMMIT"
+            printf '  "current_commit": "%s",\n' "$(git rev-parse HEAD)"
             printf '  "build_date": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            printf '  "roots": ["policies", "data"],\n'
-            printf '  "delta": true,\n'
-            printf '  "base_ref": "%s"\n' "$BASE_REF"
+            printf '  "files_changed": %d,\n' "$CHANGED_FILES_COUNT"
+            printf '  "files_copied": %d,\n' "$COPIED_COUNT"
+            printf '  "files_missing": %d\n' "$MISSING_COUNT"
             printf '}\n'
-          } > "$DELTA_DIR/.manifest"
+          } > "$DELTA_DIR/.meta/manifest.json"
 
-          echo "=== DELTA DEBUG: Manifest ==="
-          cat "$DELTA_DIR/.manifest"
+          cat "$DELTA_DIR/.meta/manifest.json"
+          echo ""
 
-          # Create a delta tarball (not a standard opa build; this is a custom patch bundle)
-          # This tarball will contain only changed files plus .manifest and .deletions
-          tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
-
-          echo "Delta bundle contents:"
-          tar -tzf "$DELTA_BUNDLE_OUTPUT"
+          echo "╔════════════════════════════════════════════════════════════╗"
+          echo "║            DELTA BUNDLE BUILD - BUNDLE CREATION            ║"
+          echo "╚════════════════════════════════════════════════════════════╝"
           
-          FILES_CHANGED_COUNT=$(tar -tzf "$DELTA_BUNDLE_OUTPUT" | grep -E '\.(rego|json)$' | wc -l || echo "0")
-          echo "FILES_CHANGED_COUNT=$FILES_CHANGED_COUNT"
-        fi
+          echo "📦 Creating bundle archive..."
+          tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
+          
+          BUNDLE_SIZE=$(ls -lh "$DELTA_BUNDLE_OUTPUT" | awk '{print $5}')
+          echo "✓ Bundle created: $DELTA_BUNDLE_OUTPUT ($BUNDLE_SIZE)"
+          echo ""
+          
+          echo "📋 Bundle contents:"
+          tar -tzf "$DELTA_BUNDLE_OUTPUT" | head -30
+          
+          TOTAL_FILES=$(tar -tzf "$DELTA_BUNDLE_OUTPUT" | wc -l)
+          if [[ $TOTAL_FILES -gt 30 ]]; then
+            echo "... and $((TOTAL_FILES - 30)) more files"
+          fi
+          
+          echo ""
+          echo "✅ Delta bundle created successfully"
+
+
 
     - name: Copy bundle to output directory
       id: bundle-info
