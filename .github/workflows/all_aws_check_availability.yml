@@ -430,21 +430,31 @@ jobs:
         if: always()
         run: pip install psycopg2-binary
 
-      - name: Fetch Aurora reader endpoint from SSM
+      - name: Fetch Aurora connection details from SSM
         id: aurora-endpoint
         if: always()
         run: |
           ENVIRONMENT="${{ inputs.environment }}"
+
+          # Fetch reader endpoint
           SSM_KEY="/${ENVIRONMENT}/riai/aurora/reader_endpoint"
           echo "Fetching Aurora reader endpoint from SSM parameter: ${SSM_KEY}"
-
           AURORA_RDS_HOST=$(aws ssm get-parameter \
             --name "${SSM_KEY}" \
             --query "Parameter.Value" \
             --output text)
-
           echo "aurora_rds_host=${AURORA_RDS_HOST}" >> $GITHUB_OUTPUT
           echo "📋 Aurora RDS endpoint: ${AURORA_RDS_HOST}"
+
+          # Fetch master username
+          SSM_KEY_USER="/${ENVIRONMENT}/riai/aurora/master_username"
+          echo "Fetching Aurora master username from SSM parameter: ${SSM_KEY_USER}"
+          AURORA_USER=$(aws ssm get-parameter \
+            --name "${SSM_KEY_USER}" \
+            --query "Parameter.Value" \
+            --output text)
+          echo "aurora_user=${AURORA_USER}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora master username: ${AURORA_USER}"
 
       - name: Create Aurora socat tunnel pod
         id: aurora-tunnel
@@ -489,6 +499,7 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           AURORA_HOST: "127.0.0.1"
           AURORA_PORT: "5432"
+          AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
           AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
         run: |
           echo "Running aurora_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_HOST=$AURORA_HOST"

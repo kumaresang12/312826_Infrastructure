@@ -30,8 +30,8 @@ ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environmen
 AURORA_HOST: Final[str] = os.getenv("AURORA_HOST", "127.0.0.1")
 AURORA_PORT: Final[int] = int(os.getenv("AURORA_PORT", "5432"))
 AURORA_DB_NAME: Final[str] = os.getenv("AURORA_DB_NAME", "postgres")
-AURORA_USER: Final[str] = os.getenv("AURORA_USER", "admin")
-AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", "")
+AURORA_USER: Final[str] = os.getenv("AURORA_USER", "")
+AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", "changeme1234!")
 AURORA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("AURORA_CONNECTION_TIMEOUT", "15"))
 
 # Initialize the log file path using the component name
