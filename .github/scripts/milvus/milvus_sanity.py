@@ -31,12 +31,12 @@ MILVUS_DB_NAME: Final[str] = os.getenv("MILVUS_DB_NAME", "default")
 
 # Milvus internal services - health/metrics endpoints (HTTP)
 # The streaming node typically runs on port 9091 and exposes /healthz and /metrics
-MILVUS_STREAMINGNODE_ENDPOINT: Final[str] = os.getenv("MILVUS_STREAMINGNODE_ENDPOINT", "http://127.0.0.1:9094")
+MILVUS_STREAMINGNODE_ENDPOINT: Final[str] = os.getenv("MILVUS_STREAMINGNODE_ENDPOINT", "http://127.0.0.1:9092")
 
 # Additional Milvus internal services
 MILVUS_QUERYNODE_ENDPOINT: Final[str] = os.getenv("MILVUS_QUERYNODE_ENDPOINT", "http://127.0.0.1:9093")
-MILVUS_MIXCOORD_ENDPOINT: Final[str] = os.getenv("MILVUS_MIXCOORD_ENDPOINT", "http://127.0.0.1:9095")
-MILVUS_DATANODE_ENDPOINT: Final[str] = os.getenv("MILVUS_DATANODE_ENDPOINT", "http://127.0.0.1:9092")
+MILVUS_MIXCOORD_ENDPOINT: Final[str] = os.getenv("MILVUS_MIXCOORD_ENDPOINT", "http://127.0.0.1:9094")
+MILVUS_DATANODE_ENDPOINT: Final[str] = os.getenv("MILVUS_DATANODE_ENDPOINT", "http://127.0.0.1:9095")
 
 # Milvus dependency services
 # Local ports must match the port-forwarding script (portforwarding.ps1)

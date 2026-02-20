@@ -324,18 +324,18 @@ jobs:
           kubectl port-forward svc/milvus 19530:19530 9091:9091 -n milvus &
           echo "MILVUS_PF_MAIN_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-datanode 9092:9091 -n milvus &
-          echo "MILVUS_PF_DATANODE_PID=$!" >> $GITHUB_ENV
+          # Milvus internal services (metrics/health on port 9091)
+          kubectl port-forward svc/milvus-streamingnode 9092:9091 -n milvus &
+          echo "MILVUS_PF_STREAMING_PID=$!" >> $GITHUB_ENV
 
           kubectl port-forward svc/milvus-querynode 9093:9091 -n milvus &
           echo "MILVUS_PF_QUERYNODE_PID=$!" >> $GITHUB_ENV
 
-          # Milvus internal services (metrics/health on port 9091)
-          kubectl port-forward svc/milvus-streamingnode 9094:9091 -n milvus &
-          echo "MILVUS_PF_STREAMING_PID=$!" >> $GITHUB_ENV
-
-          kubectl port-forward svc/milvus-mixcoord 9095:9091 -n milvus &
+          kubectl port-forward svc/milvus-mixcoord 9094:9091 -n milvus &
           echo "MILVUS_PF_MIXCOORD_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-datanode 9095:9091 -n milvus &
+          echo "MILVUS_PF_DATANODE_PID=$!" >> $GITHUB_ENV
 
           # Milvus dependency services
           kubectl port-forward svc/milvus-etcd 2379:2379 -n milvus &
@@ -371,10 +371,10 @@ jobs:
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           MILVUS_ENDPOINT: "http://127.0.0.1:19530"
-          MILVUS_STREAMINGNODE_ENDPOINT: "http://127.0.0.1:9091"
-          MILVUS_QUERYNODE_ENDPOINT: "http://127.0.0.1:9092"
-          MILVUS_MIXCOORD_ENDPOINT: "http://127.0.0.1:9093"
-          MILVUS_DATANODE_ENDPOINT: "http://127.0.0.1:9094"
+          MILVUS_STREAMINGNODE_ENDPOINT: "http://127.0.0.1:9092"
+          MILVUS_QUERYNODE_ENDPOINT: "http://127.0.0.1:9093"
+          MILVUS_MIXCOORD_ENDPOINT: "http://127.0.0.1:9094"
+          MILVUS_DATANODE_ENDPOINT: "http://127.0.0.1:9095"
           MILVUS_ETCD_ENDPOINT: "http://127.0.0.1:2379"
           MILVUS_PULSAR_ZOOKEEPER_ENDPOINT: "http://127.0.0.1:8000"
           MILVUS_PULSAR_BOOKIE_ENDPOINT: "http://127.0.0.1:8001"
