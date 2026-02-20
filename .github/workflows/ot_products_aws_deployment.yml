@@ -35,17 +35,26 @@ on:
         required: true
         type: boolean
         default: true
-      # Future products - uncomment when ready
-      # enable_analytics:
-      #   description: '📊 Enable Analytics'
-      #   required: true
-      #   type: boolean
-      #   default: false
-      # enable_reporting:
-      #   description: '📈 Enable Reporting'
-      #   required: true
-      #   type: boolean
-      #   default: false
+      enable_canvas:
+        description: '🎨 Enable Canvas'
+        required: true
+        type: boolean
+        default: false
+      enable_control_tower:
+        description: '🗼 Enable Control Tower'
+        required: true
+        type: boolean
+        default: false
+      enable_enterprise_memory:
+        description: '🧠 Enable Enterprise Memory'
+        required: true
+        type: boolean
+        default: false
+      enable_integration_hub:
+        description: '🔗 Enable Integration Hub'
+        required: true
+        type: boolean
+        default: false
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
@@ -67,16 +76,26 @@ on:
         required: false
         type: boolean
         default: true
-      # enable_analytics:
-      #   description: 'Enable Analytics'
-      #   required: false
-      #   type: boolean
-      #   default: false
-      # enable_reporting:
-      #   description: 'Enable Reporting'
-      #   required: false
-      #   type: boolean
-      #   default: false
+      enable_canvas:
+        description: 'Enable Canvas'
+        required: false
+        type: boolean
+        default: false
+      enable_control_tower:
+        description: 'Enable Control Tower'
+        required: false
+        type: boolean
+        default: false
+      enable_enterprise_memory:
+        description: 'Enable Enterprise Memory'
+        required: false
+        type: boolean
+        default: false
+      enable_integration_hub:
+        description: 'Enable Integration Hub'
+        required: false
+        type: boolean
+        default: false
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
@@ -136,13 +155,33 @@ jobs:
             echo "  ❌ Marketplace: DISABLED"
           fi
           
-          # Future products
-          # if [ "${{ inputs.enable_analytics }}" == "true" ]; then
-          #   echo "  ✅ Analytics: ENABLED"
-          #   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}analytics,"
-          # else
-          #   echo "  ❌ Analytics: DISABLED"
-          # fi
+          if [ "${{ inputs.enable_canvas }}" == "true" ]; then
+            echo "  ✅ Canvas: ENABLED"
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}canvas,"
+          else
+            echo "  ❌ Canvas: DISABLED"
+          fi
+          
+          if [ "${{ inputs.enable_control_tower }}" == "true" ]; then
+            echo "  ✅ Control Tower: ENABLED"
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}control-tower,"
+          else
+            echo "  ❌ Control Tower: DISABLED"
+          fi
+          
+          if [ "${{ inputs.enable_enterprise_memory }}" == "true" ]; then
+            echo "  ✅ Enterprise Memory: ENABLED"
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}enterprise-memory,"
+          else
+            echo "  ❌ Enterprise Memory: DISABLED"
+          fi
+          
+          if [ "${{ inputs.enable_integration_hub }}" == "true" ]; then
+            echo "  ✅ Integration Hub: ENABLED"
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}integration-hub,"
+          else
+            echo "  ❌ Integration Hub: DISABLED"
+          fi
           
           echo ""
           if [ -z "$ENABLED_PRODUCTS" ]; then
@@ -222,11 +261,29 @@ jobs:
             ENABLED_PRODUCTS="${ENABLED_PRODUCTS}marketplace,"
           fi
           
-          # Future products - uncomment when ready
-          # ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_analytics=${{ inputs.enable_analytics }}"$'\n'
-          # if [ "${{ inputs.enable_analytics }}" == "true" ]; then
-          #   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}analytics,"
-          # fi
+          # Canvas
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ inputs.enable_canvas }}"$'\n'
+          if [ "${{ inputs.enable_canvas }}" == "true" ]; then
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}canvas,"
+          fi
+          
+          # Control Tower
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ inputs.enable_control_tower }}"$'\n'
+          if [ "${{ inputs.enable_control_tower }}" == "true" ]; then
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}control-tower,"
+          fi
+          
+          # Enterprise Memory
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ inputs.enable_enterprise_memory }}"$'\n'
+          if [ "${{ inputs.enable_enterprise_memory }}" == "true" ]; then
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}enterprise-memory,"
+          fi
+          
+          # Integration Hub
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ inputs.enable_integration_hub }}"$'\n'
+          if [ "${{ inputs.enable_integration_hub }}" == "true" ]; then
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}integration-hub,"
+          fi
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -322,8 +379,17 @@ jobs:
           # Marketplace
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
           
-          # Future products
-          # ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_analytics=${{ inputs.enable_analytics }}"$'\n'
+          # Canvas
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ inputs.enable_canvas }}"$'\n'
+          
+          # Control Tower
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ inputs.enable_control_tower }}"$'\n'
+          
+          # Enterprise Memory
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ inputs.enable_enterprise_memory }}"$'\n'
+          
+          # Integration Hub
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ inputs.enable_integration_hub }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -430,8 +496,17 @@ jobs:
           # Marketplace
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
           
-          # Future products
-          # ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_analytics=${{ inputs.enable_analytics }}"$'\n'
+          # Canvas
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ inputs.enable_canvas }}"$'\n'
+          
+          # Control Tower
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ inputs.enable_control_tower }}"$'\n'
+          
+          # Enterprise Memory
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ inputs.enable_enterprise_memory }}"$'\n'
+          
+          # Integration Hub
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ inputs.enable_integration_hub }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then

@@ -66,17 +66,117 @@ module "marketplace" {
 }
 
 # =============================================================================
-# Future Product Modules (examples)
+# Canvas Module
 # =============================================================================
 
-# module "analytics" {
-#   source = "./modules/analytics"
-#   count  = var.enable_analytics ? 1 : 0
-#   ...
-# }
+module "canvas" {
+  source = "./modules/canvas"
+  count  = var.enable_canvas ? 1 : 0
 
-# module "reporting" {
-#   source = "./modules/reporting"
-#   count  = var.enable_reporting ? 1 : 0
-#   ...
-# }
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name   = local.keycloak_realm_name
+  keycloak_external_url = local.keycloak_external_url
+
+  # URL configuration
+  domain_name          = var.domain_name
+  canvas_path          = var.canvas_path
+  environment_base_url = local.environment_base_url
+
+  # Keycloak client configuration
+  keycloak_client_id = var.canvas_keycloak_client_id
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Control Tower Module
+# =============================================================================
+
+module "control_tower" {
+  source = "./modules/control-tower"
+  count  = var.enable_control_tower ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name   = local.keycloak_realm_name
+  keycloak_external_url = local.keycloak_external_url
+
+  # URL configuration
+  domain_name          = var.domain_name
+  control_tower_path   = var.control_tower_path
+  environment_base_url = local.environment_base_url
+
+  # Keycloak client configuration
+  keycloak_client_id = var.control_tower_keycloak_client_id
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Enterprise Memory Module
+# =============================================================================
+
+module "enterprise_memory" {
+  source = "./modules/enterprise-memory"
+  count  = var.enable_enterprise_memory ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name   = local.keycloak_realm_name
+  keycloak_external_url = local.keycloak_external_url
+
+  # URL configuration
+  domain_name            = var.domain_name
+  enterprise_memory_path = var.enterprise_memory_path
+  environment_base_url   = local.environment_base_url
+
+  # Keycloak client configuration
+  keycloak_client_id = var.enterprise_memory_keycloak_client_id
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Integration Hub Module
+# =============================================================================
+
+module "integration_hub" {
+  source = "./modules/integration-hub"
+  count  = var.enable_integration_hub ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name   = local.keycloak_realm_name
+  keycloak_external_url = local.keycloak_external_url
+
+  # URL configuration
+  domain_name          = var.domain_name
+  integration_hub_path = var.integration_hub_path
+  environment_base_url = local.environment_base_url
+
+  # Keycloak client configuration
+  keycloak_client_id = var.integration_hub_keycloak_client_id
+
+  # Tags
+  tags = local.common_tags
+}

@@ -1,12 +1,28 @@
 # Products Deployment Outputs
-# Generated: 2026-02-18T09:41:38Z
+# Generated: 2026-02-20T08:10:04Z
 # Environment: devops11
-# Enabled Products: marketplace
+# Enabled Products: marketplace,canvas,control-tower,enterprise-memory,integration-hub
 
+canvas_enabled: true
+canvas_keycloak_issuer_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
+canvas_url: https://devops11.riai-le.accenture.com/canvas
+control_tower_enabled: true
+control_tower_keycloak_issuer_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
+control_tower_url: https://devops11.riai-le.accenture.com/control-tower
 enabled_products:
   - marketplace
+  - canvas
+  - control-tower
+  - enterprise-memory
+  - integration-hub
+enterprise_memory_enabled: true
+enterprise_memory_keycloak_issuer_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
+enterprise_memory_url: https://devops11.riai-le.accenture.com/enterprise-memory
 environment_name: devops11
-environment_type: sandbox
+environment_type: development
+integration_hub_enabled: true
+integration_hub_keycloak_issuer_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
+integration_hub_url: https://devops11.riai-le.accenture.com/integration-hub
 keycloak_realm: riai-sec
 keycloak_url: https://devops11.riai-le.accenture.com/keycloak
 marketplace_enabled: true
