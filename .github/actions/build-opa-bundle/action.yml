@@ -76,9 +76,9 @@ runs:
     - name: Check differential changes for debugging
       shell: bash
       run: |
-        BASE_REF="origin/${{ github.event.pull_request.base.ref }}"
+        BASE_REF="origin/${{ inputs.base-ref }}"
 
-        git fetch origin ${{ github.event.pull_request.base.ref }}
+        git fetch origin ${{ inputs.base-ref }}
 
         BASE_COMMIT=$(git merge-base HEAD "$BASE_REF")
         echo "Base commit: $(git rev-parse --short "$BASE_COMMIT")"
@@ -86,7 +86,7 @@ runs:
         git diff --name-only --diff-filter=ACDMRT "${BASE_COMMIT}..HEAD"
         TEST_DIFF=$(git diff --name-only --diff-filter=ACDMRT "${BASE_COMMIT}..HEAD")
         echo "Test diff: $TEST_DIFF"
-        
+
     - name: Determine semantic version
       id: semver
       shell: bash
