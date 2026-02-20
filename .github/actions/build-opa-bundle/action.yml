@@ -387,6 +387,10 @@ runs:
 
           echo "=== DELTA BUILD: Changes detected ==="
           if [[ ! -s "$CHANGES_FILE" ]]; then
+            echo ""
+            echo "╔════════════════════════════════════════════════════════════╗"
+            echo "║            DELTA BUNDLE BUILD - NO CHANGES                 ║"
+            echo "╚════════════════════════════════════════════════════════════╝"
             echo "⚠️  No changes detected in policy path ($POLICY_PATH)"
             echo "📦 Creating empty delta bundle..."
             DELTA_DIR=$(mktemp -d)
@@ -402,6 +406,8 @@ runs:
             } > "$DELTA_DIR/.meta/manifest.json"
             tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
             echo "✓ Empty delta bundle created"
+            echo ""
+            echo "ℹ️  No changes to process. Exiting delta bundle build."
             exit 0
           fi
 
@@ -490,8 +496,7 @@ runs:
           
           echo ""
           echo "✅ Delta bundle created successfully"
-
-
+        fi
 
     - name: Copy bundle to output directory
       id: bundle-info
