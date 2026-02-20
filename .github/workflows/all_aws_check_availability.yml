@@ -502,10 +502,10 @@ jobs:
           AURORA_PORT: "5432"
           AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
           AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
-          AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}:${{ env.AURORA_PORT }}"
+          AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
         run: |
           echo "Running aurora_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_HOST=$AURORA_HOST"
-          echo "Aurora connection details: host=$AURORA_HOST, endpoint=$AURORA_ENDPOINT, user=$AURORA_USER"
+          echo "Aurora connection details: host=$AURORA_HOST, endpoint=$AURORA_ENDPOINT, port=$AURORA_PORT, user=$AURORA_USER"
           python .github/scripts/aurora/aurora_sanity.py
 
       - name: Stop Aurora port-forward and cleanup tunnel
