@@ -424,6 +424,115 @@ jobs:
           fi
 
       # ------------------------------------------
+      # AURORA POSTGRESQL SANITY CHECK
+      # ------------------------------------------
+      - name: Install psycopg2
+        if: always()
+        run: pip install psycopg2-binary
+
+      - name: Fetch Aurora reader endpoint from SSM
+        id: aurora-endpoint
+        if: always()
+        run: |
+          ENVIRONMENT="${{ inputs.environment }}"
+          SSM_KEY="/${ENVIRONMENT}/riai/aurora/reader_endpoint"
+          echo "Fetching Aurora reader endpoint from SSM parameter: ${SSM_KEY}"
+
+          AURORA_RDS_HOST=$(aws ssm get-parameter \
+            --name "${SSM_KEY}" \
+            --query "Parameter.Value" \
+            --output text)
+
+          echo "aurora_rds_host=${AURORA_RDS_HOST}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora RDS endpoint: ${AURORA_RDS_HOST}"
+
+      - name: Create Aurora socat tunnel pod
+        id: aurora-tunnel
+        if: always()
+        run: |
+          AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+
+          echo "Creating socat tunnel pod to ${AURORA_RDS_HOST}:5432..."
+          kubectl run pg-tunnel \
+            --image=alpine/socat \
+            --restart=Never \
+            -- tcp-listen:5432,fork,reuseaddr tcp-connect:${AURORA_RDS_HOST}:5432
+
+          echo "Waiting for pg-tunnel pod to be ready..."
+          kubectl wait --for=condition=Ready pod/pg-tunnel --timeout=60s
+          echo "✅ pg-tunnel pod is running"
+
+      - name: Port-forward Aurora tunnel
+        id: aurora-port-forward
+        if: always()
+        run: |
+          echo "Starting kubectl port-forward to Aurora tunnel pod..."
+          kubectl port-forward pod/pg-tunnel 5432:5432 &
+          AURORA_PF_PID=$!
+          echo "AURORA_PF_PID=${AURORA_PF_PID}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready (TCP check on 5432)
+          for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 5432 2>/dev/null; then
+              echo "✅ Aurora port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+
+      - name: Run Aurora Sanity Script
+        id: aurora-sanity
+        if: always()
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          AURORA_HOST: "127.0.0.1"
+          AURORA_PORT: "5432"
+          AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
+        run: |
+          echo "Running aurora_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_HOST=$AURORA_HOST"
+          python .github/scripts/aurora/aurora_sanity.py
+
+      - name: Stop Aurora port-forward and cleanup tunnel
+        if: always()
+        run: |
+          if [ -n "${AURORA_PF_PID}" ]; then
+            echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
+            kill "${AURORA_PF_PID}" 2>/dev/null || true
+          fi
+          echo "Deleting pg-tunnel pod..."
+          kubectl delete pod pg-tunnel --ignore-not-found --wait=false
+
+      - name: Aurora Sanity Step Summary
+        if: always()
+        run: |
+          EXIT_CODE="${{ steps.aurora-sanity.outcome == 'success' && '0' || '1' }}"
+
+          echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/aurora_summary.log ]; then
+            cat .github/scripts/__logs__/aurora_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$EXIT_CODE" == "0" ]; then
+            echo "| Overall result | ✅ PASS | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
       # SHARED CLEANUP (final)
       # ------------------------------------------
       - name: Remove runner IP from EKS whitelist

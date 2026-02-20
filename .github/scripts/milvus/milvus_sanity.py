@@ -13,8 +13,8 @@ import os                                        # noqa: E402  # pylint: disable
 from typing import Final                         # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request       # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disable=wrong-import-position
-from pymilvus import MilvusClient, MilvusException
-from pymilvus import __version__ as milvus_version
+from pymilvus import MilvusClient, MilvusException # noqa: E402  # pylint: disable=wrong-import-position
+from pymilvus import __version__ as milvus_version # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
 from utilities.utility import log_file            # noqa: E402  # pylint: disable=wrong-import-position disable=import-error

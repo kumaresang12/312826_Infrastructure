@@ -1,0 +1,264 @@
+"""Minimal Aurora PostgreSQL sanity script"""
+# ---------------------------------------------------------------------------
+# sys.path setup — must happen before importing local packages (utilities.*)
+# ---------------------------------------------------------------------------
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# Standard-library imports
+import logging                                   # noqa: E402  # pylint: disable=wrong-import-position
+import os                                        # noqa: E402  # pylint: disable=wrong-import-position
+import socket                                    # noqa: E402  # pylint: disable=wrong-import-position
+import struct                                    # noqa: E402  # pylint: disable=wrong-import-position
+from typing import Final                         # noqa: E402  # pylint: disable=wrong-import-position
+
+# psycopg2 is the standard PostgreSQL adapter for Python, compatible with AWS Aurora PostgreSQL
+import psycopg2                                      # noqa: E402  # pylint: disable=wrong-import-position
+from psycopg2 import OperationalError, DatabaseError # noqa: E402  # pylint: disable=wrong-import-position
+
+# Local imports (resolved via sys.path above)
+from utilities.utility import log_file            # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.test_result import TestResult      # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+
+# Context information for logging
+REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
+ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
+
+# Aurora PostgreSQL configuration - reads from environment variables with fallback defaults
+AURORA_HOST: Final[str] = os.getenv("AURORA_HOST", "127.0.0.1")
+AURORA_PORT: Final[int] = int(os.getenv("AURORA_PORT", "5432"))
+AURORA_DB_NAME: Final[str] = os.getenv("AURORA_DB_NAME", "postgres")
+AURORA_USER: Final[str] = os.getenv("AURORA_USER", "admin")
+AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", "")
+AURORA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("AURORA_CONNECTION_TIMEOUT", "15"))
+
+# Initialize the log file path using the component name
+COMPONENT_NAME: Final[str] = "aurora"
+COMPONENT_NAME_FRIENDLY: Final[str] = COMPONENT_NAME.capitalize()
+
+SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
+LOG_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_sanity_details", base_dir=SCRIPT_DIR)
+SUMMARY_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_summary", base_dir=SCRIPT_DIR)
+
+file_handler = logging.FileHandler(LOG_FILE)
+file_handler.setLevel(logging.DEBUG)
+
+summary_handler = logging.FileHandler(SUMMARY_FILE)
+summary_handler.setLevel(logging.INFO)
+
+console_handler = logging.StreamHandler()
+console_handler.setLevel(logging.INFO)
+
+formatter: logging.Formatter = logging.Formatter(
+    '%(asctime)s %(name)s %(levelname)s  %(message)s', datefmt='%Y-%m-%d %H:%M:%S'
+)
+
+file_handler.setFormatter(formatter)
+summary_handler.setFormatter(logging.Formatter("%(message)s"))
+console_handler.setFormatter(formatter)
+
+logger = logging.getLogger(COMPONENT_NAME)
+logger.setLevel(logging.DEBUG)
+logger.addHandler(file_handler)
+logger.addHandler(summary_handler)
+logger.addHandler(console_handler)
+
+results: TestResult = TestResult(COMPONENT_NAME)
+
+
+def check_db_tcp_reachability() -> None:
+    """Verify that the Aurora endpoint is reachable via a raw TCP socket connection.
+
+    This check requires no database credentials — it only confirms that a service
+    is listening on the configured host:port and accepts TCP connections.
+
+    Security note: Opens and immediately closes a TCP connection. No data is sent.
+    """
+    FUNCTION_NAME: Final[str] = "TCP Reachability"
+
+    logger.info("===> Checking TCP reachability at %s:%d <===", AURORA_HOST, AURORA_PORT)
+
+    try:
+        with socket.create_connection((AURORA_HOST, AURORA_PORT), timeout=AURORA_CONNECTION_TIMEOUT) as sock:
+            peer: tuple = sock.getpeername()
+            logger.debug("TCP connection established to %s:%d (peer: %s:%d)", AURORA_HOST, AURORA_PORT, peer[0], peer[1])
+
+        logger.debug("--> TCP reachability check passed!")
+        results.add_passed(FUNCTION_NAME)
+
+    except socket.timeout:
+        logger.error("--> TCP connection to %s:%d timed out after %ds", AURORA_HOST, AURORA_PORT, AURORA_CONNECTION_TIMEOUT)
+        logger.debug("Traceback details:", exc_info=True)
+        results.add_failed(FUNCTION_NAME, f"connection timed out after {AURORA_CONNECTION_TIMEOUT}s")
+
+    except OSError as e:
+        logger.error("--> TCP reachability check failed: %s", e)
+        logger.debug("Traceback details:", exc_info=True)
+        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+
+
+def check_db_ssl_probe() -> None:
+    """Verify that the service behind the TCP port speaks PostgreSQL protocol.
+
+    Sends the PostgreSQL SSLRequest message (8 bytes) and reads the server's
+    single-byte response: 'S' (SSL supported) or 'N' (SSL not supported).
+    Either response confirms the service is a PostgreSQL-compatible server.
+    No credentials are required for this handshake step.
+
+    Security note: Only sends the standard SSLRequest startup packet. No
+    authentication data is transmitted.
+    """
+    FUNCTION_NAME: Final[str] = "PostgreSQL SSL Probe"
+
+    # PostgreSQL SSLRequest: 8-byte message (length=8, code=80877103)
+    ssl_request: bytes = struct.pack("!II", 8, 80877103)
+
+    logger.info("===> Sending PostgreSQL SSL probe to %s:%d <===", AURORA_HOST, AURORA_PORT)
+
+    try:
+        with socket.create_connection((AURORA_HOST, AURORA_PORT), timeout=AURORA_CONNECTION_TIMEOUT) as sock:
+            sock.sendall(ssl_request)
+            response: bytes = sock.recv(1)
+
+            if not response:
+                logger.error("--> PostgreSQL SSL probe: server closed connection without response")
+                results.add_failed(FUNCTION_NAME, "server closed connection without response")
+                return
+
+            reply_char: str = response.decode("ascii", errors="replace")
+
+            if reply_char == "S":
+                logger.debug("PostgreSQL server responded with 'S' (SSL supported)")
+            elif reply_char == "N":
+                logger.debug("PostgreSQL server responded with 'N' (SSL not supported)")
+            else:
+                logger.warning("Unexpected SSL probe response byte: 0x%02X ('%s')", response[0], reply_char)
+                results.add_failed(FUNCTION_NAME, f"unexpected response byte: 0x{response[0]:02X}")
+                return
+
+        logger.debug("--> PostgreSQL SSL probe passed! Service is a PostgreSQL-compatible server.")
+        results.add_passed(FUNCTION_NAME)
+
+    except socket.timeout:
+        logger.error("--> PostgreSQL SSL probe timed out after %ds", AURORA_CONNECTION_TIMEOUT)
+        logger.debug("Traceback details:", exc_info=True)
+        results.add_failed(FUNCTION_NAME, f"timed out after {AURORA_CONNECTION_TIMEOUT}s")
+
+    except OSError as e:
+        logger.error("--> PostgreSQL SSL probe failed: %s", e)
+        logger.debug("Traceback details:", exc_info=True)
+        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+
+
+def check_db_connection() -> None:
+    """Connect to Aurora PostgreSQL and run basic queries to verify the database.
+
+    This check requires valid credentials (AURORA_USER / AURORA_PASSWORD).
+    If credentials are not configured, this check is skipped.
+
+    Security note: Connects using configured credentials. Connection is closed
+    in the finally block to prevent resource leakage.
+    """
+    FUNCTION_NAME: Final[str] = "DB Connection"
+
+    if not AURORA_USER or not AURORA_PASSWORD:
+        logger.info("===> Skipping DB connection check (AURORA_USER / AURORA_PASSWORD not set) <===")
+        results.add_passed(FUNCTION_NAME + " (skipped - no credentials)")
+        return
+
+    logger.info("===> Checking %s DB connection at %s:%d/%s <===", COMPONENT_NAME_FRIENDLY, AURORA_HOST, AURORA_PORT, AURORA_DB_NAME)
+
+    connection = None
+
+    try:
+        logger.debug("psycopg2 version: %s", psycopg2.__version__)  # type: ignore[attr-defined]
+
+        # Generated by GithubCopilot
+        # Connect to Aurora PostgreSQL using psycopg2
+        connection = psycopg2.connect(
+            host=AURORA_HOST,
+            port=AURORA_PORT,
+            dbname=AURORA_DB_NAME,
+            user=AURORA_USER,
+            password=AURORA_PASSWORD,
+            connect_timeout=AURORA_CONNECTION_TIMEOUT
+        )
+
+        logger.debug("Connected to %s at %s:%d/%s", COMPONENT_NAME_FRIENDLY, AURORA_HOST, AURORA_PORT, AURORA_DB_NAME)
+
+        # Run a simple query to verify the connection is working
+        with connection.cursor() as cursor:
+            # Check server version
+            cursor.execute("SELECT version();")
+            version_result = cursor.fetchone()
+            if version_result is None:
+                raise ValueError("Failed to retrieve database version: query returned no results")
+            db_version: str = version_result[0]
+            logger.debug("Database server version: %s", db_version)
+
+            # List all databases as a basic sanity check
+            cursor.execute("SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname;")
+            databases: list[str] = [row[0] for row in cursor.fetchall()]
+            logger.debug("Available databases: %s", databases)
+
+            # Verify current database is accessible
+            cursor.execute("SELECT current_database(), current_user, inet_server_addr(), inet_server_port();")
+            db_info = cursor.fetchone()
+            if db_info is None:
+                raise ValueError("Failed to retrieve current database info: query returned no results")
+            logger.debug("Current database: %s, user: %s, server: %s:%s", db_info[0], db_info[1], db_info[2], db_info[3])
+
+        logger.debug("--> %s DB connection check passed!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(FUNCTION_NAME)
+
+    except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as e:
+        logger.error("--> %s DB connection check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
+        logger.debug("Traceback details:", exc_info=True)
+        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+
+    finally:
+        if connection is not None:
+            logger.debug("%s connection cleanup.", COMPONENT_NAME_FRIENDLY)
+            connection.close()
+            logger.debug("%s database connection closed.", COMPONENT_NAME_FRIENDLY)
+
+
+def aurora_sanity_main() -> TestResult:
+    """Main function for the Aurora PostgreSQL sanity script.
+
+        Steps:
+        1. TCP socket reachability check (no credentials required)
+        2. PostgreSQL SSL protocol probe (no credentials required)
+        3. Full DB connection and query check (requires AURORA_USER + AURORA_PASSWORD)
+
+    Returns:
+        TestResult object containing the results of all sanity checks.
+    """
+    logger.info("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
+    logger.debug("Logs will be written to: %s", LOG_FILE)
+
+    # Step 1: TCP reachability (credential-free)
+    check_db_tcp_reachability()
+
+    # Step 2: PostgreSQL SSL probe (credential-free)
+    check_db_ssl_probe()
+
+    # Step 3: Full DB connection (skipped if no credentials)
+    check_db_connection()
+
+    # Print all results and return appropriate exit code based on overall success
+    results.print_results()
+
+    return results
+
+
+if __name__ == "__main__":
+
+    sanity_result: TestResult = aurora_sanity_main()
+    return_code: int = sanity_result.get_return_code()
+
+    logger.info("%s sanity script completed with return code %d.", COMPONENT_NAME_FRIENDLY, return_code)
+
+    sys.exit(return_code)
