@@ -451,6 +451,7 @@ jobs:
           echo "Fetching Aurora master username from SSM parameter: ${SSM_KEY_USER}"
           AURORA_USER=$(aws ssm get-parameter \
             --name "${SSM_KEY_USER}" \
+            --with-decryption \
             --query "Parameter.Value" \
             --output text)
           echo "aurora_user=${AURORA_USER}" >> $GITHUB_OUTPUT
@@ -501,8 +502,10 @@ jobs:
           AURORA_PORT: "5432"
           AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
           AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}:$AURORA_PORT"
         run: |
           echo "Running aurora_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_HOST=$AURORA_HOST"
+          echo "Aurora connection details: host=$AURORA_HOST, endpoint=$AURORA_ENDPOINT, user=$AURORA_USER"
           python .github/scripts/aurora/aurora_sanity.py
 
       - name: Stop Aurora port-forward and cleanup tunnel
