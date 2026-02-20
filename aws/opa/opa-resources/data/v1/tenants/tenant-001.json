@@ -40,6 +40,20 @@
           "methods": ["GET", "POST"]
         }
       ]
+    },
+    "security_officer": {
+      "name": "Tenant Security Officer",
+      "description": "Tenant-specific security operations and compliance",
+      "permissions": [
+        {
+          "path": "/api/v1/security/*",
+          "methods": ["GET", "POST", "PUT"]
+        },
+        {
+          "path": "/api/v1/audit/*",
+          "methods": ["GET"]
+        }
+      ]
     }
   },
   "api_security": [

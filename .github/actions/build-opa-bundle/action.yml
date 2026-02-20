@@ -223,11 +223,11 @@ runs:
           else
             # Fallback manifest if not provided
             cat > "$WORKDIR/.manifest" <<EOF
-        {
-          "revision": "${{ steps.rev.outputs.REVISION }}",
-          "roots": ["policies", "data"]
-        }
-        EOF
+            {
+              "revision": "${{ steps.rev.outputs.REVISION }}",
+              "roots": ["policies", "data"]
+            }
+            EOF
           fi
 
           # Build a standard OPA bundle (tar.gz) containing policies + data + .manifest
@@ -247,30 +247,46 @@ runs:
           set -euo pipefail
           BASE_REF="${{ inputs.base-ref }}"
           POLICY_PATH="${{ inputs.policy-path }}"
+          CHANGES_FILE="$(mktemp)"
 
-          # Ensure base ref exists locally
+          # Resolve the base ref to a concrete commit-ish we can diff against.
+          # Supported inputs: origin/branch, branch, tag, or commit SHA.
           REMOTE="origin"
-          FETCH_REF="$BASE_REF"
-          DIFF_REF="$BASE_REF"
+          DIFF_REF=""
 
-          # If BASE_REF is remote-qualified (e.g., "origin/dev"), strip the remote
-          # prefix for fetching, but keep diffing against the remote-tracking ref.
+          # If BASE_REF is remote-qualified (e.g., "origin/dev"), fetch that branch.
           if [[ "$BASE_REF" == "${REMOTE}/"* ]]; then
             FETCH_REF="${BASE_REF#${REMOTE}/}"
-            DIFF_REF="${REMOTE}/${FETCH_REF}"
+            git fetch "$REMOTE" "refs/heads/${FETCH_REF}:refs/remotes/${REMOTE}/${FETCH_REF}" --prune
+            DIFF_REF="refs/remotes/${REMOTE}/${FETCH_REF}"
+          elif git rev-parse -q --verify "${BASE_REF}^{commit}" >/dev/null; then
+            # Local branch/tag/commit already available.
+            DIFF_REF="$BASE_REF"
+          else
+            # Try as remote branch name.
+            if git ls-remote --exit-code --heads "$REMOTE" "$BASE_REF" >/dev/null 2>&1; then
+              git fetch "$REMOTE" "refs/heads/${BASE_REF}:refs/remotes/${REMOTE}/${BASE_REF}" --prune
+              DIFF_REF="refs/remotes/${REMOTE}/${BASE_REF}"
+            else
+              # Try as tag name.
+              git fetch "$REMOTE" --tags
+              if git rev-parse -q --verify "refs/tags/${BASE_REF}^{commit}" >/dev/null; then
+                DIFF_REF="refs/tags/${BASE_REF}"
+              else
+                echo "❌ Error: Unable to resolve base-ref '${BASE_REF}' as branch, tag, or commit."
+                exit 1
+              fi
+            fi
           fi
 
           echo "Calculating changes relative to: $DIFF_REF"
 
-          # Ensure base ref exists locally
-          git fetch "$REMOTE" "$FETCH_REF" --prune
-
           # Capture changes in policies/ and data/ (use full paths for git diff)
           # Added/Modified: A/M; Deleted: D; Renamed: R*
-          git diff --name-status "$DIFF_REF"...HEAD -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > /tmp/changes.txt || true
+          git diff --name-status --find-renames --diff-filter=AMDR "$DIFF_REF"...HEAD -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > "$CHANGES_FILE"
 
           # Check if there are any changes
-          if [[ ! -s /tmp/changes.txt ]]; then
+          if [[ ! -s "$CHANGES_FILE" ]]; then
             echo "No changes detected for delta bundle"
             echo "Creating empty delta marker..."
             mkdir -p delta-empty
@@ -280,7 +296,7 @@ runs:
           fi
 
           echo "Changes:"
-          cat /tmp/changes.txt
+          cat "$CHANGES_FILE"
 
           # Prepare delta workspace
           DELTA_DIR=$(mktemp -d)
@@ -295,10 +311,10 @@ runs:
           # Paths from git diff are relative to repo root, we need to:
           # 1. Use full path to check if file exists
           # 2. Strip POLICY_PATH prefix for the bundle structure
-          while IFS=$'\t' read -r status rest; do
+          while IFS=$'\t' read -r status path1 path2; do
             case "$status" in
               A|M)
-                full_path="$rest"
+                full_path="$path1"
                 # Strip the POLICY_PATH prefix to get the relative path for the bundle
                 rel_path="${full_path#${POLICY_PATH}/}"
                 echo "Including changed file: $full_path -> $rel_path"
@@ -309,8 +325,8 @@ runs:
                 ;;
               R[0-9]*)
                 # renamed: "R100\told\tnew" (tab-separated)
-                old=$(echo "$rest" | cut -f1)
-                new=$(echo "$rest" | cut -f2)
+                old="$path1"
+                new="$path2"
                 echo "Rename detected: $old -> $new"
                 # Strip POLICY_PATH prefix
                 old_rel="${old#${POLICY_PATH}/}"
@@ -323,16 +339,16 @@ runs:
                 echo "$old_rel" >> "$DELETIONS_FILE"
                 ;;
               D)
-                full_path="$rest"
+                full_path="$path1"
                 rel_path="${full_path#${POLICY_PATH}/}"
                 echo "Deleted: $rel_path"
                 echo "$rel_path" >> "$DELETIONS_FILE"
                 ;;
               *)
-                echo "Unhandled status: $status $rest"
+                echo "Unhandled status: $status $path1 $path2"
                 ;;
             esac
-          done < /tmp/changes.txt
+          done < "$CHANGES_FILE"
 
           # Embed a delta manifest describing the revision and that this bundle is a "patch"
           cat > "$DELTA_DIR/.manifest" <<EOF

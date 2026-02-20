@@ -54,5 +54,41 @@
         "methods": ["GET"]
       }
     ]
+  },
+  "auditor": {
+    "name": "Auditor",
+    "description": "Read-only access for compliance and audit purposes",
+    "permissions": [
+      {
+        "path": "/api/*",
+        "methods": ["GET"]
+      },
+      {
+        "path": "/admin/audit/*",
+        "methods": ["GET"]
+      },
+      {
+        "path": "/admin/logs/*",
+        "methods": ["GET"]
+      }
+    ]
+  },
+  "security_officer": {
+    "name": "Security Officer",
+    "description": "Security and compliance management access",
+    "permissions": [
+      {
+        "path": "/api/*",
+        "methods": ["GET"]
+      },
+      {
+        "path": "/admin/security/*",
+        "methods": ["GET", "POST", "PUT"]
+      },
+      {
+        "path": "/admin/audit/*",
+        "methods": ["GET"]
+      }
+    ]
   }
 }
