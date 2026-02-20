@@ -82,9 +82,11 @@ runs:
 
         BASE_COMMIT=$(git merge-base HEAD "$BASE_REF")
         echo "Base commit: $(git rev-parse --short "$BASE_COMMIT")"
+        echo ""
 
         git diff --name-only --diff-filter=ACDMRT "${BASE_COMMIT}..HEAD"
-        TEST_DIFF=$(git diff --name-only --diff-filter=ACDMRT "${BASE_COMMIT}..HEAD")
+        TEST_DIFF=$(git diff --name-only --diff-filter=ACDMRT "${BASE_COMMIT}..HEAD" -- "${{ inputs.policy-path }}/")
+        echo ""
         echo "Test diff: $TEST_DIFF"
 
     - name: Determine semantic version
