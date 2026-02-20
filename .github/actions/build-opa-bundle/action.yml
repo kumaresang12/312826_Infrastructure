@@ -249,6 +249,15 @@ runs:
           POLICY_PATH="${{ inputs.policy-path }}"
           CHANGES_FILE="$(mktemp)"
 
+          echo "=== DELTA DEBUG: Inputs ==="
+          echo "BASE_REF=$BASE_REF"
+          echo "POLICY_PATH=$POLICY_PATH"
+          echo "POLICIES_DIR=$POLICIES_DIR"
+          echo "DATA_DIR=$DATA_DIR"
+          echo "GITHUB_REF=${GITHUB_REF:-unknown}"
+          echo "GITHUB_SHA=${GITHUB_SHA:-unknown}"
+          echo "HEAD_SHORT_SHA=$(git rev-parse --short HEAD)"
+
           # Resolve the base ref to a concrete commit-ish we can diff against.
           # Supported inputs: origin/branch, branch, tag, or commit SHA.
           REMOTE="origin"
@@ -280,10 +289,21 @@ runs:
           fi
 
           echo "Calculating changes relative to: $DIFF_REF"
+          echo "=== DELTA DEBUG: Resolved refs ==="
+          echo "DIFF_REF=$DIFF_REF"
+          echo "DIFF_RANGE=${DIFF_REF}...HEAD"
+          MERGE_BASE=$(git merge-base "$DIFF_REF" HEAD || true)
+          echo "MERGE_BASE=${MERGE_BASE:-not-found}"
 
           # Capture changes in policies/ and data/ (use full paths for git diff)
           # Added/Modified: A/M; Deleted: D; Renamed: R*
           git diff --name-status --find-renames --diff-filter=AMDR "$DIFF_REF"...HEAD -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > "$CHANGES_FILE"
+
+          echo "=== DELTA DEBUG: Diff scope ==="
+          echo "PATH_1=${POLICY_PATH}/${POLICIES_DIR}"
+          echo "PATH_2=${POLICY_PATH}/${DATA_DIR}"
+          echo "CHANGES_FILE=$CHANGES_FILE"
+          echo "CHANGES_LINE_COUNT=$(wc -l < "$CHANGES_FILE" | tr -d ' ')"
 
           # Check if there are any changes
           if [[ ! -s "$CHANGES_FILE" ]]; then
@@ -297,6 +317,8 @@ runs:
 
           echo "Changes:"
           cat "$CHANGES_FILE"
+          echo "=== DELTA DEBUG: Status counts ==="
+          awk '{count[$1]++} END {for (s in count) printf "%s=%d\n", s, count[s]}' "$CHANGES_FILE" | sort
 
           # Prepare delta workspace
           DELTA_DIR=$(mktemp -d)
@@ -350,6 +372,13 @@ runs:
             esac
           done < "$CHANGES_FILE"
 
+          echo "=== DELTA DEBUG: Deletions file ==="
+          if [[ -s "$DELETIONS_FILE" ]]; then
+            cat "$DELETIONS_FILE"
+          else
+            echo "(empty)"
+          fi
+
           # Embed a delta manifest describing the revision and that this bundle is a "patch"
           {
             printf '{\n'
@@ -363,6 +392,9 @@ runs:
             printf '  "base_ref": "%s"\n' "$BASE_REF"
             printf '}\n'
           } > "$DELTA_DIR/.manifest"
+
+          echo "=== DELTA DEBUG: Manifest ==="
+          cat "$DELTA_DIR/.manifest"
 
           # Create a delta tarball (not a standard opa build; this is a custom patch bundle)
           # This tarball will contain only changed files plus .manifest and .deletions
