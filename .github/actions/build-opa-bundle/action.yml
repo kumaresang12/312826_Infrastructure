@@ -246,130 +246,292 @@ runs:
           opa inspect "$BUNDLE_OUTPUT"
           
         else
-          echo "Building DELTA bundle..."
+          echo ""
+          echo "╔══════════════════════════════════════════════════════════════════════════════╗"
+          echo "║                        DELTA BUNDLE BUILD - START                            ║"
+          echo "╚══════════════════════════════════════════════════════════════════════════════╝"
+          echo ""
+          echo "[DEBUG] Starting delta bundle build at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           
           set -euo pipefail
+          
+          # ============================================================================
+          # PHASE 1: CONFIGURATION & INPUT VALIDATION
+          # ============================================================================
+          echo ""
+          echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+          echo "│ PHASE 1: CONFIGURATION & INPUT VALIDATION                                   │"
+          echo "└──────────────────────────────────────────────────────────────────────────────┘"
+          
           BASE_BRANCH="${{ inputs.base-ref }}"
           POLICY_PATH="${{ inputs.policy-path }}"
           MANUAL_CHANGED_FILES="${{ inputs.changed-files }}"
           CHANGES_FILE="$(mktemp)"
-
+          DELTA_FALLBACK_TO_FULL=0
+          
+          # Security: Use secure temporary directory with restricted permissions
+          SECURE_TMPDIR=$(mktemp -d)
+          chmod 700 "$SECURE_TMPDIR"
+          trap 'rm -rf "$SECURE_TMPDIR"' EXIT
+          
+          echo "[DEBUG] Input parameters:"
+          echo "  - base-ref (BASE_BRANCH):     '$BASE_BRANCH'"
+          echo "  - policy-path (POLICY_PATH):  '$POLICY_PATH'"
+          echo "  - changed-files:              '${MANUAL_CHANGED_FILES:-<not provided>}'"
+          echo "  - POLICIES_DIR (env):         '$POLICIES_DIR'"
+          echo "  - DATA_DIR (env):             '$DATA_DIR'"
+          echo "  - MANIFEST_FILE (env):        '$MANIFEST_FILE'"
           echo ""
-          echo "╔════════════════════════════════════════════════════════════╗"
-          echo "║            DELTA BUNDLE BUILD - INPUT DETAILS              ║"
-          echo "╚════════════════════════════════════════════════════════════╝"
-          echo "Base branch: $BASE_BRANCH"
-          echo "Policy path: $POLICY_PATH"
-          echo "Policies dir: $POLICIES_DIR"
-          echo "Data dir: $DATA_DIR"
-          echo "Manual changed files: ${MANUAL_CHANGED_FILES:-none}"
-          echo "Current HEAD: $(git rev-parse --short HEAD)"
+          
+          echo "[DEBUG] Output paths:"
+          echo "  - BUNDLE_OUTPUT:              '$BUNDLE_OUTPUT'"
+          echo "  - DELTA_BUNDLE_OUTPUT:        '$DELTA_BUNDLE_OUTPUT'"
+          echo "  - CHANGES_FILE (temp):        '$CHANGES_FILE'"
+          echo "  - SECURE_TMPDIR:              '$SECURE_TMPDIR'"
           echo ""
-
-          # Fetch all branches and tags to ensure refs are available
-          echo "📥 Fetching repository refs..."
-          git fetch --all --tags --force 2>&1 | head -20
-          echo "✓ Repository refs updated"
+          
+          echo "[DEBUG] Computed values from previous steps:"
+          echo "  - SEMANTIC_VERSION:           '${{ steps.semver.outputs.SEMANTIC_VERSION }}'"
+          echo "  - REVISION (short SHA):       '${{ steps.rev.outputs.REVISION }}'"
           echo ""
-
-          # Show available refs
-          echo "Available remote branches:"
-          git branch -r | head -20
-          echo ""
-
-          # Get the commit hash of the base branch
-          echo "🔍 Resolving base branch commit..."
-          BASE_COMMIT=$(git rev-parse "origin/$BASE_BRANCH" 2>/dev/null) || BASE_COMMIT=$(git rev-parse "$BASE_BRANCH" 2>/dev/null) || {
-            echo "❌ Error: Unable to resolve base branch '$BASE_BRANCH'"
-            echo "Available remote branches:"
-            git branch -r
-            echo "Falling back to full bundle..."
-            DELTA_FALLBACK_TO_FULL=1
-          }
-
-          if [[ "${DELTA_FALLBACK_TO_FULL:-0}" == "1" ]]; then
-            echo "⚠️  Creating FULL bundle due to base branch resolution failure"
-            WORKDIR=$(mktemp -d)
-            mkdir -p "$WORKDIR/${POLICIES_DIR}" "$WORKDIR/${DATA_DIR}"
-            
-            if [[ -d "${POLICIES_DIR}" ]] && [[ -n "$(ls -A ${POLICIES_DIR} 2>/dev/null)" ]]; then
-              cp -r "${POLICIES_DIR}/"* "$WORKDIR/${POLICIES_DIR}/" || true
-            fi
-            
-            if [[ -d "${DATA_DIR}" ]] && [[ -n "$(ls -A ${DATA_DIR} 2>/dev/null)" ]]; then
-              cp -r "${DATA_DIR}/"* "$WORKDIR/${DATA_DIR}/" || true
-            fi
-
-            if [[ -f "${MANIFEST_FILE}" ]]; then
-              sed "s/\"unset\"/\"${{ steps.rev.outputs.REVISION }}\"/g" "${MANIFEST_FILE}" > "$WORKDIR/.manifest"
-            else
-              {
-                printf '{\n'
-                printf '  "revision": "%s",\n' "${{ steps.rev.outputs.REVISION }}"
-                printf '  "roots": ["policies", "data"]\n'
-                printf '}\n'
-              } > "$WORKDIR/.manifest"
-            fi
-
-            (cd "$WORKDIR" && opa build -t rego -o "$DELTA_BUNDLE_OUTPUT" .)
-            tar -tzf "$DELTA_BUNDLE_OUTPUT"
-            opa inspect "$DELTA_BUNDLE_OUTPUT"
-            exit 0
+          
+          # Input validation - sanitize base branch name (security best practice)
+          echo "[DEBUG] Validating inputs..."
+          if [[ ! "$BASE_BRANCH" =~ ^[a-zA-Z0-9/_.-]+$ ]]; then
+            echo "[DEBUG] ❌ ERROR: Invalid base branch name (contains disallowed characters)"
+            echo "[DEBUG] Allowed characters: a-z, A-Z, 0-9, /, _, ., -"
+            exit 1
           fi
-
+          echo "[DEBUG] ✓ Base branch name is valid"
+          
+          if [[ ! "$POLICY_PATH" =~ ^[a-zA-Z0-9/_.-]+$ ]]; then
+            echo "[DEBUG] ❌ ERROR: Invalid policy path (contains disallowed characters)"
+            exit 1
+          fi
+          echo "[DEBUG] ✓ Policy path is valid"
           echo ""
-          echo "╔════════════════════════════════════════════════════════════╗"
-          echo "║            DELTA BUNDLE BUILD - GIT DIFF DETAILS           ║"
-          echo "╚════════════════════════════════════════════════════════════╝"
-          echo "Base commit:    $BASE_COMMIT"
-          echo "Current HEAD:   $(git rev-parse --short HEAD)"
-          echo "Commit range:   $BASE_COMMIT...HEAD"
+          
+          # ============================================================================
+          # PHASE 2: GIT STATE INSPECTION & PREPARATION
+          # ============================================================================
+          echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+          echo "│ PHASE 2: GIT STATE INSPECTION & PREPARATION                                 │"
+          echo "└──────────────────────────────────────────────────────────────────────────────┘"
+          
+          # Navigate to repository root for consistent git operations
+          REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+          if [[ -z "$REPO_ROOT" ]]; then
+            echo "[DEBUG] ❌ ERROR: Not in a git repository"
+            exit 1
+          fi
+          echo "[DEBUG] Repository root: $REPO_ROOT"
+          echo "[DEBUG] Current working directory: $(pwd)"
           echo ""
-
-          # Show commits between base and head
-          echo "📋 Commits between base and HEAD:"
-          COMMIT_COUNT=$(git log --oneline "$BASE_COMMIT"..HEAD 2>/dev/null | wc -l)
-          echo "Total commits: $COMMIT_COUNT"
-          git log --oneline "$BASE_COMMIT"..HEAD 2>/dev/null | head -5
+          
+          echo "[DEBUG] Current HEAD information:"
+          HEAD_SHA=$(git rev-parse HEAD)
+          HEAD_SHORT=$(git rev-parse --short HEAD)
+          CURRENT_BRANCH=$(git branch --show-current 2>/dev/null || echo 'detached HEAD')
+          echo "  - Full SHA:    $HEAD_SHA"
+          echo "  - Short SHA:   $HEAD_SHORT"
+          echo "  - Branch:      $CURRENT_BRANCH"
+          echo "  - Commit msg:  $(git log -1 --pretty=format:'%s' HEAD)"
+          echo "  - Author:      $(git log -1 --pretty=format:'%an' HEAD)"
+          echo "  - Date:        $(git log -1 --pretty=format:'%ci' HEAD)"
           echo ""
-
-          # Detect changes - use manual override if provided
-          if [[ -n "$MANUAL_CHANGED_FILES" ]]; then
-            echo "📝 Using manually specified changed files..."
-            echo "$MANUAL_CHANGED_FILES" | tr ',' '\n' > "$CHANGES_FILE"
-            echo "Parsed files:"
-            cat "$CHANGES_FILE"
-            echo ""
+          
+          # Ensure we have the latest refs (security: use --no-tags to limit scope)
+          echo "[DEBUG] Fetching latest refs for base branch..."
+          git fetch --no-tags origin "$BASE_BRANCH" 2>/dev/null || true
+          echo ""
+          
+          # Resolve the base branch reference
+          echo "[DEBUG] Resolving base branch '$BASE_BRANCH'..."
+          BASE_REF=""
+          BASE_COMMIT=""
+          
+          if git rev-parse --verify "$BASE_BRANCH" >/dev/null 2>&1; then
+            BASE_REF="$BASE_BRANCH"
+            BASE_COMMIT=$(git rev-parse "$BASE_BRANCH")
+            echo "[DEBUG] ✓ Local branch '$BASE_BRANCH' found"
+          elif git rev-parse --verify "origin/$BASE_BRANCH" >/dev/null 2>&1; then
+            BASE_REF="origin/$BASE_BRANCH"
+            BASE_COMMIT=$(git rev-parse "origin/$BASE_BRANCH")
+            echo "[DEBUG] ✓ Remote branch 'origin/$BASE_BRANCH' found"
           else
-            echo "🔎 Detecting changes using git diff..."
-            echo "Command: git diff --name-only --diff-filter=AMDR $BASE_COMMIT...HEAD -- $POLICY_PATH/"
-            # Direct comparison without merge-base complications
-            git diff --name-only --diff-filter=AMDR "$BASE_COMMIT"...HEAD -- "${POLICY_PATH}/" > "$CHANGES_FILE" 2>/dev/null || {
-              echo "⚠️  Direct diff (three-dot) failed, trying two-dot fallback..."
-              echo "Command: git diff --name-only $BASE_COMMIT HEAD -- $POLICY_PATH/"
-              git diff --name-only "$BASE_COMMIT" HEAD -- "${POLICY_PATH}/" > "$CHANGES_FILE" 2>/dev/null || {
-                echo "❌ Unable to detect changes, falling back to full bundle"
-                DELTA_FALLBACK_TO_FULL=1
-              }
-            }
-            echo ""
+            echo "[DEBUG] ❌ ERROR: Base branch '$BASE_BRANCH' not found locally or remotely"
+            echo "[DEBUG] Available branches:"
+            git branch -a | head -20
+            DELTA_FALLBACK_TO_FULL=1
           fi
-
-          if [[ "${DELTA_FALLBACK_TO_FULL:-0}" == "1" ]]; then
-            echo "⚠️  Creating FULL bundle due to delta detection failure"
+          
+          if [[ -n "$BASE_COMMIT" ]]; then
+            echo "[DEBUG] Base branch details:"
+            echo "  - Reference:   $BASE_REF"
+            echo "  - Full SHA:    $BASE_COMMIT"
+            echo "  - Short SHA:   $(git rev-parse --short "$BASE_COMMIT")"
+            echo "  - Commit msg:  $(git log -1 --pretty=format:'%s' "$BASE_COMMIT")"
+            echo ""
+            
+            # Find merge base for accurate diff
+            echo "[DEBUG] Finding merge base between HEAD and $BASE_REF..."
+            MERGE_BASE=$(git merge-base HEAD "$BASE_REF" 2>/dev/null || echo "")
+            if [[ -n "$MERGE_BASE" ]]; then
+              echo "[DEBUG] ✓ Merge base found: $MERGE_BASE"
+              echo "[DEBUG]   Short SHA: $(git rev-parse --short "$MERGE_BASE")"
+              BASE_COMMIT="$MERGE_BASE"
+            else
+              echo "[DEBUG] ⚠️  Could not find merge base, using base branch directly"
+            fi
+          fi
+          echo ""
+          
+          echo "[DEBUG] Recent commit history (last 5 commits):"
+          git log --oneline -5 HEAD || echo "[DEBUG] Could not retrieve commit history"
+          echo ""
+          
+          # ============================================================================
+          # PHASE 3: CHANGE DETECTION (Git-based - No API calls)
+          # ============================================================================
+          echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+          echo "│ PHASE 3: CHANGE DETECTION (Git-based)                                       │"
+          echo "└──────────────────────────────────────────────────────────────────────────────┘"
+          
+          if [[ -n "$MANUAL_CHANGED_FILES" ]]; then
+            echo "[DEBUG] Using MANUAL change detection (changed-files input provided)"
+            echo "[DEBUG] Raw changed-files input: '$MANUAL_CHANGED_FILES'"
+            echo ""
+            
+            echo "[DEBUG] Parsing comma-separated list..."
+            # Security: Validate each file path
+            while IFS= read -r file; do
+              [[ -z "$file" ]] && continue
+              # Sanitize: Remove any path traversal attempts
+              CLEAN_FILE=$(echo "$file" | sed 's/\.\.\///g' | sed 's/^\.\.\///')
+              if [[ "$CLEAN_FILE" != "$file" ]]; then
+                echo "[DEBUG] ⚠️  Sanitized path traversal attempt: $file -> $CLEAN_FILE"
+              fi
+              echo "$CLEAN_FILE" >> "$CHANGES_FILE"
+            done < <(echo "$MANUAL_CHANGED_FILES" | tr ',' '\n' | sed '/^\s*$/d')
+            
+            sort -u -o "$CHANGES_FILE" "$CHANGES_FILE"
+            
+            echo "[DEBUG] Parsed files ($(wc -l < "$CHANGES_FILE") total):"
+            cat -n "$CHANGES_FILE"
+            echo ""
+            
+          elif [[ "$DELTA_FALLBACK_TO_FULL" != "1" ]]; then
+            echo "[DEBUG] Using GIT DIFF for change detection (secure, no API)"
+            echo ""
+            
+            echo "[DEBUG] Diff parameters:"
+            echo "  - Base commit: $BASE_COMMIT ($(git rev-parse --short "$BASE_COMMIT"))"
+            echo "  - Head commit: $HEAD_SHA ($(git rev-parse --short "$HEAD_SHA"))"
+            echo "  - Policy path: $POLICY_PATH/"
+            echo "  - Diff filter: ACDMRT (Added, Copied, Deleted, Modified, Renamed, Type-changed)"
+            echo ""
+            
+            # Use git diff with proper filters
+            # --diff-filter=ACDMRT includes: Added, Copied, Deleted, Modified, Renamed, Type-changed
+            # --no-renames ensures renamed files show as delete + add for clarity
+            echo "[DEBUG] Executing git diff..."
+            DIFF_CMD="git diff --name-only --diff-filter=ACDMRT ${BASE_COMMIT}..HEAD -- ${POLICY_PATH}/"
+            echo "[DEBUG] Command: $DIFF_CMD"
+            echo ""
+            
+            if $DIFF_CMD > "$SECURE_TMPDIR/raw_changes.txt" 2>&1; then
+              echo "[DEBUG] ✓ Git diff executed successfully"
+              
+              # Show all changed files in the diff scope
+              ALL_CHANGES_COUNT=$(wc -l < "$SECURE_TMPDIR/raw_changes.txt")
+              echo "[DEBUG] Total files changed under $POLICY_PATH/: $ALL_CHANGES_COUNT"
+              echo ""
+              
+              if [[ $ALL_CHANGES_COUNT -gt 0 ]]; then
+                echo "[DEBUG] All changed files from git diff:"
+                while IFS= read -r file; do
+                  # Determine change type
+                  if git show "$HEAD_SHA:$file" >/dev/null 2>&1; then
+                    if git show "$BASE_COMMIT:$file" >/dev/null 2>&1; then
+                      STATUS="M" # Modified
+                    else
+                      STATUS="A" # Added
+                    fi
+                  else
+                    STATUS="D" # Deleted
+                  fi
+                  echo "  [$STATUS] $file"
+                done < "$SECURE_TMPDIR/raw_changes.txt" | head -50
+                
+                if [[ $ALL_CHANGES_COUNT -gt 50 ]]; then
+                  echo "  ... and $((ALL_CHANGES_COUNT - 50)) more files"
+                fi
+                echo ""
+              fi
+              
+              # Copy to changes file (already filtered to policy path)
+              cp "$SECURE_TMPDIR/raw_changes.txt" "$CHANGES_FILE"
+              
+            else
+              echo "[DEBUG] ❌ Git diff failed"
+              echo "[DEBUG] Error output:"
+              cat "$SECURE_TMPDIR/raw_changes.txt"
+              echo ""
+              DELTA_FALLBACK_TO_FULL=1
+            fi
+            
+            if [[ "$DELTA_FALLBACK_TO_FULL" != "1" ]]; then
+              FILTERED_COUNT=$(wc -l < "$CHANGES_FILE")
+              echo "[DEBUG] Files to include in delta bundle: $FILTERED_COUNT"
+              echo ""
+              
+              if [[ $FILTERED_COUNT -gt 0 ]]; then
+                echo "[DEBUG] Changed files list:"
+                cat -n "$CHANGES_FILE"
+                echo ""
+              fi
+            fi
+          fi
+          
+          # ============================================================================
+          # PHASE 4: FALLBACK HANDLING (if change detection failed)
+          # ============================================================================
+          if [[ "$DELTA_FALLBACK_TO_FULL" == "1" ]]; then
+            echo ""
+            echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+            echo "│ PHASE 4: FALLBACK - CREATING FULL BUNDLE                                    │"
+            echo "└──────────────────────────────────────────────────────────────────────────────┘"
+            
+            echo "[DEBUG] ⚠️  Delta detection failed, falling back to FULL bundle"
+            echo "[DEBUG] This will include ALL policies and data files"
+            echo ""
+            
             WORKDIR=$(mktemp -d)
+            echo "[DEBUG] Created working directory: $WORKDIR"
+            
             mkdir -p "$WORKDIR/${POLICIES_DIR}" "$WORKDIR/${DATA_DIR}"
             
+            echo "[DEBUG] Copying policies directory..."
             if [[ -d "${POLICIES_DIR}" ]] && [[ -n "$(ls -A ${POLICIES_DIR} 2>/dev/null)" ]]; then
               cp -r "${POLICIES_DIR}/"* "$WORKDIR/${POLICIES_DIR}/" || true
+              echo "[DEBUG] ✓ Copied $(find "$WORKDIR/${POLICIES_DIR}" -type f | wc -l) policy files"
+            else
+              echo "[DEBUG] ⚠️  Policies directory empty or not found"
             fi
             
+            echo "[DEBUG] Copying data directory..."
             if [[ -d "${DATA_DIR}" ]] && [[ -n "$(ls -A ${DATA_DIR} 2>/dev/null)" ]]; then
               cp -r "${DATA_DIR}/"* "$WORKDIR/${DATA_DIR}/" || true
+              echo "[DEBUG] ✓ Copied $(find "$WORKDIR/${DATA_DIR}" -type f | wc -l) data files"
+            else
+              echo "[DEBUG] ⚠️  Data directory empty or not found"
             fi
-
+            echo ""
+            
+            echo "[DEBUG] Creating manifest..."
             if [[ -f "${MANIFEST_FILE}" ]]; then
               sed "s/\"unset\"/\"${{ steps.rev.outputs.REVISION }}\"/g" "${MANIFEST_FILE}" > "$WORKDIR/.manifest"
+              echo "[DEBUG] ✓ Used existing manifest template: ${MANIFEST_FILE}"
             else
               {
                 printf '{\n'
@@ -377,23 +539,48 @@ runs:
                 printf '  "roots": ["policies", "data"]\n'
                 printf '}\n'
               } > "$WORKDIR/.manifest"
+              echo "[DEBUG] ✓ Created default manifest"
             fi
-
+            echo "[DEBUG] Manifest contents:"
+            cat "$WORKDIR/.manifest"
+            echo ""
+            
+            echo "[DEBUG] Building OPA bundle..."
             (cd "$WORKDIR" && opa build -t rego -o "$DELTA_BUNDLE_OUTPUT" .)
+            
+            echo "[DEBUG] Bundle created: $DELTA_BUNDLE_OUTPUT"
+            echo "[DEBUG] Bundle size: $(ls -lh "$DELTA_BUNDLE_OUTPUT" | awk '{print $5}')"
+            echo ""
+            
+            echo "[DEBUG] Bundle contents:"
             tar -tzf "$DELTA_BUNDLE_OUTPUT"
+            echo ""
+            
+            echo "[DEBUG] OPA inspection:"
             opa inspect "$DELTA_BUNDLE_OUTPUT"
+            echo ""
+            
+            echo "[DEBUG] ✅ Fallback full bundle created successfully"
             exit 0
           fi
-
-          echo "=== DELTA BUILD: Changes detected ==="
+          
+          # ============================================================================
+          # PHASE 5: EMPTY DELTA HANDLING (no changes detected)
+          # ============================================================================
           if [[ ! -s "$CHANGES_FILE" ]]; then
             echo ""
-            echo "╔════════════════════════════════════════════════════════════╗"
-            echo "║            DELTA BUNDLE BUILD - NO CHANGES                 ║"
-            echo "╚════════════════════════════════════════════════════════════╝"
-            echo "⚠️  No changes detected in policy path ($POLICY_PATH)"
-            echo "📦 Creating empty delta bundle..."
+            echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+            echo "│ PHASE 5: EMPTY DELTA - NO CHANGES DETECTED                                  │"
+            echo "└──────────────────────────────────────────────────────────────────────────────┘"
+            
+            echo "[DEBUG] ⚠️  No changes detected in policy path: $POLICY_PATH"
+            echo "[DEBUG] Changes file is empty: $CHANGES_FILE"
+            echo ""
+            
+            echo "[DEBUG] Creating empty delta bundle with metadata..."
             DELTA_DIR=$(mktemp -d)
+            echo "[DEBUG] Created delta directory: $DELTA_DIR"
+            
             mkdir -p "$DELTA_DIR/.meta"
             {
               printf '{\n'
@@ -401,101 +588,305 @@ runs:
               printf '  "semantic_version": "%s",\n' "${{ steps.semver.outputs.SEMANTIC_VERSION }}"
               printf '  "bundle_type": "delta",\n'
               printf '  "status": "empty",\n'
-              printf '  "message": "No changes detected"\n'
+              printf '  "message": "No changes detected in policy path",\n'
+              printf '  "policy_path": "%s",\n' "$POLICY_PATH"
+              printf '  "base_branch": "%s",\n' "$BASE_BRANCH"
+              printf '  "build_date": "%s"\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
               printf '}\n'
             } > "$DELTA_DIR/.meta/manifest.json"
-            tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
-            echo "✓ Empty delta bundle created"
+            
+            echo "[DEBUG] Empty delta metadata:"
+            cat "$DELTA_DIR/.meta/manifest.json"
             echo ""
-            echo "ℹ️  No changes to process. Exiting delta bundle build."
+            
+            tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
+            
+            echo "[DEBUG] Empty delta bundle created: $DELTA_BUNDLE_OUTPUT"
+            echo "[DEBUG] Bundle size: $(ls -lh "$DELTA_BUNDLE_OUTPUT" | awk '{print $5}')"
+            echo ""
+            
+            echo "[DEBUG] ✅ Empty delta bundle created successfully"
+            echo "[DEBUG] ℹ️  No policy changes to process. Exiting."
             exit 0
           fi
-
+          
+          # ============================================================================
+          # PHASE 6: FILE PROCESSING
+          # ============================================================================
           echo ""
-          echo "╔════════════════════════════════════════════════════════════╗"
-          echo "║            DELTA BUNDLE BUILD - FILE PROCESSING            ║"
-          echo "╚════════════════════════════════════════════════════════════╝"
+          echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+          echo "│ PHASE 6: FILE PROCESSING                                                    │"
+          echo "└──────────────────────────────────────────────────────────────────────────────┘"
           
           CHANGED_FILES_COUNT=$(wc -l < "$CHANGES_FILE")
-          echo "📊 Total changed files detected: $CHANGED_FILES_COUNT"
+          echo "[DEBUG] Total files to process: $CHANGED_FILES_COUNT"
           echo ""
-          echo "Changed files:"
-          cat "$CHANGES_FILE"
+          
+          echo "[DEBUG] Changed files list:"
+          cat -n "$CHANGES_FILE"
           echo ""
-
-          # Build delta bundle with changed files
+          
+          # Navigate to repository root for file operations
+          # (git diff returns paths relative to repo root)
+          echo "[DEBUG] Current directory: $(pwd)"
+          echo "[DEBUG] Navigating to repository root: $REPO_ROOT"
+          cd "$REPO_ROOT"
+          echo "[DEBUG] Now in: $(pwd)"
+          echo ""
+          
+          # Create delta working directory with secure permissions
           DELTA_DIR=$(mktemp -d)
-          mkdir -p "$DELTA_DIR/${POLICIES_DIR}" "$DELTA_DIR/${DATA_DIR}" "$DELTA_DIR/.meta"
-
-          echo "📁 Delta working directory: $DELTA_DIR"
+          chmod 700 "$DELTA_DIR"
+          echo "[DEBUG] Created delta working directory: $DELTA_DIR"
+          
+          # Create subdirectories based on policy path structure
+          mkdir -p "$DELTA_DIR/${POLICY_PATH}/${POLICIES_DIR}" "$DELTA_DIR/${POLICY_PATH}/${DATA_DIR}" "$DELTA_DIR/.meta"
+          echo "[DEBUG] Created subdirectories:"
+          echo "  - $DELTA_DIR/${POLICY_PATH}/${POLICIES_DIR}/"
+          echo "  - $DELTA_DIR/${POLICY_PATH}/${DATA_DIR}/"
+          echo "  - $DELTA_DIR/.meta/"
           echo ""
-
-          # Copy only changed files
+          
+          echo "[DEBUG] Processing each changed file..."
+          echo "────────────────────────────────────────────────────────────────────"
+          
           COPIED_COUNT=0
           MISSING_COUNT=0
+          COPIED_FILES=()
+          MISSING_FILES=()
           
           while IFS= read -r changed_file; do
             [[ -z "$changed_file" ]] && continue
             
-            if [[ -f "$changed_file" ]]; then
-              mkdir -p "$DELTA_DIR/$(dirname "$changed_file")"
-              cp "$changed_file" "$DELTA_DIR/$changed_file"
-              echo "✓ Copied: $changed_file"
-              ((COPIED_COUNT++))
-            else
-              echo "⚠️  File not found (likely deleted): $changed_file"
-              ((MISSING_COUNT++))
+            echo "[DEBUG] Processing: $changed_file"
+            
+            # Security: Validate file path (no path traversal)
+            if [[ "$changed_file" == *".."* ]]; then
+              echo "[DEBUG]   - Status:  ❌ BLOCKED - Path traversal detected"
+              continue
             fi
+            
+            # Check if file exists (from repo root)
+            if [[ -f "$changed_file" ]]; then
+              # Determine target path (preserve directory structure)
+              TARGET_DIR="$DELTA_DIR/$(dirname "$changed_file")"
+              TARGET_PATH="$DELTA_DIR/$changed_file"
+              
+              echo "[DEBUG]   - Source:  $REPO_ROOT/$changed_file"
+              echo "[DEBUG]   - Target:  $TARGET_PATH"
+              
+              # Create directory structure with secure permissions
+              mkdir -p "$TARGET_DIR"
+              chmod 755 "$TARGET_DIR"
+              
+              # Copy file preserving permissions
+              cp -p "$changed_file" "$TARGET_PATH"
+              
+              # Verify copy
+              if [[ -f "$TARGET_PATH" ]]; then
+                FILE_SIZE=$(ls -lh "$TARGET_PATH" | awk '{print $5}')
+                echo "[DEBUG]   - Status:  ✓ Copied ($FILE_SIZE)"
+                ((COPIED_COUNT++)) || true
+                COPIED_FILES+=("$changed_file")
+              else
+                echo "[DEBUG]   - Status:  ❌ Copy failed!"
+              fi
+            else
+              echo "[DEBUG]   - Status:  ⚠️  File not found (deleted or renamed)"
+              ((MISSING_COUNT++)) || true
+              MISSING_FILES+=("$changed_file")
+            fi
+            echo ""
           done < "$CHANGES_FILE"
-
+          
+          echo "────────────────────────────────────────────────────────────────────"
           echo ""
-          echo "📈 File copy summary:"
-          echo "  Copied: $COPIED_COUNT"
-          echo "  Missing/Deleted: $MISSING_COUNT"
+          
+          echo "[DEBUG] File processing summary:"
+          echo "  - Total processed: $CHANGED_FILES_COUNT"
+          echo "  - Copied:          $COPIED_COUNT"
+          echo "  - Missing/Deleted: $MISSING_COUNT"
           echo ""
-
-          # Create delta metadata
-          echo "📝 Creating delta metadata..."
+          
+          if [[ ${#COPIED_FILES[@]} -gt 0 ]]; then
+            echo "[DEBUG] Successfully copied files:"
+            for f in "${COPIED_FILES[@]}"; do
+              echo "  ✓ $f"
+            done
+            echo ""
+          fi
+          
+          if [[ ${#MISSING_FILES[@]} -gt 0 ]]; then
+            echo "[DEBUG] Missing/deleted files (not included in bundle):"
+            for f in "${MISSING_FILES[@]}"; do
+              echo "  ⚠️  $f"
+            done
+            echo ""
+          fi
+          
+          # ============================================================================
+          # PHASE 7: METADATA CREATION
+          # ============================================================================
+          echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+          echo "│ PHASE 7: METADATA CREATION                                                  │"
+          echo "└──────────────────────────────────────────────────────────────────────────────┘"
+          
+          echo "[DEBUG] Creating delta bundle metadata..."
+          
+          # Determine detection method used
+          DETECTION_METHOD="git-diff"
+          if [[ -n "$MANUAL_CHANGED_FILES" ]]; then
+            DETECTION_METHOD="manual"
+          fi
+          
+          METADATA_FILE="$DELTA_DIR/.meta/manifest.json"
           {
             printf '{\n'
             printf '  "revision": "%s",\n' "${{ steps.rev.outputs.REVISION }}"
             printf '  "semantic_version": "%s",\n' "${{ steps.semver.outputs.SEMANTIC_VERSION }}"
             printf '  "policy_version": "%s",\n' "${{ inputs.policy-version }}"
             printf '  "bundle_type": "delta",\n'
+            printf '  "detection_method": "%s",\n' "$DETECTION_METHOD"
             printf '  "base_branch": "%s",\n' "$BASE_BRANCH"
+            printf '  "base_ref": "%s",\n' "${BASE_REF:-$BASE_BRANCH}"
             printf '  "base_commit": "%s",\n' "$BASE_COMMIT"
-            printf '  "current_commit": "%s",\n' "$(git rev-parse HEAD)"
+            printf '  "base_commit_short": "%s",\n' "$(git rev-parse --short "$BASE_COMMIT" 2>/dev/null || echo "unknown")"
+            printf '  "head_commit": "%s",\n' "$(git rev-parse HEAD)"
+            printf '  "head_commit_short": "%s",\n' "$(git rev-parse --short HEAD)"
             printf '  "build_date": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            printf '  "files_changed": %d,\n' "$CHANGED_FILES_COUNT"
+            printf '  "policy_path": "%s",\n' "$POLICY_PATH"
+            printf '  "files_detected": %d,\n' "$CHANGED_FILES_COUNT"
             printf '  "files_copied": %d,\n' "$COPIED_COUNT"
             printf '  "files_missing": %d\n' "$MISSING_COUNT"
             printf '}\n'
-          } > "$DELTA_DIR/.meta/manifest.json"
-
-          cat "$DELTA_DIR/.meta/manifest.json"
-          echo ""
-
-          echo "╔════════════════════════════════════════════════════════════╗"
-          echo "║            DELTA BUNDLE BUILD - BUNDLE CREATION            ║"
-          echo "╚════════════════════════════════════════════════════════════╝"
+          } > "$METADATA_FILE"
           
-          echo "📦 Creating bundle archive..."
-          tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
+          echo "[DEBUG] Metadata file: $METADATA_FILE"
+          echo "[DEBUG] Metadata contents:"
+          cat "$METADATA_FILE"
+          echo ""
+          
+          # ============================================================================
+          # PHASE 8: BUNDLE CREATION
+          # ============================================================================
+          echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+          echo "│ PHASE 8: BUNDLE CREATION                                                    │"
+          echo "└──────────────────────────────────────────────────────────────────────────────┘"
+          
+          echo "[DEBUG] Delta directory structure:"
+          find "$DELTA_DIR" -type f | sort | while read -r file; do
+            SIZE=$(ls -lh "$file" | awk '{print $5}')
+            REL_PATH="${file#$DELTA_DIR/}"
+            echo "  $SIZE  $REL_PATH"
+          done
+          echo ""
+          
+          echo "[DEBUG] Creating tar.gz bundle..."
+          echo "[DEBUG]   - Source directory: $DELTA_DIR"
+          echo "[DEBUG]   - Output file:      $DELTA_BUNDLE_OUTPUT"
+          
+          tar -czvf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
+          echo ""
           
           BUNDLE_SIZE=$(ls -lh "$DELTA_BUNDLE_OUTPUT" | awk '{print $5}')
-          echo "✓ Bundle created: $DELTA_BUNDLE_OUTPUT ($BUNDLE_SIZE)"
+          BUNDLE_SIZE_BYTES=$(stat -c%s "$DELTA_BUNDLE_OUTPUT" 2>/dev/null || stat -f%z "$DELTA_BUNDLE_OUTPUT" 2>/dev/null || echo "unknown")
+          
+          echo "[DEBUG] Bundle created successfully:"
+          echo "  - Path:        $DELTA_BUNDLE_OUTPUT"
+          echo "  - Size:        $BUNDLE_SIZE ($BUNDLE_SIZE_BYTES bytes)"
+          echo "  - File count:  $(tar -tzf "$DELTA_BUNDLE_OUTPUT" | wc -l)"
           echo ""
           
-          echo "📋 Bundle contents:"
-          tar -tzf "$DELTA_BUNDLE_OUTPUT" | head -30
+          # ============================================================================
+          # PHASE 9: VALIDATION
+          # ============================================================================
+          echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+          echo "│ PHASE 9: VALIDATION                                                         │"
+          echo "└──────────────────────────────────────────────────────────────────────────────┘"
           
-          TOTAL_FILES=$(tar -tzf "$DELTA_BUNDLE_OUTPUT" | wc -l)
-          if [[ $TOTAL_FILES -gt 30 ]]; then
-            echo "... and $((TOTAL_FILES - 30)) more files"
+          echo "[DEBUG] Verifying bundle integrity..."
+          
+          echo "[DEBUG] Bundle file exists: $(test -f "$DELTA_BUNDLE_OUTPUT" && echo "✓ Yes" || echo "❌ No")"
+          echo "[DEBUG] Bundle is readable: $(test -r "$DELTA_BUNDLE_OUTPUT" && echo "✓ Yes" || echo "❌ No")"
+          echo ""
+          
+          echo "[DEBUG] Testing tar archive integrity..."
+          if tar -tzf "$DELTA_BUNDLE_OUTPUT" > /dev/null 2>&1; then
+            echo "[DEBUG] ✓ Archive integrity check passed"
+          else
+            echo "[DEBUG] ❌ Archive integrity check FAILED"
+            exit 1
           fi
+          echo ""
+          
+          echo "[DEBUG] Full bundle contents:"
+          tar -tzf "$DELTA_BUNDLE_OUTPUT" | head -50
+          TOTAL_FILES=$(tar -tzf "$DELTA_BUNDLE_OUTPUT" | wc -l)
+          if [[ $TOTAL_FILES -gt 50 ]]; then
+            echo "  ... and $((TOTAL_FILES - 50)) more files"
+          fi
+          echo ""
+          
+          echo "[DEBUG] Checking for metadata file in bundle..."
+          if tar -tzf "$DELTA_BUNDLE_OUTPUT" | grep -q ".meta/manifest.json"; then
+            echo "[DEBUG] ✓ Metadata file present in bundle"
+          else
+            echo "[DEBUG] ⚠️  Metadata file not found in bundle"
+          fi
+          echo ""
+          
+          # ============================================================================
+          # PHASE 10: COMPLETION & CLEANUP
+          # ============================================================================
+          echo "┌──────────────────────────────────────────────────────────────────────────────┐"
+          echo "│ PHASE 10: COMPLETION & CLEANUP                                              │"
+          echo "└──────────────────────────────────────────────────────────────────────────────┘"
+          
+          # Cleanup temporary files (security best practice)
+          echo "[DEBUG] Cleaning up temporary files..."
+          rm -f "$CHANGES_FILE" 2>/dev/null || true
+          rm -rf "$DELTA_DIR" 2>/dev/null || true
+          # Note: SECURE_TMPDIR is cleaned by trap on EXIT
+          echo "[DEBUG] ✓ Temporary files cleaned"
+          echo ""
           
           echo ""
-          echo "✅ Delta bundle created successfully"
+          echo "╔══════════════════════════════════════════════════════════════════════════════╗"
+          echo "║                     DELTA BUNDLE BUILD - COMPLETE                            ║"
+          echo "╚══════════════════════════════════════════════════════════════════════════════╝"
+          echo ""
+          echo "[DEBUG] Summary:"
+          echo "  ┌────────────────────────────────────────────────────────────────┐"
+          echo "  │ Bundle Information                                             │"
+          echo "  ├────────────────────────────────────────────────────────────────┤"
+          echo "  │ Bundle Type:      delta                                        │"
+          echo "  │ Detection Method: $DETECTION_METHOD"
+          echo "  │ Semantic Version: ${{ steps.semver.outputs.SEMANTIC_VERSION }}"
+          echo "  │ Revision:         ${{ steps.rev.outputs.REVISION }}"
+          echo "  ├────────────────────────────────────────────────────────────────┤"
+          echo "  │ Git Information                                                │"
+          echo "  ├────────────────────────────────────────────────────────────────┤"
+          echo "  │ Base Branch:      $BASE_BRANCH"
+          echo "  │ Base Ref:         ${BASE_REF:-$BASE_BRANCH}"
+          echo "  │ Base Commit:      $(git rev-parse --short "$BASE_COMMIT" 2>/dev/null || echo "unknown")"
+          echo "  │ Head Commit:      $(git rev-parse --short HEAD)"
+          echo "  ├────────────────────────────────────────────────────────────────┤"
+          echo "  │ File Statistics                                                │"
+          echo "  ├────────────────────────────────────────────────────────────────┤"
+          echo "  │ Files Changed:    $CHANGED_FILES_COUNT"
+          echo "  │ Files Copied:     $COPIED_COUNT"
+          echo "  │ Files Missing:    $MISSING_COUNT"
+          echo "  ├────────────────────────────────────────────────────────────────┤"
+          echo "  │ Output                                                         │"
+          echo "  ├────────────────────────────────────────────────────────────────┤"
+          echo "  │ Bundle Path:      $DELTA_BUNDLE_OUTPUT"
+          echo "  │ Bundle Size:      $BUNDLE_SIZE"
+          echo "  │ Build Time:       $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "  └────────────────────────────────────────────────────────────────┘"
+          echo ""
+          echo "[DEBUG] ✅ Delta bundle created successfully!"
+          echo "[DEBUG] ℹ️  Security: No external API calls were made"
+          echo "[DEBUG] ℹ️  Security: All temporary files have been cleaned up"
         fi
 
     - name: Copy bundle to output directory
