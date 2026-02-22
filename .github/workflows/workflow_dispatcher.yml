@@ -1,0 +1,73 @@
+name: Workflow Dispatcher
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow_file:
+        description: "Workflow filename (e.g., checkov.yml)"
+        required: true
+        type: string
+
+      branch:
+        description: "Feature branch to trigger workflow on"
+        required: true
+        type: string
+
+      environment:
+        description: "Target environment"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+
+  verify-and-trigger:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate branch
+        run: |
+          if [[ ! "${{ inputs.branch }}" =~ ^feature/ ]]; then
+            echo "Only feature/* branches allowed"
+            exit 1
+          fi
+
+      - name: Checkout workflows from branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          sparse-checkout: |
+            .github/workflows
+          sparse-checkout-cone-mode: false
+
+      - name: Verify workflow exists
+        run: |
+          FILE=".github/workflows/${{ inputs.workflow_file }}"
+          if [ ! -f "$FILE" ]; then
+            echo "Workflow not found: $FILE"
+            exit 1
+          fi
+          echo "Workflow found."
+
+      - name: Trigger workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Triggering workflow..."
+
+          if [ -n "${{ inputs.environment }}" ]; then
+            INPUTS="{\"environment\":\"${{ inputs.environment }}\"}"
+          else
+            INPUTS="{}"
+          fi
+
+          gh api \
+            --method POST \
+            /repos/${{ github.repository }}/actions/workflows/${{ inputs.workflow_file }}/dispatches \
+            -f ref="${{ inputs.branch }}" \
+            -f inputs="$INPUTS"
+
+          echo "Workflow triggered successfully."
