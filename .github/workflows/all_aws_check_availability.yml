@@ -161,10 +161,11 @@ jobs:
           echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
+          OPA_DURATION="${{ steps.opa-sanity.outputs.duration }}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${steps.opa-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${OPA_DURATION}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${steps.opa-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${OPA_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -236,10 +237,11 @@ jobs:
           echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
+          TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${steps.temporal-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${TEMP_DURATION}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${steps.temporal-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${TEMP_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -311,10 +313,11 @@ jobs:
           echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
+          KC_DURATION="${{ steps.keycloak-sanity.outputs.duration }}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${steps.keycloak-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${KC_DURATION}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${steps.keycloak-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${KC_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -433,10 +436,11 @@ jobs:
           echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
+          MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration }}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${steps.milvus-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${MILVUS_DURATION}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${steps.milvus-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${MILVUS_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -452,27 +456,27 @@ jobs:
           
           # OPA
           OPA_RESULT="${{ steps.opa-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          OPA_DURATION="${steps.opa-sanity.outputs.duration:-N/A}"
+          OPA_DURATION="${{ steps.opa-sanity.outputs.duration || 'N/A' }}"
           echo "| OPA | $OPA_RESULT | ${OPA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
           
           # Temporal
           TEMP_RESULT="${{ steps.temporal-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          TEMP_DURATION="${steps.temporal-sanity.outputs.duration:-N/A}"
+          TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration || 'N/A' }}"
           echo "| Temporal | $TEMP_RESULT | ${TEMP_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
           
           # Keycloak
           KC_RESULT="${{ steps.keycloak-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          KC_DURATION="${steps.keycloak-sanity.outputs.duration:-N/A}"
+          KC_DURATION="${{ steps.keycloak-sanity.outputs.duration || 'N/A' }}"
           echo "| Keycloak | $KC_RESULT | ${KC_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
           
           # Milvus
           MILVUS_RESULT="${{ steps.milvus-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          MILVUS_DURATION="${steps.milvus-sanity.outputs.duration:-N/A}"
+          MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration || 'N/A' }}"
           echo "| Milvus | $MILVUS_RESULT | ${MILVUS_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
           
           # Aurora
           AURORA_RESULT="${{ steps.aurora-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          AURORA_DURATION="${steps.aurora-sanity.outputs.duration:-N/A}"
+          AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration || 'N/A' }}"
           echo "| Aurora | $AURORA_RESULT | ${AURORA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
 
       # ------------------------------------------
@@ -598,10 +602,11 @@ jobs:
           echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
+          AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${steps.aurora-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${AURORA_DURATION}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${steps.aurora-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${AURORA_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -633,6 +638,12 @@ jobs:
           done
           
           # Create summary.json
+          OPA_DUR_JSON="${{ steps.opa-sanity.outputs.duration || '0' }}"
+          TEMP_DUR_JSON="${{ steps.temporal-sanity.outputs.duration || '0' }}"
+          KC_DUR_JSON="${{ steps.keycloak-sanity.outputs.duration || '0' }}"
+          MILVUS_DUR_JSON="${{ steps.milvus-sanity.outputs.duration || '0' }}"
+          AURORA_DUR_JSON="${{ steps.aurora-sanity.outputs.duration || '0' }}"
+          
           cat > sanity-logs-artifact/summary.json <<EOF
           {
             "environment": "${{ inputs.environment }}",
@@ -641,23 +652,23 @@ jobs:
             "components": {
               "opa": {
                 "status": "${{ steps.opa-sanity.outcome }}",
-                "duration": "${steps.opa-sanity.outputs.duration:-0}"
+                "duration": "${OPA_DUR_JSON}"
               },
               "temporal": {
                 "status": "${{ steps.temporal-sanity.outcome }}",
-                "duration": "${steps.temporal-sanity.outputs.duration:-0}"
+                "duration": "${TEMP_DUR_JSON}"
               },
               "keycloak": {
                 "status": "${{ steps.keycloak-sanity.outcome }}",
-                "duration": "${steps.keycloak-sanity.outputs.duration:-0}"
+                "duration": "${KC_DUR_JSON}"
               },
               "milvus": {
                 "status": "${{ steps.milvus-sanity.outcome }}",
-                "duration": "${steps.milvus-sanity.outputs.duration:-0}"
+                "duration": "${MILVUS_DUR_JSON}"
               },
               "aurora": {
                 "status": "${{ steps.aurora-sanity.outcome }}",
-                "duration": "${steps.aurora-sanity.outputs.duration:-0}"
+                "duration": "${AURORA_DUR_JSON}"
               }
             }
           }
