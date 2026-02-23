@@ -625,7 +625,7 @@ jobs:
           fi
 
       - name: Test Composite Action - Setup OpenTofu
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
+        uses: ./.github/actions/setup-opentofu
         with:
           version: '1.10.6'
 
