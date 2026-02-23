@@ -11,19 +11,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Standard-library imports
 import json                                       # noqa: E402  # pylint: disable=wrong-import-position
-import logging                                    # noqa: E402  # pylint: disable=wrong-import-position
 import os                                         # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                          # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request       # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
-from utilities.utility import log_file, mask_sensitive_data  # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
-from utilities.test_result import TestResult                 # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
-
-# Context information for logging
-REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
-ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
+from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # Keycloak configuration - reads from environment variables with fallback defaults
 # Keycloak HTTP service typically runs on port 8080/TCP
@@ -34,37 +29,14 @@ KEYCLOAK_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("KEYCLOAK_CONNECTION_TIM
 KEYCLOAK_REALM: Final[str] = os.getenv("KEYCLOAK_REALM", "riai-sec")
 KEYCLOAK_BASE_URL: Final[str] = f"{KEYCLOAK_ENDPOINT}{KEYCLOAK_CONTEXT_PATH}"
 
-# Initialize the log file path using the component name
+# Component name for logging and results
 COMPONENT_NAME: Final[str] = "keycloak"
-COMPONENT_NAME_FRIENDLY: Final[str] = COMPONENT_NAME.capitalize()
 
-SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
-LOG_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_sanity_details", base_dir=SCRIPT_DIR)
-SUMMARY_FILE: Final[str] = log_file(component_name=f"{COMPONENT_NAME}_summary", base_dir=SCRIPT_DIR)
-
-file_handler = logging.FileHandler(LOG_FILE)
-file_handler.setLevel(logging.DEBUG)
-
-summary_handler = logging.FileHandler(SUMMARY_FILE)
-summary_handler.setLevel(logging.INFO)
-
-console_handler = logging.StreamHandler()
-console_handler.setLevel(logging.DEBUG)
-
-formatter: logging.Formatter = logging.Formatter(
-    '%(asctime)s %(name)s %(levelname)s  %(message)s', datefmt='%Y-%m-%d %H:%M:%S'
-)
-file_handler.setFormatter(formatter)
-summary_handler.setFormatter(logging.Formatter("%(message)s"))
-console_handler.setFormatter(formatter)
-
-logger = logging.getLogger(COMPONENT_NAME)
-logger.setLevel(logging.DEBUG)
-logger.addHandler(file_handler)
-logger.addHandler(summary_handler)
-logger.addHandler(console_handler)
-
-results: TestResult = TestResult(COMPONENT_NAME)
+# Initialise shared base (logging, results, env context)
+_base: SanityBase = SanityBase(COMPONENT_NAME, KEYCLOAK_ENDPOINT)
+COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
+logger = _base.logger
+results = _base.results
 
 
 def check_health() -> None:
@@ -252,7 +224,7 @@ def check_realm_info() -> None:
         results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
 
 
-def keycloak_sanity_main() -> TestResult:
+def keycloak_sanity_main() -> None:
     """Main function for the Keycloak sanity script.
 
         Steps:
@@ -264,12 +236,7 @@ def keycloak_sanity_main() -> TestResult:
         TestResult object containing the results of all sanity checks.
     """
     # Context information for summary logs
-    logger.info("=" * 60)
-    logger.info("Environment: %s | Region: %s", ENVIRONMENT_NAME, REGION_NAME)
-    logger.info("Component: %s | Endpoint: %s", COMPONENT_NAME_FRIENDLY, KEYCLOAK_BASE_URL)
-    logger.info("=" * 60)
-    logger.info("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
-    logger.debug("Logs will be written to: %s", LOG_FILE)
+    _base.context_info()
 
     # Step 1: Health check (readiness + liveness)
     check_health()
@@ -283,14 +250,6 @@ def keycloak_sanity_main() -> TestResult:
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
 
-    return results
-
 
 if __name__ == "__main__":
-
-    sanity_result: TestResult = keycloak_sanity_main()
-    return_code: int = sanity_result.get_return_code()
-
-    logger.debug("%s sanity script completed with return code %d.", COMPONENT_NAME_FRIENDLY, return_code)
-
-    sys.exit(return_code)
+    sys.exit(_base.execute(keycloak_sanity_main))

@@ -4,8 +4,9 @@ from typing import Final
 
 
 class TestResult:
-    def __init__(self, component_name: str) -> None:
+    def __init__(self, component_name: str, component_name_friendly: str) -> None:
         self.__component_name: str = component_name
+        self.__component_name_friendly: str = component_name_friendly
         self.__success: bool = True
         self.__results: dict = {}
         self.__logger = logging.getLogger(component_name)
@@ -33,7 +34,7 @@ class TestResult:
 
     def print_results(self) -> None:
 
-        self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name.capitalize(): ^20}", f"{'=' * 20}")
+        self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^20}", f"{'=' * 20}")
 
         for check, details in self.__results.items():
             if details["success"]:
@@ -42,7 +43,7 @@ class TestResult:
                 self.__logger.info("| %s -> FAILED: %s", f"{check:<20}", details["error_details"])
 
         overall_status = "PASSED" if self.__success else "FAILED"
-        self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name, overall_status)
+        self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name_friendly, overall_status)
 
         self.__logger.info("=" * 60)
 
