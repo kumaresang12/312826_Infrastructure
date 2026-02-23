@@ -1,6 +1,5 @@
 """Minimal Temporal sanity script"""
 import logging
-from typing import Final
 
 
 class TestResult:
