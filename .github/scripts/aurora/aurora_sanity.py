@@ -26,12 +26,15 @@ from utilities.test_result import TestResult                 # noqa: E402  # pyl
 REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
 ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
 
+# Placeholder value to indicate that a password was not provided in the environment variables
+PASSWORD_NOT_PROVIDED_PLACEHOLDER: Final[str] = "--AuroraDbPasswordNotProvided--"
+
 # Aurora PostgreSQL configuration - reads from environment variables with fallback defaults
 AURORA_HOST: Final[str] = os.getenv("AURORA_HOST", os.getenv("AURORA_ENDPOINT", "127.0.0.1"))
 AURORA_PORT: Final[int] = int(os.getenv("AURORA_PORT", "5432"))
 AURORA_DB_NAME: Final[str] = os.getenv("AURORA_DB_NAME", os.getenv("AURORA_DATABASE_NAME", "postgres"))
 AURORA_USER: Final[str] = os.getenv("AURORA_USER", "")
-AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", "--PasswordNotProvided--")
+AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", PASSWORD_NOT_PROVIDED_PLACEHOLDER)
 AURORA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("AURORA_CONNECTION_TIMEOUT", "15"))
 
 # Initialize the log file path using the component name
@@ -165,7 +168,7 @@ def check_db_connection() -> None:
     """
     FUNCTION_NAME: Final[str] = "DB Connection"
 
-    if not AURORA_USER or not AURORA_PASSWORD:
+    if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
         logger.info("===> Skipping DB connection check (AURORA_USER / AURORA_PASSWORD not set) <===")
         results.add_passed(FUNCTION_NAME + " (skipped - no credentials)")
         return
