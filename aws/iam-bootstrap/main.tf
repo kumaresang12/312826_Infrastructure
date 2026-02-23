@@ -732,7 +732,10 @@ data "aws_iam_policy_document" "efs_access" {
       "elasticfilesystem:PutBackupPolicy",
       "elasticfilesystem:DescribeBackupPolicy",
       "elasticfilesystem:PutLifecycleConfiguration",
-      "elasticfilesystem:DescribeLifecycleConfiguration"
+      "elasticfilesystem:DescribeLifecycleConfiguration",
+      "elasticfilesystem:PutFileSystemPolicy",
+      "elasticfilesystem:DeleteFileSystemPolicy",
+      "elasticfilesystem:DescribeFileSystemPolicy"
     ]
     resources = ["*"]
   }
