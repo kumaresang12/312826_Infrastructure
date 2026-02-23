@@ -1,4 +1,6 @@
-"""Minimal Keycloak sanity script"""
+"""Minimal Keycloak sanity script
+   Part of the 'All AWS Check Availability Workflow' GitHub Actions workflow.
+   Debugging: Can be run locally standalone with Python 3.10+ and a network connection to the Keycloak server."""
 # ---------------------------------------------------------------------------
 # sys.path setup — must happen before importing local packages (utilities.*)
 # ---------------------------------------------------------------------------
