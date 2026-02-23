@@ -232,9 +232,9 @@ def aurora_sanity_main() -> TestResult:
     """Main function for the Aurora PostgreSQL sanity script.
 
         Steps:
-        1. Check OPA health and bundle readiness via /health
-        2. List loaded policies via /v1/policies
-        3. Execute a trivial query via /v1/query to verify the query engine
+        1. TCP socket reachability check (no credentials required)
+        2. PostgreSQL SSL protocol probe (no credentials required)
+        3. Full DB connection and query check (requires AURORA_USER + AURORA_PASSWORD)
 
     Returns:
         TestResult object containing the results of all sanity checks.
