@@ -9,7 +9,7 @@ class TestResult:
         self.__component_name_friendly: str = component_name_friendly
         self.__success: bool = True
         self.__results: dict = {}
-        self.__logger = logging.getLogger(component_name)
+        self.__logger = logging.getLogger(self.__component_name)
 
 
     def add_passed(self, check_name: str) -> None:
