@@ -16,7 +16,7 @@ from urllib.request import urlopen, Request       # noqa: E402  # pylint: disabl
 from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
-from utilities.utility import log_file            # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.utility import log_file, mask_sensitive_data  # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 from utilities.test_result import TestResult      # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # Context information for logging
@@ -108,7 +108,9 @@ def check_health() -> None:
 
     except HTTPError as e:
         logger.error("--> %s health check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
-        logger.debug("Response details: %s", e.read().decode("utf-8") if e.fp else "No response body")
+        response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        masked_body = mask_sensitive_data(response_body)
+        logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
         results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
 
@@ -154,7 +156,9 @@ def check_policies() -> None:
 
     except HTTPError as e:
         logger.error("--> %s policy listing failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
-        logger.debug("Response details: %s", e.read().decode("utf-8") if e.fp else "No response body")
+        response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        masked_body = mask_sensitive_data(response_body)
+        logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
         results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
 
@@ -208,7 +212,9 @@ def check_query() -> None:
 
     except HTTPError as e:
         logger.error("--> %s query check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
-        logger.debug("Response details: %s", e.read().decode("utf-8") if e.fp else "No response body")
+        response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        masked_body = mask_sensitive_data(response_body)
+        logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
         results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
 
@@ -234,6 +240,11 @@ def opa_sanity_main() -> TestResult:
     Returns:
         TestResult object containing the results of all sanity checks.
     """
+    # Context information for summary logs
+    logger.info("=" * 60)
+    logger.info("Environment: %s | Region: %s", ENVIRONMENT_NAME, REGION_NAME)
+    logger.info("Component: %s | Endpoint: %s", COMPONENT_NAME_FRIENDLY, OPA_ENDPOINT)
+    logger.info("=" * 60)
     logger.info("Running sanity script for '%s' in region '%s' and environment '%s'", COMPONENT_NAME_FRIENDLY, REGION_NAME, ENVIRONMENT_NAME)
     logger.debug("Logs will be written to: %s", LOG_FILE)
 

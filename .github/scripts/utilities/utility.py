@@ -1,5 +1,60 @@
 """Utility functions for sanity scripts."""
+import re
 from pathlib import Path
+
+
+def mask_sensitive_data(text: str) -> str:
+    """Mask potentially sensitive strings in logs.
+    
+    Masks:
+    - Tokens (JWT, API keys, Bearer tokens)
+    - Passwords and secrets
+    - Authorization headers
+    - Long strings that look like keys (>20 chars)
+    - AWS access keys (AKIA...)
+    
+    Args:
+        text: Text that may contain sensitive data
+        
+    Returns:
+        Text with sensitive data masked
+    """
+    if not text:
+        return text
+    
+    masked = text
+    
+    # Pattern 1: token=value, password=value, Authorization: Bearer value, etc.
+    patterns = [
+        # Tokens, passwords, secrets in key=value or key: value format
+        (r'(?i)(token|password|secret|key|auth|bearer|authorization|api[_-]?key)[=:\s]+["\']?([A-Za-z0-9\-_\.]{8,})',
+         r'\1=***MASKED***'),
+        
+        # Pattern 2: JWT tokens (eyJ...)
+        (r'eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+',
+         '***JWT_TOKEN_MASKED***'),
+        
+        # Pattern 3: AWS access keys (AKIA...)
+        (r'AKIA[0-9A-Z]{16}',
+         '***AWS_KEY_MASKED***'),
+        
+        # Pattern 4: Generic long alphanumeric strings that might be keys (20+ chars)
+        # But preserve common non-sensitive patterns
+        (r'\b([A-Za-z0-9\-_]{25,})\b',
+         lambda m: '***KEY_MASKED***' if not any(x in m.group().lower() for x in ['http', 'https', 'endpoint', 'localhost', '127.0.0.1']) else m.group()),
+    ]
+    
+    for pattern, replacement in patterns:
+        try:
+            if callable(replacement):
+                masked = re.sub(pattern, replacement, masked)
+            else:
+                masked = re.sub(pattern, replacement, masked, flags=re.IGNORECASE)
+        except Exception:
+            # If pattern fails, continue with next pattern
+            continue
+    
+    return masked
 
 
 def log_file(component_name: str, base_dir: Path | None = None, cleanup: bool = True) -> str:

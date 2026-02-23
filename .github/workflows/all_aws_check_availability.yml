@@ -122,8 +122,14 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           OPA_ENDPOINT: "http://127.0.0.1:8181"
         run: |
+          START_TIME=$(date +%s)
           echo "Running opa_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, OPA_ENDPOINT=$OPA_ENDPOINT"
           python .github/scripts/opa/opa_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
 
       - name: Stop OPA port-forward
         if: always()
@@ -156,9 +162,9 @@ jobs:
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${steps.opa-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${steps.opa-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -191,8 +197,14 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
         run: |
+          START_TIME=$(date +%s)
           echo "Running temporal_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_ENDPOINT=$TEMPORAL_ENDPOINT"
           python .github/scripts/temporal/temporal_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
 
       - name: Stop Temporal port-forward
         if: always()
@@ -225,14 +237,10 @@ jobs:
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${steps.temporal-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${steps.temporal-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
-
-      # ------------------------------------------
-      # SHARED CLEANUP
-      # ------------------------------------------
 
       # ------------------------------------------
       # KEYCLOAK SANITY CHECK
@@ -264,8 +272,14 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           KEYCLOAK_ENDPOINT: "http://127.0.0.1:8080"
         run: |
+          START_TIME=$(date +%s)
           echo "Running keycloak_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, KEYCLOAK_ENDPOINT=$KEYCLOAK_ENDPOINT"
           python .github/scripts/keycloak/keycloak_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
 
       - name: Stop Keycloak port-forward
         if: always()
@@ -298,14 +312,10 @@ jobs:
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${steps.keycloak-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${steps.keycloak-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
-
-      # ------------------------------------------
-      # SHARED CLEANUP (continued)
-      # ------------------------------------------
 
       # ------------------------------------------
       # MILVUS SANITY CHECK
@@ -324,18 +334,18 @@ jobs:
           kubectl port-forward svc/milvus 19530:19530 9091:9091 -n milvus &
           echo "MILVUS_PF_MAIN_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-datanode 9092:9091 -n milvus &
-          echo "MILVUS_PF_DATANODE_PID=$!" >> $GITHUB_ENV
+          # Milvus internal services (metrics/health on port 9091)
+          kubectl port-forward svc/milvus-streamingnode 9092:9091 -n milvus &
+          echo "MILVUS_PF_STREAMING_PID=$!" >> $GITHUB_ENV
 
           kubectl port-forward svc/milvus-querynode 9093:9091 -n milvus &
           echo "MILVUS_PF_QUERYNODE_PID=$!" >> $GITHUB_ENV
 
-          # Milvus internal services (metrics/health on port 9091)
-          kubectl port-forward svc/milvus-streamingnode 9094:9091 -n milvus &
-          echo "MILVUS_PF_STREAMING_PID=$!" >> $GITHUB_ENV
-
-          kubectl port-forward svc/milvus-mixcoord 9095:9091 -n milvus &
+          kubectl port-forward svc/milvus-mixcoord 9094:9091 -n milvus &
           echo "MILVUS_PF_MIXCOORD_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-datanode 9095:9091 -n milvus &
+          echo "MILVUS_PF_DATANODE_PID=$!" >> $GITHUB_ENV
 
           # Milvus dependency services
           kubectl port-forward svc/milvus-etcd 2379:2379 -n milvus &
@@ -371,18 +381,24 @@ jobs:
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           MILVUS_ENDPOINT: "http://127.0.0.1:19530"
-          MILVUS_STREAMINGNODE_ENDPOINT: "http://127.0.0.1:9091"
-          MILVUS_QUERYNODE_ENDPOINT: "http://127.0.0.1:9092"
-          MILVUS_MIXCOORD_ENDPOINT: "http://127.0.0.1:9093"
-          MILVUS_DATANODE_ENDPOINT: "http://127.0.0.1:9094"
+          MILVUS_STREAMINGNODE_ENDPOINT: "http://127.0.0.1:9092"
+          MILVUS_QUERYNODE_ENDPOINT: "http://127.0.0.1:9093"
+          MILVUS_MIXCOORD_ENDPOINT: "http://127.0.0.1:9094"
+          MILVUS_DATANODE_ENDPOINT: "http://127.0.0.1:9095"
           MILVUS_ETCD_ENDPOINT: "http://127.0.0.1:2379"
           MILVUS_PULSAR_ZOOKEEPER_ENDPOINT: "http://127.0.0.1:8000"
           MILVUS_PULSAR_BOOKIE_ENDPOINT: "http://127.0.0.1:8001"
           MILVUS_PULSAR_BROKER_ENDPOINT: "http://127.0.0.1:8082"
           MILVUS_PULSAR_PROXY_ENDPOINT: "http://127.0.0.1:8083"
         run: |
+          START_TIME=$(date +%s)
           echo "Running milvus_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_ENDPOINT=$MILVUS_ENDPOINT"
           python .github/scripts/milvus/milvus_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
 
       - name: Stop Milvus port-forwards
         if: always()
@@ -418,9 +434,174 @@ jobs:
           echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
 
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${steps.milvus-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${steps.milvus-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
+      # FINAL SUMMARY TABLE
+      # ------------------------------------------
+      - name: Final Summary Table
+        if: always()
+        run: |
+          echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Duration | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|----------|-------|" >> $GITHUB_STEP_SUMMARY
+          
+          # OPA
+          OPA_RESULT="${{ steps.opa-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          OPA_DURATION="${steps.opa-sanity.outputs.duration:-N/A}"
+          echo "| OPA | $OPA_RESULT | ${OPA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          
+          # Temporal
+          TEMP_RESULT="${{ steps.temporal-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          TEMP_DURATION="${steps.temporal-sanity.outputs.duration:-N/A}"
+          echo "| Temporal | $TEMP_RESULT | ${TEMP_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          
+          # Keycloak
+          KC_RESULT="${{ steps.keycloak-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          KC_DURATION="${steps.keycloak-sanity.outputs.duration:-N/A}"
+          echo "| Keycloak | $KC_RESULT | ${KC_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          
+          # Milvus
+          MILVUS_RESULT="${{ steps.milvus-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          MILVUS_DURATION="${steps.milvus-sanity.outputs.duration:-N/A}"
+          echo "| Milvus | $MILVUS_RESULT | ${MILVUS_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          
+          # Aurora
+          AURORA_RESULT="${{ steps.aurora-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          AURORA_DURATION="${steps.aurora-sanity.outputs.duration:-N/A}"
+          echo "| Aurora | $AURORA_RESULT | ${AURORA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+
+      # ------------------------------------------
+      # AURORA POSTGRESQL SANITY CHECK
+      # ------------------------------------------
+      - name: Install psycopg2
+        if: always()
+        run: pip install psycopg2-binary
+
+      - name: Fetch Aurora connection details from SSM
+        id: aurora-endpoint
+        if: always()
+        run: |
+          ENVIRONMENT="${{ inputs.environment }}"
+
+          # Fetch reader endpoint
+          SSM_KEY="/${ENVIRONMENT}/riai/aurora/reader_endpoint"
+          echo "Fetching Aurora reader endpoint from SSM parameter: ${SSM_KEY}"
+          AURORA_RDS_HOST=$(aws ssm get-parameter \
+            --name "${SSM_KEY}" \
+            --query "Parameter.Value" \
+            --output text)
+          echo "aurora_rds_host=${AURORA_RDS_HOST}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora RDS endpoint: ${AURORA_RDS_HOST}"
+
+          # Fetch master username
+          SSM_KEY_USER="/${ENVIRONMENT}/riai/aurora/master_username"
+          echo "Fetching Aurora master username from SSM parameter: ${SSM_KEY_USER}"
+          AURORA_USER=$(aws ssm get-parameter \
+            --name "${SSM_KEY_USER}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+          echo "aurora_user=${AURORA_USER}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora master username: ${AURORA_USER}"
+
+      - name: Create Aurora socat tunnel pod
+        id: aurora-tunnel
+        if: always()
+        run: |
+          AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+
+          echo "Creating socat tunnel pod to ${AURORA_RDS_HOST}:5432..."
+          kubectl run pg-tunnel \
+            --image=alpine/socat \
+            --restart=Never \
+            -- tcp-listen:5432,fork,reuseaddr tcp-connect:${AURORA_RDS_HOST}:5432
+
+          echo "Waiting for pg-tunnel pod to be ready..."
+          kubectl wait --for=condition=Ready pod/pg-tunnel --timeout=60s
+          echo "✅ pg-tunnel pod is running"
+
+      - name: Port-forward Aurora tunnel
+        id: aurora-port-forward
+        if: always()
+        run: |
+          echo "Starting kubectl port-forward to Aurora tunnel pod..."
+          kubectl port-forward pod/pg-tunnel 5432:5432 &
+          AURORA_PF_PID=$!
+          echo "AURORA_PF_PID=${AURORA_PF_PID}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready (TCP check on 5432)
+          for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 5432 2>/dev/null; then
+              echo "✅ Aurora port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+
+      - name: Run Aurora Sanity Script
+        id: aurora-sanity
+        if: always()
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          AURORA_HOST: "127.0.0.1"
+          AURORA_PORT: "5432"
+          AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
+          AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running aurora_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_HOST=$AURORA_HOST"
+          echo "Aurora connection details: host=$AURORA_HOST, endpoint=$AURORA_ENDPOINT, port=$AURORA_PORT, user=$AURORA_USER"
+          python .github/scripts/aurora/aurora_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Aurora port-forward and cleanup tunnel
+        if: always()
+        run: |
+          if [ -n "${AURORA_PF_PID}" ]; then
+            echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
+            kill "${AURORA_PF_PID}" 2>/dev/null || true
+          fi
+          echo "Deleting pg-tunnel pod..."
+          kubectl delete pod pg-tunnel --ignore-not-found --wait=false
+
+      - name: Aurora Sanity Step Summary
+        if: always()
+        run: |
+          EXIT_CODE="${{ steps.aurora-sanity.outcome == 'success' && '0' || '1' }}"
+
+          echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/aurora_summary.log ]; then
+            cat .github/scripts/__logs__/aurora_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$EXIT_CODE" == "0" ]; then
+            echo "| Overall result | ✅ PASS | ${steps.aurora-sanity.outputs.duration}s |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | ${steps.aurora-sanity.outputs.duration}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -434,10 +615,58 @@ jobs:
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
-      - name: Upload Sanity Logs
+      - name: Prepare Structured Artifact
+        if: always()
+        run: |
+          # Create structured artifact directory
+          mkdir -p sanity-logs-artifact
+          
+          # Copy and organize by component
+          for component in opa temporal keycloak milvus aurora; do
+            mkdir -p "sanity-logs-artifact/$component"
+            if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
+              cp ".github/scripts/__logs__/${component}_sanity_details.log" "sanity-logs-artifact/$component/details.log"
+            fi
+            if [ -f ".github/scripts/__logs__/${component}_summary.log" ]; then
+              cp ".github/scripts/__logs__/${component}_summary.log" "sanity-logs-artifact/$component/summary.log"
+            fi
+          done
+          
+          # Create summary.json
+          cat > sanity-logs-artifact/summary.json <<EOF
+          {
+            "environment": "${{ inputs.environment }}",
+            "region": "${{ vars.AWS_REGION }}",
+            "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "components": {
+              "opa": {
+                "status": "${{ steps.opa-sanity.outcome }}",
+                "duration": "${steps.opa-sanity.outputs.duration:-0}"
+              },
+              "temporal": {
+                "status": "${{ steps.temporal-sanity.outcome }}",
+                "duration": "${steps.temporal-sanity.outputs.duration:-0}"
+              },
+              "keycloak": {
+                "status": "${{ steps.keycloak-sanity.outcome }}",
+                "duration": "${steps.keycloak-sanity.outputs.duration:-0}"
+              },
+              "milvus": {
+                "status": "${{ steps.milvus-sanity.outcome }}",
+                "duration": "${steps.milvus-sanity.outputs.duration:-0}"
+              },
+              "aurora": {
+                "status": "${{ steps.aurora-sanity.outcome }}",
+                "duration": "${steps.aurora-sanity.outputs.duration:-0}"
+              }
+            }
+          }
+          EOF
+
+      - name: Upload Structured Artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sanity-details-logs
-          path: .github/scripts/__logs__/*_details.log
+          path: sanity-logs-artifact/**
           retention-days: 30
