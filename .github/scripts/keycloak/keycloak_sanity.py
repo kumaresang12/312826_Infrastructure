@@ -8,16 +8,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Standard-library imports
-import json                                      # noqa: E402  # pylint: disable=wrong-import-position
-import logging                                   # noqa: E402  # pylint: disable=wrong-import-position
-import os                                        # noqa: E402  # pylint: disable=wrong-import-position
-from typing import Final                         # noqa: E402  # pylint: disable=wrong-import-position
+import json                                       # noqa: E402  # pylint: disable=wrong-import-position
+import logging                                    # noqa: E402  # pylint: disable=wrong-import-position
+import os                                         # noqa: E402  # pylint: disable=wrong-import-position
+from typing import Final                          # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request       # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
 from utilities.utility import log_file, mask_sensitive_data  # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
-from utilities.test_result import TestResult      # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.test_result import TestResult                 # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # Context information for logging
 REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")

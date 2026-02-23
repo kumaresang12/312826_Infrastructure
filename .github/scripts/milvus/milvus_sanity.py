@@ -8,17 +8,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Standard-library imports
-import logging                                   # noqa: E402  # pylint: disable=wrong-import-position
-import os                                        # noqa: E402  # pylint: disable=wrong-import-position
-from typing import Final                         # noqa: E402  # pylint: disable=wrong-import-position
-from urllib.request import urlopen, Request       # noqa: E402  # pylint: disable=wrong-import-position
-from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disable=wrong-import-position
-from pymilvus import MilvusClient, MilvusException
-from pymilvus import __version__ as milvus_version
+import logging                                     # noqa: E402  # pylint: disable=wrong-import-position
+import os                                          # noqa: E402  # pylint: disable=wrong-import-position
+from typing import Final                           # noqa: E402  # pylint: disable=wrong-import-position
+from urllib.request import urlopen, Request        # noqa: E402  # pylint: disable=wrong-import-position
+from urllib.error import HTTPError, URLError       # noqa: E402  # pylint: disable=wrong-import-position
+from pymilvus import MilvusClient, MilvusException # noqa: E402  # pylint: disable=wrong-import-position
+from pymilvus import __version__ as milvus_version # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
 from utilities.utility import log_file, mask_sensitive_data  # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
-from utilities.test_result import TestResult      # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.test_result import TestResult                 # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # Context information for logging
 REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
@@ -31,12 +31,12 @@ MILVUS_DB_NAME: Final[str] = os.getenv("MILVUS_DB_NAME", "default")
 
 # Milvus internal services - health/metrics endpoints (HTTP)
 # The streaming node typically runs on port 9091 and exposes /healthz and /metrics
-MILVUS_STREAMINGNODE_ENDPOINT: Final[str] = os.getenv("MILVUS_STREAMINGNODE_ENDPOINT", "http://127.0.0.1:9094")
+MILVUS_STREAMINGNODE_ENDPOINT: Final[str] = os.getenv("MILVUS_STREAMINGNODE_ENDPOINT", "http://127.0.0.1:9092")
 
 # Additional Milvus internal services
 MILVUS_QUERYNODE_ENDPOINT: Final[str] = os.getenv("MILVUS_QUERYNODE_ENDPOINT", "http://127.0.0.1:9093")
-MILVUS_MIXCOORD_ENDPOINT: Final[str] = os.getenv("MILVUS_MIXCOORD_ENDPOINT", "http://127.0.0.1:9095")
-MILVUS_DATANODE_ENDPOINT: Final[str] = os.getenv("MILVUS_DATANODE_ENDPOINT", "http://127.0.0.1:9092")
+MILVUS_MIXCOORD_ENDPOINT: Final[str] = os.getenv("MILVUS_MIXCOORD_ENDPOINT", "http://127.0.0.1:9094")
+MILVUS_DATANODE_ENDPOINT: Final[str] = os.getenv("MILVUS_DATANODE_ENDPOINT", "http://127.0.0.1:9095")
 
 # Milvus dependency services
 # Local ports must match the port-forwarding script (portforwarding.ps1)

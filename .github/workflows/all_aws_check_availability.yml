@@ -523,9 +523,10 @@ jobs:
           AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
           AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
           AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+          AURORA_DB_NAME: "postgres"
         run: |
           START_TIME=$(date +%s)
-          echo "Running aurora_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_HOST=$AURORA_HOST"
+          echo "Running aurora_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
           echo "Aurora connection details: host=$AURORA_HOST, endpoint=$AURORA_ENDPOINT, port=$AURORA_PORT, user=$AURORA_USER"
           python .github/scripts/aurora/aurora_sanity.py
           EXIT_CODE=$?

@@ -20,7 +20,7 @@ from psycopg2 import OperationalError, DatabaseError # noqa: E402  # pylint: dis
 
 # Local imports (resolved via sys.path above)
 from utilities.utility import log_file, mask_sensitive_data  # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
-from utilities.test_result import TestResult      # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.test_result import TestResult                 # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # Context information for logging
 REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
@@ -31,7 +31,7 @@ AURORA_HOST: Final[str] = os.getenv("AURORA_HOST", os.getenv("AURORA_ENDPOINT", 
 AURORA_PORT: Final[int] = int(os.getenv("AURORA_PORT", "5432"))
 AURORA_DB_NAME: Final[str] = os.getenv("AURORA_DB_NAME", os.getenv("AURORA_DATABASE_NAME", "postgres"))
 AURORA_USER: Final[str] = os.getenv("AURORA_USER", "")
-AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", "changeme1234!")
+AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", "--PasswordNotProvided--")
 AURORA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("AURORA_CONNECTION_TIMEOUT", "15"))
 
 # Initialize the log file path using the component name
@@ -232,9 +232,9 @@ def aurora_sanity_main() -> TestResult:
     """Main function for the Aurora PostgreSQL sanity script.
 
         Steps:
-        1. Check OPA health and bundle readiness via /health
-        2. List loaded policies via /v1/policies
-        3. Execute a trivial query via /v1/query to verify the query engine
+        1. TCP socket reachability check (no credentials required)
+        2. PostgreSQL SSL protocol probe (no credentials required)
+        3. Full DB connection and query check (requires AURORA_USER + AURORA_PASSWORD)
 
     Returns:
         TestResult object containing the results of all sanity checks.

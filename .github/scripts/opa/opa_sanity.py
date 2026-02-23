@@ -17,7 +17,7 @@ from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disabl
 
 # Local imports (resolved via sys.path above)
 from utilities.utility import log_file, mask_sensitive_data  # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
-from utilities.test_result import TestResult      # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.test_result import TestResult                 # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # Context information for logging
 REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
