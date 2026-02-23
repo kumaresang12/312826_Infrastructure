@@ -14,6 +14,31 @@ on:
         required: true
         type: string
         default: 'devops15'
+      check_aurora:
+        description: 'Check Aurora availability'
+        required: false
+        type: boolean
+        default: true
+      check_keycloak:
+        description: 'Check Keycloak availability'
+        required: false
+        type: boolean
+        default: true
+      check_milvus:
+        description: 'Check Milvus availability'
+        required: false
+        type: boolean
+        default: true
+      check_opa:
+        description: 'Check OPA availability'
+        required: false
+        type: boolean
+        default: true
+      check_temporal:
+        description: 'Check Temporal availability'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   id-token: write
@@ -99,6 +124,7 @@ jobs:
       # ------------------------------------------
       - name: Port-forward OPA service
         id: opa-port-forward
+        if: inputs.check_opa == true
         run: |
           echo "Starting kubectl port-forward to OPA service..."
           kubectl port-forward svc/opa 8181:8181 -n opa &
@@ -116,6 +142,7 @@ jobs:
 
       - name: Run OPA Sanity Script
         id: opa-sanity
+        if: inputs.check_opa == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -132,7 +159,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop OPA port-forward
-        if: always()
+        if: always() && inputs.check_opa == true
         run: |
           if [ -n "${OPA_PF_PID}" ]; then
             echo "Stopping OPA port-forward (PID: ${OPA_PF_PID})..."
@@ -140,7 +167,7 @@ jobs:
           fi
 
       - name: OPA Sanity Step Summary
-        if: always()
+        if: always() && inputs.check_opa == true
         run: |
           EXIT_CODE="${{ steps.opa-sanity.outcome == 'success' && '0' || '1' }}"
 
@@ -173,7 +200,7 @@ jobs:
       # ------------------------------------------
       - name: Port-forward Temporal service
         id: temporal-port-forward
-        if: always()
+        if: always() && inputs.check_temporal == true
         run: |
           echo "Starting kubectl port-forward to Temporal service..."
           kubectl port-forward svc/temporal-frontend 7243:7243 -n temporal &
@@ -191,7 +218,7 @@ jobs:
 
       - name: Run Temporal Sanity Script
         id: temporal-sanity
-        if: always()
+        if: always() && inputs.check_temporal == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -208,7 +235,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop Temporal port-forward
-        if: always()
+        if: always() && inputs.check_temporal == true
         run: |
           if [ -n "${TEMPORAL_PF_PID}" ]; then
             echo "Stopping Temporal port-forward (PID: ${TEMPORAL_PF_PID})..."
@@ -216,7 +243,7 @@ jobs:
           fi
 
       - name: Temporal Sanity Step Summary
-        if: always()
+        if: always() && inputs.check_temporal == true
         run: |
           EXIT_CODE="${{ steps.temporal-sanity.outcome == 'success' && '0' || '1' }}"
 
@@ -249,7 +276,7 @@ jobs:
       # ------------------------------------------
       - name: Port-forward Keycloak service
         id: keycloak-port-forward
-        if: always()
+        if: always() && inputs.check_keycloak == true
         run: |
           echo "Starting kubectl port-forward to Keycloak service..."
           kubectl port-forward svc/keycloak 8080:8080 -n keycloak &
@@ -267,7 +294,7 @@ jobs:
 
       - name: Run Keycloak Sanity Script
         id: keycloak-sanity
-        if: always()
+        if: always() && inputs.check_keycloak == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -284,7 +311,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop Keycloak port-forward
-        if: always()
+        if: always() && inputs.check_keycloak == true
         run: |
           if [ -n "${KEYCLOAK_PF_PID}" ]; then
             echo "Stopping Keycloak port-forward (PID: ${KEYCLOAK_PF_PID})..."
@@ -292,7 +319,7 @@ jobs:
           fi
 
       - name: Keycloak Sanity Step Summary
-        if: always()
+        if: always() && inputs.check_keycloak == true
         run: |
           EXIT_CODE="${{ steps.keycloak-sanity.outcome == 'success' && '0' || '1' }}"
 
@@ -324,12 +351,12 @@ jobs:
       # MILVUS SANITY CHECK
       # ------------------------------------------
       - name: Install pymilvus
-        if: always()
+        if: always() && inputs.check_milvus == true
         run: pip install pymilvus
 
       - name: Port-forward Milvus services
         id: milvus-port-forward
-        if: always()
+        if: always() && inputs.check_milvus == true
         run: |
           echo "Starting kubectl port-forwards for Milvus services..."
 
@@ -378,7 +405,7 @@ jobs:
 
       - name: Run Milvus Sanity Script
         id: milvus-sanity
-        if: always()
+        if: always() && inputs.check_milvus == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -404,7 +431,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop Milvus port-forwards
-        if: always()
+        if: always() && inputs.check_milvus == true
         run: |
           for PID_VAR in MILVUS_PF_MAIN_PID MILVUS_PF_STREAMING_PID MILVUS_PF_QUERYNODE_PID MILVUS_PF_MIXCOORD_PID MILVUS_PF_DATANODE_PID MILVUS_PF_ETCD_PID MILVUS_PF_ZK_PID MILVUS_PF_BOOKIE_PID MILVUS_PF_BROKER_PID MILVUS_PF_PROXY_PID; do
             PID="${!PID_VAR}"
@@ -415,7 +442,7 @@ jobs:
           done
 
       - name: Milvus Sanity Step Summary
-        if: always()
+        if: always() && inputs.check_milvus == true
         run: |
           EXIT_CODE="${{ steps.milvus-sanity.outcome == 'success' && '0' || '1' }}"
 
@@ -447,12 +474,12 @@ jobs:
       # AURORA POSTGRESQL SANITY CHECK
       # ------------------------------------------
       - name: Install psycopg2
-        if: always()
+        if: always() && inputs.check_aurora == true
         run: pip install psycopg2-binary
 
       - name: Fetch Aurora connection details from SSM
         id: aurora-endpoint
-        if: always()
+        if: always() && inputs.check_aurora == true
         run: |
           ENVIRONMENT="${{ inputs.environment }}"
 
@@ -479,7 +506,7 @@ jobs:
 
       - name: Create Aurora socat tunnel pod
         id: aurora-tunnel
-        if: always()
+        if: always() && inputs.check_aurora == true
         run: |
           AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
 
@@ -495,7 +522,7 @@ jobs:
 
       - name: Port-forward Aurora tunnel
         id: aurora-port-forward
-        if: always()
+        if: always() && inputs.check_aurora == true
         run: |
           echo "Starting kubectl port-forward to Aurora tunnel pod..."
           kubectl port-forward pod/pg-tunnel 5432:5432 &
@@ -513,7 +540,7 @@ jobs:
 
       - name: Run Aurora Sanity Script
         id: aurora-sanity
-        if: always()
+        if: always() && inputs.check_aurora == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -536,7 +563,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop Aurora port-forward and cleanup tunnel
-        if: always()
+        if: always() && inputs.check_aurora == true
         run: |
           if [ -n "${AURORA_PF_PID}" ]; then
             echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
@@ -546,7 +573,7 @@ jobs:
           kubectl delete pod pg-tunnel --ignore-not-found --wait=false
 
       - name: Aurora Sanity Step Summary
-        if: always()
+        if: always() && inputs.check_aurora == true
         run: |
           EXIT_CODE="${{ steps.aurora-sanity.outcome == 'success' && '0' || '1' }}"
 
@@ -586,29 +613,49 @@ jobs:
           echo "|-----------|--------|----------|-------|" >> $GITHUB_STEP_SUMMARY
           
           # OPA
-          OPA_RESULT="${{ steps.opa-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          OPA_DURATION="${{ steps.opa-sanity.outputs.duration || 'N/A' }}"
-          echo "| OPA | $OPA_RESULT | ${OPA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.check_opa }}" == "true" ]; then
+            OPA_RESULT="${{ steps.opa-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+            OPA_DURATION="${{ steps.opa-sanity.outputs.duration || 'N/A' }}"
+            echo "| OPA | $OPA_RESULT | ${OPA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| OPA | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
+          fi
           
           # Temporal
-          TEMP_RESULT="${{ steps.temporal-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration || 'N/A' }}"
-          echo "| Temporal | $TEMP_RESULT | ${TEMP_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.check_temporal }}" == "true" ]; then
+            TEMP_RESULT="${{ steps.temporal-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+            TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration || 'N/A' }}"
+            echo "| Temporal | $TEMP_RESULT | ${TEMP_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Temporal | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
+          fi
           
           # Keycloak
-          KC_RESULT="${{ steps.keycloak-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          KC_DURATION="${{ steps.keycloak-sanity.outputs.duration || 'N/A' }}"
-          echo "| Keycloak | $KC_RESULT | ${KC_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.check_keycloak }}" == "true" ]; then
+            KC_RESULT="${{ steps.keycloak-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+            KC_DURATION="${{ steps.keycloak-sanity.outputs.duration || 'N/A' }}"
+            echo "| Keycloak | $KC_RESULT | ${KC_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Keycloak | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
+          fi
           
           # Milvus
-          MILVUS_RESULT="${{ steps.milvus-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration || 'N/A' }}"
-          echo "| Milvus | $MILVUS_RESULT | ${MILVUS_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.check_milvus }}" == "true" ]; then
+            MILVUS_RESULT="${{ steps.milvus-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+            MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration || 'N/A' }}"
+            echo "| Milvus | $MILVUS_RESULT | ${MILVUS_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Milvus | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
+          fi
           
           # Aurora
-          AURORA_RESULT="${{ steps.aurora-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration || 'N/A' }}"
-          echo "| Aurora | $AURORA_RESULT | ${AURORA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.check_aurora }}" == "true" ]; then
+            AURORA_RESULT="${{ steps.aurora-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+            AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration || 'N/A' }}"
+            echo "| Aurora | $AURORA_RESULT | ${AURORA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Aurora | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
+          fi
 
       # ------------------------------------------
       # SHARED CLEANUP (final)
@@ -638,13 +685,14 @@ jobs:
             fi
           done
           
-          # Create summary.json
-          OPA_DUR_JSON="${{ steps.opa-sanity.outputs.duration || '0' }}"
-          TEMP_DUR_JSON="${{ steps.temporal-sanity.outputs.duration || '0' }}"
-          KC_DUR_JSON="${{ steps.keycloak-sanity.outputs.duration || '0' }}"
-          MILVUS_DUR_JSON="${{ steps.milvus-sanity.outputs.duration || '0' }}"
-          AURORA_DUR_JSON="${{ steps.aurora-sanity.outputs.duration || '0' }}"
+          # Determine component statuses
+          if [ "${{ inputs.check_opa }}" == "true" ]; then OPA_STATUS="${{ steps.opa-sanity.outcome }}"; OPA_DUR="${{ steps.opa-sanity.outputs.duration || '0' }}"; else OPA_STATUS="skipped"; OPA_DUR="0"; fi
+          if [ "${{ inputs.check_temporal }}" == "true" ]; then TEMP_STATUS="${{ steps.temporal-sanity.outcome }}"; TEMP_DUR="${{ steps.temporal-sanity.outputs.duration || '0' }}"; else TEMP_STATUS="skipped"; TEMP_DUR="0"; fi
+          if [ "${{ inputs.check_keycloak }}" == "true" ]; then KC_STATUS="${{ steps.keycloak-sanity.outcome }}"; KC_DUR="${{ steps.keycloak-sanity.outputs.duration || '0' }}"; else KC_STATUS="skipped"; KC_DUR="0"; fi
+          if [ "${{ inputs.check_milvus }}" == "true" ]; then MILVUS_STATUS="${{ steps.milvus-sanity.outcome }}"; MILVUS_DUR="${{ steps.milvus-sanity.outputs.duration || '0' }}"; else MILVUS_STATUS="skipped"; MILVUS_DUR="0"; fi
+          if [ "${{ inputs.check_aurora }}" == "true" ]; then AURORA_STATUS="${{ steps.aurora-sanity.outcome }}"; AURORA_DUR="${{ steps.aurora-sanity.outputs.duration || '0' }}"; else AURORA_STATUS="skipped"; AURORA_DUR="0"; fi
           
+          # Create summary.json
           cat > sanity-logs-artifact/summary.json <<EOF
           {
             "environment": "${{ inputs.environment }}",
@@ -652,24 +700,24 @@ jobs:
             "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "components": {
               "opa": {
-                "status": "${{ steps.opa-sanity.outcome }}",
-                "duration": "${OPA_DUR_JSON}"
+                "status": "${OPA_STATUS}",
+                "duration": "${OPA_DUR}"
               },
               "temporal": {
-                "status": "${{ steps.temporal-sanity.outcome }}",
-                "duration": "${TEMP_DUR_JSON}"
+                "status": "${TEMP_STATUS}",
+                "duration": "${TEMP_DUR}"
               },
               "keycloak": {
-                "status": "${{ steps.keycloak-sanity.outcome }}",
-                "duration": "${KC_DUR_JSON}"
+                "status": "${KC_STATUS}",
+                "duration": "${KC_DUR}"
               },
               "milvus": {
-                "status": "${{ steps.milvus-sanity.outcome }}",
-                "duration": "${MILVUS_DUR_JSON}"
+                "status": "${MILVUS_STATUS}",
+                "duration": "${MILVUS_DUR}"
               },
               "aurora": {
-                "status": "${{ steps.aurora-sanity.outcome }}",
-                "duration": "${AURORA_DUR_JSON}"
+                "status": "${AURORA_STATUS}",
+                "duration": "${AURORA_DUR}"
               }
             }
           }
