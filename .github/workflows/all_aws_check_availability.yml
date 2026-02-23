@@ -444,42 +444,6 @@ jobs:
           fi
 
       # ------------------------------------------
-      # FINAL SUMMARY TABLE
-      # ------------------------------------------
-      - name: Final Summary Table
-        if: always()
-        run: |
-          echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status | Duration | Notes |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|----------|-------|" >> $GITHUB_STEP_SUMMARY
-          
-          # OPA
-          OPA_RESULT="${{ steps.opa-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          OPA_DURATION="${{ steps.opa-sanity.outputs.duration || 'N/A' }}"
-          echo "| OPA | $OPA_RESULT | ${OPA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          
-          # Temporal
-          TEMP_RESULT="${{ steps.temporal-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration || 'N/A' }}"
-          echo "| Temporal | $TEMP_RESULT | ${TEMP_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          
-          # Keycloak
-          KC_RESULT="${{ steps.keycloak-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          KC_DURATION="${{ steps.keycloak-sanity.outputs.duration || 'N/A' }}"
-          echo "| Keycloak | $KC_RESULT | ${KC_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          
-          # Milvus
-          MILVUS_RESULT="${{ steps.milvus-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration || 'N/A' }}"
-          echo "| Milvus | $MILVUS_RESULT | ${MILVUS_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          
-          # Aurora
-          AURORA_RESULT="${{ steps.aurora-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
-          AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration || 'N/A' }}"
-          echo "| Aurora | $AURORA_RESULT | ${AURORA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-
-      # ------------------------------------------
       # AURORA POSTGRESQL SANITY CHECK
       # ------------------------------------------
       - name: Install psycopg2
@@ -608,6 +572,42 @@ jobs:
           else
             echo "| Overall result | ❌ FAILED | ${AURORA_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
+
+      # ------------------------------------------
+      # FINAL SUMMARY TABLE (after all checks)
+      # ------------------------------------------
+      - name: Final Summary Table
+        if: always()
+        run: |
+          echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Duration | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|----------|-------|" >> $GITHUB_STEP_SUMMARY
+          
+          # OPA
+          OPA_RESULT="${{ steps.opa-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          OPA_DURATION="${{ steps.opa-sanity.outputs.duration || 'N/A' }}"
+          echo "| OPA | $OPA_RESULT | ${OPA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          
+          # Temporal
+          TEMP_RESULT="${{ steps.temporal-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration || 'N/A' }}"
+          echo "| Temporal | $TEMP_RESULT | ${TEMP_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          
+          # Keycloak
+          KC_RESULT="${{ steps.keycloak-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          KC_DURATION="${{ steps.keycloak-sanity.outputs.duration || 'N/A' }}"
+          echo "| Keycloak | $KC_RESULT | ${KC_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          
+          # Milvus
+          MILVUS_RESULT="${{ steps.milvus-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration || 'N/A' }}"
+          echo "| Milvus | $MILVUS_RESULT | ${MILVUS_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+          
+          # Aurora
+          AURORA_RESULT="${{ steps.aurora-sanity.outcome == 'success' && '✅ PASS' || '❌ FAIL' }}"
+          AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration || 'N/A' }}"
+          echo "| Aurora | $AURORA_RESULT | ${AURORA_DURATION}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
 
       # ------------------------------------------
       # SHARED CLEANUP (final)
