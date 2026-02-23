@@ -77,6 +77,23 @@ on:
         type: boolean
         default: true
 
+# =============================================================================
+# Required Permissions for GITHUB_TOKEN
+# =============================================================================
+# These permissions are required by the reusable workflows called from this orchestrator:
+#   - contents: write  → Required by opentofu-apply jobs for committing state/artifacts
+#   - id-token: write  → Required for AWS OIDC authentication (assume role)
+#   - actions: read    → Required to call reusable workflows
+#
+# Note: Jobs with `uses:` (reusable workflows) cannot define job-level permissions
+# and must inherit from workflow-level. Jobs init, dns-approval, and summary
+# override with `contents: read` since they only run shell commands.
+# =============================================================================
+permissions:
+  contents: write
+  id-token: write
+  actions: read
+
 jobs:
   # ==========================================================================
   # INITIALIZATION
@@ -84,6 +101,8 @@ jobs:
   init:
     name: Initialize Deployment
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       start_time: ${{ steps.init.outputs.start_time }}
     steps:
@@ -184,6 +203,8 @@ jobs:
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       inputs.stage != 'destroy'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     environment:
       name: dns-approval
     steps:
@@ -313,6 +334,8 @@ jobs:
   summary:
     name: Deployment Summary
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa]
     if: always()
     steps:

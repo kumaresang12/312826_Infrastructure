@@ -6,16 +6,26 @@ package authz.v1.central.rbac
 
 import future.keywords.if
 
-# Default allow for placeholder RBAC
-# Role validation is performed in api_access.rego
+# Default allow for RBAC policy
+# Role validation is performed in api_access.rego for API-level authorization
 default allow := true
 
-# Placeholder denial reason (not currently used)
-denial_reason := "RBAC check failed" if {
-	not allow
+# Validate that all user roles exist in role registry
+all_roles_valid if {
+	every role in input.user.roles {
+		role_exists(role)
+	}
 }
 
-# Future implementation notes:
-# - This policy can be extended for custom RBAC rules
-# - Currently deferred to api_access.rego for API-level authorization
-# - Can be used for resource-level or field-level access control
+# Check if role exists in tenant or central roles
+role_exists(role) if {
+	data.v1.tenants[input.tenant_id].roles[role]
+} else if {
+	data.v1.central.roles[role]
+}
+
+# Denial reason for invalid roles
+denial_reason := "One or more user roles are not recognized" if {
+	input.user.roles
+	not all_roles_valid
+}

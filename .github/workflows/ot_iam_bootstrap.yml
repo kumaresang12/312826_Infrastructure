@@ -195,6 +195,11 @@ jobs:
               environments = []  # Empty = allow all environments
               branches     = []  # Empty = allow all branches with matching environments
             },
+            {
+              repo         = "312826_architecture_blueprints"
+              environments = ["devops11", "devops03", "dev01"]  # Allowed environments for this repo (empty list would allow all)
+              branches     = ["main"]  # Only allow main branch for these environments
+            }
           ] 
 
           # SSM Parameter Prefixes

@@ -32,6 +32,56 @@ resource "aws_efs_backup_policy" "policy" {
   }
 }
 
+# EFS File System Policy - Enforce in-transit encryption
+# This policy matches what AWS Console creates when enabling "Enforce in-transit encryption"
+resource "aws_efs_file_system_policy" "policy" {
+  count = var.enforce_in_transit_encryption ? 1 : 0
+
+  file_system_id = aws_efs_file_system.efs.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Id      = "EnforceInTransitEncryption"
+    Statement = [
+      {
+        Sid    = "AllowMountTargetAccess"
+        Effect = "Allow"
+        Principal = {
+          AWS = "*"
+        }
+        Action = [
+          "elasticfilesystem:ClientRootAccess",
+          "elasticfilesystem:ClientWrite",
+          "elasticfilesystem:ClientMount"
+        ]
+        Condition = {
+          Bool = {
+            "elasticfilesystem:AccessedViaMountTarget" = "true"
+          }
+        }
+      },
+      {
+        Sid    = "DenyInsecureTransport"
+        Effect = "Deny"
+        Principal = {
+          AWS = "*"
+        }
+        Action = "*"
+        Condition = {
+          Bool = {
+            "aws:SecureTransport" = "false"
+          }
+        }
+      }
+    ]
+  })
+
+  # AWS normalizes the policy JSON, which can cause perpetual drift
+  lifecycle {
+    ignore_changes = [policy]
+  }
+}
+
 # Security Group for EFS (if creating one)
 resource "aws_security_group" "efs" {
   count = var.create_security_group ? 1 : 0

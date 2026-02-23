@@ -1,0 +1,29 @@
+name: All AWS Check Availability Workflow
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - '**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, devops11)'
+        required: true
+        type: string
+        default: 'devops11'
+
+permissions:
+  contents: read
+jobs:
+  hello-world:
+    name: Hello World Job
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hello World Message
+        run: |
+          echo "Hello World! I'm defined in feature branches only to support different PoCs"
+          echo "Triggered from branch: ${{ github.ref_name }}"
+

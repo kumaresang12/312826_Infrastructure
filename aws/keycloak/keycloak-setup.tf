@@ -120,6 +120,10 @@ resource "keycloak_realm" "riai" {
   # SSL/TLS Settings
   ssl_required = "external"
 
+  # Default Client Scopes (Keycloak defaults - prevents drift)
+  default_default_client_scopes  = ["acr", "email", "profile", "roles", "web-origins"]
+  default_optional_client_scopes = ["address", "microprofile-jwt", "offline_access", "phone"]
+
   # Registration Settings
   registration_allowed           = false
   registration_email_as_username = false
@@ -205,21 +209,13 @@ resource "keycloak_realm" "riai" {
     look_ahead_window = 1
   }
 
-  # Default Client Scopes
-  default_default_client_scopes = [
-    "profile",
-    "email",
-    "roles",
-    "web-origins",
-    "acr"
-  ]
-
-  default_optional_client_scopes = [
-    "offline_access",
-    "address",
-    "phone",
-    "microprofile-jwt"
-  ]
+  # Ignore changes to default client scopes - Keycloak provider doesn't track these in state
+  lifecycle {
+    ignore_changes = [
+      default_default_client_scopes,
+      default_optional_client_scopes
+    ]
+  }
 
   # Wait for Keycloak to be fully operational before creating realm
   depends_on = [null_resource.keycloak_readiness]
