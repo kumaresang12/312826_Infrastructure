@@ -180,7 +180,7 @@ def check_query() -> None:
             else:
                 logger.warning("%s query returned unexpected result: %s", COMPONENT_NAME_FRIENDLY, result)
 
-        logger.debug("--> %s query check passed!", COMPONENT_NAME_FRIENDLY)#
+        logger.debug("--> %s query check passed!", COMPONENT_NAME_FRIENDLY)
         results.add_passed(FUNCTION_NAME)
 
     except HTTPError as e:

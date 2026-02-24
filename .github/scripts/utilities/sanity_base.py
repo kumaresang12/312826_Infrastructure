@@ -74,7 +74,6 @@ class SanityBase:
         # --- Test results ------------------------------------------------------
         self.results: TestResult = TestResult(self.component_name, self.component_name_friendly)
 
-
     def context_info(self) -> None:
         """Logs contextual information about the sanity check (environment, region, component, endpoint).
 
@@ -86,7 +85,6 @@ class SanityBase:
         self.logger.info("=" * 60)
         self.logger.info("Running sanity script for '%s' ...", self.component_name_friendly)
         self.logger.debug("Logs will be written to: %s", self.log_file)
-
 
     def execute(self, sanity_main: Callable[[], None]) -> int:
         """Run the component's sanity_main function, log completion and exit.

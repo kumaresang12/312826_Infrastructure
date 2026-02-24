@@ -10,14 +10,11 @@ class TestResult:
         self.__results: dict = {}
         self.__logger = logging.getLogger(self.__component_name)
 
-
     def add_passed(self, check_name: str) -> None:
         self.add_result(check_name, True)
 
-
     def add_failed(self, check_name: str, error_reason: str) -> None:
         self.add_result(check_name, False, error_reason)
-
 
     def add_result(self, check_name: str, success: bool, error_reason: str | None = None) -> None:
         self.__results[check_name] = {
@@ -29,7 +26,6 @@ class TestResult:
             self.__success = False
 
         self.__logger.debug("Recorded result for check '%s': %s", check_name, "PASSED" if success else f"FAILED ({error_reason})")
-
 
     def print_results(self) -> None:
 
@@ -46,6 +42,5 @@ class TestResult:
 
         self.__logger.info("=" * 60)
 
-    
     def get_return_code(self) -> int:
         return 0 if self.__success else 1
