@@ -1,0 +1,104 @@
+"""Base class for all component sanity scripts.
+
+Centralises the common setup shared across sanity scripts:
+  - Environment variable reading (REGION_NAME, ENVIRONMENT_NAME)
+  - Log file creation (detail + summary)
+  - Logger configuration (file, summary, console handlers)
+  - TestResult instance
+
+Subclasses only need to supply a *component_name* and optionally
+override ``run_checks()`` to implement their specific sanity logic.
+"""
+import logging
+import os
+from pathlib import Path
+from typing import Callable, Final
+
+from utilities.utility import log_file          # noqa: E402  # pylint: disable=import-error
+from utilities.test_result import TestResult    # noqa: E402  # pylint: disable=import-error
+
+
+class SanityBase:
+    """Reusable foundation for every component sanity script."""
+
+    # Shared environment context ------------------------------------------------
+    REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
+    ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
+
+    # Base directory for log files (scripts root = parent of each component dir)
+    SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
+
+    def __init__(self, component_name: str, endpoint: str) -> None:
+        self.component_name: str = component_name
+        self.component_name_friendly: str = component_name.upper()
+        self.endpoint: str = endpoint
+
+        # --- Log files ---------------------------------------------------------
+        self.log_file: str = log_file(
+            component_name=f"{component_name}_sanity_details",
+            base_dir=self.SCRIPT_DIR,
+        )
+        self.summary_file: str = log_file(
+            component_name=f"{component_name}_summary",
+            base_dir=self.SCRIPT_DIR,
+        )
+
+        # --- Logger setup ------------------------------------------------------
+        self.logger: logging.Logger = logging.getLogger(component_name)
+        self.logger.setLevel(logging.DEBUG)
+
+        # Avoid duplicate handlers when the same logger name is reused
+        if not self.logger.handlers:
+            file_handler = logging.FileHandler(self.log_file)
+            file_handler.setLevel(logging.DEBUG)
+
+            summary_handler = logging.FileHandler(self.summary_file)
+            summary_handler.setLevel(logging.INFO)
+
+            console_handler = logging.StreamHandler()
+            console_handler.setLevel(logging.DEBUG)
+
+            formatter = logging.Formatter(
+                "%(asctime)s %(name)s %(levelname)s  %(message)s",
+                datefmt="%Y-%m-%d %H:%M:%S",
+            )
+
+            file_handler.setFormatter(formatter)
+            summary_handler.setFormatter(logging.Formatter("%(message)s"))
+            console_handler.setFormatter(formatter)
+
+            self.logger.addHandler(file_handler)
+            self.logger.addHandler(summary_handler)
+            self.logger.addHandler(console_handler)
+
+        # --- Test results ------------------------------------------------------
+        self.results: TestResult = TestResult(self.component_name, self.component_name_friendly)
+
+    def context_info(self) -> None:
+        """Logs contextual information about the sanity check (environment, region, component, endpoint).
+
+        This is called at the start of each sanity script's main function to provide consistent context in logs.
+        """
+        self.logger.info("=" * 60)
+        self.logger.info("Environment: %s | Region: %s", self.ENVIRONMENT_NAME, self.REGION_NAME)
+        self.logger.info("Component: %s | Endpoint: %s", self.component_name_friendly, self.endpoint)
+        self.logger.info("=" * 60)
+        self.logger.info("Running sanity script for '%s' ...", self.component_name_friendly)
+        self.logger.debug("Logs will be written to: %s", self.log_file)
+
+    def execute(self, sanity_main: Callable[[], None]) -> int:
+        """Run the component's sanity_main function, log completion and exit.
+
+        Args:
+            sanity_main: The component-specific main function that performs all checks.
+        """
+        sanity_main()
+        return_code: int = self.results.get_return_code()
+
+        self.logger.info(
+            "'%s' sanity script completed with return code %d.",
+            self.component_name_friendly,
+            return_code,
+        )
+
+        return return_code
