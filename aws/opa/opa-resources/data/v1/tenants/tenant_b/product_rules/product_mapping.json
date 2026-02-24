@@ -1,0 +1,8 @@
+{
+  "product_mapping": {
+    "marketplace-web-app1": "marketplace",
+    "marketplace-backend-app1": "marketplace",
+    "canvas-web-app1": "canvas",
+    "canvas-backend-app1": "canvas"
+  }
+}
