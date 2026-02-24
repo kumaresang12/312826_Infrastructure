@@ -1,5 +1,5 @@
 # Milvus Deployment Outputs
-# Generated: 2026-02-23T17:38:43Z
+# Generated: 2026-02-24T11:12:11Z
 # Environment: devops17
 
 domain_name: riai-le.accenture.com
@@ -19,7 +19,7 @@ milvus_service_endpoint: milvus.milvus.svc.cluster.local:19530
 milvus_service_name: milvus
 milvus_service_port: 19530
 namespace: milvus
-s3_bucket_arn: arn:aws:s3:::milvus-devops17-48136b1bd4442c3d
-s3_bucket_name: milvus-devops17-48136b1bd4442c3d
+s3_bucket_arn: arn:aws:s3:::milvus-devops17-8d4a12a15458ae95
+s3_bucket_name: milvus-devops17-8d4a12a15458ae95
 s3_bucket_region: us-east-1
 storage_class_name: ebs-gp3-sc

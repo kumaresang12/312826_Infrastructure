@@ -80,17 +80,25 @@ inputs:
     default: 'tfplan'
 
 outputs:
-  plan-file:
+  plan_file:
     description: 'Path to the generated plan file'
     value: ${{ steps.plan.outputs.plan_file }}
   
-  tfvars-file:
+  tfvars_file:
     description: 'The tfvars file used'
     value: ${{ steps.plan.outputs.tfvars_file }}
   
-  plan-summary:
+  plan_summary:
     description: 'Summary of planned changes (e.g., "2 to add, 1 to change, 0 to destroy")'
     value: ${{ steps.plan.outputs.plan_summary }}
+  
+  plan_output_log:
+    description: 'Path to the plan output log file (for error analysis)'
+    value: ${{ steps.plan.outputs.plan_output_log }}
+  
+  plan_exit_code:
+    description: 'Exit code from tofu plan (0=success, non-zero=failure)'
+    value: ${{ steps.plan.outputs.plan_exit_code }}
 
 runs:
   using: 'composite'
@@ -166,13 +174,30 @@ runs:
           PLAN_ARGS+=(${{ inputs.additional-args }})
         fi
         
+        # Define log file for error analysis
+        PLAN_LOG_FILE="tofu-plan-output.log"
+        
+        # Enable pipefail to capture exit code from tofu plan, not tee
+        set -o pipefail
+        
         # Run plan (with destroy flag if needed)
         echo "=> Running tofu plan..."
+        PLAN_EXIT_CODE=0
         if [ "$STAGE" == "destroy" ]; then
-          PLAN_OUTPUT=$(tofu plan -destroy "${PLAN_ARGS[@]}" 2>&1 | tee /dev/stderr)
+          tofu plan -destroy "${PLAN_ARGS[@]}" 2>&1 | tee "$PLAN_LOG_FILE" || PLAN_EXIT_CODE=$?
         else
-          PLAN_OUTPUT=$(tofu plan "${PLAN_ARGS[@]}" 2>&1 | tee /dev/stderr)
+          tofu plan "${PLAN_ARGS[@]}" 2>&1 | tee "$PLAN_LOG_FILE" || PLAN_EXIT_CODE=$?
         fi
+        
+        # Disable pipefail for remaining script
+        set +o pipefail
+        
+        # Read output from log file
+        PLAN_OUTPUT=$(cat "$PLAN_LOG_FILE")
+        
+        # Save log file path and exit code to outputs (for error analysis in workflows)
+        echo "plan_output_log=$(pwd)/${PLAN_LOG_FILE}" >> $GITHUB_OUTPUT
+        echo "plan_exit_code=${PLAN_EXIT_CODE}" >> $GITHUB_OUTPUT
         
         # Extract plan summary
         if echo "$PLAN_OUTPUT" | grep -q "No changes"; then
@@ -188,4 +213,12 @@ runs:
         echo "plan_file=${PLAN_FILE}" >> $GITHUB_OUTPUT
         echo "tfvars_file=${TF_VARS_FILE}" >> $GITHUB_OUTPUT
         echo "plan_summary=${PLAN_SUMMARY}" >> $GITHUB_OUTPUT
+        
+        # Exit with the original exit code to propagate success/failure
+        if [ $PLAN_EXIT_CODE -ne 0 ]; then
+          echo "❌ Plan failed with exit code: ${PLAN_EXIT_CODE}"
+          echo "📋 Full output saved to: ${PLAN_LOG_FILE}"
+          exit $PLAN_EXIT_CODE
+        fi
+        
         echo "✅ Plan generated successfully: ${PLAN_SUMMARY}"
