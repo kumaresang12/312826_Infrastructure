@@ -10,10 +10,6 @@ inputs:
     description: "Policy version (e.g., v1, v2)"
     required: false
     default: "v1"
-  environment:
-    description: "Target environment (dev=alpha, staging=beta, prod=prod)"
-    required: true
-    default: "dev"
   bump-type:
     description: "Version bump type (major, minor, patch)"
     required: false
@@ -29,7 +25,7 @@ inputs:
   opa-version:
     description: "OPA CLI version to use"
     required: false
-    default: "0.68.0"
+    default: "1.13.1"
   output-dir:
     description: "Directory where bundle should be placed"
     required: false
@@ -73,51 +69,30 @@ runs:
         echo "$PWD" >> $GITHUB_PATH
         ./opa version
 
-    - name: Set policy version
-      id: policy_version
-      shell: bash
-      run: |
-        POLICY_VERSION="${{ inputs.policy-version }}"
-        echo "Using policy version: $POLICY_VERSION"
-        echo "POLICY_VERSION=$POLICY_VERSION" >> $GITHUB_OUTPUT
-
     - name: Determine semantic version
       id: semver
       shell: bash
       run: |
         
-        # Map environment to pre-release suffix
-        ENVIRONMENT="${{ inputs.environment }}"
-        case "$ENVIRONMENT" in
-          dev)     PRERELEASE="alpha" ;;
-          staging) PRERELEASE="beta" ;;
-          prod)    PRERELEASE="prod" ;;
-          *)       PRERELEASE="alpha" ;;
-        esac
-        
-        echo "Environment: $ENVIRONMENT -> Prerelease: $PRERELEASE"
-        
-        # Auto-increment using git tags
+        # Auto-increment using git tags based on semantic version only
         git fetch --tags
-          
-        # Get last tag matching this environment's pattern
-        # Tag format: opa-{version}-{prerelease}-{policy-version}-{environment}
-        LAST_TAG=$(git tag -l "opa-*-${PRERELEASE}-*" | sort -V | tail -n1)
         
-        if [[ -z "$LAST_TAG" ]]; then
-          # No previous tag, start at 0.0.1
-          NEW_VERSION="0.0.1-${PRERELEASE}"
-          echo "No previous tags found, starting at $NEW_VERSION"
+        # Get all opa tags and extract semantic versions
+        # Tag format: opa-0.0.1
+        ALL_VERSIONS=$(git tag -l "opa-*" | sed 's/^opa-//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+        
+        if [[ -z "$ALL_VERSIONS" ]]; then
+          # No previous tags, start at 0.0.1
+          NEW_VERSION="0.0.1"
+          echo "No previous version tags found, starting at $NEW_VERSION"
         else
-          # Extract version from tag format: opa-X.Y.Z-prerelease-policyVersion-environment
-          # Strip 'opa-' prefix and extract everything before the first '-prerelease'
-          TAG_WITHOUT_PREFIX="${LAST_TAG#opa-}"
-          BASE_VERSION=$(echo "$TAG_WITHOUT_PREFIX" | sed "s/-${PRERELEASE}.*//")
-          MAJOR=$(echo "$BASE_VERSION" | cut -d. -f1)
-          MINOR=$(echo "$BASE_VERSION" | cut -d. -f2)
-          PATCH=$(echo "$BASE_VERSION" | cut -d. -f3)
+          # Get the highest semantic version
+          LAST_VERSION=$(echo "$ALL_VERSIONS" | tail -n1)
+          MAJOR=$(echo "$LAST_VERSION" | cut -d. -f1)
+          MINOR=$(echo "$LAST_VERSION" | cut -d. -f2)
+          PATCH=$(echo "$LAST_VERSION" | cut -d. -f3)
           
-          echo "Last version: $BASE_VERSION (from tag: $LAST_TAG)"
+          echo "Current highest version: $LAST_VERSION"
           
           BUMP_TYPE="${{ inputs.bump-type }}"
           case "$BUMP_TYPE" in
@@ -139,12 +114,11 @@ runs:
               ;;
           esac
           
-          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}-${PRERELEASE}"
-          echo "Bumped $BUMP_TYPE version to: $NEW_VERSION"
+          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          echo "Bumped $BUMP_TYPE: $LAST_VERSION -> $NEW_VERSION"
         fi
         
         echo "SEMANTIC_VERSION=$NEW_VERSION" >> $GITHUB_OUTPUT
-        echo "PRERELEASE=$PRERELEASE" >> $GITHUB_OUTPUT
 
     - name: Compute revision
       id: rev
@@ -366,7 +340,6 @@ runs:
           "revision": "${{ steps.rev.outputs.REVISION }}",
           "semantic_version": "${{ steps.semver.outputs.SEMANTIC_VERSION }}",
           "policy_version": "${{ inputs.policy-version }}",
-          "environment": "${{ inputs.environment }}",
           "bundle_type": "delta",
           "build_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
           "roots": ["policies", "data"],
@@ -392,29 +365,28 @@ runs:
       run: |
         BUNDLE_TYPE="${{ inputs.bundle-type }}"
         OUTPUT_DIR="${{ inputs.output-dir }}"
-        POLICY_VERSION="${{ inputs.policy-version }}"
         SEMANTIC_VERSION="${{ steps.semver.outputs.SEMANTIC_VERSION }}"
         BUNDLE_FILE="$GITHUB_WORKSPACE/bundle.tar.gz"
         DELTA_BUNDLE_FILE="$GITHUB_WORKSPACE/bundle-delta.tar.gz"
         
         mkdir -p "$OUTPUT_DIR"
         
-        # Create versioned bundle name: v1-0.0.1-alpha-bundle.tar.gz
-        BUNDLE_NAME="${POLICY_VERSION}-${SEMANTIC_VERSION}-bundle.tar.gz"
+        # Use semantic version only as bundle name: 0.0.1
+        BUNDLE_NAME="${SEMANTIC_VERSION}"
         
         if [[ "$BUNDLE_TYPE" == "full" ]]; then
-          cp "$BUNDLE_FILE" "$OUTPUT_DIR/$BUNDLE_NAME"
+          cp "$BUNDLE_FILE" "$OUTPUT_DIR/${BUNDLE_NAME}.tar.gz"
           # Also create generic name for compatibility
           cp "$BUNDLE_FILE" "$OUTPUT_DIR/bundle.tar.gz"
         else
-          cp "$DELTA_BUNDLE_FILE" "$OUTPUT_DIR/$BUNDLE_NAME"
+          cp "$DELTA_BUNDLE_FILE" "$OUTPUT_DIR/${BUNDLE_NAME}.tar.gz"
           # Also create generic name for compatibility
           cp "$DELTA_BUNDLE_FILE" "$OUTPUT_DIR/bundle.tar.gz"
         fi
         
-        echo "bundle_path=$OUTPUT_DIR/$BUNDLE_NAME" >> $GITHUB_OUTPUT
+        echo "bundle_path=$OUTPUT_DIR/${BUNDLE_NAME}.tar.gz" >> $GITHUB_OUTPUT
         echo "bundle_name=$BUNDLE_NAME" >> $GITHUB_OUTPUT
         
-        echo "✅ Bundle available at: $OUTPUT_DIR/$BUNDLE_NAME"
-        ls -lh "$OUTPUT_DIR/$BUNDLE_NAME"
+        echo "✅ Bundle available at: $OUTPUT_DIR/${BUNDLE_NAME}.tar.gz"
+        ls -lh "$OUTPUT_DIR/${BUNDLE_NAME}.tar.gz"
         ls -lh "$OUTPUT_DIR/bundle.tar.gz"

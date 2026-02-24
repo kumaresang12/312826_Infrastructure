@@ -1,0 +1,71 @@
+{
+  "marketplace": {
+    "enabled": true,
+    "associated_clients": [
+      {
+        "name": "marketplace-web-core",
+        "allowed_audience": [
+          "null",
+          "marketplace-backend-core"
+        ]
+      },
+      {
+        "name": "marketplace-backend-core",
+        "allowed_audience": [
+          "null",
+          "marketplace-backend-core"
+        ]
+      }
+    ],
+    "roles": {
+      "admin": {
+        "apis": {
+          "/api/v1/marketplace/products/*": ["GET", "POST", "PUT", "DELETE"],
+          "/api/v1/marketplace/orders/*": ["GET", "POST", "PUT", "DELETE"],
+          "/api/v1/marketplace/vendors/*": ["GET", "POST", "PUT", "DELETE"]
+        },
+        "graphql": {
+          "query": ["getProduct", "listProducts", "getOrder", "listOrders", "getVendor", "listVendors"],
+          "mutation": ["createProduct", "updateProduct", "deleteProduct", "createOrder", "updateOrder", "deleteOrder", "createVendor", "updateVendor", "deleteVendor"],
+          "subscription": ["productUpdated", "orderUpdated", "vendorUpdated"]
+        }
+      },
+      "manager": {
+        "apis": {
+          "/api/v1/marketplace/products/*": ["GET"],
+          "/api/v1/marketplace/orders/*": ["GET", "POST"],
+          "/api/v1/marketplace/vendors/list": ["GET"]
+        },
+        "graphql": {
+          "query": ["getProduct", "listProducts", "getOrder", "listOrders"],
+          "mutation": ["createOrder", "updateOrder"],
+          "subscription": ["orderUpdated"]
+        }
+      },
+      "user": {
+        "apis": {
+          "/api/v1/marketplace/products/list": ["GET"],
+          "/api/v1/marketplace/products/view/*": ["GET"],
+          "/api/v1/marketplace/orders/create": ["POST"],
+          "/api/v1/marketplace/orders/view/*": ["GET"]
+        },
+        "graphql": {
+          "query": ["getProduct", "listProducts", "getOrder"],
+          "mutation": ["createOrder"],
+          "subscription": []
+        }
+      },
+      "viewer": {
+        "apis": {
+          "/api/v1/marketplace/products/list": ["GET"],
+          "/api/v1/marketplace/products/view/*": ["GET"]
+        },
+        "graphql": {
+          "query": ["listProducts", "getProduct"],
+          "mutation": [],
+          "subscription": []
+        }
+      }
+    }
+  }
+}

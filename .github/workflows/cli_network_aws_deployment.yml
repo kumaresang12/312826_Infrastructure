@@ -227,7 +227,7 @@ jobs:
           echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
@@ -268,7 +268,7 @@ jobs:
           echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
@@ -379,7 +379,7 @@ jobs:
           echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
@@ -561,7 +561,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configure AWS Credentials (Hub - Static)
-        uses: ./.github/actions/aws-credentials
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-credentials@dev
         with:
           account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
           aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
@@ -654,7 +654,7 @@ jobs:
           echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS Credentials (OIDC) for Target
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
@@ -722,7 +722,7 @@ jobs:
           done
 
       - name: Configure AWS Credentials (Hub - Static)
-        uses: ./.github/actions/aws-credentials
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-credentials@dev
         with:
           account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
           aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
@@ -837,7 +837,7 @@ jobs:
           echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}
@@ -937,7 +937,7 @@ jobs:
           echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ needs.load-target-config.outputs.aws_region }}

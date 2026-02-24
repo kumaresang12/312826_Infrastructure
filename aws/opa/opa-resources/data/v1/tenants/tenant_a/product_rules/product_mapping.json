@@ -1,0 +1,12 @@
+{
+  "product_mapping": {
+    "marketplace-web-core": "marketplace",
+    "marketplace-backend-core": "marketplace",
+    "hub-web-core": "hub",
+    "hub-backend-core": "hub",
+    "canvas-web-core": "canvas",
+    "canvas-backend-core": "canvas",
+    "control_tower-web-core": "control_tower",
+    "control_tower-backend-core": "control_tower"
+  }
+}

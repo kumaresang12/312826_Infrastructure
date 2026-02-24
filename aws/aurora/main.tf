@@ -134,6 +134,10 @@ resource "aws_rds_cluster_parameter_group" "aurora" {
   tags = merge(local.common_tags, {
     Name = local.aurora_cluster_parameter_group
   })
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # Aurora PostgreSQL Cluster
