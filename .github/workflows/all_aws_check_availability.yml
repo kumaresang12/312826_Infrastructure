@@ -61,11 +61,11 @@ jobs:
   # Runs OPA and Temporal sanity checks with shared
   # AWS/EKS setup and cleanup to avoid duplicate work.
   # ============================================
-  sanity-checks:
-    name: Component Sanity Checks
+  sanity-checks-legacy:
+    name: Component Sanity Checks (sequential legacy)
     runs-on: ubuntu-latest
     needs: check-all
-    if: inputs.environment != ''
+    if: false
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -537,25 +537,29 @@ jobs:
         if: always() && inputs.check_aurora == true
         run: |
           AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+          TUNNEL_POD_NAME="pg-tunnel-${{ github.run_id }}"
 
           echo "Creating socat tunnel pod to ${AURORA_RDS_HOST}:5432..."
-          kubectl run pg-tunnel \
+          kubectl run "${TUNNEL_POD_NAME}" \
             --image=alpine/socat \
             --restart=Never \
             -- tcp-listen:5432,fork,reuseaddr tcp-connect:${AURORA_RDS_HOST}:5432
 
-          echo "Waiting for pg-tunnel pod to be ready..."
-          kubectl wait --for=condition=Ready pod/pg-tunnel --timeout=60s
-          echo "✅ pg-tunnel pod is running"
+          echo "TUNNEL_POD_NAME=${TUNNEL_POD_NAME}" >> $GITHUB_ENV
+          echo "Waiting for ${TUNNEL_POD_NAME} pod to be ready..."
+          kubectl wait --for=condition=Ready pod/"${TUNNEL_POD_NAME}" --timeout=60s
+          echo "✅ ${TUNNEL_POD_NAME} pod is running"
 
       - name: Port-forward Aurora tunnel
         id: aurora-port-forward
         if: always() && inputs.check_aurora == true
         run: |
-          echo "Starting kubectl port-forward to Aurora tunnel pod..."
-          kubectl port-forward pod/pg-tunnel 5432:5432 &
+          TUNNEL_POD_NAME="${TUNNEL_POD_NAME:-pg-tunnel-${{ github.run_id }}}"
+          echo "Starting kubectl port-forward to Aurora tunnel pod ${TUNNEL_POD_NAME}..."
+          kubectl port-forward pod/"${TUNNEL_POD_NAME}" 5432:5432 &
           AURORA_PF_PID=$!
           echo "AURORA_PF_PID=${AURORA_PF_PID}" >> $GITHUB_ENV
+          echo "TUNNEL_POD_NAME=${TUNNEL_POD_NAME}" >> $GITHUB_ENV
           # Wait for the port-forward to be ready (TCP check on 5432)
           AURORA_READY=0
           for i in $(seq 1 30); do
@@ -604,8 +608,9 @@ jobs:
             echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
             kill "${AURORA_PF_PID}" 2>/dev/null || true
           fi
-          echo "Deleting pg-tunnel pod..."
-          kubectl delete pod pg-tunnel --ignore-not-found --wait=false
+          TUNNEL_POD_NAME="${TUNNEL_POD_NAME:-pg-tunnel-${{ github.run_id }}}"
+          echo "Deleting ${TUNNEL_POD_NAME} pod..."
+          kubectl delete pod "${TUNNEL_POD_NAME}" --ignore-not-found --wait=false
 
       - name: Aurora Sanity Step Summary
         if: always() && inputs.check_aurora == true
@@ -788,3 +793,793 @@ jobs:
           name: sanity-details-logs
           path: sanity-logs-artifact/**
           retention-days: 30
+
+  # ============================================
+  # JOB: Component Sanity Checks (matrix)
+  # ============================================
+  # Runs each component sanity check in parallel using
+  # a matrix, producing per-component result JSON +
+  # per-component logs artifacts. A separate collector
+  # job builds the final consolidated report and artifact.
+  # ============================================
+  sanity-checks:
+    name: Component Sanity Checks (${{ matrix.component }})
+    runs-on: ubuntu-latest
+    needs: check-all
+    if: inputs.environment != ''
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [opa, temporal, keycloak, milvus, aurora]
+
+    steps:
+      # ------------------------------------------
+      # SHARED SETUP: AWS & EKS Access
+      # ------------------------------------------
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: ./.github/actions/setup-eks-access
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: ./.github/actions/wait-for-eks-api
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ------------------------------------------
+      # Determine if this component is enabled
+      # ------------------------------------------
+      - name: Resolve component enable flag
+        id: component-flags
+        run: |
+          COMPONENT="${{ matrix.component }}"
+          ENABLED="false"
+
+          case "$COMPONENT" in
+            opa)
+              ENABLED="${{ inputs.check_opa }}"
+              ;;
+            temporal)
+              ENABLED="${{ inputs.check_temporal }}"
+              ;;
+            keycloak)
+              ENABLED="${{ inputs.check_keycloak }}"
+              ;;
+            milvus)
+              ENABLED="${{ inputs.check_milvus }}"
+              ;;
+            aurora)
+              ENABLED="${{ inputs.check_aurora }}"
+              ;;
+          esac
+
+          echo "component=${COMPONENT}" >> $GITHUB_OUTPUT
+          echo "enabled=${ENABLED}" >> $GITHUB_OUTPUT
+          echo "COMPONENT=${COMPONENT}" >> $GITHUB_ENV
+          echo "ENABLED=${ENABLED}" >> $GITHUB_ENV
+
+      # ------------------------------------------
+      # Write result JSON (always, handles all cases)
+      # ------------------------------------------
+
+      # ------------------------------------------
+      # Component-specific checks (only if enabled)
+      # ------------------------------------------
+
+      # OPA SANITY CHECK
+      - name: Port-forward OPA service
+        id: opa-port-forward
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'opa'
+        run: |
+          echo "Starting kubectl port-forward to OPA service..."
+          kubectl port-forward svc/opa 8181:8181 -n opa &
+          OPA_PF_PID=$!
+          echo "OPA_PF_PID=${OPA_PF_PID}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready
+          OPA_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8181/health | grep -q "200"; then
+              OPA_READY=1
+              echo "✅ OPA port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+          if [ "$OPA_READY" -ne 1 ]; then
+            echo "❌ OPA port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the OPA service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run OPA Sanity Script
+        id: opa-sanity
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'opa' && steps.opa-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          OPA_ENDPOINT: "http://127.0.0.1:8181"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running opa_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, OPA_ENDPOINT=$OPA_ENDPOINT"
+          python .github/scripts/opa/opa_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop OPA port-forward
+        if: always() && matrix.component == 'opa' && steps.component-flags.outputs.enabled == 'true'
+        run: |
+          if [ -n "${OPA_PF_PID}" ]; then
+            echo "Stopping OPA port-forward (PID: ${OPA_PF_PID})..."
+            kill "${OPA_PF_PID}" 2>/dev/null || true
+          fi
+
+      # TEMPORAL SANITY CHECK
+      - name: Port-forward Temporal service
+        id: temporal-port-forward
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'temporal'
+        run: |
+          echo "Starting kubectl port-forward to Temporal service..."
+          kubectl port-forward svc/temporal-frontend 7243:7243 -n temporal &
+          TEMPORAL_PF_PID=$!
+          echo "TEMPORAL_PF_PID=${TEMPORAL_PF_PID}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready
+          TEMPORAL_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7243/api/v1/system-info | grep -q "200"; then
+              TEMPORAL_READY=1
+              echo "✅ Temporal port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+          if [ "$TEMPORAL_READY" -ne 1 ]; then
+            echo "❌ Temporal port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Temporal service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run Temporal Sanity Script
+        id: temporal-sanity
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'temporal' && steps.temporal-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running temporal_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_ENDPOINT=$TEMPORAL_ENDPOINT"
+          python .github/scripts/temporal/temporal_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Temporal port-forward
+        if: always() && matrix.component == 'temporal' && steps.component-flags.outputs.enabled == 'true'
+        run: |
+          if [ -n "${TEMPORAL_PF_PID}" ]; then
+            echo "Stopping Temporal port-forward (PID: ${TEMPORAL_PF_PID})..."
+            kill "${TEMPORAL_PF_PID}" 2>/dev/null || true
+          fi
+
+      # KEYCLOAK SANITY CHECK
+      - name: Port-forward Keycloak service
+        id: keycloak-port-forward
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'keycloak'
+        run: |
+          echo "Starting kubectl port-forward to Keycloak service..."
+          kubectl port-forward svc/keycloak 8080:8080 -n keycloak &
+          KEYCLOAK_PF_PID=$!
+          echo "KEYCLOAK_PF_PID=${KEYCLOAK_PF_PID}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready
+          KEYCLOAK_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/keycloak/health/ready | grep -q "200"; then
+              KEYCLOAK_READY=1
+              echo "✅ Keycloak port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+          if [ "$KEYCLOAK_READY" -ne 1 ]; then
+            echo "❌ Keycloak port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Keycloak service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run Keycloak Sanity Script
+        id: keycloak-sanity
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'keycloak' && steps.keycloak-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          KEYCLOAK_ENDPOINT: "http://127.0.0.1:8080"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running keycloak_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, KEYCLOAK_ENDPOINT=$KEYCLOAK_ENDPOINT"
+          python .github/scripts/keycloak/keycloak_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Keycloak port-forward
+        if: always() && matrix.component == 'keycloak' && steps.component-flags.outputs.enabled == 'true'
+        run: |
+          if [ -n "${KEYCLOAK_PF_PID}" ]; then
+            echo "Stopping Keycloak port-forward (PID: ${KEYCLOAK_PF_PID})..."
+            kill "${KEYCLOAK_PF_PID}" 2>/dev/null || true
+          fi
+
+      # MILVUS SANITY CHECK
+      - name: Install pymilvus
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'milvus'
+        run: pip install pymilvus
+
+      - name: Port-forward Milvus services
+        id: milvus-port-forward
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'milvus'
+        run: |
+          echo "Starting kubectl port-forwards for Milvus services..."
+
+          # Main Milvus service (gRPC API)
+          kubectl port-forward svc/milvus 19530:19530 9091:9091 -n milvus &
+          echo "MILVUS_PF_MAIN_PID=$!" >> $GITHUB_ENV
+
+          # Milvus internal services (metrics/health on port 9091)
+          kubectl port-forward svc/milvus-streamingnode 9092:9091 -n milvus &
+          echo "MILVUS_PF_STREAMING_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-querynode 9093:9091 -n milvus &
+          echo "MILVUS_PF_QUERYNODE_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-mixcoord 9094:9091 -n milvus &
+          echo "MILVUS_PF_MIXCOORD_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-datanode 9095:9091 -n milvus &
+          echo "MILVUS_PF_DATANODE_PID=$!" >> $GITHUB_ENV
+
+          # Milvus dependency services
+          kubectl port-forward svc/milvus-etcd 2379:2379 -n milvus &
+          echo "MILVUS_PF_ETCD_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-pulsar-zookeeper 8000:8000 -n milvus &
+          echo "MILVUS_PF_ZK_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-pulsar-bookie 8001:8000 -n milvus &
+          echo "MILVUS_PF_BOOKIE_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-pulsar-broker 8082:8080 -n milvus &
+          echo "MILVUS_PF_BROKER_PID=$!" >> $GITHUB_ENV
+
+          kubectl port-forward svc/milvus-pulsar-proxy 8083:8080 -n milvus &
+          echo "MILVUS_PF_PROXY_PID=$!" >> $GITHUB_ENV
+
+          # Wait for the main Milvus port-forward to be ready
+          MILVUS_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9091/healthz 2>/dev/null | grep -q "200"; then
+              MILVUS_READY=1
+              echo "✅ Milvus port-forwards are ready"
+              break
+            fi
+            echo "Waiting for port-forwards... (${i}/30)"
+            sleep 2
+          done
+          if [ "$MILVUS_READY" -ne 1 ]; then
+            echo "❌ Milvus port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Milvus service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run Milvus Sanity Script
+        id: milvus-sanity
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'milvus' && steps.milvus-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MILVUS_ENDPOINT: "http://127.0.0.1:19530"
+          MILVUS_STREAMINGNODE_ENDPOINT: "http://127.0.0.1:9092"
+          MILVUS_QUERYNODE_ENDPOINT: "http://127.0.0.1:9093"
+          MILVUS_MIXCOORD_ENDPOINT: "http://127.0.0.1:9094"
+          MILVUS_DATANODE_ENDPOINT: "http://127.0.0.1:9095"
+          MILVUS_ETCD_ENDPOINT: "http://127.0.0.1:2379"
+          MILVUS_PULSAR_ZOOKEEPER_ENDPOINT: "http://127.0.0.1:8000"
+          MILVUS_PULSAR_BOOKIE_ENDPOINT: "http://127.0.0.1:8001"
+          MILVUS_PULSAR_BROKER_ENDPOINT: "http://127.0.0.1:8082"
+          MILVUS_PULSAR_PROXY_ENDPOINT: "http://127.0.0.1:8083"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running milvus_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_ENDPOINT=$MILVUS_ENDPOINT"
+          python .github/scripts/milvus/milvus_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Milvus port-forwards
+        if: always() && matrix.component == 'milvus' && steps.component-flags.outputs.enabled == 'true'
+        run: |
+          for PID_VAR in MILVUS_PF_MAIN_PID MILVUS_PF_STREAMING_PID MILVUS_PF_QUERYNODE_PID MILVUS_PF_MIXCOORD_PID MILVUS_PF_DATANODE_PID MILVUS_PF_ETCD_PID MILVUS_PF_ZK_PID MILVUS_PF_BOOKIE_PID MILVUS_PF_BROKER_PID MILVUS_PF_PROXY_PID; do
+            PID="${!PID_VAR}"
+            if [ -n "${PID}" ]; then
+              echo "Stopping port-forward ${PID_VAR} (PID: ${PID})..."
+              kill "${PID}" 2>/dev/null || true
+            fi
+          done
+
+      # AURORA POSTGRESQL SANITY CHECK
+      - name: Install psycopg2
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora'
+        run: pip install psycopg2-binary
+
+      - name: Fetch Aurora connection details from SSM
+        id: aurora-endpoint
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora'
+        run: |
+          ENVIRONMENT="${{ inputs.environment }}"
+
+          # Fetch reader endpoint
+          SSM_KEY="/${ENVIRONMENT}/riai/aurora/reader_endpoint"
+          echo "Fetching Aurora reader endpoint from SSM parameter: ${SSM_KEY}"
+          AURORA_RDS_HOST=$(aws ssm get-parameter \
+            --name "${SSM_KEY}" \
+            --query "Parameter.Value" \
+            --output text)
+          echo "aurora_rds_host=${AURORA_RDS_HOST}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora RDS endpoint: ${AURORA_RDS_HOST}"
+
+          # Fetch master username
+          SSM_KEY_USER="/${ENVIRONMENT}/riai/aurora/master_username"
+          echo "Fetching Aurora master username from SSM parameter: ${SSM_KEY_USER}"
+          AURORA_USER=$(aws ssm get-parameter \
+            --name "${SSM_KEY_USER}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+          echo "aurora_user=${AURORA_USER}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora master username: ${AURORA_USER}"
+
+      - name: Create Aurora socat tunnel pod
+        id: aurora-tunnel
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora'
+        run: |
+          AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+          TUNNEL_POD_NAME="pg-tunnel-${{ github.run_id }}-${{ github.run_attempt }}"
+
+          echo "Creating socat tunnel pod to ${AURORA_RDS_HOST}:5432..."
+          kubectl run "${TUNNEL_POD_NAME}" \
+            --image=alpine/socat \
+            --restart=Never \
+            -- tcp-listen:5432,fork,reuseaddr tcp-connect:${AURORA_RDS_HOST}:5432
+
+          echo "TUNNEL_POD_NAME=${TUNNEL_POD_NAME}" >> $GITHUB_ENV
+          echo "Waiting for ${TUNNEL_POD_NAME} pod to be ready..."
+          kubectl wait --for=condition=Ready pod/"${TUNNEL_POD_NAME}" --timeout=60s
+          echo "✅ ${TUNNEL_POD_NAME} pod is running"
+
+      - name: Port-forward Aurora tunnel
+        id: aurora-port-forward
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora'
+        run: |
+          TUNNEL_POD_NAME="${TUNNEL_POD_NAME:-pg-tunnel-${{ github.run_id }}-${{ github.run_attempt }}}"
+          echo "Starting kubectl port-forward to Aurora tunnel pod ${TUNNEL_POD_NAME}..."
+          kubectl port-forward pod/"${TUNNEL_POD_NAME}" 5432:5432 &
+          AURORA_PF_PID=$!
+          echo "AURORA_PF_PID=${AURORA_PF_PID}" >> $GITHUB_ENV
+          echo "TUNNEL_POD_NAME=${TUNNEL_POD_NAME}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready (TCP check on 5432)
+          AURORA_READY=0
+          for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 5432 2>/dev/null; then
+              AURORA_READY=1
+              echo "✅ Aurora port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+          if [ "$AURORA_READY" -ne 1 ]; then
+            echo "❌ Aurora port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Aurora tunnel pod and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run Aurora Sanity Script
+        id: aurora-sanity
+        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora' && steps.aurora-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          AURORA_HOST: "127.0.0.1"
+          AURORA_PORT: "5432"
+          AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
+          AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+          AURORA_DB_NAME: "postgres"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running aurora_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          echo "Aurora connection details: host=$AURORA_HOST, endpoint=$AURORA_ENDPOINT, port=$AURORA_PORT, user=$AURORA_USER"
+          python .github/scripts/aurora/aurora_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Aurora port-forward and cleanup tunnel
+        if: always() && matrix.component == 'aurora' && steps.component-flags.outputs.enabled == 'true'
+        run: |
+          if [ -n "${AURORA_PF_PID}" ]; then
+            echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
+            kill "${AURORA_PF_PID}" 2>/dev/null || true
+          fi
+          TUNNEL_POD_NAME="${TUNNEL_POD_NAME:-pg-tunnel-${{ github.run_id }}-${{ github.run_attempt }}}"
+          echo "Deleting ${TUNNEL_POD_NAME} pod..."
+          kubectl delete pod "${TUNNEL_POD_NAME}" --ignore-not-found --wait=false
+
+      # ------------------------------------------
+      # Per-component summary in job step summary
+      # ------------------------------------------
+      - name: Component Sanity Step Summary
+        if: always()
+        run: |
+          COMPONENT="${{ matrix.component }}"
+
+          echo "## ${COMPONENT^} Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          case "$COMPONENT" in
+            opa)
+              if [ -f .github/scripts/__logs__/opa_summary.log ]; then
+                cat .github/scripts/__logs__/opa_summary.log >> $GITHUB_STEP_SUMMARY
+              else
+                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            temporal)
+              if [ -f .github/scripts/__logs__/temporal_summary.log ]; then
+                cat .github/scripts/__logs__/temporal_summary.log >> $GITHUB_STEP_SUMMARY
+              else
+                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            keycloak)
+              if [ -f .github/scripts/__logs__/keycloak_summary.log ]; then
+                cat .github/scripts/__logs__/keycloak_summary.log >> $GITHUB_STEP_SUMMARY
+              else
+                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            milvus)
+              if [ -f .github/scripts/__logs__/milvus_summary.log ]; then
+                cat .github/scripts/__logs__/milvus_summary.log >> $GITHUB_STEP_SUMMARY
+              else
+                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            aurora)
+              if [ -f .github/scripts/__logs__/aurora_summary.log ]; then
+                cat .github/scripts/__logs__/aurora_summary.log >> $GITHUB_STEP_SUMMARY
+              else
+                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+          esac
+
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      # ------------------------------------------
+      # Write per-component result JSON (always runs)
+      # ------------------------------------------
+      - name: Write result JSON
+        if: always()
+        run: |
+          mkdir -p results
+
+          COMPONENT="${{ matrix.component }}"
+          ENABLED="${{ steps.component-flags.outputs.enabled }}"
+          FLAGS_OUTCOME="${{ steps.component-flags.outcome }}"
+          STATUS="skipped"
+          DURATION="0"
+          NOTES=""
+
+          # If the component-flags step never ran, setup failed before we
+          # could even determine whether the component was selected.
+          if [ "${FLAGS_OUTCOME}" != "success" ]; then
+            STATUS="failure"
+            NOTES="Job failed during shared setup before component checks (flags step outcome: ${FLAGS_OUTCOME})"
+          # Handle disabled components
+          elif [ "${ENABLED}" != "true" ]; then
+            STATUS="skipped"
+            NOTES="Component not selected in workflow inputs"
+          else
+            # Component is enabled - check outcomes
+            case "$COMPONENT" in
+              opa)
+                SCRIPT_OUTCOME="${{ steps.opa-sanity.outcome }}"
+                SCRIPT_DURATION="${{ steps.opa-sanity.outputs.duration }}"
+                PF_OUTCOME="${{ steps.opa-port-forward.outcome }}"
+                ;;
+              temporal)
+                SCRIPT_OUTCOME="${{ steps.temporal-sanity.outcome }}"
+                SCRIPT_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
+                PF_OUTCOME="${{ steps.temporal-port-forward.outcome }}"
+                ;;
+              keycloak)
+                SCRIPT_OUTCOME="${{ steps.keycloak-sanity.outcome }}"
+                SCRIPT_DURATION="${{ steps.keycloak-sanity.outputs.duration }}"
+                PF_OUTCOME="${{ steps.keycloak-port-forward.outcome }}"
+                ;;
+              milvus)
+                SCRIPT_OUTCOME="${{ steps.milvus-sanity.outcome }}"
+                SCRIPT_DURATION="${{ steps.milvus-sanity.outputs.duration }}"
+                PF_OUTCOME="${{ steps.milvus-port-forward.outcome }}"
+                ;;
+              aurora)
+                SCRIPT_OUTCOME="${{ steps.aurora-sanity.outcome }}"
+                SCRIPT_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
+                PF_OUTCOME="${{ steps.aurora-port-forward.outcome }}"
+                ;;
+            esac
+
+            # Determine status based on outcomes
+            # If port-forward step exists and failed, that's the primary failure
+            if [ -n "${PF_OUTCOME}" ] && [ "${PF_OUTCOME}" = "failure" ]; then
+              STATUS="failure"
+              NOTES="Port-forward failed or timed out"
+            # If setup failed before port-forward step ran, PF_OUTCOME will be empty
+            elif [ -z "${PF_OUTCOME}" ] && [ -z "${SCRIPT_OUTCOME}" ]; then
+              STATUS="failure"
+              NOTES="Job failed before sanity step (likely setup failure)"
+            # Otherwise use script outcome (success/failure/skipped)
+            else
+              STATUS="${SCRIPT_OUTCOME:-skipped}"
+              if [ "$STATUS" = "" ]; then
+                STATUS="skipped"
+              fi
+              # Add note if script was skipped due to port-forward
+              if [ "$STATUS" = "skipped" ] && [ -n "${PF_OUTCOME}" ] && [ "${PF_OUTCOME}" != "success" ]; then
+                NOTES="Port-forward failed, sanity script skipped"
+              fi
+            fi
+
+            # Capture duration if available
+            if [ -n "${SCRIPT_DURATION}" ] && [ "${SCRIPT_DURATION}" != "" ]; then
+              DURATION="${SCRIPT_DURATION}"
+            fi
+          fi
+
+          TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          # Use jq to produce valid JSON (safe against special chars in NOTES etc.)
+          jq -n \
+            --arg component "${COMPONENT}" \
+            --arg status "${STATUS}" \
+            --argjson duration "${DURATION:-0}" \
+            --arg notes "${NOTES}" \
+            --arg environment "${{ inputs.environment }}" \
+            --arg region "${{ vars.AWS_REGION }}" \
+            --arg timestamp "${TIMESTAMP}" \
+            '{
+              component: $component,
+              status: $status,
+              duration: $duration,
+              notes: $notes,
+              environment: $environment,
+              region: $region,
+              timestamp: $timestamp
+            }' > "results/${COMPONENT}.json"
+
+      # ------------------------------------------
+      # SHARED CLEANUP (per job)
+      # ------------------------------------------
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      # ------------------------------------------
+      # Upload per-component artifacts
+      # ------------------------------------------
+      - name: Upload component logs artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanity-details-logs-${{ matrix.component }}
+          path: |
+            .github/scripts/__logs__/${{ matrix.component }}_sanity_details.log
+            .github/scripts/__logs__/${{ matrix.component }}_summary.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload component result artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanity-result-${{ matrix.component }}
+          path: results/${{ matrix.component }}.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # ============================================
+  # JOB: Collector - merge results and build final artifact
+  # ============================================
+  sanity-collector:
+    name: Collect Sanity Results
+    runs-on: ubuntu-latest
+    needs: sanity-checks
+    if: always()
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download result artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sanity-result-*
+          path: collected/results
+          merge-multiple: true
+
+      - name: Download logs artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sanity-details-logs-*
+          path: collected/logs
+          merge-multiple: true
+
+      - name: Merge component results into summary.json
+        run: |
+          python .github/scripts/utilities/merge_results.py \
+            --results-dir collected/results \
+            --environment "${{ inputs.environment }}" \
+            --region "${{ vars.AWS_REGION }}" \
+            --components opa temporal keycloak milvus aurora \
+            --output sanity-logs-artifact/summary.json
+
+      - name: Prepare consolidated logs artifact
+        run: |
+          mkdir -p sanity-logs-artifact
+
+          for component in opa temporal keycloak milvus aurora; do
+            mkdir -p "sanity-logs-artifact/$component"
+
+            # With merge-multiple: true, artifact contents are merged flat
+            # into collected/logs/ (no artifact-name sub-directories).
+            DETAILS_SRC="collected/logs/.github/scripts/__logs__/${component}_sanity_details.log"
+            SUMMARY_SRC="collected/logs/.github/scripts/__logs__/${component}_summary.log"
+
+            if [ -f "${DETAILS_SRC}" ]; then
+              cp "${DETAILS_SRC}" "sanity-logs-artifact/${component}/details.log"
+            fi
+
+            if [ -f "${SUMMARY_SRC}" ]; then
+              cp "${SUMMARY_SRC}" "sanity-logs-artifact/${component}/summary.log"
+            fi
+          done
+
+      - name: Upload consolidated sanity logs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanity-details-logs
+          path: sanity-logs-artifact/**
+          retention-days: 30
+
+      - name: Final Summary Table
+        run: |
+          if [ ! -f sanity-logs-artifact/summary.json ]; then
+            echo "summary.json not found, cannot build final summary table" >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+
+          SUMMARY_FILE="sanity-logs-artifact/summary.json"
+
+          ENVIRONMENT=$(jq -r '.environment' "${SUMMARY_FILE}")
+          REGION=$(jq -r '.region' "${SUMMARY_FILE}")
+
+          echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${ENVIRONMENT}\` | **Region:** \`${REGION}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Duration | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|----------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          outcome_to_status() {
+            case "$1" in
+              success)   echo "✅ PASS" ;;
+              failure)   echo "❌ FAIL" ;;
+              cancelled) echo "🚫 CANCELLED" ;;
+              skipped)   echo "⏭️ SKIPPED" ;;
+              *)         echo "❓ UNKNOWN ($1)" ;;
+            esac
+          }
+
+          TOTAL_DURATION=0
+
+          for component in opa temporal keycloak milvus aurora; do
+            STATUS=$(jq -r ".components[\"${component}\"].status // \"skipped\"" "${SUMMARY_FILE}")
+            DURATION=$(jq -r ".components[\"${component}\"].duration // 0" "${SUMMARY_FILE}")
+            NOTES=$(jq -r ".components[\"${component}\"].notes // \"\"" "${SUMMARY_FILE}")
+
+            ICON_STATUS=$(outcome_to_status "${STATUS}")
+
+            if [ "${DURATION}" != "null" ] && [ -n "${DURATION}" ]; then
+              TOTAL_DURATION=$((TOTAL_DURATION + DURATION))
+            else
+              DURATION=0
+            fi
+
+            echo "| ${component^} | ${ICON_STATUS} | ${DURATION}s | ${NOTES} |" >> $GITHUB_STEP_SUMMARY
+          done
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "_Total measured sanity script time (sum of components): ${TOTAL_DURATION}s_" >> $GITHUB_STEP_SUMMARY
