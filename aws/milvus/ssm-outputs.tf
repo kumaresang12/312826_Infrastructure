@@ -19,6 +19,17 @@ resource "aws_ssm_parameter" "milvus_namespace" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "milvus_external_url" {
+  count = local.milvus_external_url != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/milvus/external_url"
+  type        = "String"
+  value       = local.milvus_external_url
+  description = "Milvus external URL for API access"
+  
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "milvus_endpoint" {
   name        = "${local.ssm_prefix}/milvus/endpoint"
   type        = "String"

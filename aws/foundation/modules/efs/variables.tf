@@ -96,6 +96,12 @@ variable "lifecycle_policy" {
   }
 }
 
+variable "enforce_in_transit_encryption" {
+  description = "Enforce in-transit encryption for all clients connecting to EFS"
+  type        = bool
+  default     = true
+}
+
 variable "tags" {
   description = "A map of tags to assign to the resource"
   type        = map(string)

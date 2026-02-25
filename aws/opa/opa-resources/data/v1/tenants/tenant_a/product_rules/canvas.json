@@ -1,0 +1,69 @@
+{
+  "canvas": {
+    "enabled": true,
+    "associated_clients": [
+      {
+        "name": "canvas-web-core",
+        "allowed_audience": [
+          "null",
+          "canvas-backend-core"
+        ]
+      },
+      {
+        "name": "canvas-backend-core",
+        "allowed_audience": [
+          "null",
+          "canvas-backend-core"
+        ]
+      }
+    ],
+    "roles": {
+      "admin": {
+        "apis": {
+          "/api/v1/canvas/designs/*": ["GET", "POST", "PUT", "DELETE"],
+          "/api/v1/canvas/templates/*": ["GET", "POST", "PUT", "DELETE"],
+          "/api/v1/canvas/assets/*": ["GET", "POST", "PUT", "DELETE"]
+        },
+        "graphql": {
+          "query": ["getDesign", "listDesigns", "getTemplate", "listTemplates", "getAsset", "listAssets"],
+          "mutation": ["createDesign", "updateDesign", "deleteDesign", "createTemplate", "updateTemplate", "deleteTemplate", "createAsset", "updateAsset", "deleteAsset"],
+          "subscription": ["designUpdated", "templateUpdated", "assetUpdated"]
+        }
+      },
+      "manager": {
+        "apis": {
+          "/api/v1/canvas/designs/*": ["GET", "POST", "PUT"],
+          "/api/v1/canvas/templates/*": ["GET"]
+        },
+        "graphql": {
+          "query": ["getDesign", "listDesigns", "getTemplate", "listTemplates", "getAsset", "listAssets"],
+          "mutation": ["createDesign", "updateDesign"],
+          "subscription": ["designUpdated"]
+        }
+      },
+      "user": {
+        "apis": {
+          "/api/v1/canvas/designs/*": ["GET", "POST", "PUT", "DELETE"],
+          "/api/v1/canvas/templates/list": ["GET"],
+          "/api/v1/canvas/assets/*": ["GET", "POST"]
+        },
+        "graphql": {
+          "query": ["getDesign", "listDesigns", "listTemplates", "getAsset", "listAssets"],
+          "mutation": ["createDesign", "updateDesign", "deleteDesign", "createAsset", "updateAsset", "deleteAsset"],
+          "subscription": ["designUpdated", "assetUpdated"]
+        }
+      },
+      "viewer": {
+        "apis": {
+          "/api/v1/canvas/designs/list": ["GET"],
+          "/api/v1/canvas/templates/list": ["GET"]
+        },
+        "graphql": {
+          "query": ["listDesigns", "listTemplates"],
+          "mutation": [],
+          "subscription": []
+        }
+      }
+    }
+  }
+}

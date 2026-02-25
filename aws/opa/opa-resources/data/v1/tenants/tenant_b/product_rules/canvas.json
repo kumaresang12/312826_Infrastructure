@@ -1,0 +1,45 @@
+{
+  "canvas": {
+    "enabled": true,
+    "associated_clients": [
+      {
+        "name": "canvas-web-app1",
+        "allowed_audience": [
+          "null",
+          "canvas-backend-app1"
+        ]
+      },
+      {
+        "name": "canvas-backend-app1",
+        "allowed_audience": [
+          "canvas-backend-app1"
+        ]
+      }
+    ],
+    "roles": {
+      "admin": {
+        "apis": {
+          "/api/v1/canvas/designs/*": ["GET", "POST", "PUT", "DELETE"],
+          "/api/v1/canvas/templates/*": ["GET", "POST", "PUT", "DELETE"],
+          "/api/v1/canvas/assets/*": ["GET", "POST", "PUT", "DELETE"]
+        },
+        "graphql": {
+          "query": ["getDesign", "listDesigns", "getTemplate", "listTemplates", "getAsset", "listAssets"],
+          "mutation": ["createDesign", "updateDesign", "deleteDesign", "createTemplate", "updateTemplate", "deleteTemplate", "createAsset", "updateAsset", "deleteAsset"],
+          "subscription": ["designUpdated", "templateUpdated", "assetUpdated"]
+        }
+      },
+      "viewer": {
+        "apis": {
+          "/api/v1/canvas/designs/list": ["GET"],
+          "/api/v1/canvas/designs/view/*": ["GET"]
+        },
+        "graphql": {
+          "query": ["listDesigns", "getDesign"],
+          "mutation": [],
+          "subscription": []
+        }
+      }
+    }
+  }
+}

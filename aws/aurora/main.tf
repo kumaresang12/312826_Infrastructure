@@ -114,6 +114,32 @@ resource "aws_security_group" "aurora" {
   }
 }
 
+# =============================================================================
+# Aurora Cluster Parameter Group
+# =============================================================================
+# Custom parameter group derived from the default Aurora PostgreSQL family
+# with SSL enforcement enabled
+# =============================================================================
+resource "aws_rds_cluster_parameter_group" "aurora" {
+  name        = local.aurora_cluster_parameter_group
+  family      = "aurora-postgresql${split(".", var.engine_version)[0]}"
+  description = "Custom parameter group for ${local.aurora_cluster_name} with SSL enforcement"
+
+  parameter {
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "immediate"
+  }
+
+  tags = merge(local.common_tags, {
+    Name = local.aurora_cluster_parameter_group
+  })
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 # Aurora PostgreSQL Cluster
 resource "aws_rds_cluster" "aurora" {
   cluster_identifier              = local.aurora_cluster_name
@@ -123,6 +149,9 @@ resource "aws_rds_cluster" "aurora" {
   master_username                = var.master_username
   master_password                = var.master_password
   storage_encrypted              = true
+  
+  # Parameter Group Configuration
+  db_cluster_parameter_group_name = aws_rds_cluster_parameter_group.aurora.name
   
   # Network Configuration
   db_subnet_group_name           = aws_db_subnet_group.aurora.name

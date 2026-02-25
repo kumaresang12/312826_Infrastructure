@@ -25,7 +25,6 @@ on:
         options:
           - plan
           - apply
-          - configure
           - destroy
         default: 'plan'
       ot_command_arguments:
@@ -41,7 +40,7 @@ on:
         required: true
         type: string
       stage:
-        description: 'Deployment Stage (plan, apply, configure, destroy)'
+        description: 'Deployment Stage (plan, apply, destroy)'
         required: true
         type: string
       ot_command_arguments:
@@ -76,7 +75,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate Environment Exists
-        uses: ./.github/actions/validate-environment
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
         with:
           environment: ${{ inputs.environment }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -103,7 +102,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
-      plan_summary: ${{ steps.plan.outputs.plan-summary }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
     
     steps:
       - name: Checkout Repository
@@ -122,7 +121,7 @@ jobs:
           echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -130,7 +129,7 @@ jobs:
 
       - name: Setup EKS Access
         id: eks-access
-        uses: ./.github/actions/setup-eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
           environment: ${{ inputs.environment }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -138,14 +137,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -221,6 +220,7 @@ jobs:
 
       - name: OpenTofu Plan
         id: plan
+        continue-on-error: true
         uses: ./.github/actions/opentofu-plan
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -234,6 +234,68 @@ jobs:
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
+      # Check if plan failed - only allow Keycloak connectivity errors during destroy
+      - name: Evaluate Plan Result
+        if: steps.plan.outcome == 'failure'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "🔍 Plan failed - analyzing error from log file..."
+          
+          # The opentofu-plan action writes to this file in the working directory
+          PLAN_LOG="tofu-plan-output.log"
+          
+          if [ ! -f "$PLAN_LOG" ]; then
+            echo "❌ Plan log file not found: $PLAN_LOG"
+            echo "ℹ️ Cannot analyze error - failing the job"
+            exit 1
+          fi
+          
+          echo "📋 Plan log file: $PLAN_LOG"
+          echo ""
+          
+          # Check if this is destroy stage AND a known dependency error
+          if [ "${{ inputs.stage }}" == "destroy" ]; then
+            # Pattern 1: Keycloak API is unreachable
+            KEYCLOAK_ERROR_PATTERNS="error sending POST request.*keycloak|keycloak.*500 Internal Server Error|keycloak.*connection refused|keycloak.*timeout|keycloak.*no such host|keycloak.*unreachable"
+            
+            # Pattern 2: Aurora/database SSM parameters are missing (database already deleted)
+            AURORA_SSM_ERROR_PATTERNS="SSM Parameter.*aurora.*couldn't find|reading SSM Parameter.*aurora|aurora.*couldn't find resource"
+            
+            # Combined patterns for dependencies that may be deleted before Keycloak
+            DEPENDENCY_ERROR_PATTERNS="$KEYCLOAK_ERROR_PATTERNS|$AURORA_SSM_ERROR_PATTERNS"
+            
+            if grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$PLAN_LOG" > /dev/null 2>&1; then
+              echo "⚠️ Detected dependency error during destroy"
+              echo "ℹ️ This is expected when dependencies are already deleted (e.g., Aurora database)"
+              echo "ℹ️ The destroy job will handle state cleanup and retry automatically"
+              echo ""
+              echo "🔍 Matched error patterns:"
+              grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$PLAN_LOG" | head -10
+              echo ""
+              echo "KEYCLOAK_UNREACHABLE=true" >> $GITHUB_ENV
+              exit 0
+            fi
+          fi
+          
+          # For all other errors: show the error and fail the job
+          echo "❌ Plan failed with an unexpected error"
+          echo "ℹ️ This is NOT a known dependency issue - failing the job"
+          echo ""
+          echo "📋 Error details from log:"
+          echo "============================================"
+          # Show the last 50 lines which usually contain the error
+          tail -50 "$PLAN_LOG"
+          echo "============================================"
+          exit 1
+
+      # Info message when plan fails due to Keycloak connectivity during destroy
+      - name: Plan Failed - Destroy Will Handle Cleanup
+        if: inputs.stage == 'destroy' && steps.plan.outcome == 'failure' && env.KEYCLOAK_UNREACHABLE == 'true'
+        run: |
+          echo "⚠️ Plan failed due to Keycloak connectivity issue during destroy stage"
+          echo "ℹ️ The destroy job will handle state cleanup and retry automatically"
+          echo "📋 Continuing to destroy job..."
+
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -243,7 +305,7 @@ jobs:
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
@@ -286,7 +348,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -300,14 +362,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip-apply
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -464,180 +526,14 @@ jobs:
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
-  # JOB 3: CONFIGURE KEYCLOAK REALM
-  # ============================================
-  # This job runs after Keycloak is deployed to configure the realm
-  # and clients via the Admin REST API. It creates:
-  # - riai-sec realm with security settings
-  # - temporal client for OIDC authentication
-  #
-  # Can be run standalone with stage='configure' to quickly test
-  # configuration changes without running the full apply.
-  # ============================================
-  configure-realm:
-    name: Configure Keycloak Realm - ${{ inputs.environment }}
-    runs-on: ubuntu-latest
-    needs: [validate-environment, opentofu-apply]
-    # Run after apply completes, or run standalone when stage is 'configure'
-    # Using always() ensures this job runs even when opentofu-apply is skipped
-    if: |
-      always() &&
-      needs.validate-environment.result == 'success' &&
-      (needs.opentofu-apply.result == 'success' || needs.opentofu-apply.result == 'skipped') &&
-      (inputs.stage == 'apply' || inputs.stage == 'configure')
-    environment: 
-      name: ${{ inputs.environment }}
-    permissions:
-      id-token: write
-      contents: read
-    
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Derive AWS Account ID
-        id: aws-vars
-        run: |
-          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
-          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
-
-      - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
-        with:
-          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
-          aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ inputs.environment }}
-
-      - name: Get Keycloak URL from SSM
-        id: ssm
-        run: |
-          # Retrieve Keycloak external URL from SSM
-          KEYCLOAK_URL=$(aws ssm get-parameter \
-            --name "/${{ inputs.environment }}/riai/keycloak/external_url" \
-            --query "Parameter.Value" \
-            --output text 2>/dev/null || echo "")
-          
-          if [[ -z "$KEYCLOAK_URL" ]]; then
-            # Fallback: construct URL from domain_name
-            DOMAIN_NAME=$(aws ssm get-parameter \
-              --name "/${{ inputs.environment }}/riai/domain_name" \
-              --query "Parameter.Value" \
-              --output text 2>/dev/null || echo "")
-            
-            if [[ -n "$DOMAIN_NAME" ]]; then
-              KEYCLOAK_URL="https://${{ inputs.environment }}.${DOMAIN_NAME}/keycloak"
-            else
-              echo "❌ ERROR: Could not determine Keycloak URL"
-              exit 1
-            fi
-          fi
-          
-          # Get environment base URL
-          ENV_BASE_URL="${KEYCLOAK_URL%/keycloak}"
-          
-          echo "keycloak-url=${KEYCLOAK_URL}" >> $GITHUB_OUTPUT
-          echo "environment-base-url=${ENV_BASE_URL}" >> $GITHUB_OUTPUT
-          echo "✅ Keycloak URL: ${KEYCLOAK_URL}"
-          echo "✅ Environment Base URL: ${ENV_BASE_URL}"
-
-      - name: Configure Keycloak Realm and Clients
-        id: configure-realm
-        uses: ./.github/actions/configure-keycloak
-        with:
-          keycloak-url: ${{ steps.ssm.outputs.keycloak-url }}
-          keycloak-admin: 'admin'
-          keycloak-password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-          realm-name: 'riai-sec'
-          environment-name: ${{ inputs.environment }}
-          environment-base-url: ${{ steps.ssm.outputs.environment-base-url }}
-          realm-display-name: 'RIAI Security'
-          temporal-client-id: 'temporal'
-          dry-run: 'false'
-
-      - name: Store Temporal Client Secret in SSM
-        run: |
-          # The client secret is output by the configure-keycloak action
-          # The script outputs 'temporal-secret' based on clientId='temporal'
-          
-          CLIENT_SECRET_PATH="/${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
-          CLIENT_SECRET="${{ steps.configure-realm.outputs.temporal-client-secret }}"
-          
-          # Mask the secret in logs (extra safety - should already be masked)
-          if [[ -n "$CLIENT_SECRET" ]]; then
-            echo "::add-mask::${CLIENT_SECRET}"
-          fi
-          
-          if [[ -z "$CLIENT_SECRET" || "$CLIENT_SECRET" == "" ]]; then
-            echo "⚠️ No client secret returned from configure-keycloak action"
-            echo "Checking if secret already exists in SSM..."
-            
-            CURRENT_VALUE=$(aws ssm get-parameter \
-              --name "${CLIENT_SECRET_PATH}" \
-              --with-decryption \
-              --query "Parameter.Value" \
-              --output text 2>/dev/null || echo "")
-            
-            # Mask whatever we retrieved
-            if [[ -n "$CURRENT_VALUE" ]]; then
-              echo "::add-mask::${CURRENT_VALUE}"
-            fi
-            
-            if [[ "$CURRENT_VALUE" == "PLACEHOLDER_WILL_BE_SET_BY_AUTOMATION" || -z "$CURRENT_VALUE" ]]; then
-              echo "❌ ERROR: Client secret is still placeholder and no new secret was generated"
-              echo "This may indicate the realm configuration script did not complete successfully."
-              exit 1
-            else
-              echo "✅ Temporal client secret already exists in SSM (previously configured)"
-            fi
-          else
-            echo "📝 Writing Temporal client secret to SSM..."
-            # Use --no-cli-pager and redirect output to avoid any secret leakage
-            aws ssm put-parameter \
-              --name "${CLIENT_SECRET_PATH}" \
-              --value "${CLIENT_SECRET}" \
-              --type "SecureString" \
-              --overwrite \
-              --description "Keycloak client secret for Temporal (set by realm automation)" \
-              --no-cli-pager > /dev/null 2>&1
-            
-            echo "✅ Temporal client secret stored in SSM: ${CLIENT_SECRET_PATH}"
-          fi
-
-      - name: Validate Keycloak Configuration
-        env:
-          KEYCLOAK_URL: ${{ steps.ssm.outputs.keycloak-url }}
-          KEYCLOAK_ADMIN: 'admin'
-          KEYCLOAK_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-          ENVIRONMENT_NAME: ${{ inputs.environment }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          REALM_NAME: 'riai-sec'
-          TEMPORAL_CLIENT_ID: 'temporal'
-          TEST_IDEMPOTENCY: 'false'
-        run: |
-          echo "🔍 Validating Keycloak configuration..."
-          chmod +x aws/keycloak/keycloak-config/validate-keycloak.sh
-          ./aws/keycloak/keycloak-config/validate-keycloak.sh
-
-      - name: Summary
-        run: |
-          echo "## Keycloak Realm Configuration Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Environment | ${{ inputs.environment }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Realm | riai-sec |" >> $GITHUB_STEP_SUMMARY
-          echo "| Temporal Client | temporal |" >> $GITHUB_STEP_SUMMARY
-          echo "| Keycloak URL | ${{ steps.ssm.outputs.keycloak-url }} |" >> $GITHUB_STEP_SUMMARY
-
-  # ============================================
-  # JOB 4: OPENTOFU DESTROY
+  # JOB 3: OPENTOFU DESTROY
   # ============================================
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}
@@ -673,7 +569,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -687,14 +583,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip-destroy
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -741,6 +637,8 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Apply (Destroy)
+        id: destroy
+        continue-on-error: true
         uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -757,31 +655,130 @@ jobs:
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
-      - name: Clean up Keycloak SSM Secrets
+      # Check if destroy failed - only allow fallback for Keycloak connectivity errors
+      - name: Evaluate Destroy Result
+        id: evaluate-destroy
+        if: always()
+        working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
-          echo "🧹 Cleaning up Keycloak-related SSM secrets..."
+          # The opentofu-apply action writes to this file in the working directory
+          APPLY_LOG="tofu-apply-output.log"
           
-          # List of SSM parameters created by Keycloak that should be removed on destroy
-          SSM_PARAMS=(
-            "/${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
-          )
+          # Check if the log file exists (indicates the action ran)
+          if [ ! -f "$APPLY_LOG" ]; then
+            echo "ℹ️ No apply log found - destroy step may not have run or succeeded without logging"
+            echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+            exit 0
+          fi
           
-          for param in "${SSM_PARAMS[@]}"; do
-            echo "Deleting SSM parameter: ${param}"
-            if aws ssm delete-parameter --name "${param}" 2>/dev/null; then
-              echo "✅ Deleted: ${param}"
-            else
-              echo "⚠️ Parameter not found or already deleted: ${param}"
-            fi
+          # Check if there were any errors in the log
+          if ! grep -qE "Error:|❌|exit code:" "$APPLY_LOG"; then
+            echo "✅ Destroy completed successfully (no errors in log)"
+            echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+            exit 0
+          fi
+          
+          echo "🔍 Destroy had errors - analyzing log file..."
+          echo "📋 Apply log file: $APPLY_LOG"
+          echo ""
+          
+          # Pattern 1: Keycloak API is unreachable
+          KEYCLOAK_ERROR_PATTERNS="error sending POST request.*keycloak|keycloak.*500 Internal Server Error|keycloak.*connection refused|keycloak.*timeout|keycloak.*no such host|keycloak.*unreachable"
+          
+          # Pattern 2: Aurora/database SSM parameters are missing (database already deleted)
+          AURORA_SSM_ERROR_PATTERNS="SSM Parameter.*aurora.*couldn't find|reading SSM Parameter.*aurora|aurora.*couldn't find resource"
+          
+          # Pattern 3: Kubernetes API auth errors (token expired, unauthorized)
+          K8S_ERROR_PATTERNS="failed to delete kubernetes resource.*Unauthorized|kubernetes.*Unauthorized|kubectl.*Unauthorized"
+          
+          # Combined patterns for dependencies that may be deleted before Keycloak
+          DEPENDENCY_ERROR_PATTERNS="$KEYCLOAK_ERROR_PATTERNS|$AURORA_SSM_ERROR_PATTERNS|$K8S_ERROR_PATTERNS"
+          
+          if grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$APPLY_LOG" > /dev/null 2>&1; then
+            echo "⚠️ Detected dependency error during destroy"
+            echo "ℹ️ This is expected when dependencies are already deleted (e.g., Aurora database)"
+            echo "ℹ️ Will attempt state cleanup and retry destroy"
+            echo ""
+            echo "🔍 Matched error patterns:"
+            grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$APPLY_LOG" | head -10
+            echo ""
+            echo "DESTROY_NEEDS_FALLBACK=true" >> $GITHUB_ENV
+            exit 0
+          fi
+          
+          # For all other errors: show the error and fail the job
+          echo "❌ Destroy failed with an unexpected error"
+          echo "ℹ️ This is NOT a known dependency issue - failing the job"
+          echo ""
+          echo "📋 Error details from log:"
+          echo "============================================"
+          # Show the last 50 lines which usually contain the error
+          tail -50 "$APPLY_LOG"
+          echo "============================================"
+          echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+          exit 1
+
+      - name: Fallback - Remove Problematic Resources from State
+        if: always() && env.DESTROY_NEEDS_FALLBACK == 'true'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "⚠️ Dependency error detected - performing state cleanup"
+          echo "🔧 Removing resources that require external API access from state"
+          echo "   This is necessary when dependencies are deleted (e.g., database, Keycloak API)"
+          echo ""
+          
+          # List all resources in state
+          echo "📋 Current state resources:"
+          tofu state list || true
+          echo ""
+          
+          # Remove ALL Keycloak provider resources (keycloak_realm, keycloak_user, keycloak_client, etc.)
+          # These all require Keycloak API access for refresh/destroy
+          echo "🗑️ Removing all keycloak_* resources from state..."
+          for resource in $(tofu state list 2>/dev/null | grep "^keycloak_" || true); do
+            echo "   Removing: $resource"
+            tofu state rm "$resource" || echo "   ⚠️ Could not remove $resource (may not exist)"
           done
           
-          echo "✅ SSM secrets cleanup complete"
+          # Remove kubectl_manifest resources (may fail with Unauthorized if K8s auth expires)
+          echo "🗑️ Removing kubectl_manifest resources from state..."
+          for resource in $(tofu state list 2>/dev/null | grep "^kubectl_manifest" || true); do
+            echo "   Removing: $resource"
+            tofu state rm "$resource" || echo "   ⚠️ Could not remove $resource (may not exist)"
+          done
+          
+          # Remove null_resource.keycloak_readiness if it exists
+          echo "🗑️ Removing keycloak readiness check from state..."
+          tofu state rm "null_resource.keycloak_readiness" 2>/dev/null || echo "   ⚠️ null_resource.keycloak_readiness not found"
+          
+          echo ""
+          echo "✅ Problematic resources removed from state"
+          echo "📋 Remaining resources:"
+          tofu state list || true
+
+      - name: Fallback - Retry Destroy
+        if: always() && env.DESTROY_NEEDS_FALLBACK == 'true'
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          # Use -refresh=false to skip data source evaluation when dependencies are deleted
+          additional-args: -refresh=false ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
-

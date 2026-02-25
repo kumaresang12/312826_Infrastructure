@@ -39,7 +39,7 @@ variable "temporal_namespace" {
 variable "temporal_release_name" {
   description = "Helm release name for Temporal"
   type        = string
-  default     = "riai-temporal"
+  default     = "temporal"
 }
 
 variable "temporal_frontend_port" {
@@ -226,36 +226,34 @@ variable "rds_ca_cert_url" {
 # =============================================================================
 # Keycloak Configuration
 # =============================================================================
+# Keycloak admin URL and user are read from SSM parameters created by
+# the Keycloak pipeline. The admin password is passed from pipeline secrets.
+# The Temporal pipeline uses the keycloak/keycloak provider to create its 
+# own OIDC client in Keycloak.
+# =============================================================================
+
+variable "keycloak_admin_password" {
+  description = "Keycloak admin password for provider authentication. Passed from pipeline environment secrets."
+  type        = string
+  sensitive   = true
+}
 
 variable "use_keycloak_ssm" {
   description = "Whether to read Keycloak realm URL from SSM Parameter Store"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "keycloak_realm_url" {
-  description = "Keycloak realm URL for authentication"
+  description = "Keycloak realm URL for authentication. If empty and use_keycloak_ssm=true, reads from SSM."
   type        = string
   default     = ""
 }
 
 variable "keycloak_client_id" {
-  description = "Keycloak client ID for Temporal"
+  description = "Keycloak client ID for Temporal OIDC client"
   type        = string
   default     = "temporal"
-}
-
-variable "keycloak_client_secret" {
-  description = "Keycloak client secret for Temporal. If empty and use_keycloak_ssm=true, reads from SSM parameter created by Keycloak pipeline."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "use_keycloak_client_secret_ssm" {
-  description = "Whether to read keycloak_client_secret from SSM Parameter Store (set by Keycloak realm automation)"
-  type        = bool
-  default     = true
 }
 
 variable "domain_name" {

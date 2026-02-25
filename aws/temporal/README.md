@@ -24,9 +24,12 @@ This directory contains OpenTofu (Terraform) scripts to automate the deployment 
 
 ```
 temporal/
-├── main.tf              # Main configuration and module invocation
-├── temporal-core.tf     # temporal services and resources
-├── variables.tf         # Input variables (hardcoded defaults)
+├── main.tf              # Main configuration and providers
+├── temporal-core.tf     # Temporal Helm release and resources
+├── keycloak-client.tf   # Keycloak OIDC client creation
+├── ssm-inputs.tf        # SSM parameter inputs
+├── ssm-outputs.tf       # SSM parameter outputs
+├── variables.tf         # Input variables
 ├── outputs.tf           # Output values
 ├── README.md            # This file
 └── environments/        # Environment dependant variables
@@ -145,22 +148,32 @@ After successful deployment, you'll see:
 
 ### Keycloak Integration
 
-Temporal uses Keycloak for OIDC authentication. The client secret is automatically read from SSM Parameter Store, which is set by the Keycloak pipeline during realm automation.
+Temporal uses Keycloak for OIDC authentication. This module creates its own Keycloak OIDC client using the `keycloak/keycloak` OpenTofu provider.
 
-**SSM Parameter Path:** `/${environment}/riai/keycloak/temporal/client_secret`
+**Architecture:**
+- The Keycloak pipeline stores admin credentials in SSM for downstream services
+- The Temporal pipeline reads these credentials and creates its own OIDC client
+- The client secret is managed by the Temporal pipeline, not Keycloak
 
-This means:
-- ✅ No manual secret configuration required in GitHub Environment settings
-- ✅ Secret is automatically propagated from Keycloak to Temporal
-- ✅ Secret rotation is handled by the Keycloak realm automation
+**Required SSM Parameters (from Keycloak pipeline):**
+- `/${environment}/riai/keycloak/external_url` - Keycloak base URL
+- `/${environment}/riai/keycloak/admin_user` - Admin username
+- `/${environment}/riai/keycloak/admin_password` - Admin password (SecureString)
+- `/${environment}/riai/keycloak/realm_name` - Realm name
 
-To override the SSM-based secret (not recommended):
+**Created SSM Parameters (by Temporal pipeline):**
+- `/${environment}/riai/temporal/keycloak/client_id` - OIDC client ID
+- `/${environment}/riai/temporal/keycloak/client_secret` - OIDC client secret (SecureString)
 
-```hcl
-# In terraform.tfvars - only if you need to override SSM
-keycloak_client_secret         = "your-manual-secret"
-use_keycloak_client_secret_ssm = false
-```
+This approach means:
+- ✅ Each service manages its own Keycloak client
+- ✅ Services can be deployed optionally without requiring placeholder clients
+- ✅ Better separation of concerns between services
+- ✅ Client lifecycle tied to the service that uses it
+
+The Keycloak client is defined in [keycloak-client.tf](keycloak-client.tf) with:
+- Standard OIDC configuration
+- Protocol mappers for realm-roles, groups, username, and email
 
 Other Keycloak settings can be customized:
 

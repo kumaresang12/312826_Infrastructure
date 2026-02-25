@@ -75,7 +75,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate Environment Exists
-        uses: ./.github/actions/validate-environment
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
         with:
           environment: ${{ inputs.environment }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -88,8 +88,10 @@ jobs:
             /${{ inputs.environment }}/riai/vpc/id
             /${{ inputs.environment }}/riai/alb/https_listener_arn
             /${{ inputs.environment }}/riai/autoscaling/group_name
-            /${{ inputs.environment }}/riai/aurora/endpoint
-            /${{ inputs.environment }}/riai/keycloak/temporal/client_secret
+            /${{ inputs.environment }}/riai/aurora/cluster_endpoint
+            /${{ inputs.environment }}/riai/keycloak/external_url
+            /${{ inputs.environment }}/riai/keycloak/admin_user
+            /${{ inputs.environment }}/riai/keycloak/realm_name
 
   # ============================================
   # JOB 1: OPENTOFU PLAN
@@ -105,7 +107,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
-      plan_summary: ${{ steps.plan.outputs.plan-summary }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
     
     steps:
       - name: Checkout Repository
@@ -124,7 +126,7 @@ jobs:
           echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -132,7 +134,7 @@ jobs:
 
       - name: Setup EKS Access
         id: eks-access
-        uses: ./.github/actions/setup-eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
           environment: ${{ inputs.environment }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -140,14 +142,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -169,11 +171,12 @@ jobs:
             echo "Please configure this secret in the GitHub Environment settings"
             exit 1
           fi
+          if [ -z "${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" ]; then
+            echo "❌ ERROR: KEYCLOAK_ADMIN_PASSWORD secret is required"
+            echo "Please configure this secret in the GitHub Environment settings"
+            exit 1
+          fi
           echo "✅ Required secrets are configured"
-          echo ""
-          echo "ℹ️  Note: Keycloak client secret is automatically read from SSM"
-          echo "   SSM Path: /${{ inputs.environment }}/riai/keycloak/temporal/client_secret"
-          echo "   This secret is created by the Keycloak pipeline during realm automation."
 
       - name: Build Additional Variables
         id: vars
@@ -182,17 +185,9 @@ jobs:
           
           # Temporal-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
-          # Keycloak client secret is now read from SSM by default
-          # Only pass if explicitly set as a secret (override)
-          if [ -n "${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}" ]; then
-            echo "ℹ️  Using KEYCLOAK_TEMPORAL_CLIENT_SECRET from GitHub secret (override)"
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_secret=${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}"$'\n'
-          else
-            echo "✅ Using keycloak_client_secret from SSM (set by Keycloak realm automation)"
-          fi
-          
-          # Optional Keycloak realm URL
+          # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}"$'\n'
           fi
@@ -236,7 +231,7 @@ jobs:
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
@@ -279,7 +274,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -293,14 +288,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip-apply
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -312,16 +307,9 @@ jobs:
           
           # Temporal-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
-          # Keycloak client secret (override from GitHub secret if set)
-          if [ -n "${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}" ]; then
-            echo "ℹ️  Using KEYCLOAK_TEMPORAL_CLIENT_SECRET from GitHub secret (override)"
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_secret=${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}"$'\n'
-          else
-            echo "✅ Using keycloak_client_secret from SSM (set by Keycloak realm automation)"
-          fi
-          
-          # Optional Keycloak realm URL
+          # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}"$'\n'
           fi
@@ -453,7 +441,7 @@ jobs:
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
@@ -496,7 +484,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/aws-oidc-auth
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -510,14 +498,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip-destroy
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -529,13 +517,9 @@ jobs:
           
           # Temporal-specific secrets (required for plan consistency)
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
-          # Keycloak client secret (override from GitHub secret if set)
-          if [ -n "${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_client_secret=${{ secrets.KEYCLOAK_TEMPORAL_CLIENT_SECRET }}"$'\n'
-          fi
-          
-          # Optional Keycloak realm URL
+          # Optional Keycloak realm URL (usually read from SSM)
           if [ -n "${{ vars.KEYCLOAK_REALM_URL }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_realm_url=${{ vars.KEYCLOAK_REALM_URL }}"$'\n'
           fi
@@ -575,7 +559,7 @@ jobs:
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: ./.github/actions/eks-ip-whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}

@@ -438,8 +438,10 @@ data "aws_iam_policy_document" "s3_access" {
       "s3:PutObject",
       "s3:PutObjectTagging",
       "s3:DeleteObject",
+      "s3:DeleteObjectVersion",
       "s3:DeleteObjectTagging",
       "s3:ListBucket",
+      "s3:ListBucketVersions",
       "s3:GetBucketLocation",
       "s3:GetBucketVersioning",
       "s3:GetBucketPublicAccessBlock",
@@ -515,6 +517,7 @@ data "aws_iam_policy_document" "iam_access" {
       "iam:DeleteRolePolicy",
       "iam:GetRolePolicy",
       "iam:ListRolePolicies",
+      "iam:ListInstanceProfilesForRole",
       "iam:ListAttachedRolePolicies"
     ]
     resources = [
@@ -668,6 +671,8 @@ data "aws_iam_policy_document" "rds_access" {
       "rds:DescribeDBSubnetGroups",
       "rds:DescribeDBParameterGroups",
       "rds:DescribeDBClusterParameterGroups",
+      "rds:DescribeDBParameters",
+      "rds:DescribeDBClusterParameters",
       "rds:DescribeGlobalClusters",
       "rds:CreateDBCluster",
       "rds:DeleteDBCluster",
@@ -678,6 +683,12 @@ data "aws_iam_policy_document" "rds_access" {
       "rds:CreateDBSubnetGroup",
       "rds:DeleteDBSubnetGroup",
       "rds:ModifyDBSubnetGroup",
+      "rds:CreateDBClusterParameterGroup",
+      "rds:DeleteDBClusterParameterGroup",
+      "rds:ModifyDBClusterParameterGroup",
+      "rds:CreateDBParameterGroup",
+      "rds:DeleteDBParameterGroup",
+      "rds:ModifyDBParameterGroup",
       "rds:AddTagsToResource",
       "rds:RemoveTagsFromResource",
       "rds:ListTagsForResource"
@@ -723,7 +734,10 @@ data "aws_iam_policy_document" "efs_access" {
       "elasticfilesystem:PutBackupPolicy",
       "elasticfilesystem:DescribeBackupPolicy",
       "elasticfilesystem:PutLifecycleConfiguration",
-      "elasticfilesystem:DescribeLifecycleConfiguration"
+      "elasticfilesystem:DescribeLifecycleConfiguration",
+      "elasticfilesystem:PutFileSystemPolicy",
+      "elasticfilesystem:DeleteFileSystemPolicy",
+      "elasticfilesystem:DescribeFileSystemPolicy"
     ]
     resources = ["*"]
   }

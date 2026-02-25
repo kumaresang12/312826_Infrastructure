@@ -1,0 +1,22 @@
+# Products Deployment Outputs
+# Generated: 2026-02-25T11:59:03Z
+# Environment: devops11
+# Enabled Products: marketplace,canvas
+
+canvas_enabled: true
+canvas_keycloak_issuer_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
+canvas_url: https://devops11.riai-le.accenture.com/canvas
+control_tower_enabled: false
+enabled_products:
+  - marketplace
+  - canvas
+enterprise_memory_enabled: false
+environment_name: devops11
+environment_type: development
+integration_hub_enabled: false
+keycloak_realm: riai-sec
+keycloak_url: https://devops11.riai-le.accenture.com/keycloak
+marketplace_enabled: true
+marketplace_keycloak_client_id: marketplace-public-client
+marketplace_keycloak_issuer_url: https://devops11.riai-le.accenture.com/keycloak/realms/riai-sec
+marketplace_url: https://devops11.riai-le.accenture.com/marketplace
