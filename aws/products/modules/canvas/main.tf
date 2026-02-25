@@ -53,6 +53,9 @@ resource "keycloak_openid_client" "canvas" {
   direct_access_grants_enabled = false
   service_accounts_enabled     = false
 
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
+
   # PKCE is required for public clients
   pkce_code_challenge_method = ""
 
@@ -193,6 +196,22 @@ resource "keycloak_role" "canvas_backend_viewer" {
   client_id   = keycloak_openid_client.canvas_backend.id
   name        = "viewer"
   description = "Viewer role for Canvas Backend application"
+}
+
+# =============================================================================
+# Role Mappers - Add Canvas Backend roles to Canvas Web client scope
+# =============================================================================
+
+resource "keycloak_generic_role_mapper" "canvas_web_backend_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.canvas.id
+  role_id   = keycloak_role.canvas_backend_manager.id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_web_backend_viewer" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.canvas.id
+  role_id   = keycloak_role.canvas_backend_viewer.id
 }
 
 # =============================================================================
