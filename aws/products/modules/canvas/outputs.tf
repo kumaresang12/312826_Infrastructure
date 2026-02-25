@@ -37,7 +37,7 @@ output "canvas_url" {
 # SSM Parameter paths
 output "ssm_client_id_path" {
   description = "SSM parameter path for Canvas Keycloak client ID"
-  value       = aws_ssm_parameter.marketplace_client_id.name
+  value       = aws_ssm_parameter.canvas_client_id.name
 }
 
 output "ssm_keycloak_realm_path" {

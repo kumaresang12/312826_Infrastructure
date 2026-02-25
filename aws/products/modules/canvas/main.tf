@@ -42,7 +42,7 @@ resource "keycloak_openid_client" "canvas" {
   realm_id  = var.keycloak_realm_name
   client_id = var.keycloak_client_id
 
-  name        = "Marketplace Application"
+  name        = "Canvas Application"
   description = "Public OIDC client for Canvas SPA"
   enabled     = true
 
@@ -58,9 +58,9 @@ resource "keycloak_openid_client" "canvas" {
 
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback",
-    "${local.marketplace_external_url}/*",
-    "${local.marketplace_external_url}/auth/callback",
-    "${local.marketplace_external_url}/silent-renew",
+    "${local.canvas_external_url}/*",
+    "${local.canvas_external_url}/auth/callback",
+    "${local.canvas_external_url}/silent-renew",
     "${var.environment_base_url}/*"
   ]
 
@@ -72,7 +72,7 @@ resource "keycloak_openid_client" "canvas" {
 
   valid_post_logout_redirect_uris = [
     "http://localhost:3000/auth/logout",
-    "${local.marketplace_external_url}/*",
+    "${local.canvas_external_url}/*",
     "${var.environment_base_url}/*"
   ]
 
@@ -80,12 +80,12 @@ resource "keycloak_openid_client" "canvas" {
 }
 
 # =============================================================================
-# Protocol Mappers for Marketplace Client
+# Protocol Mappers for Canvas Client
 # =============================================================================
 
-resource "keycloak_openid_user_realm_role_protocol_mapper" "marketplace_realm_roles" {
+resource "keycloak_openid_user_realm_role_protocol_mapper" "canvas_realm_roles" {
   realm_id  = var.keycloak_realm_name
-  client_id = keycloak_openid_client.marketplace.id
+  client_id = keycloak_openid_client.canvas.id
   name      = "realm-roles"
 
   claim_name          = "roles"
@@ -95,9 +95,9 @@ resource "keycloak_openid_user_realm_role_protocol_mapper" "marketplace_realm_ro
   add_to_userinfo     = true
 }
 
-resource "keycloak_openid_group_membership_protocol_mapper" "marketplace_groups" {
+resource "keycloak_openid_group_membership_protocol_mapper" "canvas_groups" {
   realm_id  = var.keycloak_realm_name
-  client_id = keycloak_openid_client.marketplace.id
+  client_id = keycloak_openid_client.canvas.id
   name      = "groups"
 
   claim_name          = "groups"
@@ -107,9 +107,9 @@ resource "keycloak_openid_group_membership_protocol_mapper" "marketplace_groups"
   add_to_userinfo     = true
 }
 
-resource "keycloak_openid_user_attribute_protocol_mapper" "marketplace_username" {
+resource "keycloak_openid_user_attribute_protocol_mapper" "canvas_username" {
   realm_id  = var.keycloak_realm_name
-  client_id = keycloak_openid_client.marketplace.id
+  client_id = keycloak_openid_client.canvas.id
   name      = "username"
 
   user_attribute      = "username"
@@ -120,9 +120,9 @@ resource "keycloak_openid_user_attribute_protocol_mapper" "marketplace_username"
   add_to_userinfo     = true
 }
 
-resource "keycloak_openid_user_attribute_protocol_mapper" "marketplace_email" {
+resource "keycloak_openid_user_attribute_protocol_mapper" "canvas_email" {
   realm_id  = var.keycloak_realm_name
-  client_id = keycloak_openid_client.marketplace.id
+  client_id = keycloak_openid_client.canvas.id
   name      = "email"
 
   user_attribute      = "email"
@@ -134,43 +134,43 @@ resource "keycloak_openid_user_attribute_protocol_mapper" "marketplace_email" {
 }
 
 # =============================================================================
-# SSM Parameters for Marketplace
+# SSM Parameters for Canvas
 # =============================================================================
 
-resource "aws_ssm_parameter" "marketplace_client_id" {
-  name        = "${local.ssm_prefix}/marketplace/keycloak/client_id"
+resource "aws_ssm_parameter" "canvas_client_id" {
+  name        = "${local.ssm_prefix}/canvas/keycloak/client_id"
   type        = "String"
-  value       = keycloak_openid_client.marketplace.client_id
-  description = "Keycloak client ID for Marketplace (public client)"
+  value       = keycloak_openid_client.canvas.client_id
+  description = "Keycloak client ID for canvas (public client)"
 
   tags = local.module_tags
 }
 
-resource "aws_ssm_parameter" "marketplace_keycloak_realm" {
-  name        = "${local.ssm_prefix}/marketplace/keycloak/realm"
+resource "aws_ssm_parameter" "canvas_keycloak_realm" {
+  name        = "${local.ssm_prefix}/canvas/keycloak/realm"
   type        = "String"
   value       = var.keycloak_realm_name
-  description = "Keycloak realm for Marketplace"
+  description = "Keycloak realm for canvas"
 
   tags = local.module_tags
 }
 
-resource "aws_ssm_parameter" "marketplace_keycloak_url" {
-  name        = "${local.ssm_prefix}/marketplace/keycloak/url"
+resource "aws_ssm_parameter" "canvas_keycloak_url" {
+  name        = "${local.ssm_prefix}/canvas/keycloak/url"
   type        = "String"
   value       = var.keycloak_external_url
-  description = "Keycloak URL for Marketplace"
+  description = "Keycloak URL for canvas"
 
   tags = local.module_tags
 }
 
-resource "aws_ssm_parameter" "marketplace_external_url" {
-  count = local.marketplace_external_url != "" ? 1 : 0
+resource "aws_ssm_parameter" "canvas_external_url" {
+  count = local.canvas_external_url != "" ? 1 : 0
 
-  name        = "${local.ssm_prefix}/marketplace/external_url"
+  name        = "${local.ssm_prefix}/canvas/external_url"
   type        = "String"
-  value       = local.marketplace_external_url
-  description = "Marketplace external URL"
+  value       = local.canvas_external_url
+  description = "canvas external URL"
 
   tags = local.module_tags
 }
