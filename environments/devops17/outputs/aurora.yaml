@@ -1,5 +1,5 @@
 # Aurora Deployment Outputs
-# Generated: 2026-02-24T16:49:29Z
+# Generated: 2026-02-24T20:50:21Z
 # Environment: devops17
 
 aws_region: us-east-1
@@ -22,8 +22,8 @@ instance_class: db.t4g.medium
 instance_endpoint: devops17-riai-sql-01.cghsqs04ijs9.us-east-1.rds.amazonaws.com
 instance_id: devops17-riai-sql-01
 instance_identifier: devops17-riai-sql-01
-security_group_arn: arn:aws:ec2:us-east-1:787673060237:security-group/sg-0dad788d41c334078
-security_group_id: sg-0dad788d41c334078
+security_group_arn: arn:aws:ec2:us-east-1:787673060237:security-group/sg-03b195f073f4657ec
+security_group_id: sg-03b195f073f4657ec
 sql_subnet_ids:
   - subnet-0f706794abc6106ab
   - subnet-034cb9611f9d691f0

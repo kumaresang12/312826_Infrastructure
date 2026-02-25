@@ -201,7 +201,7 @@ jobs:
       contents: read
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
-      plan_summary: ${{ steps.plan.outputs.plan-summary }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
       enabled_products: ${{ steps.products.outputs.enabled_products }}
     
     steps:

@@ -269,15 +269,8 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Milvus: Vector Database
-  # Depends on: Foundation (EKS), DNS approval, Temporal (workflow engine)
-  # --------------------------------------------------------------------------
-  # OLD CONFIG (parallel execution):
-  #   needs: [foundation, dns-approval]
-  #   if: |
-  #     always() &&
-  #     inputs.deploy_milvus &&
-  #     (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-  #     (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+  # Depends on: Foundation (EKS), DNS approval
+  # Runs after Temporal to avoid parallel execution (no technical dependency)
   # --------------------------------------------------------------------------
   milvus:
     name: Milvus
@@ -286,11 +279,7 @@ jobs:
       always() &&
       inputs.deploy_milvus &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
-      (
-        inputs.stage == 'destroy' ||
-        (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
-      )
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
