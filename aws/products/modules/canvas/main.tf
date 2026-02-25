@@ -215,6 +215,44 @@ resource "keycloak_generic_role_mapper" "canvas_web_backend_viewer" {
 }
 
 # =============================================================================
+# Hardcoded Claim Mappers - Region
+# =============================================================================
+
+resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_region" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.canvas.id
+  name      = "region"
+
+  claim_name       = "region"
+
+  # TODO This is just a pleceholder, we will need a variable(s) for it
+  claim_value      = var.aws_region
+  
+  claim_value_type = "String"
+
+  add_to_id_token     = true
+  add_to_access_token = true
+  add_to_userinfo     = false
+}
+
+resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_backend_region" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.canvas_backend.id
+  name      = "region"
+
+  claim_name       = "region"
+  
+  # TODO This is just a pleceholder, we will need a variable(s) for it
+  claim_value      = var.aws_region
+  
+  claim_value_type = "String"
+
+  add_to_id_token     = true
+  add_to_access_token = true
+  add_to_userinfo     = false
+}
+
+# =============================================================================
 # SSM Parameters for Canvas
 # =============================================================================
 
