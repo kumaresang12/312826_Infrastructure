@@ -39,7 +39,7 @@ on:
         description: '🎨 Enable Canvas'
         required: true
         type: boolean
-        default: false
+        default: true
       enable_control_tower:
         description: '🗼 Enable Control Tower'
         required: true
