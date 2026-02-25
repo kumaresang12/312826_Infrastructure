@@ -73,7 +73,7 @@ runs:
         ARGS=( -d "${{ inputs.directory }}" --framework "${{ inputs.framework }}" )
 
         if [ -n "${{ inputs.severity }}" ]; then
-          ARGS+=( --check "${{ inputs.severity }}" )
+          ARGS+=( --severity "${{ inputs.severity }}" )
         fi
 
         if [ -n "${{ inputs.skip-check }}" ]; then
