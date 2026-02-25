@@ -57,7 +57,7 @@ resource "keycloak_openid_client" "canvas" {
   pkce_code_challenge_method = ""
 
   valid_redirect_uris = [
-    "http://localhost:3000/auth/callback"
+    "http://localhost:3000/auth/callback",
     "${local.marketplace_external_url}/*",
     "${local.marketplace_external_url}/auth/callback",
     "${local.marketplace_external_url}/silent-renew",
@@ -65,13 +65,13 @@ resource "keycloak_openid_client" "canvas" {
   ]
 
   web_origins = [
-    "http://localhost:3000"
+    "http://localhost:3000",
     local.canvas_external_url,
     var.environment_base_url
   ]
 
   valid_post_logout_redirect_uris = [
-    "http://localhost:3000/auth/logout"
+    "http://localhost:3000/auth/logout",
     "${local.marketplace_external_url}/*",
     "${var.environment_base_url}/*"
   ]

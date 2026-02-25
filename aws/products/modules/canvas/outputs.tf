@@ -7,9 +7,9 @@ output "keycloak_client_id" {
   value       = keycloak_openid_client.canvas.client_id
 }
 
-output "canvas_url" {
-  description = "Canvas application URL"
-  value       = local.canvas_external_url
+output "keycloak_client_uuid" {
+  description = "Keycloak client internal UUID"
+  value       = keycloak_openid_client.canvas.id
 }
 
 output "keycloak_realm" {
