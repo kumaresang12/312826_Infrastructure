@@ -123,7 +123,7 @@ variable "canvas_path" {
 variable "canvas_keycloak_client_id" {
   description = "Keycloak client ID for Canvas"
   type        = string
-  default     = "canvas-public-client"
+  default     = "canvas-web"
 }
 
 # -----------------------------------------------------------------------------
