@@ -104,12 +104,6 @@ variable "marketplace_path" {
   default     = "/marketplace"
 }
 
-variable "marketplace_keycloak_client_id" {
-  description = "Keycloak client ID for Marketplace"
-  type        = string
-  default     = "marketplace-public-client"
-}
-
 # -----------------------------------------------------------------------------
 # Canvas Configuration
 # -----------------------------------------------------------------------------
@@ -118,12 +112,6 @@ variable "canvas_path" {
   description = "URL path for Canvas (e.g., /canvas)"
   type        = string
   default     = "/canvas"
-}
-
-variable "canvas_keycloak_client_id" {
-  description = "Keycloak client ID for Canvas"
-  type        = string
-  default     = "canvas-web"
 }
 
 # -----------------------------------------------------------------------------
@@ -136,12 +124,6 @@ variable "control_tower_path" {
   default     = "/control-tower"
 }
 
-variable "control_tower_keycloak_client_id" {
-  description = "Keycloak client ID for Control Tower"
-  type        = string
-  default     = "control-tower-public-client"
-}
-
 # -----------------------------------------------------------------------------
 # Enterprise Memory Configuration
 # -----------------------------------------------------------------------------
@@ -152,12 +134,6 @@ variable "enterprise_memory_path" {
   default     = "/enterprise-memory"
 }
 
-variable "enterprise_memory_keycloak_client_id" {
-  description = "Keycloak client ID for Enterprise Memory"
-  type        = string
-  default     = "enterprise-memory-public-client"
-}
-
 # -----------------------------------------------------------------------------
 # Integration Hub Configuration
 # -----------------------------------------------------------------------------
@@ -166,12 +142,6 @@ variable "integration_hub_path" {
   description = "URL path for Integration Hub (e.g., /integration-hub)"
   type        = string
   default     = "/integration-hub"
-}
-
-variable "integration_hub_keycloak_client_id" {
-  description = "Keycloak client ID for Integration Hub"
-  type        = string
-  default     = "integration-hub-public-client"
 }
 
 # -----------------------------------------------------------------------------
