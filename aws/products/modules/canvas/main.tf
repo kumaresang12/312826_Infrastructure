@@ -160,6 +160,42 @@ resource "keycloak_openid_client" "canvas_backend" {
 }
 
 # =============================================================================
+# Client Roles for Canvas
+# =============================================================================
+
+resource "keycloak_role" "canvas_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.canvas.id
+  name        = "manager"
+  description = "Manager role for Canvas application"
+}
+
+resource "keycloak_role" "canvas_viewer" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.canvas.id
+  name        = "viewer"
+  description = "Viewer role for Canvas application"
+}
+
+# =============================================================================
+# Client Roles for Canvas Backend
+# =============================================================================
+
+resource "keycloak_role" "canvas_backend_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.canvas_backend.id
+  name        = "manager"
+  description = "Manager role for Canvas Backend application"
+}
+
+resource "keycloak_role" "canvas_backend_viewer" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.canvas_backend.id
+  name        = "viewer"
+  description = "Viewer role for Canvas Backend application"
+}
+
+# =============================================================================
 # SSM Parameters for Canvas
 # =============================================================================
 
