@@ -34,7 +34,13 @@ variable "keycloak_external_url" {
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Canvas"
   type        = string
-  default     = "canvas-web"
+  default     = "canvas-web-core"
+}
+
+variable "keycloak_client_id_backend" {
+  description = "Keycloak client ID for Canvas Backend"
+  type        = string
+  default     = "canvas-backend-core"
 }
 
 # -----------------------------------------------------------------------------

@@ -134,6 +134,32 @@ resource "keycloak_openid_user_attribute_protocol_mapper" "canvas_email" {
 }
 
 # =============================================================================
+# Keycloak OIDC Confidential Client for Canvas Backend
+# =============================================================================
+
+resource "keycloak_openid_client" "canvas_backend" {
+  realm_id  = var.keycloak_realm_name
+  client_id = var.keycloak_client_id_backend
+
+  name        = "Canvas Backend Application"
+  description = "Confidential OIDC client for Canvas Backend"
+  enabled     = true
+
+  # Confidential client - has client secret
+  access_type                  = "CONFIDENTIAL"
+  standard_flow_enabled        = false
+  implicit_flow_enabled        = false
+  direct_access_grants_enabled = false
+  service_accounts_enabled     = true
+
+  # Enable Standard Token Exchange
+  standard_token_exchange_enabled = true
+
+  valid_redirect_uris = []
+  web_origins         = []
+}
+
+# =============================================================================
 # SSM Parameters for Canvas
 # =============================================================================
 
@@ -142,6 +168,24 @@ resource "aws_ssm_parameter" "canvas_client_id" {
   type        = "String"
   value       = keycloak_openid_client.canvas.client_id
   description = "Keycloak client ID for canvas (public client)"
+
+  tags = local.module_tags
+}
+
+resource "aws_ssm_parameter" "canvas_backend_client_id" {
+  name        = "${local.ssm_prefix}/canvas/keycloak/backend_client_id"
+  type        = "String"
+  value       = keycloak_openid_client.canvas_backend.client_id
+  description = "Keycloak client ID for canvas backend (confidential client)"
+
+  tags = local.module_tags
+}
+
+resource "aws_ssm_parameter" "canvas_backend_client_secret" {
+  name        = "${local.ssm_prefix}/canvas/keycloak/backend_client_secret"
+  type        = "SecureString"
+  value       = keycloak_openid_client.canvas_backend.client_secret
+  description = "Keycloak client secret for canvas backend (confidential client)"
 
   tags = local.module_tags
 }
@@ -174,3 +218,4 @@ resource "aws_ssm_parameter" "canvas_external_url" {
 
   tags = local.module_tags
 }
+
