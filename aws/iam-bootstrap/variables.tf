@@ -63,7 +63,7 @@ variable "allowed_branches" {
 }
 
 variable "allowed_tags" {
-  description = "List of tag patterns allowed to assume the role (e.g., ['v*', 'release-*']). Use '*' to allow all tags. If empty, no tags are allowed."
+  description = "List of tag patterns allowed to assume the role (e.g., ['v*', 'release-*']). Use '*' to allow all tags. When other subject restrictions (such as environments or branches) are configured, an empty list means no tags are allowed; if all primary restrictions are empty, all refs including tags are allowed."
   type        = list(string)
   default     = []
 }
