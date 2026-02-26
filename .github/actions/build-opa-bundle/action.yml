@@ -238,7 +238,7 @@ runs:
             cat > "$WORKDIR/.manifest" <<EOF
         {
           "revision": "${{ steps.rev.outputs.REVISION }}",
-          "roots": ["policies", "data"]
+          "roots": ["authz", "data"]
         }
         EOF
           fi
@@ -373,7 +373,7 @@ runs:
           "policy_version": "${{ inputs.policy-version }}",
           "bundle_type": "delta",
           "build_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-          "roots": ["policies", "data"],
+          "roots": ["authz", "data"],
           "delta": true,
           "base_ref": "$BASE_REF",
           "baseline_ref": "$SNAPSHOT_REF"
