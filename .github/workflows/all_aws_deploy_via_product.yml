@@ -284,10 +284,15 @@ jobs:
   # ==========================================================================
   keycloak:
     name: Keycloak
-    needs: [init, foundation, aurora]
+    needs: [init, network, foundation, aurora]
     if: |
       always() &&
       needs.init.outputs.deploy_keycloak == 'true' &&
+      needs.network.result == 'success' &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+      ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped')
     uses: ./.github/workflows/ot_keycloak_aws_deployment.yml
@@ -298,10 +303,15 @@ jobs:
 
   temporal:
     name: Temporal
-    needs: [init, foundation, aurora, keycloak]
+    needs: [init, network, foundation, aurora, keycloak]
     if: |
       always() &&
       needs.init.outputs.deploy_temporal == 'true' &&
+      needs.network.result == 'success' &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+      ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped')
@@ -313,10 +323,15 @@ jobs:
 
   milvus:
     name: Milvus
-    needs: [init, foundation, temporal]
+    needs: [init, network, foundation, temporal]
     if: |
       always() &&
       needs.init.outputs.deploy_milvus == 'true' &&
+      needs.network.result == 'success' &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+      ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
@@ -327,10 +342,15 @@ jobs:
 
   opa:
     name: OPA
-    needs: [init, foundation, milvus]
+    needs: [init, network, foundation, milvus]
     if: |
       always() &&
       needs.init.outputs.deploy_opa == 'true' &&
+      needs.network.result == 'success' &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+      ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.milvus.result == 'success' || needs.milvus.result == 'skipped')
     uses: ./.github/workflows/ot_opa_aws_deployment.yml
@@ -447,46 +467,70 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Phase 2: Core Services" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
           
           # Keycloak status
           KEYCLOAK_STATUS="${{ needs.keycloak.result }}"
           case "$KEYCLOAK_STATUS" in
-            success) echo "| Keycloak | ✅ Executed |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Keycloak | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Keycloak | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Keycloak | 🚫 Cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Keycloak | ⚠️ Unknown |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Keycloak | ✅ Executed | |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped)
+              if [ "${{ inputs.stage }}" == "plan" ] && [ "$NETWORK_VPC_EXISTS" != "true" ]; then
+                echo "| Keycloak | ⏭️ Skipped | Network not installed |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Keycloak | ⏭️ Skipped | |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            failure) echo "| Keycloak | ❌ Failed | |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Keycloak | 🚫 Cancelled | |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Keycloak | ⚠️ Unknown | |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Temporal status
           TEMPORAL_STATUS="${{ needs.temporal.result }}"
           case "$TEMPORAL_STATUS" in
-            success) echo "| Temporal | ✅ Executed |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Temporal | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Temporal | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Temporal | 🚫 Cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Temporal | ⚠️ Unknown |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Temporal | ✅ Executed | |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped)
+              if [ "${{ inputs.stage }}" == "plan" ] && [ "$NETWORK_VPC_EXISTS" != "true" ]; then
+                echo "| Temporal | ⏭️ Skipped | Network not installed |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Temporal | ⏭️ Skipped | |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            failure) echo "| Temporal | ❌ Failed | |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Temporal | 🚫 Cancelled | |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Temporal | ⚠️ Unknown | |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Milvus status
           MILVUS_STATUS="${{ needs.milvus.result }}"
           case "$MILVUS_STATUS" in
-            success) echo "| Milvus | ✅ Executed |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Milvus | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Milvus | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Milvus | 🚫 Cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Milvus | ⚠️ Unknown |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Milvus | ✅ Executed | |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped)
+              if [ "${{ inputs.stage }}" == "plan" ] && [ "$NETWORK_VPC_EXISTS" != "true" ]; then
+                echo "| Milvus | ⏭️ Skipped | Network not installed |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Milvus | ⏭️ Skipped | |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            failure) echo "| Milvus | ❌ Failed | |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Milvus | 🚫 Cancelled | |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Milvus | ⚠️ Unknown | |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # OPA status
           OPA_STATUS="${{ needs.opa.result }}"
           case "$OPA_STATUS" in
-            success) echo "| OPA | ✅ Executed |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| OPA | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| OPA | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| OPA | 🚫 Cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| OPA | ✅ Executed | |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped)
+              if [ "${{ inputs.stage }}" == "plan" ] && [ "$NETWORK_VPC_EXISTS" != "true" ]; then
+                echo "| OPA | ⏭️ Skipped | Network not installed |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| OPA | ⏭️ Skipped | |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            failure) echo "| OPA | ❌ Failed | |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| OPA | 🚫 Cancelled | |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| OPA | ⚠️ Unknown |" >> $GITHUB_STEP_SUMMARY ;;
           esac
 
