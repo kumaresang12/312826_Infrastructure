@@ -47,6 +47,9 @@ outputs:
   revision:
     description: "Git revision (short SHA) of the policies"
     value: ${{ steps.rev.outputs.REVISION }}
+  no-changes:
+    description: "Whether delta build detected no changes"
+    value: ${{ steps.bundle-info.outputs.no_changes }}
 
 runs:
   using: composite
@@ -75,7 +78,7 @@ runs:
       if: ${{ inputs.bundle-type == 'delta' }}
       run: |
         git fetch --tags
-        LATEST_TAG=$(git describe --tags --match "opa-*" --abrev=0 2>/dev/null || echo "")
+        LATEST_TAG=$(git describe --tags --match "opa-*" --abbrev=0 2>/dev/null || echo "")
         echo "Latest tag: $LATEST_TAG"
         echo "latest_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
 
@@ -380,7 +383,8 @@ runs:
           echo "No delta changes detected; skipping bundle copy"
           echo "bundle_path=" >> $GITHUB_OUTPUT
           echo "bundle_name=" >> $GITHUB_OUTPUT
-          exit 0
+          echo "no_changes=true" >> $GITHUB_OUTPUT
+          exit 1
         fi
 
         BUNDLE_TYPE="${{ inputs.bundle-type }}"
@@ -406,6 +410,7 @@ runs:
         
         echo "bundle_path=$OUTPUT_DIR/${BUNDLE_NAME}.tar.gz" >> $GITHUB_OUTPUT
         echo "bundle_name=$BUNDLE_NAME" >> $GITHUB_OUTPUT
+        echo "no_changes=false" >> $GITHUB_OUTPUT
         
         echo "✅ Bundle available at: $OUTPUT_DIR/${BUNDLE_NAME}.tar.gz"
         ls -lh "$OUTPUT_DIR/${BUNDLE_NAME}.tar.gz"
