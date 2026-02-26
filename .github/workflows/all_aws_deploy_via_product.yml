@@ -288,7 +288,7 @@ jobs:
     if: |
       always() &&
       needs.init.outputs.deploy_keycloak == 'true' &&
-      needs.network.result == 'success' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
         (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
@@ -307,7 +307,7 @@ jobs:
     if: |
       always() &&
       needs.init.outputs.deploy_temporal == 'true' &&
-      needs.network.result == 'success' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
         (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
@@ -327,7 +327,7 @@ jobs:
     if: |
       always() &&
       needs.init.outputs.deploy_milvus == 'true' &&
-      needs.network.result == 'success' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
         (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
@@ -346,7 +346,7 @@ jobs:
     if: |
       always() &&
       needs.init.outputs.deploy_opa == 'true' &&
-      needs.network.result == 'success' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
         (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
