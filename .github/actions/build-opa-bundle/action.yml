@@ -69,6 +69,16 @@ runs:
         echo "$PWD" >> $GITHUB_PATH
         ./opa version
 
+    - name: Get latest tag
+      id: latest-tag
+      shell: bash
+      if: ${{ inputs.bundle-type == 'delta' }}
+      run: |
+        git fetch --tags
+        LATEST_TAG=$(git describe --tags --match "opa-*" --abrev=0 2>/dev/null || echo "")
+        echo "Latest tag: $LATEST_TAG"
+        echo "latest_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+
     - name: Determine semantic version
       id: semver
       shell: bash
@@ -262,71 +272,74 @@ runs:
 
           echo "Calculating changes relative to: $DIFF_REF"
 
+          LAST_TAG="${{ steps.latest-tag.outputs.latest_tag }}"
+          if [[ -n "$LAST_TAG" ]]; then
+            echo "Latest OPA tag detected: $LAST_TAG"
+            DIFF_RANGE="$LAST_TAG...HEAD"
+          else
+            echo "No OPA tag detected, falling back to base ref: $DIFF_REF"
+            DIFF_RANGE="$DIFF_REF...HEAD"
+          fi
+
           # Ensure base ref exists locally
           git fetch "$REMOTE" "$FETCH_REF" --prune
 
           # Capture changes in policies/ and data/ (use full paths for git diff)
-          # Added/Modified: A/M; Deleted: D; Renamed: R*
-          git diff --name-status "$DIFF_REF"...HEAD -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > /tmp/changes.txt || true
+          # Added/Modified/Deleted/Renamed/Type-changed: A/C/D/M/R/T
+          git diff --name-status --diff-filter=ACDMRT "$DIFF_RANGE" -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > /tmp/changes.txt || true
 
           # Check if there are any changes
           if [[ ! -s /tmp/changes.txt ]]; then
-            echo "No changes detected for delta bundle"
-            echo "Creating empty delta marker..."
-            mkdir -p delta-empty
-            echo '{"message": "no changes", "revision": "'"${{ steps.rev.outputs.REVISION }}"'"}' > delta-empty/.no-changes
-            tar -czf "$DELTA_BUNDLE_OUTPUT" -C delta-empty .
+            echo "No changes detected for delta bundle; exiting early"
+            echo "NO_CHANGES=true" >> $GITHUB_ENV
             exit 0
           fi
 
           echo "Changes:"
           cat /tmp/changes.txt
 
-          # Prepare delta workspace
-          DELTA_DIR=$(mktemp -d)
-          echo "Delta dir: $DELTA_DIR"
-          mkdir -p "$DELTA_DIR/${POLICIES_DIR}" "$DELTA_DIR/${DATA_DIR}"
+          # Prepare workspace from baseline (last tag when available, otherwise base ref)
+          UPDATED_DIR=$(mktemp -d)
+          echo "Updated bundle workspace: $UPDATED_DIR"
+          mkdir -p "$UPDATED_DIR/${POLICIES_DIR}" "$UPDATED_DIR/${DATA_DIR}"
 
-          # Track deletions in a file (your distribution layer must interpret this)
-          DELETIONS_FILE="$DELTA_DIR/.deletions"
-          touch "$DELETIONS_FILE"
+          SNAPSHOT_REF="$DIFF_REF"
+          if [[ -n "$LAST_TAG" ]]; then
+            SNAPSHOT_REF="$LAST_TAG"
+          fi
 
-          # Parse changes and copy only added/modified files; list deletions
-          # Paths from git diff are relative to repo root, we need to:
-          # 1. Use full path to check if file exists
-          # 2. Strip POLICY_PATH prefix for the bundle structure
+          echo "Loading baseline from: $SNAPSHOT_REF"
+          git archive "$SNAPSHOT_REF" "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" | tar -x -C "$UPDATED_DIR" --strip-components=2 || true
+
+          # Apply changed files/deletions from HEAD on top of baseline
           while IFS=$'\t' read -r status rest; do
             case "$status" in
-              A|M)
+              A|C|M|T)
                 full_path="$rest"
-                # Strip the POLICY_PATH prefix to get the relative path for the bundle
                 rel_path="${full_path#${POLICY_PATH}/}"
-                echo "Including changed file: $full_path -> $rel_path"
+                echo "Updating file: $full_path -> $rel_path"
                 if [[ -f "$GITHUB_WORKSPACE/$full_path" ]]; then
-                  mkdir -p "$DELTA_DIR/$(dirname "$rel_path")"
-                  cp "$GITHUB_WORKSPACE/$full_path" "$DELTA_DIR/$rel_path"
+                  mkdir -p "$UPDATED_DIR/$(dirname "$rel_path")"
+                  cp "$GITHUB_WORKSPACE/$full_path" "$UPDATED_DIR/$rel_path"
                 fi
                 ;;
               R[0-9]*)
-                # renamed: "R100\told\tnew" (tab-separated)
                 old=$(echo "$rest" | cut -f1)
                 new=$(echo "$rest" | cut -f2)
-                echo "Rename detected: $old -> $new"
-                # Strip POLICY_PATH prefix
                 old_rel="${old#${POLICY_PATH}/}"
                 new_rel="${new#${POLICY_PATH}/}"
-                # treat as add new + delete old
+                echo "Rename detected: $old_rel -> $new_rel"
+                rm -f "$UPDATED_DIR/$old_rel"
                 if [[ -f "$GITHUB_WORKSPACE/$new" ]]; then
-                  mkdir -p "$DELTA_DIR/$(dirname "$new_rel")"
-                  cp "$GITHUB_WORKSPACE/$new" "$DELTA_DIR/$new_rel"
+                  mkdir -p "$UPDATED_DIR/$(dirname "$new_rel")"
+                  cp "$GITHUB_WORKSPACE/$new" "$UPDATED_DIR/$new_rel"
                 fi
-                echo "$old_rel" >> "$DELETIONS_FILE"
                 ;;
               D)
                 full_path="$rest"
                 rel_path="${full_path#${POLICY_PATH}/}"
-                echo "Deleted: $rel_path"
-                echo "$rel_path" >> "$DELETIONS_FILE"
+                echo "Deleting file from bundle: $rel_path"
+                rm -f "$UPDATED_DIR/$rel_path"
                 ;;
               *)
                 echo "Unhandled status: $status $rest"
@@ -334,8 +347,8 @@ runs:
             esac
           done < /tmp/changes.txt
 
-          # Embed a delta manifest describing the revision and that this bundle is a "patch"
-          cat > "$DELTA_DIR/.manifest" <<EOF
+          # Embed manifest for the updated bundle
+          cat > "$UPDATED_DIR/.manifest" <<EOF
         {
           "revision": "${{ steps.rev.outputs.REVISION }}",
           "semantic_version": "${{ steps.semver.outputs.SEMANTIC_VERSION }}",
@@ -344,15 +357,15 @@ runs:
           "build_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
           "roots": ["policies", "data"],
           "delta": true,
-          "base_ref": "$BASE_REF"
+          "base_ref": "$BASE_REF",
+          "baseline_ref": "$SNAPSHOT_REF"
         }
         EOF
 
-          # Create a delta tarball (not a standard opa build; this is a custom patch bundle)
-          # This tarball will contain only changed files plus .manifest and .deletions
-          tar -czf "$DELTA_BUNDLE_OUTPUT" -C "$DELTA_DIR" .
+          # Build updated bundle tar from baseline + applied changes
+          (cd "$UPDATED_DIR" && opa build -t rego -o "$DELTA_BUNDLE_OUTPUT" .)
 
-          echo "Delta bundle contents:"
+          echo "Updated delta bundle contents:"
           tar -tzf "$DELTA_BUNDLE_OUTPUT"
           
           FILES_CHANGED_COUNT=$(tar -tzf "$DELTA_BUNDLE_OUTPUT" | grep -E '\.(rego|json)$' | wc -l || echo "0")
@@ -363,6 +376,13 @@ runs:
       id: bundle-info
       shell: bash
       run: |
+        if [[ "${NO_CHANGES:-false}" == "true" ]]; then
+          echo "No delta changes detected; skipping bundle copy"
+          echo "bundle_path=" >> $GITHUB_OUTPUT
+          echo "bundle_name=" >> $GITHUB_OUTPUT
+          exit 0
+        fi
+
         BUNDLE_TYPE="${{ inputs.bundle-type }}"
         OUTPUT_DIR="${{ inputs.output-dir }}"
         SEMANTIC_VERSION="${{ steps.semver.outputs.SEMANTIC_VERSION }}"
