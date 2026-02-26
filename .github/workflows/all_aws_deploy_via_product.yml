@@ -33,7 +33,6 @@ on:
         options:
           - plan
           - apply
-          - destroy
         default: 'plan'
       # -------------------------------------------------------------------------
       # Product Selection
@@ -240,7 +239,7 @@ jobs:
     uses: ./.github/workflows/cli_network_aws_deployment.yml
     with:
       target_environment: ${{ inputs.environment }}
-      execution_mode: ${{ inputs.stage == 'plan' && 'validate-only' || 'full' }}
+      execution_mode: ${{ inputs.stage }}
     secrets: inherit
 
   # ==========================================================================
@@ -311,10 +310,7 @@ jobs:
       always() &&
       needs.init.outputs.deploy_milvus == 'true' &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-      (
-        inputs.stage == 'destroy' ||
-        (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
-      )
+      (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -328,11 +324,7 @@ jobs:
       always() &&
       needs.init.outputs.deploy_opa == 'true' &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-      (
-        inputs.stage == 'destroy' ||
-        needs.milvus.result == 'success' ||
-        needs.milvus.result == 'skipped'
-      )
+      (needs.milvus.result == 'success' || needs.milvus.result == 'skipped')
     uses: ./.github/workflows/ot_opa_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -393,10 +385,8 @@ jobs:
             success)
               if [ "$STAGE" == "plan" ]; then
                 echo "| Network (VPC) | ✅ Success | Plan validated |" >> $GITHUB_STEP_SUMMARY
-              elif [ "$STAGE" == "apply" ]; then
-                echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY
               else
-                echo "| Network (VPC) | ✅ Success | Destroy completed |" >> $GITHUB_STEP_SUMMARY
+                echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY
               fi
               ;;
             skipped) echo "| Network (VPC) | ⏭️ Skipped | Not required by selected products |" >> $GITHUB_STEP_SUMMARY ;;

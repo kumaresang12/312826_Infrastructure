@@ -149,7 +149,7 @@ jobs:
     uses: ./.github/workflows/cli_network_aws_deployment.yml
     with:
       target_environment: ${{ inputs.environment }}
-      execution_mode: ${{ inputs.stage == 'plan' && 'validate-only' || 'full' }}
+      execution_mode: ${{ inputs.stage }}
     secrets: inherit
 
   # ==========================================================================

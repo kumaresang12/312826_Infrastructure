@@ -14,9 +14,9 @@ on:
       execution_mode:
         description: 'Execution Mode'
         required: true
-        default: 'validate-only'
+        default: 'connectioncheck'
         type: choice
-        options: [validate-only, full]
+        options: [connectioncheck, plan, apply]
 
   workflow_call:
     inputs:
@@ -215,7 +215,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    if: ${{ inputs.execution_mode == 'validate-only' }}
+    if: ${{ inputs.execution_mode == 'connectioncheck' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -240,6 +240,110 @@ jobs:
           aws s3 ls || true
           echo "✓ AWS connection ok"
 
+  plan-vpc:
+    name: Plan VPC Infrastructure
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config]
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: ${{ inputs.execution_mode == 'plan' }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Check VPC Existence
+        id: check-vpc
+        run: |
+          set -e
+          
+          ENV_NAME="${{ inputs.target_environment }}"
+          CLIENT_ID="${{ needs.load-target-config.outputs.client_id }}"
+          
+          echo "🔍 Checking for existing VPC..."
+          echo "Environment: $ENV_NAME"
+          echo "Client ID: $CLIENT_ID"
+          echo ""
+          
+          # Search for VPC with environment tag
+          VPC_ID=$(aws ec2 describe-vpcs \
+            --filters "Name=tag:Environment,Values=$ENV_NAME" \
+                      "Name=tag:ClientId,Values=$CLIENT_ID" \
+            --query "Vpcs[0].VpcId" \
+            --output text 2>/dev/null || echo "")
+          
+          if [ "$VPC_ID" != "" ] && [ "$VPC_ID" != "None" ]; then
+            echo "✅ VPC exists: $VPC_ID"
+            echo "vpc_exists=true" >> $GITHUB_OUTPUT
+            echo "vpc_id=$VPC_ID" >> $GITHUB_OUTPUT
+            
+            # Get VPC CIDR
+            VPC_CIDR=$(aws ec2 describe-vpcs \
+              --vpc-ids "$VPC_ID" \
+              --query "Vpcs[0].CidrBlock" \
+              --output text)
+            echo "VPC CIDR: $VPC_CIDR"
+            
+            # Count subnets
+            SUBNET_COUNT=$(aws ec2 describe-subnets \
+              --filters "Name=vpc-id,Values=$VPC_ID" \
+              --query "length(Subnets)" \
+              --output text)
+            echo "Subnets: $SUBNET_COUNT"
+            
+            # Check Transit Gateway attachment
+            TGW_ATTACHMENT=$(aws ec2 describe-transit-gateway-attachments \
+              --filters "Name=resource-id,Values=$VPC_ID" \
+                        "Name=state,Values=available" \
+              --query "TransitGatewayAttachments[0].TransitGatewayAttachmentId" \
+              --output text 2>/dev/null || echo "")
+            
+            if [ "$TGW_ATTACHMENT" != "" ] && [ "$TGW_ATTACHMENT" != "None" ]; then
+              echo "Transit Gateway Attachment: $TGW_ATTACHMENT"
+            else
+              echo "⚠️  No Transit Gateway attachment found"
+            fi
+          else
+            echo "❌ VPC does not exist"
+            echo "vpc_exists=false" >> $GITHUB_OUTPUT
+            echo ""
+            echo "ℹ️  To create the VPC, run with execution_mode: apply"
+          fi
+
+      - name: Summary
+        run: |
+          echo "### VPC Plan Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "${{ steps.check-vpc.outputs.vpc_exists }}" == "true" ]; then
+            echo "✅ **VPC Already Exists**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "- VPC ID: \`${{ steps.check-vpc.outputs.vpc_id }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "- No changes required" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "📋 **VPC Will Be Created**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "- Environment: ${{ inputs.target_environment }}" >> $GITHUB_STEP_SUMMARY
+            echo "- VPC CIDR: ${{ needs.load-target-config.outputs.vpc_block }}" >> $GITHUB_STEP_SUMMARY
+            echo "- Region: ${{ needs.load-target-config.outputs.aws_region }}" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Run with \`execution_mode: apply\` to create the VPC." >> $GITHUB_STEP_SUMMARY
+          fi
+
   create-vpc:
     name: Create VPC Infrastructure
     runs-on: ubuntu-latest
@@ -248,7 +352,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    if: ${{ inputs.execution_mode == 'full' }}
+    if: ${{ inputs.execution_mode == 'apply' }}
     outputs:
       vpc_id: ${{ steps.outputs-collect.outputs.vpc_id }}
       subnet_ids: ${{ steps.outputs-collect.outputs.subnet_ids }}
