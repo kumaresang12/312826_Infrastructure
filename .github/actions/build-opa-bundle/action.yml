@@ -292,7 +292,7 @@ runs:
           if [[ ! -s /tmp/changes.txt ]]; then
             echo "No changes detected for delta bundle; exiting early"
             echo "NO_CHANGES=true" >> $GITHUB_ENV
-            exit 0
+            exit 1
           fi
 
           echo "Changes:"
