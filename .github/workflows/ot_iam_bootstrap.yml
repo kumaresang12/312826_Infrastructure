@@ -166,7 +166,8 @@ jobs:
           
           # Environment Configuration
           # Allow all environments in this account
-          allowed_environments = ["*"]
+          allowed_environments = []
+          allowed_tags = ["*"]
           
           # Branch Restrictions
           # For production accounts, restrict to main branch only
