@@ -7,6 +7,6 @@ import rego.v1
 # This policy just validates global role configuration exists
 
 default result := {
-	"allow": true,
-	"reasons": [],
+  "allow": true,
+  "reasons": []
 }
