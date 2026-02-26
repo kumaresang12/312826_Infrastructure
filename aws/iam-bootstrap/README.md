@@ -112,6 +112,12 @@ allowed_environments = ["devops01", "devops03", "dev01", "prod01"]
 # Optional: Restrict to specific branches
 allowed_branches = ["main"]
 
+# Optional: Restrict to specific branches
+allowed_branches = ["main"]
+
+# Optional: Restrict to specific tags
+allowed_tags = ["v*"]
+
 # Required: Terraform state bucket(s) in this account
 terraform_state_buckets = ["your-terraform-state-bucket"]
 
