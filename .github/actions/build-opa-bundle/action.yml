@@ -283,7 +283,7 @@ runs:
             echo "No OPA tag detected, falling back to base ref: $DIFF_REF"
             DIFF_RANGE="$DIFF_REF...HEAD"
           fi
-
+          echo "Using diff range: $DIFF_RANGE"
           # Ensure base ref exists locally
           git fetch "$REMOTE" "$FETCH_REF" --prune
 
