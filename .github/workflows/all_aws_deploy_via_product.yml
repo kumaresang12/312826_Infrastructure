@@ -251,7 +251,7 @@ jobs:
     if: |
       always() &&
       needs.init.outputs.deploy_foundation == 'true' &&
-      needs.network.result == 'success' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
         (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
@@ -268,7 +268,7 @@ jobs:
     if: |
       always() &&
       needs.init.outputs.deploy_aurora == 'true' &&
-      needs.network.result == 'success' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
         (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
