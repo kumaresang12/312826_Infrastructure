@@ -1,6 +1,6 @@
 package authz.v1.access.graphql
 
-gitimport rego.v1
+import rego.v1
 import data.authz.v1.identity.jwt
 
 default result := {
