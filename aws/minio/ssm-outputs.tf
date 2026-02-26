@@ -1,0 +1,87 @@
+# =============================================================================
+# SSM Parameter Store - Write Outputs for Downstream Pipelines
+# =============================================================================
+# This file writes MinIO configuration to SSM so other services can use it.
+# =============================================================================
+
+resource "aws_ssm_parameter" "minio_endpoint" {
+  name        = "${local.ssm_prefix}/minio/endpoint"
+  description = "MinIO internal endpoint URL"
+  type        = "String"
+  value       = "http://${var.minio_release_name}.${var.minio_namespace}.svc.cluster.local:${var.minio_service_port}"
+  tags        = local.common_tags
+
+  lifecycle {
+    ignore_changes = [tags["CreatedDate"]]
+  }
+}
+
+resource "aws_ssm_parameter" "minio_console_endpoint" {
+  name        = "${local.ssm_prefix}/minio/console_endpoint"
+  description = "MinIO Console internal endpoint URL"
+  type        = "String"
+  value       = "http://${var.minio_release_name}-console.${var.minio_namespace}.svc.cluster.local:${var.minio_console_port}"
+  tags        = local.common_tags
+
+  lifecycle {
+    ignore_changes = [tags["CreatedDate"]]
+  }
+}
+
+resource "aws_ssm_parameter" "minio_root_user" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/minio/root_user"
+  description = "MinIO root user"
+  type        = "SecureString"
+  value       = var.minio_root_user
+  tags        = local.common_tags
+
+  lifecycle {
+    ignore_changes = [tags["CreatedDate"]]
+  }
+}
+
+resource "aws_ssm_parameter" "minio_root_password" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/minio/root_password"
+  description = "MinIO root password"
+  type        = "SecureString"
+  value       = local.minio_root_password
+  tags        = local.common_tags
+
+  lifecycle {
+    ignore_changes = [tags["CreatedDate"]]
+  }
+}
+
+# -----------------------------------------------------------------------------
+# S3-compatible Access Key credentials (Service Account)
+# -----------------------------------------------------------------------------
+# These are the credentials for S3 API access via the service account.
+# Use these instead of root credentials for application access.
+
+resource "aws_ssm_parameter" "minio_access_key" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/minio/access_key"
+  description = "MinIO Access Key ID for S3 API access"
+  type        = "SecureString"
+  value       = var.minio_access_key_id
+  tags        = local.common_tags
+
+  lifecycle {
+    ignore_changes = [tags["CreatedDate"]]
+  }
+}
+
+resource "aws_ssm_parameter" "minio_secret_key" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/minio/secret_key"
+  description = "MinIO Access Key Secret for S3 API access"
+  type        = "SecureString"
+  value       = local.minio_access_key_secret
+  tags        = local.common_tags
+
+  lifecycle {
+    ignore_changes = [tags["CreatedDate"]]
+  }
+}
