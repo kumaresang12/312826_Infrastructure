@@ -17,12 +17,12 @@
     "tools": {
       "displayName": "Tools",
       "description": "Basic Tools",
-      "modules": ["network"]
+      "modules": ["foundation", "aurora"]
     },
     "connectors": {
       "displayName": "Connectors",
       "description": "Connectors",
-      "modules": ["foundation", "aurora"]
+      "modules": ["foundation", "aurora", "keycloak", "opa"]
     },
     "control_tower": {
       "displayName": "Control Tower",
@@ -32,7 +32,7 @@
     "integration_hub": {
       "displayName": "Integration Hub",
       "description": "Integration Hub",
-      "modules": ["foundation", "temporal"]
+      "modules": ["foundation", "aurora", "keycloak", "opa", "temporal"]
     },
     "canvas": {
       "displayName": "Canvas",
@@ -42,12 +42,12 @@
     "ent_memory": {
       "displayName": "Ent. Memory",
       "description": "Ent. Memory",
-      "modules": ["foundation", "opa"]
+      "modules": ["foundation", "aurora"]
     },
     "marketplace": {
       "displayName": "Marketplace",
       "description": "Service Marketplace",
-      "modules": ["foundation", "keycloak"]
+      "modules": ["foundation", "aurora", "keycloak"]
     },
     "full_platform": {
       "displayName": "Full Platform",
