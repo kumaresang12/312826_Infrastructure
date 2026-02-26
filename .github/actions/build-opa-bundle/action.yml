@@ -222,11 +222,11 @@ runs:
           mkdir -p "$WORKDIR/${POLICIES_DIR}" "$WORKDIR/${DATA_DIR}"
           
           if [[ -d "${POLICIES_DIR}" ]] && [[ -n "$(ls -A ${POLICIES_DIR} 2>/dev/null)" ]]; then
-            cp -r "${POLICIES_DIR}/"* "$WORKDIR/${POLICIES_DIR}/"
+            cp -a "${POLICIES_DIR}/." "$WORKDIR/${POLICIES_DIR}/"
           fi
           
           if [[ -d "${DATA_DIR}" ]] && [[ -n "$(ls -A ${DATA_DIR} 2>/dev/null)" ]]; then
-            cp -r "${DATA_DIR}/"* "$WORKDIR/${DATA_DIR}/"
+            cp -a "${DATA_DIR}/." "$WORKDIR/${DATA_DIR}/"
           fi
 
           # Handle manifest: inject the commit-based revision for traceability
@@ -243,9 +243,16 @@ runs:
         EOF
           fi
 
+          # Safety: keep only expected top-level entries in bundle workspace
+          find "$WORKDIR" -mindepth 1 -maxdepth 1 \
+            ! -name "${POLICIES_DIR}" \
+            ! -name "${DATA_DIR}" \
+            ! -name ".manifest" \
+            -exec rm -rf {} +
+
           # Build a standard OPA bundle (tar.gz) containing policies + data + .manifest
           # Change to WORKDIR so paths in bundle are relative (policies/, data/) not /tmp/xxx/policies/
-          (cd "$WORKDIR" && opa build -t rego -o "$BUNDLE_OUTPUT" .)
+          (cd "$WORKDIR" && opa build -t rego -b . --revision "${{ steps.rev.outputs.REVISION }}" -o "$BUNDLE_OUTPUT")
 
           # Show contents for debugging
           tar -tzf "$BUNDLE_OUTPUT"
@@ -374,7 +381,7 @@ runs:
         EOF
 
           # Build updated bundle tar from baseline + applied changes
-          (cd "$UPDATED_DIR" && opa build -t rego -o "$DELTA_BUNDLE_OUTPUT" .)
+          (cd "$UPDATED_DIR" && opa build -t rego -b . --revision "${{ steps.rev.outputs.REVISION }}" -o "$DELTA_BUNDLE_OUTPUT")
 
           echo "Updated delta bundle contents:"
           tar -tzf "$DELTA_BUNDLE_OUTPUT"
