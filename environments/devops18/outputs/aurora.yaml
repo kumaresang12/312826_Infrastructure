@@ -1,0 +1,25 @@
+# Aurora Deployment Outputs
+# Generated: 2026-02-26T20:59:32Z
+# Environment: devops18
+
+aws_region: us-east-1
+cluster_arn: arn:aws:rds:us-east-1:787673060237:cluster:devops18-riai-sql
+cluster_database_name: postgres
+cluster_endpoint: devops18-riai-sql.cluster-cghsqs04ijs9.us-east-1.rds.amazonaws.com
+cluster_engine_version: "16.6"
+cluster_hosted_zone_id: Z2R2ITUGPM61AM
+cluster_id: devops18-riai-sql
+cluster_identifier: devops18-riai-sql
+cluster_port: 5432
+cluster_reader_endpoint: devops18-riai-sql.cluster-ro-cghsqs04ijs9.us-east-1.rds.amazonaws.com
+db_subnet_group_arn: arn:aws:rds:us-east-1:787673060237:subgrp:devops18-riai-sql-sng
+db_subnet_group_name: devops18-riai-sql-sng
+environment_name: devops18
+environment_type: sandbox
+instance_arn: arn:aws:rds:us-east-1:787673060237:db:devops18-riai-sql-01
+instance_class: db.t4g.medium
+instance_endpoint: devops18-riai-sql-01.cghsqs04ijs9.us-east-1.rds.amazonaws.com
+instance_id: devops18-riai-sql-01
+instance_identifier: devops18-riai-sql-01
+security_group_arn: arn:aws:ec2:us-east-1:787673060237:security-group/sg-0da563243a27024d5
+security_group_id: sg-0da563243a27024d5
