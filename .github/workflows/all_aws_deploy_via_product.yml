@@ -239,7 +239,7 @@ jobs:
     uses: ./.github/workflows/cli_network_aws_deployment.yml
     with:
       target_environment: ${{ inputs.environment }}
-      execution_mode: ${{ inputs.stage == 'plan' && 'validate-only' || 'full' }}
+      execution_mode: ${{ inputs.stage }}
     secrets: inherit
 
   # ==========================================================================
@@ -251,7 +251,11 @@ jobs:
     if: |
       always() &&
       needs.init.outputs.deploy_foundation == 'true' &&
-      (needs.network.result == 'success' || needs.network.result == 'skipped')
+      needs.network.result == 'success' &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+      )
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -264,7 +268,11 @@ jobs:
     if: |
       always() &&
       needs.init.outputs.deploy_aurora == 'true' &&
-      (needs.network.result == 'success' || needs.network.result == 'skipped')
+      needs.network.result == 'success' &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+      )
     uses: ./.github/workflows/ot_aurora_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -398,26 +406,41 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Phase 1: Infrastructure Foundation" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
           
           # Foundation status
           FOUNDATION_STATUS="${{ needs.foundation.result }}"
+          NETWORK_VPC_EXISTS="${{ needs.network.outputs.vpc_exists }}"
           case "$FOUNDATION_STATUS" in
-            success) echo "| Foundation (EKS) | ✅ Executed |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Foundation (EKS) | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Foundation (EKS) | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Foundation (EKS) | 🚫 Cancelled |" >> $GITHUB_STEP_SUMMARY ;;
-            *) echo "| Foundation (EKS) | ⚠️ Unknown |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Foundation (EKS) | ✅ Executed | |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped)
+              # Check if skipped because network not installed
+              if [ "${{ inputs.stage }}" == "plan" ] && [ "$NETWORK_VPC_EXISTS" != "true" ]; then
+                echo "| Foundation (EKS) | ⏭️ Skipped | Network not installed |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Foundation (EKS) | ⏭️ Skipped | |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            failure) echo "| Foundation (EKS) | ❌ Failed | |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Foundation (EKS) | ⚠️ Unknown | |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
           # Aurora status
           AURORA_STATUS="${{ needs.aurora.result }}"
           case "$AURORA_STATUS" in
-            success) echo "| Aurora PostgreSQL | ✅ Executed |" >> $GITHUB_STEP_SUMMARY ;;
-            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
-            failure) echo "| Aurora PostgreSQL | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
-            cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            success) echo "| Aurora PostgreSQL | ✅ Executed | |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped)
+              # Check if skipped because network not installed
+              if [ "${{ inputs.stage }}" == "plan" ] && [ "$NETWORK_VPC_EXISTS" != "true" ]; then
+                echo "| Aurora PostgreSQL | ⏭️ Skipped | Network not installed |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Aurora PostgreSQL | ⏭️ Skipped | |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            failure) echo "| Aurora PostgreSQL | ❌ Failed | |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Aurora PostgreSQL | ⚠️ Unknown |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
