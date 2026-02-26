@@ -258,6 +258,7 @@ runs:
           echo "Building DELTA bundle..."
           
           set -euo pipefail
+          REPO_ROOT="$GITHUB_WORKSPACE"
           BASE_REF="${{ inputs.base-ref }}"
           POLICY_PATH="${{ inputs.policy-path }}"
 
@@ -284,12 +285,17 @@ runs:
             DIFF_RANGE="$DIFF_REF...HEAD"
           fi
           echo "Using diff range: $DIFF_RANGE"
+          echo "Current working directory: $(pwd)"
+          echo "Repository root: $REPO_ROOT"
+          git -C "$REPO_ROOT" rev-parse --show-toplevel
+
           # Ensure base ref exists locally
-          git fetch "$REMOTE" "$FETCH_REF" --prune
+          git -C "$REPO_ROOT" fetch "$REMOTE" "$FETCH_REF" --prune
 
           # Capture changes in policies/ and data/ (use full paths for git diff)
           # Added/Modified/Deleted/Renamed/Type-changed: A/C/D/M/R/T
-          git diff --name-status --diff-filter=ACDMRT "$DIFF_RANGE" -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > /tmp/changes.txt || true
+          git -C "$REPO_ROOT" diff --name-status --diff-filter=ACDMRT "$DIFF_RANGE" -- "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" > /tmp/changes.txt || true
+          echo "Detected change lines: $(wc -l < /tmp/changes.txt | tr -d ' ')"
 
           # Check if there are any changes
           if [[ ! -s /tmp/changes.txt ]]; then
@@ -312,7 +318,7 @@ runs:
           fi
 
           echo "Loading baseline from: $SNAPSHOT_REF"
-          git archive "$SNAPSHOT_REF" "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" | tar -x -C "$UPDATED_DIR" --strip-components=2 || true
+          git -C "$REPO_ROOT" archive "$SNAPSHOT_REF" "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" | tar -x -C "$UPDATED_DIR" --strip-components=2 || true
 
           # Apply changed files/deletions from HEAD on top of baseline
           while IFS=$'\t' read -r status rest; do
@@ -384,7 +390,7 @@ runs:
           echo "bundle_path=" >> $GITHUB_OUTPUT
           echo "bundle_name=" >> $GITHUB_OUTPUT
           echo "no_changes=true" >> $GITHUB_OUTPUT
-          exit 1
+          exit 0
         fi
 
         BUNDLE_TYPE="${{ inputs.bundle-type }}"
