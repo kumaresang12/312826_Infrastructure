@@ -261,6 +261,8 @@ runs:
           REPO_ROOT="$GITHUB_WORKSPACE"
           BASE_REF="${{ inputs.base-ref }}"
           POLICY_PATH="${{ inputs.policy-path }}"
+          POLICY_PATH="${POLICY_PATH%/}"
+          POLICY_PATH_DEPTH=$(awk -F/ '{print NF}' <<< "$POLICY_PATH")
 
           # Ensure base ref exists locally
           REMOTE="origin"
@@ -318,7 +320,7 @@ runs:
           fi
 
           echo "Loading baseline from: $SNAPSHOT_REF"
-          git -C "$REPO_ROOT" archive "$SNAPSHOT_REF" "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" | tar -x -C "$UPDATED_DIR" --strip-components=2 || true
+          git -C "$REPO_ROOT" archive "$SNAPSHOT_REF" "${POLICY_PATH}/${POLICIES_DIR}" "${POLICY_PATH}/${DATA_DIR}" | tar -x -C "$UPDATED_DIR" --strip-components="$POLICY_PATH_DEPTH" || true
 
           # Apply changed files/deletions from HEAD on top of baseline
           while IFS=$'\t' read -r status rest; do
