@@ -28,6 +28,13 @@ on:
         description: 'Execution Mode'
         required: true
         type: string
+    outputs:
+      vpc_exists:
+        description: 'Whether VPC already exists (plan stage only)'
+        value: ${{ jobs.plan-vpc.outputs.vpc_exists }}
+      vpc_id:
+        description: 'VPC ID (from plan or create)'
+        value: ${{ jobs.plan-vpc.outputs.vpc_id || jobs.create-vpc.outputs.vpc_id }}
 
 env:
   OUTPUTS_BUCKET: 'riai-infrastructure-outputs'
@@ -249,6 +256,9 @@ jobs:
       id-token: write
       contents: read
     if: ${{ inputs.execution_mode == 'plan' }}
+    outputs:
+      vpc_exists: ${{ steps.check-vpc.outputs.vpc_exists }}
+      vpc_id: ${{ steps.check-vpc.outputs.vpc_id }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -322,26 +332,6 @@ jobs:
             echo "vpc_exists=false" >> $GITHUB_OUTPUT
             echo ""
             echo "ℹ️  To create the VPC, run with execution_mode: apply"
-          fi
-
-      - name: Summary
-        run: |
-          echo "### VPC Plan Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          
-          if [ "${{ steps.check-vpc.outputs.vpc_exists }}" == "true" ]; then
-            echo "✅ **VPC Already Exists**" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "- VPC ID: \`${{ steps.check-vpc.outputs.vpc_id }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- No changes required" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "📋 **VPC Will Be Created**" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "- Environment: ${{ inputs.target_environment }}" >> $GITHUB_STEP_SUMMARY
-            echo "- VPC CIDR: ${{ needs.load-target-config.outputs.vpc_block }}" >> $GITHUB_STEP_SUMMARY
-            echo "- Region: ${{ needs.load-target-config.outputs.aws_region }}" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Run with \`execution_mode: apply\` to create the VPC." >> $GITHUB_STEP_SUMMARY
           fi
 
   create-vpc:

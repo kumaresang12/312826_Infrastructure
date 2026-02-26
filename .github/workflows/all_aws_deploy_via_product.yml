@@ -381,12 +381,20 @@ jobs:
           # Network status
           NETWORK_STATUS="${{ needs.network.result }}"
           STAGE="${{ inputs.stage }}"
+          
           case "$NETWORK_STATUS" in
             success)
               if [ "$STAGE" == "plan" ]; then
-                echo "| Network (VPC) | ✅ Success | Plan validated |" >> $GITHUB_STEP_SUMMARY
+                # Check if VPC exists (from plan-vpc job output)
+                VPC_EXISTS="${{ needs.network.outputs.vpc_exists }}"
+                if [ "$VPC_EXISTS" == "true" ]; then
+                  echo "| Network (VPC) | ✅ Success | already installed |" >> $GITHUB_STEP_SUMMARY
+                else
+                  echo "| Network (VPC) | ✅ Success | not installed |" >> $GITHUB_STEP_SUMMARY
+                fi
               else
-                echo "| Network (VPC) | ✅ Success | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY
+                # apply stage
+                echo "| Network (VPC) | ✅ Success | installed |" >> $GITHUB_STEP_SUMMARY
               fi
               ;;
             skipped) echo "| Network (VPC) | ⏭️ Skipped | Not required by selected products |" >> $GITHUB_STEP_SUMMARY ;;
