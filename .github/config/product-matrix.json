@@ -17,7 +17,7 @@
     "tools": {
       "displayName": "Tools",
       "description": "Basic Tools",
-      "modules": ["foundation", "aurora"]
+      "modules": ["network"]
     },
     "connectors": {
       "displayName": "Connectors",
