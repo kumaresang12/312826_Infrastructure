@@ -200,20 +200,20 @@ jobs:
             },
             {
               repo         = "312826_architecture_blueprints"
-              environments = ["devops11", "devops03", "dev01"]  # Allowed environments for this repo (empty list would allow all)
-              branches     = ["main"]  # Only allow main branch for these environments
+              environments = ["devops*", "dev01"]  # Allowed environments for this repo (empty list would allow all)
+              branches     = ["main", "release", "dev"]  # Only allow main branch for these environments
               tags         = ["v*"]  # Allow v* tags for releases
             },
             {
               repo         = "312826_Reinvention.AI"
-              environments = ["devops11", "devops03", "dev01"]  # Allowed environments for this repo (empty list would allow all)
-              branches     = ["main"]  # Only allow main branch for these environments
+              environments = ["devops*", "dev01"]  # Allowed environments for this repo (empty list would allow all)
+              branches     = ["main", "release", "dev"]  # Only allow main branch for these environments
               tags         = ["v*"]  # Allow v* tags for releases
             },
             {
               repo         = "312826_Canvas"
-              environments = ["devops11", "devops03", "dev01"]  # Allowed environments for this repo (empty list would allow all)
-              branches     = ["main"]  # Only allow main branch for these environments
+              environments = ["devops*", "dev01"]  # Allowed environments for this repo (empty list would allow all)
+              branches     = ["main", "release", "dev"]  # Only allow main branch for these environments
               tags         = ["v*"]  # Allow v* tags for releases
             }
           ] 
