@@ -289,10 +289,11 @@ jobs:
           echo "Client ID: $CLIENT_ID"
           echo ""
           
-          # Search for VPC with environment tag
+          # Search for VPC with environment and client tags matching the VPC stack tags
           VPC_ID=$(aws ec2 describe-vpcs \
-            --filters "Name=tag:Environment,Values=$ENV_NAME" \
+            --filters "Name=tag:EnvironmentName,Values=$ENV_NAME" \
                       "Name=tag:ClientId,Values=$CLIENT_ID" \
+                      "Name=tag:Application,Values=network" \
             --query "Vpcs[0].VpcId" \
             --output text 2>/dev/null || echo "")
           
