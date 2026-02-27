@@ -254,7 +254,7 @@ jobs:
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
-        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
       )
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
@@ -271,7 +271,7 @@ jobs:
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
-        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
       )
     uses: ./.github/workflows/ot_aurora_aws_deployment.yml
     with:
@@ -291,7 +291,7 @@ jobs:
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
-        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
       ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped')
@@ -310,7 +310,7 @@ jobs:
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
-        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
       ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
@@ -330,7 +330,7 @@ jobs:
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
-        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
       ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
@@ -349,7 +349,7 @@ jobs:
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
         inputs.stage == 'apply' ||
-        (inputs.stage == 'plan' && needs.network.outputs.vpc_exists == 'true')
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
       ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.milvus.result == 'success' || needs.milvus.result == 'skipped')
