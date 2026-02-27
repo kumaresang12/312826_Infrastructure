@@ -141,11 +141,13 @@ jobs:
   # --------------------------------------------------------------------------
   # Network: VPC, Subnets, Transit Gateway attachments
   # No dependencies - runs first before all other infrastructure
+  # Note: Network workflow only supports connectioncheck|plan|apply modes.
+  #       For destroy stage, network is skipped (VPC deletion requires manual cleanup)
   # --------------------------------------------------------------------------
   network:
     name: Network
     needs: init
-    if: inputs.deploy_network
+    if: inputs.deploy_network && inputs.stage != 'destroy'
     uses: ./.github/workflows/cli_network_aws_deployment.yml
     with:
       target_environment: ${{ inputs.environment }}
