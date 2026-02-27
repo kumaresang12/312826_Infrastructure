@@ -453,7 +453,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    if: ${{ inputs.execution_mode == 'full' }}
+    if: ${{ inputs.execution_mode == 'apply' }}
     outputs:
       transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
       gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
@@ -644,7 +644,7 @@ jobs:
     name: Accept peering in Hub account
     runs-on: ubuntu-latest
     needs: [load-target-config, load-hub-config, create-transit-gateway, create-vpc]
-    if: ${{ inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
+    if: ${{ inputs.execution_mode == 'apply' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
     env:
       AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
       AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
@@ -732,7 +732,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    if: ${{ always() && !cancelled() && !failure() && inputs.execution_mode == 'full' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
+    if: ${{ always() && !cancelled() && !failure() && inputs.execution_mode == 'apply' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
     env:
       # Hub account credentials (not under our control, must use access keys)
       AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
@@ -1019,7 +1019,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    if: ${{ inputs.execution_mode == 'full' }}
+    if: ${{ inputs.execution_mode == 'apply' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
