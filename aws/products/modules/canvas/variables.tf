@@ -56,7 +56,7 @@ variable "domain_name" {
 variable "canvas_path" {
   description = "URL path for Canvas"
   type        = string
-  default     = "/canvas"
+  default     = "/riai/canvas"
 }
 
 variable "environment_base_url" {

@@ -50,7 +50,7 @@ variable "domain_name" {
 variable "integration_hub_path" {
   description = "URL path for Integration Hub"
   type        = string
-  default     = "/integration-hub"
+  default     = "/riai/integration-hub"
 }
 
 variable "environment_base_url" {
