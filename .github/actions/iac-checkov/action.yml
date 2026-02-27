@@ -92,9 +92,6 @@ runs:
 
         echo "exit-code=$EXIT_CODE" >> $GITHUB_OUTPUT
 
-        if [ "${{ inputs.soft-fail }}" != "true" ]; then
-          exit $EXIT_CODE
-        fi
 
     - name: Upload SARIF
       if: always() && inputs.output-format == 'sarif'
@@ -108,4 +105,12 @@ runs:
       with:
         name: checkov-results
         path: ${{ inputs.output-file }}
+        retention-days: 5
         if-no-files-found: ignore
+
+    - name: Fail pipeline if needed
+      if: inputs.soft-fail != 'true' && steps.scan.outputs.exit-code != '0'
+      shell: bash
+      run: |
+        echo "Checkov detected issues. Failing pipeline."
+        exit 1 
