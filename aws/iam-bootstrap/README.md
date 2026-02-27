@@ -112,9 +112,6 @@ allowed_environments = ["devops01", "devops03", "dev01", "prod01"]
 # Optional: Restrict to specific branches
 allowed_branches = ["main"]
 
-# Optional: Restrict to specific branches
-allowed_branches = ["main"]
-
 # Optional: Restrict to specific tags
 allowed_tags = ["v*"]
 
