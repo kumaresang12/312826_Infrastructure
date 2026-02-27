@@ -16,7 +16,7 @@
 # See .github/config/product-matrix.json for product definitions and module mappings.
 # =============================================================================
 
-name: Reinvention.AI - Product Deployment
+name: Reinvention.AI - Product Infrastructure Deployment
 
 on:
   workflow_dispatch:
@@ -201,7 +201,7 @@ jobs:
           echo "  Stage: ${{ inputs.stage }}"
           echo ""
           echo "🎯 Selected Products: $SELECTED_PRODUCTS"
-          echo "📦 Resolved Modules: $RESOLVED_MODULES"
+          echo "📦 Needed Modules: $RESOLVED_MODULES"
           echo ""
           echo "  Network: $NETWORK"
           echo "  Foundation: $FOUNDATION"
