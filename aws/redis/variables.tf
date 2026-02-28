@@ -1,0 +1,188 @@
+# =============================================================================
+# AWS Configuration
+# =============================================================================
+
+variable "aws_region" {
+  description = "AWS region"
+  type        = string
+}
+
+variable "environment_name" {
+  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  type        = string
+}
+
+variable "environment_type" {
+  description = "Environment type (sandbox, development, staging, production)"
+  type        = string
+  default     = "sandbox"
+}
+
+variable "eks_cluster_name" {
+  description = "EKS Cluster name - if empty, read from SSM"
+  type        = string
+  default     = ""
+}
+
+# =============================================================================
+# Redis Configuration
+# =============================================================================
+
+variable "redis_namespace" {
+  description = "Kubernetes namespace for Redis"
+  type        = string
+  default     = "redis"
+}
+
+variable "redis_release_name" {
+  description = "Helm release name for Redis"
+  type        = string
+  default     = "redis"
+}
+
+variable "redis_chart_version" {
+  description = "Bitnami Redis Helm chart version (empty string uses latest)"
+  type        = string
+  default     = ""
+}
+
+variable "redis_image_tag" {
+  description = "Redis Docker image tag"
+  type        = string
+  default     = "7-alpine"
+}
+
+variable "redis_architecture" {
+  description = "Redis architecture: standalone or replication"
+  type        = string
+  default     = "standalone"
+  validation {
+    condition     = contains(["standalone", "replication"], var.redis_architecture)
+    error_message = "redis_architecture must be 'standalone' or 'replication'"
+  }
+}
+
+# =============================================================================
+# Redis Credentials
+# =============================================================================
+
+variable "redis_password" {
+  description = "Redis password (if empty, a random password will be generated)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "store_credentials_in_ssm" {
+  description = "Store Redis credentials in SSM Parameter Store"
+  type        = bool
+  default     = true
+}
+
+# =============================================================================
+# Redis Resources
+# =============================================================================
+
+variable "redis_replica_count" {
+  description = "Number of Redis replicas (only for replication architecture)"
+  type        = number
+  default     = 1
+}
+
+variable "redis_master_resources" {
+  description = "Resource limits and requests for Redis master"
+  type = object({
+    requests = object({
+      memory = string
+      cpu    = string
+    })
+    limits = object({
+      memory = string
+      cpu    = string
+    })
+  })
+  default = {
+    requests = {
+      memory = "128Mi"
+      cpu    = "100m"
+    }
+    limits = {
+      memory = "256Mi"
+      cpu    = "250m"
+    }
+  }
+}
+
+variable "redis_replica_resources" {
+  description = "Resource limits and requests for Redis replicas"
+  type = object({
+    requests = object({
+      memory = string
+      cpu    = string
+    })
+    limits = object({
+      memory = string
+      cpu    = string
+    })
+  })
+  default = {
+    requests = {
+      memory = "128Mi"
+      cpu    = "100m"
+    }
+    limits = {
+      memory = "256Mi"
+      cpu    = "250m"
+    }
+  }
+}
+
+# =============================================================================
+# Redis Persistence
+# =============================================================================
+
+variable "redis_persistence_enabled" {
+  description = "Enable persistence using PVC"
+  type        = bool
+  default     = true
+}
+
+variable "redis_persistence_size" {
+  description = "PVC Storage Request for Redis data volume"
+  type        = string
+  default     = "8Gi"
+}
+
+variable "redis_persistence_storage_class" {
+  description = "PVC Storage Class for Redis data volume"
+  type        = string
+  default     = "gp2"
+}
+
+# =============================================================================
+# Tagging
+# =============================================================================
+
+variable "client_id" {
+  description = "Client identifier for resource tagging"
+  type        = string
+  default     = ""
+}
+
+variable "product" {
+  description = "Product name for resource tagging"
+  type        = string
+  default     = ""
+}
+
+variable "owner" {
+  description = "Owner for resource tagging"
+  type        = string
+  default     = ""
+}
+
+variable "managed_by" {
+  description = "Managed by for resource tagging"
+  type        = string
+  default     = "opentofu"
+}

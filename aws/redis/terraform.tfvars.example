@@ -1,0 +1,45 @@
+# =============================================================================
+# Redis Module - Example tfvars
+# =============================================================================
+# Copy this file to your environment-specific tfvars directory
+# and adjust values as needed.
+#
+# Example: cp terraform.tfvars.example tfvars/devops03.tfvars
+# =============================================================================
+
+# AWS Configuration
+aws_region       = "us-east-1"
+environment_name = "devops03"
+environment_type = "development"
+
+# Redis Configuration
+redis_namespace     = "redis"
+redis_release_name  = "redis"
+redis_image_tag     = "7-alpine"
+redis_architecture  = "standalone"  # or "replication"
+
+# Redis Resources (adjust based on workload)
+# redis_master_resources = {
+#   requests = {
+#     memory = "128Mi"
+#     cpu    = "100m"
+#   }
+#   limits = {
+#     memory = "256Mi"
+#     cpu    = "250m"
+#   }
+# }
+
+# Redis Persistence
+redis_persistence_enabled       = true
+redis_persistence_size          = "8Gi"
+redis_persistence_storage_class = "gp2"
+
+# Store credentials in SSM
+store_credentials_in_ssm = true
+
+# Tagging
+client_id  = "312826"
+product    = "riai"
+owner      = "platform-team"
+managed_by = "opentofu"
