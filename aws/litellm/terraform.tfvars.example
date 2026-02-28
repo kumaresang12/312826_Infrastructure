@@ -1,0 +1,104 @@
+# =============================================================================
+# Example Terraform Variables for LiteLLM
+# =============================================================================
+# Copy this file to terraform.tfvars and adjust values as needed
+# =============================================================================
+
+# Environment Configuration
+environment_name = "dev01"
+aws_region       = "eu-central-1"
+product          = "riai"
+client_id        = "312826"
+owner            = "team-riai"
+managed_by       = "terraform"
+
+# EKS Configuration (leave empty to use SSM lookup)
+eks_cluster_name = ""
+
+# LiteLLM Basic Configuration
+litellm_namespace    = "litellm"
+litellm_release_name = "litellm"
+litellm_image_tag    = "main-latest"
+litellm_replicas     = 1
+
+# IMPORTANT: Set your master key (required for admin operations)
+# litellm_master_key = "sk-your-secret-master-key-here"
+
+# Model Configuration Example
+# litellm_model_list = [
+#   {
+#     model_name = "gpt-4"
+#     litellm_params = {
+#       model    = "azure/gpt-4"
+#       api_key  = "os.environ/AZURE_API_KEY"
+#       api_base = "https://your-resource.openai.azure.com"
+#     }
+#   },
+#   {
+#     model_name = "claude-3"
+#     litellm_params = {
+#       model   = "anthropic/claude-3-opus-20240229"
+#       api_key = "os.environ/ANTHROPIC_API_KEY"
+#     }
+#   },
+#   {
+#     model_name = "bedrock-claude"
+#     litellm_params = {
+#       model      = "bedrock/anthropic.claude-3-sonnet-20240229-v1:0"
+#       aws_region = "eu-central-1"
+#     }
+#   }
+# ]
+
+# API Keys (stored as Kubernetes Secret)
+# litellm_api_keys = {
+#   AZURE_API_KEY     = "your-azure-key"
+#   ANTHROPIC_API_KEY = "your-anthropic-key"
+#   OPENAI_API_KEY    = "your-openai-key"
+# }
+
+# Database Configuration (optional - for spend tracking)
+litellm_use_database = false
+# litellm_database_url = "postgresql://user:pass@host:5432/litellm"
+
+# Redis Configuration (optional - for caching)
+litellm_use_redis = false
+
+# Namespace Configuration
+create_namespace = true
+
+# Service Configuration
+litellm_service_type = "ClusterIP"
+litellm_service_port = 4000
+
+# Resource Limits
+# litellm_resources = {
+#   requests = {
+#     cpu    = "250m"
+#     memory = "256Mi"
+#   }
+#   limits = {
+#     cpu    = "1000m"
+#     memory = "1Gi"
+#   }
+# }
+
+# Ingress Configuration (optional)
+litellm_ingress_enabled = false
+# litellm_ingress_host    = "litellm.example.com"
+# litellm_ingress_class   = "alb"
+# litellm_ingress_annotations = {
+#   "alb.ingress.kubernetes.io/scheme"      = "internal"
+#   "alb.ingress.kubernetes.io/target-type" = "ip"
+# }
+
+# HPA Configuration (optional)
+litellm_hpa_enabled = false
+# litellm_hpa_min_replicas  = 1
+# litellm_hpa_max_replicas  = 5
+# litellm_hpa_target_cpu    = 80
+# litellm_hpa_target_memory = 80
+
+# PDB Configuration (optional)
+litellm_pdb_enabled = false
+# litellm_pdb_min_available = 1

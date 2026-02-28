@@ -1,0 +1,271 @@
+# LiteLLM Proxy Terraform Module
+
+Dieses Terraform-Modul deployed [LiteLLM Proxy](https://github.com/BerriAI/litellm) auf Amazon EKS.
+
+## Übersicht
+
+LiteLLM ist ein API-Proxy, der eine einheitliche OpenAI-kompatible API für verschiedene LLM-Provider bereitstellt:
+- OpenAI
+- Azure OpenAI
+- Anthropic Claude
+- AWS Bedrock
+- Google Gemini
+- Und viele weitere...
+
+## Features
+
+- **Kubernetes Deployment** mit konfigurierbaren Replicas
+- **ConfigMap-basierte Konfiguration** für Model-Routing
+- **Secrets-Management** für API-Keys
+- **Optional: Ingress** für externe Zugriffe
+- **Optional: HPA** für automatische Skalierung
+- **Optional: PodDisruptionBudget** für hohe Verfügbarkeit
+- **SSM Parameter Store** Integration für Service-Discovery
+- **Aurora/PostgreSQL** Integration für Persistenz (optional)
+- **Redis** Integration für Caching (optional)
+
+## Prerequisites
+
+- AWS Account mit entsprechenden Berechtigungen
+- EKS Cluster (deployed via `foundation` Modul)
+- OpenTofu >= 1.10.0
+- kubectl Zugriff auf EKS Cluster
+
+## Architektur
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      EKS Cluster                            │
+│  ┌───────────────────────────────────────────────────────┐ │
+│  │                litellm Namespace                       │ │
+│  │  ┌─────────────┐  ┌─────────────┐  ┌──────────────┐  │ │
+│  │  │  ConfigMap  │  │   Secret    │  │  Deployment  │  │ │
+│  │  │  (config)   │  │  (API Keys) │  │   (Proxy)    │  │ │
+│  │  └──────┬──────┘  └──────┬──────┘  └───────┬──────┘  │ │
+│  │         │                │                  │         │ │
+│  │         └────────────────┴─────────┬───────┘         │ │
+│  │                                    ▼                  │ │
+│  │                           ┌───────────────┐           │ │
+│  │                           │    Service    │           │ │
+│  │                           │  (ClusterIP)  │           │ │
+│  │                           └───────┬───────┘           │ │
+│  │                                   │                   │ │
+│  │                           ┌───────▼───────┐           │ │
+│  │                           │    Ingress    │ (optional)│ │
+│  │                           │    (ALB)      │           │ │
+│  │                           └───────────────┘           │ │
+│  └───────────────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+                    ┌──────────────────┐
+                    │  SSM Parameter   │
+                    │     Store        │
+                    └──────────────────┘
+```
+
+## Usage
+
+### Minimal Configuration
+
+```hcl
+module "litellm" {
+  source = "../../aws/litellm"
+
+  # Environment
+  environment_name = "dev01"
+  aws_region       = "eu-central-1"
+  product          = "riai"
+  client_id        = "312826"
+
+  # EKS
+  eks_cluster_name = "riai-dev01-eks"
+
+  # LiteLLM
+  litellm_master_key = "sk-my-secret-master-key"
+  
+  litellm_model_list = [
+    {
+      model_name = "gpt-4"
+      litellm_params = {
+        model    = "azure/gpt-4"
+        api_key  = "os.environ/AZURE_API_KEY"
+        api_base = "https://my-resource.openai.azure.com"
+      }
+    }
+  ]
+
+  litellm_api_keys = {
+    AZURE_API_KEY = "your-azure-api-key"
+  }
+}
+```
+
+### Full Configuration with Ingress
+
+```hcl
+module "litellm" {
+  source = "../../aws/litellm"
+
+  # Environment
+  environment_name = "prod01"
+  aws_region       = "eu-central-1"
+  product          = "riai"
+  client_id        = "312826"
+
+  # EKS
+  eks_cluster_name = "riai-prod01-eks"
+
+  # LiteLLM Configuration
+  litellm_namespace     = "litellm"
+  litellm_release_name  = "litellm-proxy"
+  litellm_image_tag     = "main-latest"
+  litellm_replicas      = 3
+  litellm_master_key    = var.litellm_master_key
+  
+  litellm_model_list = [
+    {
+      model_name = "gpt-4"
+      litellm_params = {
+        model    = "azure/gpt-4"
+        api_key  = "os.environ/AZURE_API_KEY"
+        api_base = "https://my-resource.openai.azure.com"
+      }
+    },
+    {
+      model_name = "claude-3-opus"
+      litellm_params = {
+        model   = "anthropic/claude-3-opus-20240229"
+        api_key = "os.environ/ANTHROPIC_API_KEY"
+      }
+    }
+  ]
+
+  litellm_api_keys = {
+    AZURE_API_KEY     = var.azure_api_key
+    ANTHROPIC_API_KEY = var.anthropic_api_key
+  }
+
+  # Database for spend tracking
+  litellm_use_database = true
+
+  # Redis for caching
+  litellm_use_redis = true
+
+  # Ingress
+  litellm_ingress_enabled = true
+  litellm_ingress_host    = "litellm.example.com"
+  litellm_ingress_class   = "alb"
+  
+  litellm_ingress_annotations = {
+    "alb.ingress.kubernetes.io/scheme"      = "internal"
+    "alb.ingress.kubernetes.io/target-type" = "ip"
+  }
+
+  # HPA
+  litellm_hpa_enabled      = true
+  litellm_hpa_min_replicas = 2
+  litellm_hpa_max_replicas = 10
+
+  # Resources
+  litellm_resources = {
+    requests = {
+      cpu    = "500m"
+      memory = "512Mi"
+    }
+    limits = {
+      cpu    = "2000m"
+      memory = "2Gi"
+    }
+  }
+}
+```
+
+## Inputs
+
+| Name | Description | Type | Default | Required |
+|------|-------------|------|---------|:--------:|
+| environment_name | Environment name (e.g., dev01, prod01) | `string` | n/a | yes |
+| aws_region | AWS Region | `string` | n/a | yes |
+| product | Product identifier | `string` | `"riai"` | no |
+| client_id | Client ID | `string` | `"312826"` | no |
+| eks_cluster_name | EKS Cluster name | `string` | `""` | no |
+| litellm_namespace | Kubernetes namespace | `string` | `"litellm"` | no |
+| litellm_release_name | Deployment name | `string` | `"litellm"` | no |
+| litellm_image_repository | Docker image repository | `string` | `"ghcr.io/berriai/litellm"` | no |
+| litellm_image_tag | Docker image tag | `string` | `"main-latest"` | no |
+| litellm_replicas | Number of replicas | `number` | `1` | no |
+| litellm_master_key | Master key for admin operations | `string` | n/a | yes |
+| litellm_model_list | List of model configurations | `list(any)` | `[]` | no |
+| litellm_api_keys | Map of API keys | `map(string)` | `{}` | no |
+| litellm_use_database | Enable PostgreSQL for persistence | `bool` | `false` | no |
+| litellm_use_redis | Enable Redis for caching | `bool` | `false` | no |
+
+## Outputs
+
+| Name | Description |
+|------|-------------|
+| litellm_namespace | Kubernetes namespace |
+| litellm_url | Internal service URL |
+| litellm_host | Internal hostname |
+| litellm_port | Service port |
+| litellm_ingress_host | Ingress hostname (if enabled) |
+
+## SSM Parameters
+
+Das Modul erstellt folgende SSM Parameters:
+
+| Parameter Path | Description |
+|----------------|-------------|
+| `/rai/{product}/{env}/litellm/url` | LiteLLM service URL |
+| `/rai/{product}/{env}/litellm/host` | LiteLLM hostname |
+| `/rai/{product}/{env}/litellm/port` | LiteLLM port |
+| `/rai/{product}/{env}/litellm/namespace` | Kubernetes namespace |
+| `/rai/{product}/{env}/litellm/master_key` | Master key (SecureString) |
+
+## API Usage
+
+Nach dem Deployment kann LiteLLM wie folgt verwendet werden:
+
+```bash
+# Health Check
+curl http://litellm.litellm.svc.cluster.local:4000/health
+
+# Chat Completion
+curl -X POST http://litellm.litellm.svc.cluster.local:4000/v1/chat/completions \
+  -H "Authorization: Bearer sk-your-master-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4",
+    "messages": [{"role": "user", "content": "Hello!"}]
+  }'
+
+# List Models
+curl http://litellm.litellm.svc.cluster.local:4000/v1/models \
+  -H "Authorization: Bearer sk-your-master-key"
+```
+
+## Troubleshooting
+
+### Pods starten nicht
+```bash
+kubectl get pods -n litellm
+kubectl describe pod -n litellm <pod-name>
+kubectl logs -n litellm <pod-name>
+```
+
+### Konfiguration prüfen
+```bash
+kubectl get configmap -n litellm litellm-config -o yaml
+```
+
+### Health Check
+```bash
+kubectl exec -n litellm -it <pod-name> -- curl localhost:4000/health
+```
+
+## Related Documentation
+
+- [LiteLLM Documentation](https://docs.litellm.ai/)
+- [LiteLLM GitHub](https://github.com/BerriAI/litellm)
+- [LiteLLM Configuration](https://docs.litellm.ai/docs/proxy/configs)
