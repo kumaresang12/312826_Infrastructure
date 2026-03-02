@@ -1,0 +1,29 @@
+# Redis Deployment Outputs
+# Generated: 2026-03-02T14:15:43Z
+# Environment: devops17
+
+redis_architecture: standalone
+redis_config:
+  appendfsync: everysec
+  appendonly: true
+  loglevel: notice
+  maxmemory: 256mb
+  maxmemory_policy: allkeys-lru
+  tcp_keepalive: 300
+redis_headless_host: redis-headless.redis.svc.cluster.local
+redis_host: redis-master.redis.svc.cluster.local
+redis_image_tag: 7.4.1-debian-12-r3
+redis_namespace: redis
+redis_port: 6379
+redis_release_name: redis
+redis_security:
+  network_policy_enabled: true
+  readonly_rootfs: true
+  run_as_non_root: true
+redis_ssm_parameters:
+  headless_host: /devops17/riai/redis/headless_host
+  host: /devops17/riai/redis/host
+  namespace: /devops17/riai/redis/namespace
+  password: /devops17/riai/redis/password
+  port: /devops17/riai/redis/port
+  url: /devops17/riai/redis/url
