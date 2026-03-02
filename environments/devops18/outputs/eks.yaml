@@ -1,0 +1,34 @@
+# EKS Deployment Outputs
+# Generated: 2026-02-26T21:54:30Z
+# Environment: devops18
+
+alb_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:loadbalancer/app/devops18-riai-alb/7f30d0e967a15788
+alb_dns_name: devops18-riai-alb-1444406511.us-east-1.elb.amazonaws.com
+alb_enabled: true
+alb_https_listener_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener/app/devops18-riai-alb/7f30d0e967a15788/dfa0a2c18d97ee8b
+alb_security_group_id: sg-0f48674d306e9f6d5
+alb_zone_id: Z35SXDOTRQ7X7K
+aws_account_id: "787673060237"
+aws_region: us-east-1
+domain_name: riai-le.accenture.com
+efs_dns_name: fs-0bfe77bb924653d4c.efs.us-east-1.amazonaws.com
+efs_enabled: true
+efs_file_system_id: fs-0bfe77bb924653d4c
+eks_cluster_endpoint: https://9CBD943B82A3EA3FB4B8EEEED3E2DE66.gr7.us-east-1.eks.amazonaws.com
+eks_cluster_name: devops18-riai-eks
+eks_cluster_version: "1.34"
+eks_node_group_name: devops18-riai-eks-nodes
+eks_oidc_provider_arn: arn:aws:iam::787673060237:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/9CBD943B82A3EA3FB4B8EEEED3E2DE66
+eks_oidc_provider_url: oidc.eks.us-east-1.amazonaws.com/id/9CBD943B82A3EA3FB4B8EEEED3E2DE66
+environment_base_url: https://devops18.riai-le.accenture.com
+environment_name: devops18
+environment_type: sandbox
+helm_addons_enabled:
+  aws_load_balancer_controller: true
+  cert_manager: true
+  cluster_autoscaler: true
+  external_dns: false
+nginx_ingress_class_name: nginx
+nginx_ingress_enabled: true
+nginx_ingress_namespace: ingress-nginx
+nginx_ingress_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:targetgroup/devops18-riai-nginx-tg/e9fbe75a5ba02e53

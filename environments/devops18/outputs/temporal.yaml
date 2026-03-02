@@ -1,0 +1,19 @@
+# Temporal Deployment Outputs
+# Generated: 2026-02-26T21:37:10Z
+# Environment: devops18
+
+environment_name: devops18
+environment_type: sandbox
+helm_release_status: deployed
+helm_release_version: 0.73.1
+keycloak_client_id: temporal
+keycloak_client_secret_ssm_path: /devops18/riai/temporal/keycloak/client_secret
+namespace: temporal
+ssm_prefix: /devops18/riai
+temporal_frontend_service: temporal-frontend-headless.temporal.svc.cluster.local:7233
+temporal_listener_rule_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener-rule/app/devops18-riai-alb/7f30d0e967a15788/dfa0a2c18d97ee8b/c278e172e20cd626
+temporal_release_name: temporal
+temporal_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:targetgroup/temporal-devops18-web-tg/205464a40c3da8ad
+temporal_target_group_name: temporal-devops18-web-tg
+temporal_web_endpoint: temporal-web.temporal.svc.cluster.local:8080
+temporal_web_nodeport: 32463
