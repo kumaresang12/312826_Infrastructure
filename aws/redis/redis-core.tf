@@ -35,7 +35,7 @@ resource "kubernetes_namespace" "redis" {
 # Deploy Redis using Bitnami Helm chart
 resource "helm_release" "redis" {
   name       = var.redis_release_name
-  repository = "https://charts.bitnami.com/bitnami"
+  repository = "oci://registry-1.docker.io/bitnamicharts"
   chart      = "redis"
   version    = var.redis_chart_version != "" ? var.redis_chart_version : null
   namespace  = kubernetes_namespace.redis.metadata[0].name
@@ -49,17 +49,12 @@ resource "helm_release" "redis" {
     yamlencode({
       # Global settings
       global = {
-        imageRegistry = ""
-        storageClass  = var.redis_persistence_storage_class
+        storageClass = var.redis_persistence_storage_class
       }
 
-      # Image configuration - use 7-alpine (as per project manifests)
-      # Note: Bitnami chart expects bitnami/redis by default
-      # We override to use official redis:7-alpine to match project manifests
+      # Image configuration - use Bitnami defaults
+      # Bitnami Redis chart uses bitnami/redis image with correct tagging
       image = {
-        registry   = "docker.io"
-        repository = "bitnami/redis"
-        tag        = var.redis_image_tag
         pullPolicy = "IfNotPresent"
       }
 
