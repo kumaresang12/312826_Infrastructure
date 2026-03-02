@@ -154,9 +154,9 @@ variable "redis_persistence_size" {
 }
 
 variable "redis_persistence_storage_class" {
-  description = "PVC Storage Class for Redis data volume"
+  description = "PVC Storage Class for Redis data volume (empty string uses the cluster's default StorageClass)"
   type        = string
-  default     = "gp2"
+  default     = ""
 }
 
 # =============================================================================
