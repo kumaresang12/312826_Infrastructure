@@ -2,6 +2,11 @@
 # Outputs for Marketplace Submodule
 # =============================================================================
 
+output "marketplace_url" {
+  description = "Marketplace application URL"
+  value       = local.marketplace_external_url
+}
+
 output "keycloak_client_id" {
   description = "Keycloak client ID for Marketplace"
   value       = keycloak_openid_client.marketplace.client_id
@@ -27,11 +32,6 @@ output "keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL for Marketplace"
   value       = "${var.keycloak_external_url}/realms/${var.keycloak_realm_name}"
   sensitive   = true
-}
-
-output "marketplace_url" {
-  description = "Marketplace application URL"
-  value       = local.marketplace_external_url
 }
 
 # SSM Parameter paths

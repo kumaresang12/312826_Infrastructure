@@ -34,7 +34,13 @@ variable "keycloak_external_url" {
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Enterprise Memory"
   type        = string
-  default     = "enterprise-memory-public-client"
+  default     = "enterprise-memory-web-core"
+}
+
+variable "keycloak_client_id_backend" {
+  description = "Keycloak client ID for Enterprise Memory Backend"
+  type        = string
+  default     = "enterprise-memory-backend-core"
 }
 
 # -----------------------------------------------------------------------------
