@@ -50,7 +50,7 @@ variable "domain_name" {
 variable "enterprise_memory_path" {
   description = "URL path for Enterprise Memory"
   type        = string
-  default     = "/enterprise-memory"
+  default     = "/riai/enterprise-memory"
 }
 
 variable "environment_base_url" {

@@ -30,6 +30,12 @@ allowed_environments = []
 # For production accounts, recommend: ["main"]
 allowed_branches = []
 
+# List of tag patterns allowed to deploy (for release workflows)
+# Example: ["v*", "release-*"] - allows v1.0.0, release-1.0.0, etc.
+# Use ["*"] to allow all tags
+# Leave empty to disallow tag-based deployments
+allowed_tags = []
+
 # =============================================================================
 # Required: Terraform State Configuration
 # =============================================================================
@@ -99,6 +105,7 @@ additional_repos = [
   #   repo         = "312826_architecture-security-poc"
   #   environments = ["devops03", "devops11", "dev01", "prod01"]
   #   branches     = []  # Empty = allow all branches with matching environments
+  #   tags         = ["*"]  # Allow all tags for releases
   # },
   
   # Example: Another application with branch-only access
@@ -106,13 +113,15 @@ additional_repos = [
   #   repo         = "my-other-app"
   #   environments = []
   #   branches     = ["main", "develop"]  # Only these branches can deploy
+  #   tags         = ["v*", "release-*"]  # Only allow v* and release-* tags
   # },
   
   # Example: Fully permissive (use with caution)
   # {
   #   repo         = "trusted-app"
-  #   environments = []  # Empty environments + empty branches = allow all
+  #   environments = []  # Empty environments + empty branches + empty tags = allow all
   #   branches     = []
+  #   tags         = []
   # }
 ]
 

@@ -53,8 +53,12 @@ locals {
     for branch in var.allowed_branches : "${local.repo_subject}:ref:refs/heads/${branch}"
   ] : []
 
+  primary_tag_subjects = length(var.allowed_tags) > 0 ? [
+    for tag in var.allowed_tags : "${local.repo_subject}:ref:refs/tags/${tag}"
+  ] : []
+
   # Combine primary repo subjects
-  primary_subjects = concat(local.primary_environment_subjects, local.primary_branch_subjects)
+  primary_subjects = concat(local.primary_environment_subjects, local.primary_branch_subjects, local.primary_tag_subjects)
   
   # Default for primary: allow all environments and branches from this repo
   primary_subject_conditions = length(local.primary_subjects) > 0 ? local.primary_subjects : ["${local.repo_subject}:*"]
@@ -73,8 +77,12 @@ locals {
       length(repo_config.branches) > 0 ? [
         for branch in repo_config.branches : "repo:${var.github_org}/${repo_config.repo}:ref:refs/heads/${branch}"
       ] : [],
-      # If no environments or branches specified, allow all from this repo
-      length(repo_config.environments) == 0 && length(repo_config.branches) == 0 ? [
+      # Tag-based subjects for this repo
+      length(repo_config.tags) > 0 ? [
+        for tag in repo_config.tags : "repo:${var.github_org}/${repo_config.repo}:ref:refs/tags/${tag}"
+      ] : [],
+      # If no environments, branches, or tags specified, allow all from this repo
+      length(repo_config.environments) == 0 && length(repo_config.branches) == 0 && length(repo_config.tags) == 0 ? [
         "repo:${var.github_org}/${repo_config.repo}:*"
       ] : []
     )

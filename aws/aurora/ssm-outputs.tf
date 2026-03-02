@@ -71,6 +71,16 @@ resource "aws_ssm_parameter" "aurora_master_username" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "aurora_master_password" {
+  name        = "${local.ssm_prefix}/aurora/master_password"
+  type        = "SecureString"
+  value       = var.master_password
+  description = "Aurora master password"
+  overwrite   = true
+  
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "aurora_engine_version" {
   name        = "${local.ssm_prefix}/aurora/engine_version"
   type        = "String"

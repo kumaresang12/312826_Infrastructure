@@ -50,7 +50,7 @@ variable "domain_name" {
 variable "control_tower_path" {
   description = "URL path for Control Tower"
   type        = string
-  default     = "/control-tower"
+  default     = "/riai/control-tower"
 }
 
 variable "environment_base_url" {

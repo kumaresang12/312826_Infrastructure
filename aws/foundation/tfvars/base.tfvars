@@ -138,7 +138,7 @@ nginx_ingress_node_port_https   = 30443
 nginx_ingress_alb_rule_priority = 200
 # Path patterns routed to nginx-ingress (core API paths only)
 # Note: Services like MinIO create their own listener rules that forward to nginx-ingress
-nginx_ingress_alb_path_patterns = ["/api", "/api/*"]
+nginx_ingress_alb_path_patterns = ["/api", "/api/*", "/riai", "/riai/*"]
 nginx_ingress_replica_count     = 1        # Sandbox: single replica (scale up for prod)
 nginx_ingress_requests_cpu      = "50m"    # Sandbox: minimal CPU request
 nginx_ingress_requests_memory   = "90Mi"   # Sandbox: minimal memory request

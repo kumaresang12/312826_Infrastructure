@@ -112,6 +112,9 @@ allowed_environments = ["devops01", "devops03", "dev01", "prod01"]
 # Optional: Restrict to specific branches
 allowed_branches = ["main"]
 
+# Optional: Restrict to specific tags
+allowed_tags = ["v*"]
+
 # Required: Terraform state bucket(s) in this account
 terraform_state_buckets = ["your-terraform-state-bucket"]
 
@@ -192,6 +195,9 @@ allowed_environments = ["devops01", "devops03", "devops11"]
 # Sandbox: allow all branches for flexibility
 allowed_branches = []
 
+# Allow tag-based deployments for releases
+allowed_tags = ["*"]
+
 terraform_state_buckets         = ["s3-c4a-terraform-remote-state"]
 terraform_state_dynamodb_tables = []
 
@@ -222,6 +228,9 @@ allowed_environments = ["prod01"]
 # Production: only main branch
 allowed_branches = ["main"]
 
+# Production: only allow v* tags for releases
+allowed_tags = ["v*"]
+
 terraform_state_buckets         = ["prod-terraform-state-bucket"]
 terraform_state_dynamodb_tables = ["terraform-state-lock"]
 
@@ -243,6 +252,8 @@ tags = {
 | `github_repo` | GitHub repository name | `string` | n/a | **yes** |
 | `allowed_environments` | GitHub environments allowed to assume role | `list(string)` | `[]` | no |
 | `allowed_branches` | Branches allowed to assume role | `list(string)` | `[]` | no |
+| `allowed_tags` | Tag patterns allowed to assume role (e.g., `["v*", "release-*"]`) | `list(string)` | `[]` | no |
+| `additional_repos` | Additional repositories that can assume the role | `list(object)` | `[]` | no |
 | `create_oidc_provider` | Create the OIDC provider | `bool` | `true` | no |
 | `max_session_duration` | Max session duration (seconds) | `number` | `3600` | no |
 | `terraform_state_buckets` | S3 buckets for Terraform state | `list(string)` | `[]` | no |

@@ -62,6 +62,12 @@ variable "allowed_branches" {
   default     = []
 }
 
+variable "allowed_tags" {
+  description = "List of tag patterns allowed to assume the role (e.g., ['v*', 'release-*']). Use '*' to allow all tags. When other subject restrictions (such as environments or branches) are configured, an empty list means no tags are allowed; if all primary restrictions are empty, all refs including tags are allowed."
+  type        = list(string)
+  default     = []
+}
+
 # =============================================================================
 # Additional Repositories (Cross-Repo Access)
 # =============================================================================
@@ -76,6 +82,7 @@ variable "additional_repos" {
     - repo: Repository name (e.g., "my-app-repo")
     - environments: Optional list of allowed environments (empty = all)
     - branches: Optional list of allowed branches (empty = all)
+    - tags: Optional list of tag patterns allowed (e.g., ["v*", "release-*"], use ["*"] for all tags)
     
     Example:
     additional_repos = [
@@ -83,11 +90,13 @@ variable "additional_repos" {
         repo = "312826_architecture-security-poc"
         environments = ["devops03", "devops11", "prod01"]
         branches = []
+        tags = ["*"]  # Allow all tags
       },
       {
         repo = "my-other-app"
         environments = []
         branches = ["main"]
+        tags = ["v*", "release-*"]  # Allow only v* and release-* tags
       }
     ]
   EOT
@@ -95,6 +104,7 @@ variable "additional_repos" {
     repo         = string
     environments = optional(list(string), [])
     branches     = optional(list(string), [])
+    tags         = optional(list(string), [])
   }))
   default = []
 }
