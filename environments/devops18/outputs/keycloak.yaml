@@ -1,0 +1,21 @@
+# Keycloak Deployment Outputs
+# Generated: 2026-02-26T21:58:15Z
+# Environment: devops18
+
+environment_name: devops18
+environment_type: sandbox
+keycloak_config_name: keycloak-config
+keycloak_endpoint: keycloak.keycloak.svc.cluster.local:8080
+keycloak_host: keycloak.keycloak.svc.cluster.local
+keycloak_listener_rule_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:listener-rule/app/devops18-riai-alb/7f30d0e967a15788/dfa0a2c18d97ee8b/6a799ad479a29ad4
+keycloak_port: 8080
+keycloak_realm: devops18
+keycloak_realm_config_name: keycloak-realm-config
+keycloak_realm_display_name: RIAI Security
+keycloak_realm_id: riai-sec
+keycloak_realm_name: riai-sec
+keycloak_secret_name: keycloak-secret
+keycloak_target_group_arn: arn:aws:elasticloadbalancing:us-east-1:787673060237:targetgroup/keycloak-devops18-tg/595d4a28ee02b244
+keycloak_target_group_name: keycloak-devops18-tg
+namespace: keycloak
+ssm_prefix: /devops18/riai
