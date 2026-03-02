@@ -18,22 +18,52 @@ redis_release_name  = "redis"
 redis_image_tag     = "7-alpine"
 redis_architecture  = "standalone"  # or "replication"
 
-# Redis Resources (adjust based on workload)
-# redis_master_resources = {
-#   requests = {
-#     memory = "128Mi"
-#     cpu    = "100m"
-#   }
-#   limits = {
-#     memory = "256Mi"
-#     cpu    = "250m"
-#   }
-# }
+# =============================================================================
+# Redis Configuration (based on project configmap.yaml)
+# Memory management, persistence, security, performance settings
+# =============================================================================
+redis_maxmemory        = "256mb"       # Maximum memory Redis will use
+redis_maxmemory_policy = "allkeys-lru" # Eviction policy when maxmemory is reached
+redis_appendonly       = true          # Enable AOF persistence
+redis_appendfsync      = "everysec"    # AOF fsync policy: always, everysec, no
+redis_tcp_keepalive    = 300           # TCP keepalive in seconds (0 to disable)
+redis_timeout          = 0             # Client idle timeout (0 to disable)
+redis_loglevel         = "notice"      # Log level: debug, verbose, notice, warning
 
-# Redis Persistence
+# =============================================================================
+# Security Settings (based on project statefulset.yaml)
+# =============================================================================
+redis_readonly_rootfs = true  # Read-only root filesystem (security best practice)
+
+# =============================================================================
+# Network Policy (based on project network-policy.yaml)
+# Restricts access to namespaces with label: app.kubernetes.io/part-of=reinvention-ai
+# =============================================================================
+redis_network_policy_enabled = true
+redis_custom_network_policy  = false  # Create additional custom NetworkPolicy
+
+# =============================================================================
+# Redis Resources (adjust based on workload)
+# Values from project statefulset.yaml
+# =============================================================================
+redis_master_resources = {
+  requests = {
+    memory = "128Mi"
+    cpu    = "100m"
+  }
+  limits = {
+    memory = "512Mi"
+    cpu    = "500m"
+  }
+}
+
+# Redis Persistence (from project volumeClaimTemplates)
 redis_persistence_enabled       = true
-redis_persistence_size          = "8Gi"
-redis_persistence_storage_class = "gp2"
+redis_persistence_size          = "5Gi"  # As per project manifests
+redis_persistence_storage_class = "gp2"  # Use "standard" for local, "gp2" for AWS
+
+# Metrics (optional)
+redis_metrics_enabled = false
 
 # Store credentials in SSM
 store_credentials_in_ssm = true

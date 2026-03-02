@@ -10,9 +10,24 @@ Redis is an in-memory data structure store, used as a database, cache, message b
 
 - **Standalone or Replication Mode**: Choose between single-node or replicated setup
 - **Authentication**: Password-protected access with auto-generated or custom passwords
-- **Persistence**: Optional PVC-backed storage for data durability
+- **Persistence**: Optional PVC-backed storage for data durability with AOF (Append Only File)
 - **SSM Integration**: Automatically stores connection details in AWS SSM Parameter Store
 - **Resource Management**: Configurable CPU and memory limits
+- **Security Hardened**: 
+  - Run as non-root user (UID 1000)
+  - Read-only root filesystem
+  - Dropped capabilities (ALL)
+  - Protected mode enabled
+- **NetworkPolicy**: Restricts access to namespaces with label `app.kubernetes.io/part-of=reinvention-ai`
+- **Memory Management**: Configurable maxmemory with LRU eviction policy
+
+## Configuration Source
+
+This module incorporates settings from the project's Kubernetes manifests:
+- `devops/kubernetes/infrastructure/redis/configmap.yaml` - Redis configuration
+- `devops/kubernetes/infrastructure/redis/statefulset.yaml` - Security context and probes
+- `devops/kubernetes/infrastructure/redis/network-policy.yaml` - Network restrictions
+- `devops/kubernetes/infrastructure/redis/service.yaml` - Service definitions
 
 ## Prerequisites
 
@@ -59,9 +74,27 @@ gh workflow run "OT Redis AWS Deployment" \
 | `redis_architecture` | `standalone` or `replication` | `standalone` |
 | `redis_namespace` | Kubernetes namespace | `redis` |
 | `redis_persistence_enabled` | Enable persistent storage | `true` |
-| `redis_persistence_size` | PVC size | `8Gi` |
+| `redis_persistence_size` | PVC size | `5Gi` |
 
-### Resource Configuration
+### Redis Configuration (from project configmap.yaml)
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `redis_maxmemory` | Maximum memory limit | `256mb` |
+| `redis_maxmemory_policy` | Eviction policy | `allkeys-lru` |
+| `redis_appendonly` | Enable AOF persistence | `true` |
+| `redis_appendfsync` | AOF fsync policy | `everysec` |
+| `redis_tcp_keepalive` | TCP keepalive (seconds) | `300` |
+| `redis_loglevel` | Log verbosity | `notice` |
+
+### Security Configuration (from project statefulset.yaml)
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `redis_readonly_rootfs` | Read-only root filesystem | `true` |
+| `redis_network_policy_enabled` | Enable NetworkPolicy | `true` |
+
+### Resource Configuration (from project statefulset.yaml)
 
 ```hcl
 redis_master_resources = {
@@ -70,8 +103,8 @@ redis_master_resources = {
     cpu    = "100m"
   }
   limits = {
-    memory = "256Mi"
-    cpu    = "250m"
+    memory = "512Mi"
+    cpu    = "500m"
   }
 }
 ```
@@ -81,8 +114,11 @@ redis_master_resources = {
 | Output | Description |
 |--------|-------------|
 | `redis_host` | Redis master service hostname |
+| `redis_headless_host` | Redis headless service (StatefulSet discovery) |
 | `redis_port` | Redis port (6379) |
 | `redis_connection_url` | Full Redis URL with password |
+| `redis_config` | Redis configuration settings |
+| `redis_security` | Security settings summary |
 | `redis_ssm_parameters` | SSM parameter paths |
 
 ## SSM Parameters
@@ -92,9 +128,11 @@ When `store_credentials_in_ssm = true`, the following parameters are created:
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `/${env}/riai/redis/host` | String | Redis host |
+| `/${env}/riai/redis/headless_host` | String | Headless service host |
 | `/${env}/riai/redis/port` | String | Redis port |
 | `/${env}/riai/redis/password` | SecureString | Redis password |
 | `/${env}/riai/redis/url` | SecureString | Full connection URL |
+| `/${env}/riai/redis/namespace` | String | Kubernetes namespace |
 
 ## Connecting to Redis
 
@@ -142,6 +180,18 @@ Master with read replicas. Suitable for production workloads requiring high avai
 redis_architecture  = "replication"
 redis_replica_count = 2
 ```
+
+## Security Features
+
+This module implements security best practices from the project manifests:
+
+- **Pod Security Context**: `fsGroup=1000`, `runAsUser=1000`
+- **Container Security Context**:
+  - `runAsNonRoot: true`
+  - `allowPrivilegeEscalation: false`
+  - `readOnlyRootFilesystem: true`
+  - `capabilities.drop: ["ALL"]`
+- **Network Policy**: Only allows ingress from namespaces labeled `app.kubernetes.io/part-of=reinvention-ai`
 
 ## Troubleshooting
 

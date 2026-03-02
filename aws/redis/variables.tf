@@ -186,3 +186,101 @@ variable "managed_by" {
   type        = string
   default     = "opentofu"
 }
+
+# =============================================================================
+# Redis Configuration (based on project configmap.yaml)
+# Memory management, persistence, security, performance settings
+# =============================================================================
+
+variable "redis_maxmemory" {
+  description = "Maximum memory Redis will use (e.g., 256mb, 1gb)"
+  type        = string
+  default     = "256mb"
+}
+
+variable "redis_maxmemory_policy" {
+  description = "Policy for key eviction when maxmemory is reached"
+  type        = string
+  default     = "allkeys-lru"
+  validation {
+    condition = contains([
+      "volatile-lru", "allkeys-lru", "volatile-lfu", "allkeys-lfu",
+      "volatile-random", "allkeys-random", "volatile-ttl", "noeviction"
+    ], var.redis_maxmemory_policy)
+    error_message = "Invalid maxmemory-policy. Must be one of: volatile-lru, allkeys-lru, volatile-lfu, allkeys-lfu, volatile-random, allkeys-random, volatile-ttl, noeviction"
+  }
+}
+
+variable "redis_appendonly" {
+  description = "Enable AOF (Append Only File) persistence"
+  type        = bool
+  default     = true
+}
+
+variable "redis_appendfsync" {
+  description = "AOF fsync policy: always, everysec, no"
+  type        = string
+  default     = "everysec"
+  validation {
+    condition     = contains(["always", "everysec", "no"], var.redis_appendfsync)
+    error_message = "redis_appendfsync must be 'always', 'everysec', or 'no'"
+  }
+}
+
+variable "redis_tcp_keepalive" {
+  description = "TCP keepalive interval in seconds (0 to disable)"
+  type        = number
+  default     = 300
+}
+
+variable "redis_timeout" {
+  description = "Close connection after client is idle for N seconds (0 to disable)"
+  type        = number
+  default     = 0
+}
+
+variable "redis_loglevel" {
+  description = "Redis log level: debug, verbose, notice, warning"
+  type        = string
+  default     = "notice"
+  validation {
+    condition     = contains(["debug", "verbose", "notice", "warning"], var.redis_loglevel)
+    error_message = "redis_loglevel must be 'debug', 'verbose', 'notice', or 'warning'"
+  }
+}
+
+# =============================================================================
+# Security Context (based on project statefulset.yaml)
+# =============================================================================
+
+variable "redis_readonly_rootfs" {
+  description = "Use read-only root filesystem for Redis containers"
+  type        = bool
+  default     = true
+}
+
+# =============================================================================
+# Network Policy (based on project network-policy.yaml)
+# =============================================================================
+
+variable "redis_network_policy_enabled" {
+  description = "Enable NetworkPolicy for Redis (restrict access to reinvention-ai namespaces)"
+  type        = bool
+  default     = true
+}
+
+variable "redis_custom_network_policy" {
+  description = "Create additional custom NetworkPolicy resource for fine-grained control"
+  type        = bool
+  default     = false
+}
+
+# =============================================================================
+# Metrics
+# =============================================================================
+
+variable "redis_metrics_enabled" {
+  description = "Enable Prometheus metrics exporter"
+  type        = bool
+  default     = false
+}
