@@ -47,9 +47,9 @@ variable "redis_chart_version" {
 }
 
 variable "redis_image_tag" {
-  description = "Redis Docker image tag"
+  description = "Redis Docker image tag (Bitnami format, e.g., 7.4.1-debian-12-r3)"
   type        = string
-  default     = "7-alpine"
+  default     = "7.4.1-debian-12-r3"
 }
 
 variable "redis_architecture" {

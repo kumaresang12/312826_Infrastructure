@@ -70,7 +70,7 @@ gh workflow run "OT Redis AWS Deployment" \
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `redis_image_tag` | Redis Docker image tag | `7-alpine` |
+| `redis_image_tag` | Redis Docker image tag | `7.4.1-debian-12-r3` |
 | `redis_architecture` | `standalone` or `replication` | `standalone` |
 | `redis_namespace` | Kubernetes namespace | `redis` |
 | `redis_persistence_enabled` | Enable persistent storage | `true` |

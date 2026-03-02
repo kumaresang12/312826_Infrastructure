@@ -9,7 +9,7 @@
 # Redis Configuration
 redis_namespace    = "redis"
 redis_release_name = "redis"
-redis_image_tag    = "7-alpine"
+redis_image_tag    = "7.4.1-debian-12-r3"
 
 # Architecture
 redis_architecture = "standalone"

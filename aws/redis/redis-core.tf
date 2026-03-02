@@ -54,11 +54,11 @@ resource "helm_release" "redis" {
       }
 
       # Image configuration - use 7-alpine (as per project manifests)
-      # Note: Using official Redis image (redis:7-alpine) instead of Bitnami's
-      # to match project manifests in devops/kubernetes/infrastructure/redis
+      # Note: Bitnami chart expects bitnami/redis by default
+      # We override to use official redis:7-alpine to match project manifests
       image = {
         registry   = "docker.io"
-        repository = "redis"
+        repository = "bitnami/redis"
         tag        = var.redis_image_tag
         pullPolicy = "IfNotPresent"
       }
