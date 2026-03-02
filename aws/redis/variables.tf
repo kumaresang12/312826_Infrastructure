@@ -150,13 +150,13 @@ variable "redis_persistence_enabled" {
 variable "redis_persistence_size" {
   description = "PVC Storage Request for Redis data volume"
   type        = string
-  default     = "8Gi"
+  default     = "5Gi"
 }
 
 variable "redis_persistence_storage_class" {
-  description = "PVC Storage Class for Redis data volume"
+  description = "PVC Storage Class for Redis data volume (empty string uses the cluster's default StorageClass)"
   type        = string
-  default     = "gp2"
+  default     = ""
 }
 
 # =============================================================================
@@ -185,6 +185,12 @@ variable "managed_by" {
   description = "Managed by for resource tagging"
   type        = string
   default     = "opentofu"
+}
+
+variable "tags" {
+  description = "Additional tags to apply to all resources"
+  type        = map(string)
+  default     = {}
 }
 
 # =============================================================================
