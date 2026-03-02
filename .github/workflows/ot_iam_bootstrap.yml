@@ -165,8 +165,7 @@ jobs:
           max_session_duration = 3600
           
           # Environment Configuration
-          # No environment-based restrictions; access controlled by branches and tags
-          allowed_environments = []
+          allowed_environments = ["*"]
           allowed_tags = ["*"]
           
           # Branch Restrictions
