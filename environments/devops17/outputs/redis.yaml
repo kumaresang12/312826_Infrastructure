@@ -1,5 +1,5 @@
 # Redis Deployment Outputs
-# Generated: 2026-03-02T14:15:43Z
+# Generated: 2026-03-02T15:11:57Z
 # Environment: devops17
 
 redis_architecture: standalone
@@ -12,7 +12,6 @@ redis_config:
   tcp_keepalive: 300
 redis_headless_host: redis-headless.redis.svc.cluster.local
 redis_host: redis-master.redis.svc.cluster.local
-redis_image_tag: 7.4.1-debian-12-r3
 redis_namespace: redis
 redis_port: 6379
 redis_release_name: redis
