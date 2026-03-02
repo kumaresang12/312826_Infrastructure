@@ -46,8 +46,8 @@ tofu init -backend-config="bucket=your-state-bucket" \
           -backend-config="key=redis/terraform.tfstate" \
           -backend-config="region=us-east-1"
 
-tofu plan -var-file="tfvars/devops03.tfvars"
-tofu apply -var-file="tfvars/devops03.tfvars"
+tofu plan  -var-file="tfvars/base.tfvars" -var-file="tfvars/development.tfvars"
+tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/development.tfvars"
 ```
 
 ### Via GitHub Actions
