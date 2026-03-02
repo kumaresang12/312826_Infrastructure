@@ -34,7 +34,13 @@ variable "keycloak_external_url" {
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Control Tower"
   type        = string
-  default     = "control-tower-public-client"
+  default     = "control-tower-web-core"
+}
+
+variable "keycloak_client_id_backend" {
+  description = "Keycloak client ID for Control Tower Backend"
+  type        = string
+  default     = "control-tower-backend-core"
 }
 
 # -----------------------------------------------------------------------------
