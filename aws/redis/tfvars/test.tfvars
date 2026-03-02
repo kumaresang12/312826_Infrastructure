@@ -29,5 +29,5 @@ redis_maxmemory = "512mb"
 redis_appendonly  = true
 redis_appendfsync = "everysec"
 
-# Metrics - Enable for testing
+# Metrics - Disabled for testing
 redis_metrics_enabled = false

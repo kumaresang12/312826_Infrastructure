@@ -3,7 +3,8 @@
 # =============================================================================
 # Deploys Redis using the Bitnami Helm chart
 # Based on project manifests from devops/kubernetes/infrastructure/redis
-# Features: 7-alpine image, security context, network policy, custom config
+# Features: Bitnami image, security context, network policy, custom config
+# Note: Bitnami uses Debian-based images (e.g., 7.4.1-debian-12-r3), not Alpine
 # =============================================================================
 
 # Generate random password if not provided
@@ -52,9 +53,10 @@ resource "helm_release" "redis" {
         storageClass = var.redis_persistence_storage_class
       }
 
-      # Image configuration - use Bitnami defaults
-      # Bitnami Redis chart uses bitnami/redis image with correct tagging
+      # Image configuration - use Bitnami image with configurable tag
+      # Bitnami uses tags like "7.4.1-debian-12-r3", not alpine tags
       image = {
+        tag        = var.redis_image_tag
         pullPolicy = "IfNotPresent"
       }
 

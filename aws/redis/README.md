@@ -4,7 +4,7 @@ This module deploys Redis to AWS EKS using the Bitnami Helm chart.
 
 ## Overview
 
-Redis is an in-memory data structure store, used as a database, cache, message broker, and queue. This module deploys Redis version **7-alpine** (lightweight Alpine-based image) to EKS.
+Redis is an in-memory data structure store, used as a database, cache, message broker, and queue. This module deploys Redis using the **Bitnami Helm chart** with configurable image tags (Bitnami format, e.g., `7.4.1-debian-12-r3`) to EKS.
 
 ## Features
 
@@ -34,7 +34,6 @@ This module incorporates settings from the project's Kubernetes manifests:
 - EKS cluster deployed (Foundation module)
 - SSM parameters from Foundation:
   - `/${environment}/riai/eks/cluster_name`
-  - `/${environment}/riai/vpc/id`
 
 ## Usage
 
