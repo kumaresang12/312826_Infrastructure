@@ -288,6 +288,18 @@ resource "aws_ssm_parameter" "nginx_ingress_class_name" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
+  count = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+
+  name        = "${local.ssm_prefix}/nginx_ingress/target_group_arn"
+  type        = "String"
+  value       = module.nginx_ingress[0].target_group_arn
+  description = "ARN of the nginx-ingress ALB target group (for services to create their own listener rules)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "nginx_ingress_namespace" {
   count = var.alb_enable && var.nginx_ingress_enable ? 1 : 0
 

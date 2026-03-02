@@ -1,0 +1,6 @@
+{
+  "product_mapping": {
+    "marketplace-web-core": "marketplace",
+    "marketplace-backend-core": "marketplace"
+  }
+}

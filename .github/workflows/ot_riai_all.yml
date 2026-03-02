@@ -76,6 +76,11 @@ on:
         required: false
         type: boolean
         default: true
+      deploy_minio:
+        description: 'Deploy MinIO'
+        required: false
+        type: boolean
+        default: true
 
 # =============================================================================
 # Required Permissions for GITHUB_TOKEN
@@ -127,6 +132,7 @@ jobs:
           echo "  Temporal: ${{ inputs.deploy_temporal }}"
           echo "  Milvus: ${{ inputs.deploy_milvus }}"
           echo "  OPA: ${{ inputs.deploy_opa }}"
+          echo "  MinIO: ${{ inputs.deploy_minio }}"
 
   # ==========================================================================
   # PHASE 0: NETWORK INFRASTRUCTURE
@@ -317,6 +323,24 @@ jobs:
       stage: ${{ inputs.stage }}
     secrets: inherit
 
+  # --------------------------------------------------------------------------
+  # MinIO: S3-compatible Object Storage
+  # Depends on: Foundation (EKS), runs after OPA
+  # --------------------------------------------------------------------------
+  minio:
+    name: MinIO
+    needs: [foundation, dns-approval, opa]
+    if: |
+      always() &&
+      inputs.deploy_minio &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+    uses: ./.github/workflows/ot_minio_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
   # ==========================================================================
   # SUMMARY: Deployment Status Report
   # ==========================================================================
@@ -325,7 +349,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio]
     if: always()
     steps:
       - name: Calculate Duration
@@ -477,6 +501,18 @@ jobs:
             *) echo "| OPA | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
+          # MinIO status
+          MINIO_STATUS="${{ needs.minio.result }}"
+          MINIO_PLAN="${{ needs.minio.outputs.plan_summary }}"
+          [ -z "$MINIO_PLAN" ] && MINIO_PLAN="-"
+          case "$MINIO_STATUS" in
+            success) echo "| MinIO | ✅ Success | $MINIO_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| MinIO | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| MinIO | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| MinIO | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| MinIO | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -485,7 +521,8 @@ jobs:
           echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak ──┐" >> $GITHUB_STEP_SUMMARY
           echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus     │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     │ (Manual Step)   │    ├── OPA        │" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │     └─────────────────┘    └── Temporal ◄─┘" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     └─────────────────┘    ├── MinIO      │" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            └── Temporal   │" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Check for Failures
@@ -513,6 +550,9 @@ jobs:
           fi
           if [ "${{ needs.opa.result }}" == "failure" ]; then
             FAILURES="${FAILURES}OPA, "
+          fi
+          if [ "${{ needs.minio.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}MinIO, "
           fi
           
           if [ -n "$FAILURES" ]; then

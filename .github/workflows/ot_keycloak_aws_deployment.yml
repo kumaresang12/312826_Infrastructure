@@ -514,7 +514,7 @@ jobs:
           echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/keycloak.yaml"
           echo "" >> "$OUTPUT_DIR/keycloak.yaml"
           
-          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/keycloak.yaml"
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/keycloak.yaml"
           
           echo "Outputs exported to $OUTPUT_DIR/keycloak.yaml"
 

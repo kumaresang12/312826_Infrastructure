@@ -289,7 +289,7 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -406,7 +406,7 @@ jobs:
           echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/eks.yaml"
           echo "" >> "$OUTPUT_DIR/eks.yaml"
           
-          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/eks.yaml"
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/eks.yaml"
           
           echo "Outputs exported to $OUTPUT_DIR/eks.yaml"
           cat "$OUTPUT_DIR/eks.yaml"
@@ -470,7 +470,7 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: ./.github/actions/wait-for-eks-api
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
