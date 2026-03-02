@@ -53,10 +53,9 @@ resource "helm_release" "redis" {
         storageClass = var.redis_persistence_storage_class
       }
 
-      # Image configuration - use Bitnami image with configurable tag
-      # Bitnami uses tags like "7.4.1-debian-12-r3", not alpine tags
+      # Image configuration - use Helm chart default image
+      # The chart automatically selects the correct Bitnami Redis image version
       image = {
-        tag        = var.redis_image_tag
         pullPolicy = "IfNotPresent"
       }
 

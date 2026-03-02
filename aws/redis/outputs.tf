@@ -44,10 +44,7 @@ output "redis_architecture" {
   value       = var.redis_architecture
 }
 
-output "redis_image_tag" {
-  description = "Redis Docker image tag"
-  value       = var.redis_image_tag
-}
+# Note: redis_image_tag output removed - Helm chart selects image automatically
 
 output "redis_config" {
   description = "Redis configuration settings"

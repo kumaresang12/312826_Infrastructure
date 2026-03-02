@@ -46,11 +46,13 @@ variable "redis_chart_version" {
   default     = ""
 }
 
-variable "redis_image_tag" {
-  description = "Redis Docker image tag (Bitnami format, e.g., 7.4.1-debian-12-r3)"
-  type        = string
-  default     = "7.4.1-debian-12-r3"
-}
+# Note: redis_image_tag is disabled - Helm chart automatically selects compatible image
+# Overriding can cause ImagePullBackOff if tag doesn't exist
+# variable "redis_image_tag" {
+#   description = "Redis Docker image tag (Bitnami format)"
+#   type        = string
+#   default     = "7.4.1-debian-12-r3"
+# }
 
 variable "redis_architecture" {
   description = "Redis architecture: standalone or replication"
