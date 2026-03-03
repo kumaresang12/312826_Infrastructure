@@ -3,7 +3,40 @@
 # =============================================================================
 # Configuration variables for GitHub Actions OIDC authentication.
 # This module is ACCOUNT-SPECIFIC and environment-independent.
+#
+# Simplified approach: Branch/environment restrictions are automatically
+# determined by the account_type, following the CI/CD strategy:
+#
+#   Account Type    | Branches Allowed             | Environments
+#   ----------------|------------------------------|---------------------------
+#   production      | main only                    | prod01
+#   staging         | main, release/*              | uat, demo, performance
+#   engineering     | main, release/*, dev         | dev01, test
+#   sandbox         | all branches                 | devops*
+#
 # =============================================================================
+
+# =============================================================================
+# Account Configuration
+# =============================================================================
+
+variable "account_type" {
+  description = <<-EOT
+    Type of AWS account, determines branch and environment restrictions.
+    
+    Values:
+    - production:  Branch 'main' only, deploys to prod01
+    - staging:     Branches 'main' and 'release/*', deploys to uat/demo/performance
+    - engineering: Branches 'main', 'release/*', and 'dev', deploys to dev01/test
+    - sandbox:     All branches allowed, deploys to devops* environments
+  EOT
+  type        = string
+
+  validation {
+    condition     = contains(["production", "staging", "engineering", "sandbox"], var.account_type)
+    error_message = "Account type must be one of: production, staging, engineering, sandbox."
+  }
+}
 
 # =============================================================================
 # Role Configuration
@@ -40,73 +73,25 @@ variable "github_org" {
   }
 }
 
-variable "github_repo" {
-  description = "GitHub repository name without org prefix (e.g., 'infrastructure-repo')"
+variable "repo_pattern" {
+  description = <<-EOT
+    Repository name pattern for repos that can assume this role.
+    Supports wildcards (*) to match multiple repositories.
+    
+    Examples:
+    - "312826_*"        - All repos starting with 312826_
+    - "*"               - All repos in the organization (use with caution)
+    - "my-specific-repo" - Single specific repo (no wildcard)
+    
+    Using wildcards dramatically reduces the trust policy size,
+    avoiding the 2048 character limit on IAM trust policies.
+  EOT
   type        = string
 
   validation {
-    condition     = length(var.github_repo) > 0
-    error_message = "GitHub repository name is required."
+    condition     = length(var.repo_pattern) > 0
+    error_message = "Repository pattern is required."
   }
-}
-
-variable "allowed_environments" {
-  description = "List of GitHub environment names allowed to assume the role. If empty, all environments are allowed."
-  type        = list(string)
-  default     = []
-}
-
-variable "allowed_branches" {
-  description = "List of branch names allowed to assume the role (e.g., ['main', 'develop']). If empty, all branches are allowed."
-  type        = list(string)
-  default     = []
-}
-
-variable "allowed_tags" {
-  description = "List of tag patterns allowed to assume the role (e.g., ['v*', 'release-*']). Use '*' to allow all tags. When other subject restrictions (such as environments or branches) are configured, an empty list means no tags are allowed; if all primary restrictions are empty, all refs including tags are allowed."
-  type        = list(string)
-  default     = []
-}
-
-# =============================================================================
-# Additional Repositories (Cross-Repo Access)
-# =============================================================================
-
-variable "additional_repos" {
-  description = <<-EOT
-    List of additional GitHub repositories that can assume this role.
-    This enables cross-repository workflows where application repos
-    can use reusable actions from the infrastructure repo.
-    
-    Each entry is an object with:
-    - repo: Repository name (e.g., "my-app-repo")
-    - environments: Optional list of allowed environments (empty = all)
-    - branches: Optional list of allowed branches (empty = all)
-    - tags: Optional list of tag patterns allowed (e.g., ["v*", "release-*"], use ["*"] for all tags)
-    
-    Example:
-    additional_repos = [
-      {
-        repo = "312826_architecture-security-poc"
-        environments = ["devops03", "devops11", "prod01"]
-        branches = []
-        tags = ["*"]  # Allow all tags
-      },
-      {
-        repo = "my-other-app"
-        environments = []
-        branches = ["main"]
-        tags = ["v*", "release-*"]  # Allow only v* and release-* tags
-      }
-    ]
-  EOT
-  type = list(object({
-    repo         = string
-    environments = optional(list(string), [])
-    branches     = optional(list(string), [])
-    tags         = optional(list(string), [])
-  }))
-  default = []
 }
 
 # =============================================================================
