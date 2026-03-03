@@ -1,0 +1,69 @@
+meta {
+  name: TC-024-Restricted-Cross-Region-Denied
+  type: http
+  seq: 2
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-west-2",
+      "identity": {
+        "user_id": "user-123",
+        "roles": ["admin"]
+      },
+      "classification_context": {
+        "data_class": "restricted"
+      },
+      "resource": {
+        "target_region": "us-east-1"
+      },
+      "api": {
+        "uri": "/api/v1/marketplace/products/create",
+        "action": "POST"
+      },
+      "jwt": {
+        "azp": "marketplace-web-core",
+        "aud": "marketplace-backend-core"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+  
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  expect(result.decision).to.equal("deny");
+  expect(result.tenant_id).to.equal("tenant_a");
+  
+  expect(
+    result.reasons.some(r => r.classification === "restricted")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.code === "CROSS_REGION_RESTRICTED")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.message === "Cross-region data movement of restricted classification is not allowed")
+  ).to.be.true;
+  
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

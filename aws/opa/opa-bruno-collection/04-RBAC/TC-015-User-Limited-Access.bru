@@ -1,0 +1,55 @@
+meta {
+  name: TC-015-User-Limited-Access
+  type: http
+  seq: 2
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_b",
+      "region": "eu-west-1",
+      "identity": {
+        "user_id": "user-789",
+        "roles": ["user"]
+      },
+      "api": {
+        "uri": "/api/v1/marketplace/products/list",
+        "action": "GET"
+      },
+      "jwt": {
+        "azp": "marketplace-web-app1",
+        "aud": "marketplace-backend-app1"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+  
+}
+
+tests {
+  const body = res.getBody();
+  
+  expect(body.result).to.deep.include({
+    decision: "allow",
+    policy_version: "v1.0.0",
+    reasons: [],
+    tenant_id: "tenant_b"
+  });
+  
+  expect(body.result.timestamp).to.be.a("number");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

@@ -1,0 +1,53 @@
+meta {
+  name: TC-011-Missing-JWT
+  type: http
+  seq: 5
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-west-2",
+      "identity": {
+        "user_id": "user-123",
+        "roles": ["admin"]
+      },
+      "api": {
+        "uri": "/api/v1/marketplace/products/list",
+        "action": "GET"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  expect(result.decision).to.equal("deny");
+  expect(result.tenant_id).to.equal("tenant_a");
+  
+  expect(
+    result.reasons.some(r => r.code === "JWT_REQUIRED")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.message === "JWT claims required for API access")
+  ).to.be.true;
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

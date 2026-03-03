@@ -1,0 +1,14 @@
+{
+  "canvas-review-agent": {
+    "enabled": false,
+    "description": "Agent for design review (currently disabled)",
+    "associated_clients": [
+      { "name": "canvas-web-core", "allowed_audience": ["null", "canvas-backend-core"] },
+      { "name": "canvas-backend-core", "allowed_audience": ["null", "canvas-backend-core"] }
+    ],
+    "allowed_roles": ["admin"],
+    "allowed_calling_agents": ["canvas-design-assistant"],
+    "allowed_tools": ["tool-image-gen"],
+    "allowed_connectors": []
+  }
+}

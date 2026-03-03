@@ -1,0 +1,62 @@
+meta {
+  name: TC-039-User-Role-Agent-Access-Denied
+  type: http
+  seq: 2
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-east-1",
+      "identity": {
+        "user_id": "user-viewer-001",
+        "roles": ["viewer"]
+      },
+      "jwt": {
+        "azp": "canvas-web-agent",
+        "aud": "canvas-backend-core"
+      },
+      "agent": {
+        "agent_id": "canvas-design-assistant"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  expect(result.decision).to.equal("deny");
+  expect(result.tenant_id).to.equal("tenant_a");
+  
+  expect(
+    result.reasons.some(r => r.code === "AGENT_ROLE_ACCESS_DENIED")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.agent_id === "canvas-design-assistant")
+  ).to.be.true;
+}

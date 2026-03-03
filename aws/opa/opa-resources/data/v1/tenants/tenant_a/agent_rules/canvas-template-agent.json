@@ -1,0 +1,14 @@
+{
+  "canvas-template-agent": {
+    "enabled": true,
+    "description": "Agent for template management and generation",
+    "associated_clients": [
+      { "name": "canvas-web-core", "allowed_audience": ["null", "canvas-backend-core"] },
+      { "name": "canvas-backend-core", "allowed_audience": ["null", "canvas-backend-core"] }
+    ],
+    "allowed_roles": ["admin", "manager"],
+    "allowed_calling_agents": ["canvas-design-assistant"],
+    "allowed_tools": ["tool-layout-suggest", "tool-template-render"],
+    "allowed_connectors": ["connector-template-db"]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "tool_waiver": {
+    "tool-restricted-analyzer": {
+      "waiver_id": "waiver-tool-001",
+      "action": "execute",
+      "classification": "restricted",
+      "expires_at": "2026-06-01T00:00:00Z",
+      "approved_by": "sec-admin-uuid-002",
+      "scope_resource_type": "tool",
+      "justification": "Temporary access to restricted analyzer for compliance validation"
+    }
+  }
+}

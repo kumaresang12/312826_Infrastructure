@@ -1,0 +1,10 @@
+{
+  "connector-asset-store": {
+    "enabled": true,
+    "description": "Asset store connector for design asset retrieval and storage",
+    "allowed_regions": ["us-east-1", "us-west-2"],
+    "allowed_classifications": ["public", "internal", "confidential"],
+    "allowed_roles": ["admin", "manager", "user"],
+    "allowed_actions": ["read", "write", "execute"]
+  }
+}

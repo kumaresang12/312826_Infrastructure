@@ -1,0 +1,67 @@
+meta {
+  name: TC-029-Wrong-HTTP-Method
+  type: http
+  seq: 3
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_b",
+      "region": "eu-west-1",
+      "identity": {
+        "user_id": "user-789",
+        "roles": ["viewer"]
+      },
+      "api": {
+        "uri": "/api/v1/canvas/designs/list",
+        "action": "POST"
+      },
+      "jwt": {
+        "azp": "canvas-web-app1",
+        "aud": "canvas-backend-app1"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+  
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  expect(result.decision).to.equal("deny");
+  expect(result.tenant_id).to.equal("tenant_b");
+  
+  expect(
+    result.reasons.some(r => r.action === "POST")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.api === "/api/v1/canvas/designs/list")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.code === "API_ACCESS_DENIED")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.message === "No role grants access to 'POST /api/v1/canvas/designs/list'")
+  ).to.be.true;
+  
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

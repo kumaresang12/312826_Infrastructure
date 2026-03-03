@@ -1,0 +1,88 @@
+meta {
+  name: TC-076-Connector-Waiver-Override-Classification
+  type: http
+  seq: 1
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-east-1",
+      "identity": {
+        "user_id": "user-001",
+        "roles": ["user"]
+      },
+      "jwt": {
+        "azp": "canvas-web-core",
+        "aud": "canvas-backend-core"
+      },
+      "connector": {
+        "connector_id": "connector-restricted-source",
+        "action": "read"
+      },
+      "classification_context": {
+        "data_class": "restricted"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  // connector-restricted-source: allowed_roles=[admin], allowed_classifications=[internal].
+  // Request: user + read + restricted + us-east-1.
+  //   - role: user ∉ [admin]              → CONNECTOR_ROLE_DENIED
+  //   - classification: restricted ∉ [internal] → CONNECTOR_CLASSIFICATION_DENIED
+  //   - region: us-east-1 ∈ allowed       → PASS
+  //   - action: read ∈ allowed            → PASS
+  // Active waiver waiver-conn-001 (expires 2027-03-01) is valid → overrides both denials.
+  // waivers_applied must surface the waiver with 2 overridden_reasons.
+  expect(result.decision).to.equal("allow");
+  expect(result.tenant_id).to.equal("tenant_a");
+  expect(result.reasons).to.deep.equal([]);
+  
+  expect(result.waivers_applied).to.be.an("array");
+  expect(result.waivers_applied).to.have.length(1);
+  
+  const w = result.waivers_applied[0];
+  expect(w.waiver_id).to.equal("waiver-conn-001");
+  expect(w.policy).to.equal("connector_access");
+  expect(w.approved_by).to.be.a("string");
+  expect(w.expires_at).to.be.a("string");
+  
+  // Two denials were overridden: role + classification
+  expect(w.overridden_reasons).to.be.an("array");
+  expect(w.overridden_reasons).to.have.length(2);
+  const codes = w.overridden_reasons.map(r => r.code);
+  expect(codes).to.include("CONNECTOR_ROLE_DENIED");
+  expect(codes).to.include("CONNECTOR_CLASSIFICATION_DENIED");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

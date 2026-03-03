@@ -1,0 +1,70 @@
+meta {
+  name: TC-045-Agent-Connector-Access-Denied
+  type: http
+  seq: 8
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-east-1",
+      "identity": {
+        "user_id": "system",
+        "roles": ["admin"]
+      },
+      "jwt": {
+        "azp": "canvas-backend-core",
+        "aud": "canvas-backend-core"
+      },
+      "agent": {
+        "agent_id": "canvas-template-agent",
+        "connectors": ["connector-asset-store"]
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  expect(result.decision).to.equal("deny");
+  expect(result.tenant_id).to.equal("tenant_a");
+  
+  // canvas-template-agent has allowed_connectors: ["connector-template-db"]
+  // connector-asset-store is NOT in the list
+  expect(
+    result.reasons.some(r => r.code === "AGENT_CONNECTOR_ACCESS_DENIED")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.denied_connectors && r.denied_connectors.includes("connector-asset-store"))
+  ).to.be.true;
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

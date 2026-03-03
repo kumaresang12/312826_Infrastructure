@@ -39,6 +39,25 @@
           "subscription": []
         }
       }
+    },
+    "waiver_rules": {
+      "actions": {
+        "read": {
+          "allowed_roles": ["admin", "contributor", "user"]
+        },
+        "list": {
+          "allowed_roles": ["admin", "contributor"]
+        },
+        "create": {
+          "allowed_roles": ["admin"]
+        },
+        "approve": {
+          "allowed_roles": ["admin"]
+        },
+        "revoke": {
+          "allowed_roles": ["admin"]
+        }
+      }
     }
   }
 }

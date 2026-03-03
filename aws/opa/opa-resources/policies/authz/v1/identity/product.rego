@@ -8,11 +8,22 @@ default result := {
   "reasons": []
 }
 
+# Pass-through: product validation only applies to API and GraphQL requests.
+# Agent-only requests perform their own client validation via agent.rego.
+result := {
+  "allow": true,
+  "reasons": []
+} if {
+  not input.api
+  not input.graphql
+}
+
 # Deny if product cannot be derived from JWT
 result := {
   "allow": false,
   "reasons": [reason]
 } if {
+  requires_product_check
   not jwt.derived_product
   reason := {
     "code": "PRODUCT_DERIVATION_FAILED",
@@ -26,6 +37,7 @@ result := {
   "allow": false,
   "reasons": [reason]
 } if {
+  requires_product_check
   jwt.derived_product
   not product_exists
   reason := {
@@ -40,6 +52,7 @@ result := {
   "allow": false,
   "reasons": [reason]
 } if {
+  requires_product_check
   jwt.derived_product
   product_exists
   not product_enabled
@@ -55,10 +68,15 @@ result := {
   "allow": true,
   "reasons": []
 } if {
+  requires_product_check
   jwt.derived_product
   product_exists
   product_enabled
 }
+
+# Helper: Product check is required for API and GraphQL requests
+requires_product_check if { input.api }
+requires_product_check if { input.graphql }
 
 # Helper: Check if product exists for tenant
 product_exists if {

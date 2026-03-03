@@ -1,0 +1,68 @@
+meta {
+  name: TC-054-Connector-Access-Allowed
+  type: http
+  seq: 1
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-east-1",
+      "identity": {
+        "user_id": "user-admin-001",
+        "roles": ["admin"]
+      },
+      "jwt": {
+        "azp": "canvas-web-core",
+        "aud": "canvas-backend-core"
+      },
+      "connector": {
+        "connector_id": "connector-asset-store",
+        "action": "read"
+      },
+      "classification_context": {
+        "data_class": "internal"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  
+  // admin + us-east-1 + internal + read on connector-asset-store → all checks pass
+  expect(body.result).to.deep.include({
+    decision: "allow",
+    policy_version: "v1.0.0",
+    reasons: [],
+    tenant_id: "tenant_a"
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

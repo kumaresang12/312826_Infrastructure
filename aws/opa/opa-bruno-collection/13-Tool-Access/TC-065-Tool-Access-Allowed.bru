@@ -1,0 +1,70 @@
+meta {
+  name: TC-065-Tool-Access-Allowed
+  type: http
+  seq: 1
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-east-1",
+      "identity": {
+        "user_id": "user-001",
+        "roles": ["user"]
+      },
+      "jwt": {
+        "azp": "canvas-web-core",
+        "aud": "canvas-backend-core"
+      },
+      "tool": {
+        "tool_id": "tool-image-gen",
+        "action": "execute"
+      },
+      "classification_context": {
+        "data_class": "internal"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  
+  // tool-image-gen: regions=[us-east-1, us-west-2], classifications=[public, internal, confidential],
+  // roles=[admin, manager, user], actions=[execute].
+  // user + us-east-1 + internal + execute → all checks pass
+  expect(body.result).to.deep.include({
+    decision: "allow",
+    policy_version: "v1.0.0",
+    reasons: [],
+    tenant_id: "tenant_a"
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

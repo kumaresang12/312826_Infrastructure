@@ -1,0 +1,66 @@
+meta {
+  name: TC-017-Invalid-Role
+  type: http
+  seq: 4
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-west-2",
+      "identity": {
+        "user_id": "user-123",
+        "roles": ["invalid_role"]
+      },
+      "api": {
+        "uri": "/api/v1/marketplace/products/list",
+        "action": "GET"
+      },
+      "jwt": {
+        "azp": "marketplace-web-core",
+        "aud": "marketplace-backend-core"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+  
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  expect(result.decision).to.equal("deny");
+  expect(result.tenant_id).to.equal("tenant_a");
+  
+  expect(
+    result.reasons.some(r => r.action === "GET")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.api === "/api/v1/marketplace/products/list")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.code === "API_ACCESS_DENIED")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.message === "No role grants access to 'GET /api/v1/marketplace/products/list'")
+  ).to.be.true;
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

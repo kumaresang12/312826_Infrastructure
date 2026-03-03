@@ -1,0 +1,10 @@
+{
+  "tool-image-gen": {
+    "enabled": true,
+    "description": "AI image generation tool for design workflows",
+    "allowed_regions": ["us-east-1", "us-west-2"],
+    "allowed_classifications": ["public", "internal", "confidential"],
+    "allowed_roles": ["admin", "manager", "user"],
+    "allowed_actions": ["execute"]
+  }
+}

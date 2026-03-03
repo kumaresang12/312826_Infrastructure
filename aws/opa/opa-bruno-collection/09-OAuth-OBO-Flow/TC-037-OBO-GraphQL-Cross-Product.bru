@@ -1,0 +1,61 @@
+meta {
+  name: TC-037-OBO-GraphQL-Cross-Product
+  type: http
+  seq: 4
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-west-2",
+      "identity": {
+        "user_id": "user-123",
+        "roles": ["admin"]
+      },
+      "graphql": {
+        "type": "mutation",
+        "operation": "createProduct"
+      },
+      "jwt": {
+        "azp": "control_tower-backend-core",
+        "aud": "marketplace-backend-core"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+}
+
+tests {
+  const body = res.getBody();
+  
+  expect(body.result).to.deep.include({
+      "decision": "deny",
+      "policy_version": "v1.0.0",
+      "reasons": [
+        {
+          "code": "INVALID_AZP_AUD_COMBINATION",
+          "message": "Client 'control_tower-backend-core' is not authorized for product 'marketplace' in tenant 'tenant_a' with the provided audience",
+          "source": "jwt_validation",
+          "jwt_claim": "azp+aud"
+        }
+      ],
+      "tenant_id": "tenant_a"
+    });
+  
+  expect(body.result.timestamp).to.be.a("number");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

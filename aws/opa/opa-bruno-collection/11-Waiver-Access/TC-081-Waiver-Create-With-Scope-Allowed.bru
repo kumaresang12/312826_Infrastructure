@@ -1,0 +1,67 @@
+meta {
+  name: TC-081-Waiver-Create-With-Scope-Allowed
+  type: http
+  seq: 5
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-east-1",
+      "identity": {
+        "user_id": "admin-001",
+        "roles": ["admin"]
+      },
+      "jwt": {
+        "azp": "canvas-web-core",
+        "aud": "canvas-backend-core"
+      },
+      "waiver": {
+        "action": "create",
+        "scope_resource_type": "connector",
+        "scope_resource_id": "connector-restricted-source"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  
+  // admin role is in tenant_a's waiver_rules.actions.create.allowed_roles
+  // scope_resource_type is provided → WAIVER_SCOPE_REQUIRED does not fire
+  expect(body.result).to.deep.include({
+    decision: "allow",
+    policy_version: "v1.0.0",
+    reasons: [],
+    tenant_id: "tenant_a"
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

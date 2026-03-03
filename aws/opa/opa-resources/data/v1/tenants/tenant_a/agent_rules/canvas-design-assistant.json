@@ -1,0 +1,15 @@
+{
+  "canvas-design-assistant": {
+    "enabled": true,
+    "description": "AI assistant for design generation and suggestions",
+    "associated_clients": [
+      { "name": "canvas-web-agent", "allowed_audience": ["null", "canvas-backend-core"] },
+      { "name": "canvas-backend-core", "allowed_audience": ["null", "canvas-backend-core"] },
+      { "name": "asset-research-agent", "allowed_audience": ["null", "canvas-backend-core"] }
+    ],
+    "allowed_roles": ["admin", "manager", "user"],
+    "allowed_calling_agents": [],
+    "allowed_tools": ["tool-image-gen", "tool-color-palette", "tool-layout-suggest"],
+    "allowed_connectors": ["connector-asset-store", "connector-template-db"]
+  }
+}

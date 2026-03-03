@@ -1,0 +1,10 @@
+{
+  "tool-marketplace-validator": {
+    "enabled": true,
+    "description": "Marketplace validation tool for security scanning",
+    "allowed_regions": ["us-east-1", "us-west-2"],
+    "allowed_classifications": ["public", "internal", "confidential"],
+    "allowed_roles": ["admin", "security-admin"],
+    "allowed_actions": ["execute", "read"]
+  }
+}

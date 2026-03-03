@@ -1,0 +1,10 @@
+{
+  "tool-color-palette": {
+    "enabled": true,
+    "description": "Color palette generation and suggestion tool",
+    "allowed_regions": ["*"],
+    "allowed_classifications": ["public", "internal"],
+    "allowed_roles": ["admin", "manager", "user"],
+    "allowed_actions": ["execute", "read"]
+  }
+}

@@ -1,0 +1,54 @@
+meta {
+  name: TC-020-GraphQL-Mutation-Admin
+  type: http
+  seq: 2
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_b",
+      "region": "eu-west-1",
+      "identity": {
+        "user_id": "user-456",
+        "roles": ["admin"]
+      },
+      "graphql": {
+        "type": "mutation",
+        "operation": "createDesign"
+      },
+      "jwt": {
+        "azp": "canvas-web-app1",
+        "aud": "canvas-backend-app1"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+}
+
+tests {
+  const body = res.getBody();
+  
+  expect(body.result).to.deep.include({
+    decision: "allow",
+    policy_version: "v1.0.0",
+    reasons: [],
+    tenant_id: "tenant_b"
+  });
+  
+  expect(body.result.timestamp).to.be.a("number");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

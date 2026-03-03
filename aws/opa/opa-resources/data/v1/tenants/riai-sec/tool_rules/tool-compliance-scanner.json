@@ -1,0 +1,10 @@
+{
+  "tool-compliance-scanner": {
+    "enabled": true,
+    "description": "Compliance scanning tool for audit evidence generation",
+    "allowed_regions": ["*"],
+    "allowed_classifications": ["*"],
+    "allowed_roles": ["admin", "security-admin", "auditor"],
+    "allowed_actions": ["execute"]
+  }
+}

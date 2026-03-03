@@ -1,0 +1,61 @@
+meta {
+  name: TC-036-OBO-Product-Derived-From-Audience
+  type: http
+  seq: 3
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_a",
+      "region": "us-west-2",
+      "identity": {
+        "user_id": "user-123",
+        "roles": ["admin"]
+      },
+      "api": {
+        "uri": "/api/v1/canvas/designs/create",
+        "action": "POST"
+      },
+      "jwt": {
+        "azp": "hub-backend-core",
+        "aud": "canvas-backend-core"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+}
+
+tests {
+  const body = res.getBody();
+  
+  expect(body.result).to.deep.include({
+      "decision": "deny",
+      "policy_version": "v1.0.0",
+      "reasons": [
+        {
+          "code": "INVALID_AZP_AUD_COMBINATION",
+          "message": "Client 'hub-backend-core' is not authorized for product 'canvas' in tenant 'tenant_a' with the provided audience",
+          "source": "jwt_validation",
+          "jwt_claim": "azp+aud"
+        }
+      ],
+      "tenant_id": "tenant_a"
+    });
+  
+  expect(body.result.timestamp).to.be.a("number");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

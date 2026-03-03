@@ -1,0 +1,10 @@
+{
+  "tool-layout-suggest": {
+    "enabled": true,
+    "description": "AI layout suggestion tool for page design",
+    "allowed_regions": ["us-east-1", "us-west-2"],
+    "allowed_classifications": ["public", "internal"],
+    "allowed_roles": ["admin", "manager"],
+    "allowed_actions": ["execute"]
+  }
+}

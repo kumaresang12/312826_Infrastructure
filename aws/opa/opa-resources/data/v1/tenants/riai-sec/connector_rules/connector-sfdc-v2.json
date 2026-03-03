@@ -1,0 +1,10 @@
+{
+  "connector-sfdc-v2": {
+    "enabled": true,
+    "description": "Salesforce connector v2 for marketplace integration",
+    "allowed_regions": ["us-east-1", "us-west-2"],
+    "allowed_classifications": ["public", "internal", "confidential", "restricted"],
+    "allowed_roles": ["admin", "security-admin"],
+    "allowed_actions": ["read", "write", "execute"]
+  }
+}

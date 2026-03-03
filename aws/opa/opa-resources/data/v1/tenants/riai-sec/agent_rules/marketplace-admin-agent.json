@@ -1,0 +1,14 @@
+{
+  "marketplace-admin-agent": {
+    "enabled": true,
+    "description": "Administrative agent for LLM config and agent management",
+    "associated_clients": [
+      { "name": "marketplace-web-core", "allowed_audience": ["null", "marketplace-backend-core"] },
+      { "name": "marketplace-backend-core", "allowed_audience": ["null", "marketplace-backend-core"] }
+    ],
+    "allowed_roles": ["admin"],
+    "allowed_calling_agents": [],
+    "allowed_tools": ["*"],
+    "allowed_connectors": ["*"]
+  }
+}

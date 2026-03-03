@@ -1,0 +1,21 @@
+{
+  "waiver_rules": {
+    "actions": {
+      "read": {
+        "allowed_roles": ["admin", "security-admin", "auditor", "compliance-officer"]
+      },
+      "list": {
+        "allowed_roles": ["admin", "security-admin", "auditor"]
+      },
+      "create": {
+        "allowed_roles": ["admin", "security-admin"]
+      },
+      "approve": {
+        "allowed_roles": ["security-admin", "platform-admin"]
+      },
+      "revoke": {
+        "allowed_roles": ["admin", "security-admin"]
+      }
+    }
+  }
+}

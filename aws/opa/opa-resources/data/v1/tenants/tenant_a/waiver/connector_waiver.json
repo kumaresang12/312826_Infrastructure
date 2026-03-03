@@ -1,0 +1,13 @@
+{
+  "connector_waiver": {
+    "connector-restricted-source": {
+      "waiver_id": "waiver-conn-001",
+      "action": "read",
+      "classification": "restricted",
+      "expires_at": "2027-03-01T00:00:00Z",
+      "approved_by": "sec-admin-uuid-001",
+      "scope_resource_type": "connector",
+      "justification": "Approved risk exception for restricted data access during Q1 audit"
+    }
+  }
+}

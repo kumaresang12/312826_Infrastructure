@@ -1,0 +1,73 @@
+meta {
+  name: TC-079-No-Waiver-No-Override
+  type: http
+  seq: 4
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "riai-sec",
+      "region": "us-east-1",
+      "identity": {
+        "user_id": "viewer-001",
+        "roles": ["viewer"]
+      },
+      "jwt": {
+        "azp": "marketplace-web-core",
+        "aud": "marketplace-backend-core"
+      },
+      "tool": {
+        "tool_id": "tool-marketplace-validator",
+        "action": "execute"
+      },
+      "classification_context": {
+        "data_class": "public"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  // tool-marketplace-validator on riai-sec: roles=[admin, security-admin], actions=[execute, read]
+  // "viewer" role is not allowed → TOOL_ROLE_DENIED
+  // riai-sec tool_waiver.json is empty {} — no waiver can override
+  expect(result.decision).to.equal("deny");
+  expect(result.tenant_id).to.equal("riai-sec");
+  
+  expect(
+    result.reasons.some(r => r.code === "TOOL_ROLE_DENIED")
+  ).to.be.true;
+  
+  // No waiver exists for this tenant+tool → waivers_applied must be empty
+  expect(result.waivers_applied).to.be.an("array");
+  expect(result.waivers_applied).to.deep.equal([]);
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

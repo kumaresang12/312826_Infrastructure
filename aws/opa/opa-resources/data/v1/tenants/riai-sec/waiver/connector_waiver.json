@@ -1,0 +1,13 @@
+{
+  "connector_waiver": {
+    "connector-sfdc-v2": {
+      "waiver_id": "waiver-conn-sec-001",
+      "action": "execute",
+      "classification": "restricted",
+      "expires_at": "2026-04-15T00:00:00Z",
+      "approved_by": "platform-admin-uuid-001",
+      "scope_resource_type": "connector",
+      "justification": "Emergency access for marketplace data migration"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "connector-restricted-source": {
+    "enabled": true,
+    "description": "Restricted data source connector — region-locked, classification-limited",
+    "allowed_regions": ["us-east-1"],
+    "allowed_classifications": ["internal"],
+    "allowed_roles": ["admin"],
+    "allowed_actions": ["read"]
+  }
+}

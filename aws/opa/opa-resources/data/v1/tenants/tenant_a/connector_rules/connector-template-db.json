@@ -1,0 +1,10 @@
+{
+  "connector-template-db": {
+    "enabled": true,
+    "description": "Template database connector for design templates",
+    "allowed_regions": ["us-east-1", "us-west-2"],
+    "allowed_classifications": ["public", "internal"],
+    "allowed_roles": ["admin", "manager"],
+    "allowed_actions": ["read", "execute"]
+  }
+}

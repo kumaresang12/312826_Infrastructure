@@ -1,0 +1,14 @@
+{
+  "marketplace-catalog-agent": {
+    "enabled": true,
+    "description": "AI assistant for catalog search, solution discovery, and recommendations",
+    "associated_clients": [
+      { "name": "marketplace-web-core", "allowed_audience": ["null", "marketplace-backend-core"] },
+      { "name": "marketplace-backend-core", "allowed_audience": ["null", "marketplace-backend-core"] }
+    ],
+    "allowed_roles": ["admin", "contributor", "user"],
+    "allowed_calling_agents": ["marketplace-admin-agent"],
+    "allowed_tools": ["tool-catalog-search", "tool-recommendation-engine", "tool-solution-compare"],
+    "allowed_connectors": ["connector-catalog-db", "connector-ecosystem-api"]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "marketplace-validation-agent": {
+    "enabled": true,
+    "description": "Agent for contribution validation and SCM checks",
+    "associated_clients": [
+      { "name": "marketplace-web-core", "allowed_audience": ["null", "marketplace-backend-core"] },
+      { "name": "marketplace-backend-core", "allowed_audience": ["null", "marketplace-backend-core"] }
+    ],
+    "allowed_roles": ["admin", "contributor"],
+    "allowed_calling_agents": ["marketplace-catalog-agent", "marketplace-admin-agent"],
+    "allowed_tools": ["tool-scm-validator", "tool-code-scanner", "tool-license-checker"],
+    "allowed_connectors": ["connector-scm-api", "connector-catalog-db"]
+  }
+}

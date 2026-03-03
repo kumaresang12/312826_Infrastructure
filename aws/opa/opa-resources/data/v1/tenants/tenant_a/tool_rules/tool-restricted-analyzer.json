@@ -1,0 +1,10 @@
+{
+  "tool-restricted-analyzer": {
+    "enabled": false,
+    "description": "Restricted data analyzer — disabled for tenant_a",
+    "allowed_regions": ["us-east-1"],
+    "allowed_classifications": ["restricted"],
+    "allowed_roles": ["admin"],
+    "allowed_actions": ["execute"]
+  }
+}

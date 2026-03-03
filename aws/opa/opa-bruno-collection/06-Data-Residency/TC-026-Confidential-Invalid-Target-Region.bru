@@ -1,0 +1,69 @@
+meta {
+  name: TC-026-Confidential-Invalid-Target-Region
+  type: http
+  seq: 4
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "tenant_b",
+      "region": "eu-west-1",
+      "identity": {
+        "user_id": "user-456",
+        "roles": ["admin"]
+      },
+      "classification_context": {
+        "data_class": "confidential"
+      },
+      "resource": {
+        "target_region": "us-west-2"
+      },
+      "api": {
+        "uri": "/api/v1/canvas/designs/create",
+        "action": "POST"
+      },
+      "jwt": {
+        "azp": "canvas-web-app1",
+        "aud": "canvas-backend-app1"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }  
+    }
+  }
+  
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  expect(result.decision).to.equal("deny");
+  expect(result.tenant_id).to.equal("tenant_b");
+  
+  expect(
+    result.reasons.some(r => r.classification === "confidential")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.code === "CROSS_REGION_NOT_ALLOWED")
+  ).to.be.true;
+  
+  expect(
+    result.reasons.some(r => r.message === "Cross-region data movement to 'us-west-2' not allowed for confidential data")
+  ).to.be.true;
+  
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

@@ -1,0 +1,10 @@
+{
+  "connector-audit-store": {
+    "enabled": true,
+    "description": "Audit event store connector for compliance reads",
+    "allowed_regions": ["*"],
+    "allowed_classifications": ["*"],
+    "allowed_roles": ["admin", "security-admin", "auditor"],
+    "allowed_actions": ["read"]
+  }
+}

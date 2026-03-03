@@ -9,8 +9,12 @@ policies := {
   "jwt_validation": data.authz.v1.identity.jwt.result,
   "api_access": data.authz.v1.access.api.result,
   "graphql_access": data.authz.v1.access.graphql.result,
+  "agent_access": data.authz.v1.access.agent.result,
+  "connector_access": data.authz.v1.access.connector.result,
+  "tool_access": data.authz.v1.access.tool.result,
   "rbac": data.authz.v1.compliance.rbac.result,
   "residency": data.authz.v1.compliance.residency.result,
+  "waiver_access": data.authz.v1.compliance.waiver.result,
 }
 
 default allow := false
@@ -63,10 +67,18 @@ trace_context := {} if {
   not input.trace_context
 }
 
+# Collect waiver overrides applied across all evaluated policies.
+# Each entry merges the waiver metadata with a "policy" field identifying its source.
+waivers_applied := [object.union(w, {"policy": p}) |
+  some p
+  w := policies[p].waiver_applied
+]
+
 # Final decision structure
 decision := {
   "decision": decision_value,
   "reasons": all_reasons,
+  "waivers_applied": waivers_applied,
   "tenant_id": tenant_id_value,
   "policy_version": "v1.0.0",
   "timestamp": time.now_ns(),

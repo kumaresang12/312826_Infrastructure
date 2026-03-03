@@ -1,0 +1,70 @@
+meta {
+  name: TC-075-Tool-RIAI-Sec-Compliance-Scanner
+  type: http
+  seq: 11
+}
+
+post {
+  url: http://localhost:8181/v1/data/authz/v1/decision/decision
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "input": {
+      "tenant_id": "riai-sec",
+      "region": "eu-west-1",
+      "identity": {
+        "user_id": "auditor-001",
+        "roles": ["auditor"]
+      },
+      "jwt": {
+        "azp": "marketplace-web-core",
+        "aud": "marketplace-backend-core"
+      },
+      "tool": {
+        "tool_id": "tool-compliance-scanner",
+        "action": "execute"
+      },
+      "classification_context": {
+        "data_class": "restricted"
+      },
+      "trace_context": {
+        "trace_id": "{{generated_uuid}}",
+        "run_id": "{{generated_uuid}}"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  
+  // tool-compliance-scanner on riai-sec: regions=["*"], classifications=["*"],
+  // roles=[admin, security-admin, auditor], actions=[execute].
+  // auditor + any region + any classification + execute → all checks pass
+  expect(body.result).to.deep.include({
+    decision: "allow",
+    policy_version: "v1.0.0",
+    reasons: [],
+    tenant_id: "riai-sec"
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
