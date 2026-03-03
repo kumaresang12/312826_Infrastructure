@@ -138,7 +138,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 
   tags = merge(local.common_tags, {
     Name        = "github-actions-oidc"
-    Description = "GitHub Actions OIDC provider for ${var.github_org} (${var.account_type})"
+    Description = "GitHub Actions OIDC provider for ${var.github_org}/${var.github_repo}"
   })
 }
 
@@ -194,7 +194,7 @@ resource "aws_iam_role" "github_actions" {
 
   tags = merge(local.common_tags, {
     Name        = var.role_name
-    Description = "GitHub Actions OIDC role for ${var.github_org} (${var.account_type})"
+    Description = "GitHub Actions OIDC role for ${var.github_org}/${var.github_repo}"
   })
 }
 
