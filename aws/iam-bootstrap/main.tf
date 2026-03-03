@@ -119,7 +119,7 @@ locals {
     AccountId    = local.aws_account_id
     AccountType  = var.account_type
     GitHubOrg    = var.github_org
-    ContainerRepo = var.container_repo
+    GitHubRepo   = var.container_repo
   })
 }
 
@@ -138,7 +138,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 
   tags = merge(local.common_tags, {
     Name        = "github-actions-oidc"
-    Description = "GitHub Actions OIDC provider for ${var.github_org}/${var.github_repo}"
+    Description = "GitHub Actions OIDC provider for ${var.github_org}/${var.container_repo}"
   })
 }
 
@@ -194,7 +194,7 @@ resource "aws_iam_role" "github_actions" {
 
   tags = merge(local.common_tags, {
     Name        = var.role_name
-    Description = "GitHub Actions OIDC role for ${var.github_org}/${var.github_repo}"
+    Description = "GitHub Actions OIDC role for ${var.github_org}/${var.container_repo}"
   })
 }
 
