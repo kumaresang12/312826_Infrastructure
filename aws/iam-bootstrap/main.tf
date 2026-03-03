@@ -137,7 +137,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 
   tags = merge(local.common_tags, {
     Name        = "github-actions-oidc"
-    Description = "GitHub Actions OIDC provider for ${var.github_org}/${var.container_repo}"
+    Description = "GitHub Actions OIDC provider for ${var.github_org}/${var.repo_pattern}"
   })
 }
 
