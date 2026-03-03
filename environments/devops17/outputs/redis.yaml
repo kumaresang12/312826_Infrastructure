@@ -1,8 +1,7 @@
 # Redis Deployment Outputs
-# Generated: 2026-03-02T15:11:57Z
+# Generated: 2026-03-03T07:36:40Z
 # Environment: devops17
 
-redis_architecture: standalone
 redis_config:
   appendfsync: everysec
   appendonly: true
@@ -11,10 +10,10 @@ redis_config:
   maxmemory_policy: allkeys-lru
   tcp_keepalive: 300
 redis_headless_host: redis-headless.redis.svc.cluster.local
-redis_host: redis-master.redis.svc.cluster.local
+redis_host: redis.redis.svc.cluster.local
+redis_image_tag: 7-alpine
 redis_namespace: redis
 redis_port: 6379
-redis_release_name: redis
 redis_security:
   network_policy_enabled: true
   readonly_rootfs: true
