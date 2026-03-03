@@ -8,8 +8,8 @@ output "litellm_namespace" {
 }
 
 output "litellm_release_name" {
-  description = "LiteLLM release/deployment name"
-  value       = var.litellm_release_name
+  description = "LiteLLM Helm release name"
+  value       = helm_release.litellm.name
 }
 
 output "litellm_service_name" {

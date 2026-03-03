@@ -3,18 +3,25 @@
 # =============================================================================
 
 locals {
+  # SSM prefix consistent with other modules
+  ssm_prefix = "/${var.environment_name}/riai"
+
   # EKS cluster name from variable or SSM
   eks_cluster_name = var.eks_cluster_name != "" ? var.eks_cluster_name : data.aws_ssm_parameter.eks_cluster_name[0].value
 
   # Common tags for all resources
-  common_tags = {
-    Environment = var.environment_name
-    Application = "litellm"
-    ManagedBy   = var.managed_by
-    ClientId    = var.client_id
-    Product     = var.product
-    Owner       = var.owner
-  }
+  common_tags = merge(
+    {
+      EnvironmentName = var.environment_name
+      EnvironmentType = var.environment_type
+      Application     = "litellm"
+      ClientId        = var.client_id
+      Product         = var.product
+      Owner           = var.owner
+      ManagedBy       = var.managed_by
+    },
+    var.tags
+  )
 
   # LiteLLM connection info
   litellm_host = "${var.litellm_release_name}.${var.litellm_namespace}.svc.cluster.local"

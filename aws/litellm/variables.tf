@@ -301,30 +301,18 @@ variable "litellm_node_affinity" {
 variable "litellm_image_pull_secrets" {
   description = "Image pull secrets for LiteLLM pods"
   type        = list(string)
-  default     = []00
-}
-
-variable "litellm_enable_ingress" {
-  description = "Enable ingress for external access"
-  type        = bool
-  default     = false
-}
-
-variable "litellm_ingress_class" {
-  description = "Ingress class name"
-  type        = string
-  default     = "alb"
-}
-
-variable "litellm_ingress_annotations" {
-  description = "Additional ingress annotations"
-  type        = map(string)
-  default     = {}
+  default     = []
 }
 
 # =============================================================================
 # Tagging
 # =============================================================================
+
+variable "tags" {
+  description = "Additional tags to apply to all resources"
+  type        = map(string)
+  default     = {}
+}
 
 variable "client_id" {
   description = "Client identifier for resource tagging"

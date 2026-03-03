@@ -50,8 +50,8 @@ litellm_replicas     = 1
 #   }
 # ]
 
-# API Keys (stored as Kubernetes Secret)
-# litellm_api_keys = {
+# Additional Environment Variables (stored as Kubernetes Secret)
+# litellm_extra_env = {
 #   AZURE_API_KEY     = "your-azure-key"
 #   ANTHROPIC_API_KEY = "your-anthropic-key"
 #   OPENAI_API_KEY    = "your-openai-key"

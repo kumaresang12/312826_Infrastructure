@@ -31,10 +31,14 @@ resource "helm_release" "litellm" {
   name       = var.litellm_release_name
   repository = "oci://ghcr.io/berriai"
   chart      = "litellm-helm"
-  version    = var.litellm_chart_version
+  version    = var.litellm_chart_version != "" ? var.litellm_chart_version : null
   namespace  = var.litellm_namespace
 
   create_namespace = !var.create_namespace
+
+  # Wait for deployment to complete
+  wait    = true
+  timeout = 600
 
   # Replicas
   set {

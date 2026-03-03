@@ -236,11 +236,11 @@ Das Modul erstellt folgende SSM Parameters:
 
 | Parameter Path | Description |
 |----------------|-------------|
-| `/rai/{product}/{env}/litellm/url` | LiteLLM service URL |
-| `/rai/{product}/{env}/litellm/host` | LiteLLM hostname |
-| `/rai/{product}/{env}/litellm/port` | LiteLLM port |
-| `/rai/{product}/{env}/litellm/namespace` | Kubernetes namespace |
-| `/rai/{product}/{env}/litellm/master_key` | Master key (SecureString) |
+| `/{env}/riai/litellm/url` | LiteLLM service URL |
+| `/{env}/riai/litellm/host` | LiteLLM hostname |
+| `/{env}/riai/litellm/port` | LiteLLM port |
+| `/{env}/riai/litellm/namespace` | Kubernetes namespace |
+| `/{env}/riai/litellm/master_key` | Master key (SecureString) |
 
 ## API Usage
 

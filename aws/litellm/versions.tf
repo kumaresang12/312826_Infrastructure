@@ -3,7 +3,7 @@
 # =============================================================================
 
 terraform {
-  required_version = ">= 1.0.0"
+  required_version = ">= 1.10.0"
 
   backend "s3" {
     # Backend configuration is provided via CLI arguments:
