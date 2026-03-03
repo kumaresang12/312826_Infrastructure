@@ -34,32 +34,10 @@ variable "redis_namespace" {
   default     = "redis"
 }
 
-variable "redis_release_name" {
-  description = "Helm release name for Redis"
-  type        = string
-  default     = "redis"
-}
-
-variable "redis_chart_version" {
-  description = "Bitnami Redis Helm chart version (empty string uses latest)"
-  type        = string
-  default     = ""
-}
-
 variable "redis_image_tag" {
-  description = "Redis Docker image tag"
+  description = "Redis Docker image tag (e.g., 7-alpine, 7.4-alpine, latest)"
   type        = string
   default     = "7-alpine"
-}
-
-variable "redis_architecture" {
-  description = "Redis architecture: standalone or replication"
-  type        = string
-  default     = "standalone"
-  validation {
-    condition     = contains(["standalone", "replication"], var.redis_architecture)
-    error_message = "redis_architecture must be 'standalone' or 'replication'"
-  }
 }
 
 # =============================================================================
@@ -83,38 +61,8 @@ variable "store_credentials_in_ssm" {
 # Redis Resources
 # =============================================================================
 
-variable "redis_replica_count" {
-  description = "Number of Redis replicas (only for replication architecture)"
-  type        = number
-  default     = 1
-}
-
 variable "redis_master_resources" {
-  description = "Resource limits and requests for Redis master"
-  type = object({
-    requests = object({
-      memory = string
-      cpu    = string
-    })
-    limits = object({
-      memory = string
-      cpu    = string
-    })
-  })
-  default = {
-    requests = {
-      memory = "128Mi"
-      cpu    = "100m"
-    }
-    limits = {
-      memory = "256Mi"
-      cpu    = "250m"
-    }
-  }
-}
-
-variable "redis_replica_resources" {
-  description = "Resource limits and requests for Redis replicas"
+  description = "Resource limits and requests for Redis"
   type = object({
     requests = object({
       memory = string
@@ -150,13 +98,13 @@ variable "redis_persistence_enabled" {
 variable "redis_persistence_size" {
   description = "PVC Storage Request for Redis data volume"
   type        = string
-  default     = "8Gi"
+  default     = "5Gi"
 }
 
 variable "redis_persistence_storage_class" {
-  description = "PVC Storage Class for Redis data volume"
+  description = "PVC Storage Class for Redis data volume (empty string uses the cluster's default StorageClass)"
   type        = string
-  default     = "gp2"
+  default     = ""
 }
 
 # =============================================================================
@@ -185,6 +133,12 @@ variable "managed_by" {
   description = "Managed by for resource tagging"
   type        = string
   default     = "opentofu"
+}
+
+variable "tags" {
+  description = "Additional tags to apply to all resources"
+  type        = map(string)
+  default     = {}
 }
 
 # =============================================================================
@@ -267,20 +221,4 @@ variable "redis_network_policy_enabled" {
   description = "Enable NetworkPolicy for Redis (restrict access to reinvention-ai namespaces)"
   type        = bool
   default     = true
-}
-
-variable "redis_custom_network_policy" {
-  description = "Create additional custom NetworkPolicy resource for fine-grained control"
-  type        = bool
-  default     = false
-}
-
-# =============================================================================
-# Metrics
-# =============================================================================
-
-variable "redis_metrics_enabled" {
-  description = "Enable Prometheus metrics exporter"
-  type        = bool
-  default     = false
 }

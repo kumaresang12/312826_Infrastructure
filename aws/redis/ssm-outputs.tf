@@ -8,7 +8,7 @@
 resource "aws_ssm_parameter" "redis_host" {
   count = var.store_credentials_in_ssm ? 1 : 0
 
-  name        = "/${var.environment_name}/riai/redis/host"
+  name        = "${local.ssm_prefix}/redis/host"
   description = "Redis master host endpoint"
   type        = "String"
   value       = local.redis_host
@@ -21,7 +21,7 @@ resource "aws_ssm_parameter" "redis_host" {
 resource "aws_ssm_parameter" "redis_headless_host" {
   count = var.store_credentials_in_ssm ? 1 : 0
 
-  name        = "/${var.environment_name}/riai/redis/headless_host"
+  name        = "${local.ssm_prefix}/redis/headless_host"
   description = "Redis headless service endpoint (for StatefulSet discovery)"
   type        = "String"
   value       = local.redis_headless_host
@@ -34,7 +34,7 @@ resource "aws_ssm_parameter" "redis_headless_host" {
 resource "aws_ssm_parameter" "redis_port" {
   count = var.store_credentials_in_ssm ? 1 : 0
 
-  name        = "/${var.environment_name}/riai/redis/port"
+  name        = "${local.ssm_prefix}/redis/port"
   description = "Redis port"
   type        = "String"
   value       = tostring(local.redis_port)
@@ -47,7 +47,7 @@ resource "aws_ssm_parameter" "redis_port" {
 resource "aws_ssm_parameter" "redis_password" {
   count = var.store_credentials_in_ssm ? 1 : 0
 
-  name        = "/${var.environment_name}/riai/redis/password"
+  name        = "${local.ssm_prefix}/redis/password"
   description = "Redis authentication password"
   type        = "SecureString"
   value       = local.redis_password
@@ -60,7 +60,7 @@ resource "aws_ssm_parameter" "redis_password" {
 resource "aws_ssm_parameter" "redis_url" {
   count = var.store_credentials_in_ssm ? 1 : 0
 
-  name        = "/${var.environment_name}/riai/redis/url"
+  name        = "${local.ssm_prefix}/redis/url"
   description = "Redis connection URL"
   type        = "SecureString"
   value       = "redis://:${local.redis_password}@${local.redis_host}:${local.redis_port}"
@@ -73,7 +73,7 @@ resource "aws_ssm_parameter" "redis_url" {
 resource "aws_ssm_parameter" "redis_namespace" {
   count = var.store_credentials_in_ssm ? 1 : 0
 
-  name        = "/${var.environment_name}/riai/redis/namespace"
+  name        = "${local.ssm_prefix}/redis/namespace"
   description = "Kubernetes namespace where Redis is deployed"
   type        = "String"
   value       = var.redis_namespace

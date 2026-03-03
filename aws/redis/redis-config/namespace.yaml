@@ -1,0 +1,17 @@
+# =============================================================================
+# Redis Namespace
+# =============================================================================
+# Creates the namespace for Redis deployment
+# Based on: devops/kubernetes/infrastructure/redis/namespace.yaml
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${namespace}
+  labels:
+    name: ${namespace}
+    environment: ${environment}
+    managed-by: terraform
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: cache
+    app.kubernetes.io/part-of: reinvention-ai

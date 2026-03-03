@@ -1,0 +1,130 @@
+# =============================================================================
+# Redis StatefulSet
+# =============================================================================
+# Deploys Redis using official redis:7-alpine image
+# Based on: devops/kubernetes/infrastructure/redis/statefulset.yaml
+# =============================================================================
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: ${namespace}
+  labels:
+    app: redis
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: cache
+    app.kubernetes.io/part-of: reinvention-ai
+spec:
+  serviceName: redis-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/component: cache
+        app.kubernetes.io/part-of: reinvention-ai
+    spec:
+      # Security Context - Pod level
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        runAsNonRoot: true
+      
+      containers:
+        - name: redis
+          image: redis:${image_tag}
+          imagePullPolicy: IfNotPresent
+          
+          command:
+            - redis-server
+            - /etc/redis/redis.conf
+          
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+          
+          # Security Context - Container level
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: ${readonly_rootfs}
+            capabilities:
+              drop:
+                - ALL
+          
+          # Environment variables
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-secret
+                  key: redis-password
+          
+          # Resource limits
+          resources:
+            requests:
+              memory: "${requests_memory}"
+              cpu: "${requests_cpu}"
+            limits:
+              memory: "${limits_memory}"
+              cpu: "${limits_cpu}"
+          
+          # Liveness probe
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli -a $REDIS_PASSWORD ping | grep -q PONG
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          
+          # Readiness probe
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - redis-cli -a $REDIS_PASSWORD ping | grep -q PONG
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          
+          # Volume mounts
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      
+      volumes:
+        - name: config
+          configMap:
+            name: redis-config
+        - name: tmp
+          emptyDir: {}
+  
+  # Persistent Volume Claim Template
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app: redis
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: ${storage_class}
+        resources:
+          requests:
+            storage: ${persistence_size}
