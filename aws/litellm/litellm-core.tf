@@ -70,6 +70,12 @@ resource "helm_release" "litellm" {
     value = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
   }
 
+  # Disable built-in PostgreSQL (we use external Aurora if needed)
+  set {
+    name  = "postgresql.enabled"
+    value = "false"
+  }
+
   # Database URL (if enabled)
   dynamic "set_sensitive" {
     for_each = var.litellm_use_database && local.database_url != "" ? [1] : []
