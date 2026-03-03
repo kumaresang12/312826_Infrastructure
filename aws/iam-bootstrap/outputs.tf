@@ -74,10 +74,12 @@ output "github_actions_config" {
     oidc_provider_arn = local.oidc_provider_arn
     
     # Trust policy configuration
-    github_org             = var.github_org
-    github_repo            = var.github_repo
-    allowed_environments   = var.allowed_environments
-    allowed_branches       = var.allowed_branches
+    account_type         = var.account_type
+    github_org           = var.github_org
+    container_repo       = var.container_repo
+    application_repos    = var.application_repos
+    allowed_environments = local.allowed_environments
+    allowed_branches     = local.allowed_branches
   }
 }
 
@@ -134,13 +136,20 @@ output "next_steps" {
     IAM Bootstrap Complete!
     ============================================================================
     
+    Account Type: ${var.account_type}
     Role ARN: ${aws_iam_role.github_actions.arn}
+    
+    Allowed Branches: ${join(", ", local.allowed_branches)}
+    Allowed Environments: ${join(", ", local.allowed_environments)}
+    
+    Container Repo: ${var.container_repo}
+    Application Repos: ${join(", ", var.application_repos)}
     
     NEXT STEPS:
     
     1. Configure GitHub Repository Environment Variables:
        
-       For EACH environment (devops01, devops03, prod01, etc.), set:
+       For EACH environment (${join(", ", local.allowed_environments)}), set:
        
        AWS_ACCOUNT_ID = ${local.aws_account_id}
        AWS_REGION     = ${local.aws_region}

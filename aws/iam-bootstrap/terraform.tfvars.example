@@ -3,38 +3,44 @@
 # =============================================================================
 # Copy this file to terraform.tfvars and customize for your account.
 #
-# This module creates an ACCOUNT-LEVEL IAM role that can deploy multiple
-# environments (devops01, devops03, prod01, etc.) within the same AWS account.
+# This module creates an ACCOUNT-LEVEL IAM role. Branch and environment
+# restrictions are automatically determined by the account_type:
+#
+#   Account Type    | Branches Allowed             | Environments
+#   ----------------|------------------------------|---------------------------
+#   production      | main only                    | prod01
+#   staging         | main, release/*              | uat, demo, performance
+#   engineering     | main, release/*, dev         | dev01, test
+#   sandbox         | all branches                 | devops*
+#
 # =============================================================================
+
+# =============================================================================
+# Required: Account Type
+# =============================================================================
+# Determines branch and environment restrictions automatically.
+# Valid values: "production", "staging", "engineering", "sandbox"
+
+account_type = "sandbox"  # Change to match your account
 
 # =============================================================================
 # Required: GitHub Repository Information
 # =============================================================================
-# The trust policy will only allow this specific repository to assume the role.
 
-github_org  = "your-organization"
-github_repo = "your-infrastructure-repo"
+github_org     = "your-organization"
+container_repo = "312826_Infrastructure"  # Infrastructure repo (this repo)
 
 # =============================================================================
-# Optional: Access Restrictions
+# Optional: Application Repositories
 # =============================================================================
-# Restrict which GitHub environments and branches can assume the role.
-# Leave empty to allow all environments/branches from the repository.
+# List of application repositories that can assume this role.
+# All repos get the same permissions based on account_type.
 
-# List of GitHub environment names (must match exactly)
-# Example: ["devops01", "devops03", "dev01", "test01", "prod01"]
-allowed_environments = []
-
-# List of branch names allowed to deploy
-# Example: ["main", "develop"]
-# For production accounts, recommend: ["main"]
-allowed_branches = []
-
-# List of tag patterns allowed to deploy (for release workflows)
-# Example: ["v*", "release-*"] - allows v1.0.0, release-1.0.0, etc.
-# Use ["*"] to allow all tags
-# Leave empty to disallow tag-based deployments
-allowed_tags = []
+application_repos = [
+  # "312826_architecture-security-poc",
+  # "312826_Reinvention.AI",
+  # "312826_Canvas",
+]
 
 # =============================================================================
 # Required: Terraform State Configuration
@@ -52,14 +58,9 @@ terraform_state_dynamodb_tables = []
 # SSM Parameter Prefixes
 # =============================================================================
 # SSM parameter paths that the role can read/write.
-# Include all environment prefixes that will be deployed to this account.
+# Leave empty to allow access to all SSM parameters in the account.
 
-ssm_parameter_prefixes = [
-  # Add prefixes for each environment in this account
-  # "/devops01/riai",
-  # "/devops03/riai",
-  # "/prod01/riai"
-]
+ssm_parameter_prefixes = []
 
 # =============================================================================
 # Permission Toggles
@@ -91,41 +92,6 @@ enable_s3_access = false
 s3_bucket_arns   = []
 
 # =============================================================================
-# Additional Repositories (Cross-Repo Access)
-# =============================================================================
-# Allow other repositories in the same organization to use this IAM role.
-# This enables application repositories to use reusable actions from the
-# infrastructure repository for building, pushing, and deploying.
-#
-# IMPORTANT: Only add trusted repositories that need deployment access.
-
-additional_repos = [
-  # Example: FastAPI golden template application
-  # {
-  #   repo         = "312826_architecture-security-poc"
-  #   environments = ["devops03", "devops11", "dev01", "prod01"]
-  #   branches     = []  # Empty = allow all branches with matching environments
-  #   tags         = ["*"]  # Allow all tags for releases
-  # },
-  
-  # Example: Another application with branch-only access
-  # {
-  #   repo         = "my-other-app"
-  #   environments = []
-  #   branches     = ["main", "develop"]  # Only these branches can deploy
-  #   tags         = ["v*", "release-*"]  # Only allow v* and release-* tags
-  # },
-  
-  # Example: Fully permissive (use with caution)
-  # {
-  #   repo         = "trusted-app"
-  #   environments = []  # Empty environments + empty branches + empty tags = allow all
-  #   branches     = []
-  #   tags         = []
-  # }
-]
-
-# =============================================================================
 # Role Configuration
 # =============================================================================
 
@@ -141,7 +107,6 @@ max_session_duration = 3600
 
 tags = {
   Project     = "RIAI"
-  ManagedBy   = "Terraform"
+  ManagedBy   = "OpenTofu"
   Purpose     = "GitHub Actions OIDC Authentication"
-  AccountType = "sandbox"  # or "engineering", "production"
 }

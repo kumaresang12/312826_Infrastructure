@@ -5,8 +5,11 @@
 # This module MUST be deployed BEFORE any other infrastructure that uses OIDC.
 #
 # IMPORTANT: This module is ACCOUNT-SPECIFIC, not environment-specific.
-# A single IAM role is created per AWS account and can deploy multiple
-# environments (devops01, devops03, prod01, etc.) within that account.
+# A single IAM role is created per AWS account based on the account_type:
+#   - production:  Branch 'main' only
+#   - staging:     Branches 'main' and 'release/*'
+#   - engineering: Branches 'main', 'release/*', and 'dev'
+#   - sandbox:     All branches allowed
 #
 # Bootstrap Process:
 # 1. Run this module manually with AWS CLI credentials (one-time setup)
@@ -36,72 +39,87 @@ locals {
   role_arn = "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/${var.role_name}"
 
   # =============================================================================
+  # Branch Restrictions by Account Type
+  # =============================================================================
+  # Based on the CI/CD strategy Branch → Environment Deployment Matrix:
+  #   - production:  main only (manual + approval)
+  #   - staging:     main, release/* (demo, uat, performance)
+  #   - engineering: main, release/*, dev (dev01, test)
+  #   - sandbox:     all branches (devops* environments)
+  
+  branch_patterns = {
+    production  = ["main"]
+    staging     = ["main", "release/*"]
+    engineering = ["main", "release/*", "dev"]
+    sandbox     = ["*"]
+  }
+
+  # Get branch patterns for the current account type
+  allowed_branches = local.branch_patterns[var.account_type]
+
+  # =============================================================================
+  # Environment Mapping by Account Type
+  # =============================================================================
+  # Environments hosted in each account type
+  
+  environment_patterns = {
+    production  = ["prod01"]
+    staging     = ["uat", "demo", "performance"]
+    engineering = ["dev01", "test"]
+    sandbox     = ["devops*"]
+  }
+
+  # Get environment patterns for the current account type
+  allowed_environments = local.environment_patterns[var.account_type]
+
+  # =============================================================================
   # GitHub OIDC Subject Configuration
   # =============================================================================
-  # Account-level role: allows any environment from the configured repository
-  # Subject format: repo:<org>/<repo>:environment:<environment>
-  # or: repo:<org>/<repo>:ref:refs/heads/<branch>
-
-  repo_subject = "repo:${var.github_org}/${var.github_repo}"
-
-  # Build subject conditions for primary repository
-  primary_environment_subjects = length(var.allowed_environments) > 0 ? [
-    for env in var.allowed_environments : "${local.repo_subject}:environment:${env}"
-  ] : []
-
-  primary_branch_subjects = length(var.allowed_branches) > 0 ? [
-    for branch in var.allowed_branches : "${local.repo_subject}:ref:refs/heads/${branch}"
-  ] : []
-
-  primary_tag_subjects = length(var.allowed_tags) > 0 ? [
-    for tag in var.allowed_tags : "${local.repo_subject}:ref:refs/tags/${tag}"
-  ] : []
-
-  # Combine primary repo subjects
-  primary_subjects = concat(local.primary_environment_subjects, local.primary_branch_subjects, local.primary_tag_subjects)
+  # Build trust policy subjects for container and application repos.
+  # All repos (container + application) get the same permissions based on account_type.
   
-  # Default for primary: allow all environments and branches from this repo
-  primary_subject_conditions = length(local.primary_subjects) > 0 ? local.primary_subjects : ["${local.repo_subject}:*"]
+  # All repositories that can assume this role
+  all_repos = concat([var.container_repo], var.application_repos)
 
-  # =============================================================================
-  # Additional Repositories Subject Configuration (Cross-Repo Access)
-  # =============================================================================
-  # Build subject conditions for additional repositories
-  additional_repo_subjects = flatten([
-    for repo_config in var.additional_repos : concat(
-      # Environment-based subjects for this repo
-      length(repo_config.environments) > 0 ? [
-        for env in repo_config.environments : "repo:${var.github_org}/${repo_config.repo}:environment:${env}"
-      ] : [],
-      # Branch-based subjects for this repo
-      length(repo_config.branches) > 0 ? [
-        for branch in repo_config.branches : "repo:${var.github_org}/${repo_config.repo}:ref:refs/heads/${branch}"
-      ] : [],
-      # Tag-based subjects for this repo
-      length(repo_config.tags) > 0 ? [
-        for tag in repo_config.tags : "repo:${var.github_org}/${repo_config.repo}:ref:refs/tags/${tag}"
-      ] : [],
-      # If no environments, branches, or tags specified, allow all from this repo
-      length(repo_config.environments) == 0 && length(repo_config.branches) == 0 && length(repo_config.tags) == 0 ? [
-        "repo:${var.github_org}/${repo_config.repo}:*"
-      ] : []
+  # Build subject conditions for each repository
+  # Subjects include: branches, environments, and tags (all tags allowed)
+  repo_subjects = flatten([
+    for repo in local.all_repos : concat(
+      # Branch-based subjects
+      [
+        for branch in local.allowed_branches :
+        branch == "*" 
+          ? "repo:${var.github_org}/${repo}:ref:refs/heads/*"
+          : (
+            endswith(branch, "/*")
+              ? "repo:${var.github_org}/${repo}:ref:refs/heads/${branch}"
+              : "repo:${var.github_org}/${repo}:ref:refs/heads/${branch}"
+          )
+      ],
+      # Environment-based subjects
+      [
+        for env in local.allowed_environments :
+        endswith(env, "*")
+          ? "repo:${var.github_org}/${repo}:environment:${env}"
+          : "repo:${var.github_org}/${repo}:environment:${env}"
+      ],
+      # All tags are allowed (for releases)
+      ["repo:${var.github_org}/${repo}:ref:refs/tags/*"]
     )
   ])
 
-  # Combine all subjects from primary and additional repos
-  all_subjects = concat(local.primary_subject_conditions, local.additional_repo_subjects)
-  
   # Final subject conditions for the trust policy
-  subject_conditions = local.all_subjects
+  subject_conditions = local.repo_subjects
 
   # Common tags
   common_tags = merge(var.tags, {
-    Module      = "iam-bootstrap"
-    ManagedBy   = "Terraform"
-    Purpose     = "GitHub Actions OIDC Authentication"
-    AccountId   = local.aws_account_id
-    GitHubOrg   = var.github_org
-    GitHubRepo  = var.github_repo
+    Module       = "iam-bootstrap"
+    ManagedBy    = "OpenTofu"
+    Purpose      = "GitHub Actions OIDC Authentication"
+    AccountId    = local.aws_account_id
+    AccountType  = var.account_type
+    GitHubOrg    = var.github_org
+    ContainerRepo = var.container_repo
   })
 }
 
@@ -120,7 +138,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 
   tags = merge(local.common_tags, {
     Name        = "github-actions-oidc"
-    Description = "GitHub Actions OIDC provider for ${var.github_org}/${var.github_repo}"
+    Description = "GitHub Actions OIDC provider for ${var.github_org} (${var.account_type})"
   })
 }
 
@@ -176,7 +194,7 @@ resource "aws_iam_role" "github_actions" {
 
   tags = merge(local.common_tags, {
     Name        = var.role_name
-    Description = "GitHub Actions OIDC role for ${var.github_org}/${var.github_repo}"
+    Description = "GitHub Actions OIDC role for ${var.github_org} (${var.account_type})"
   })
 }
 
