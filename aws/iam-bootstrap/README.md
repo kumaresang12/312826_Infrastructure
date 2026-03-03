@@ -4,7 +4,7 @@ This standalone module creates the GitHub Actions OIDC authentication infrastruc
 
 ## Key Design Principles
 
-1. **Account-Type Based Configuration**: Branch and environment restrictions are automatically determined by the `account_type`, following the CI/CD strategy.
+1. **Account-Type Based Configuration**: Environment restrictions in the IAM trust policy are determined by `account_type`. Branch restrictions are enforced via GitHub Environment protection rules.
 
 2. **Simplified Repository Configuration**: Just specify a repository pattern (with wildcard support) - no need to list individual repos.
 
@@ -12,58 +12,56 @@ This standalone module creates the GitHub Actions OIDC authentication infrastruc
 
 4. **Zero Infrastructure Dependencies**: No dependencies on VPC, EKS, or any other resources.
 
-## Account Type to Branch/Environment Mapping
+## Account Type to Environment Mapping
 
 The module automatically configures trust policy based on `account_type`:
 
-| Account Type  | Branches Allowed                           | Environments            | Use Case |
-|---------------|-------------------------------------------|-------------------------|----------|
-| `production`  | `main`, `hotfix/*`                        | `prod01`                | Production deployments |
-| `staging`     | `main`, `release/*`, `hotfix/*`           | `uat`, `demo`, `performance` | Pre-production testing |
-| `engineering` | `main`, `release/*`, `dev`, `feat/*`, `bugfix/*` | `dev01`, `test`        | Development & integration |
-| `sandbox`     | All branches (`*`)                        | `devops*`               | Experimentation |
+| Account Type  | Environments            | Recommended Branch Restrictions (GitHub) |
+|---------------|-------------------------|------------------------------------------|
+| `production`  | `prod01`                | `main`, `hotfix/*` |
+| `staging`     | `uat`, `demo`, `performance` | `main`, `release/*`, `hotfix/*` |
+| `engineering` | `dev01`, `test`         | `main`, `release/*`, `dev`, `feat/*`, `bugfix/*` |
+| `sandbox`     | `devops*`               | All branches |
 
-> **Note**: All tags (`refs/tags/v*`) are allowed in all account types to support release workflows.
+> **Note**: Tags (`refs/tags/v*`) are also allowed in all account types to support release workflows.
 
-### Trust Policy Enforcement
+### Branch Restriction Enforcement
 
-**Important Security Design**: To enforce branch restrictions at the IAM layer:
+**Important**: Branch restrictions are enforced via **GitHub Environment protection rules**, not IAM trust policy.
 
-- **Sandbox accounts**: Trust policy includes both branch-based AND environment-based subjects. Since all branches are allowed anyway, workflows can use `environment: devopsXX` freely.
+Configure branch restrictions in your repository:
+1. Go to **Settings** → **Environments** → Select environment (e.g., `prod01`)
+2. Under **Deployment branches**, select "Selected branches"
+3. Add the allowed branch patterns (e.g., `main`, `hotfix/*`)
 
-- **All other accounts** (production, staging, engineering): Trust policy includes **only branch-based subjects**. This ensures that even if a workflow specifies `environment: prod01`, it cannot assume the role unless it's running from an allowed branch (e.g., `main`).
-
-This design prevents a security bypass where a workflow on a feature branch could use `environment: prod01` to assume the production role. GitHub Environment protection rules provide an additional layer of control but are not relied upon as the sole enforcement mechanism.
+This ensures that only workflows running from allowed branches can deploy to each environment. The IAM trust policy validates the environment name, and GitHub validates the branch.
 
 ## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                       AWS Account (Sandbox - all branches allowed)          │
+│                       AWS Account (Any account type)                        │
 │                                                                             │
 │  ┌─────────────────────────────────────────────────────────────────────┐   │
 │  │              IAM Role: github-actions-deploy                         │   │
 │  │                                                                      │   │
-│  │  Trust Policy (sandbox):                                             │   │
-│  │  ✓ repo:my-org/312826_*:ref:refs/heads/*                ← wildcard │   │
-│  │  ✓ repo:my-org/312826_*:environment:devops*              ← included │   │
-│  │  ✓ repo:my-org/312826_*:ref:refs/tags/v*                            │   │
+│  │  Trust Policy:                                                       │   │
+│  │  ✓ repo:my-org/312826_*:environment:<env>    ← environment subjects │   │
+│  │  ✓ repo:my-org/312826_*:ref:refs/tags/v*     ← tag subjects         │   │
 │  │                                                                      │   │
 │  └─────────────────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                       AWS Account (Production - main only)                  │
+│                       GitHub Repository Settings                            │
 │                                                                             │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │              IAM Role: github-actions-deploy                         │   │
-│  │                                                                      │   │
-│  │  Trust Policy (production):                                          │   │
-│  │  ✓ repo:my-org/312826_*:ref:refs/heads/main              ← wildcard │   │
-│  │  ✗ environment:prod01 NOT included (enforces branch restriction)    │   │
-│  │  ✓ repo:my-org/312826_*:ref:refs/tags/v*                            │   │
-│  │                                                                      │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
+│  Environment: prod01                                                        │
+│  ├── Deployment branches: main, hotfix/*        ← branch restrictions     │
+│  └── Required reviewers: 2                      ← approval workflow        │
+│                                                                             │
+│  Environment: dev01                                                         │
+│  └── Deployment branches: main, release/*, dev, feat/*, bugfix/*           │
+│                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 

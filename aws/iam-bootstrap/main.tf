@@ -5,11 +5,9 @@
 # This module MUST be deployed BEFORE any other infrastructure that uses OIDC.
 #
 # IMPORTANT: This module is ACCOUNT-SPECIFIC, not environment-specific.
-# A single IAM role is created per AWS account based on the account_type:
-#   - production:  Branches 'main' and 'hotfix/*'
-#   - staging:     Branches 'main', 'release/*', and 'hotfix/*'
-#   - engineering: Branches 'main', 'release/*', 'dev', 'feat/*', 'bugfix/*'
-#   - sandbox:     All branches allowed
+# A single IAM role is created per AWS account based on the account_type.
+# Branch restrictions are enforced via GitHub Environment protection rules:
+#   Settings → Environments → [env] → Deployment branches
 #
 # Bootstrap Process:
 # 1. Run this module manually with AWS CLI credentials (one-time setup)
@@ -39,28 +37,10 @@ locals {
   role_arn = "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/${var.role_name}"
 
   # =============================================================================
-  # Branch Restrictions by Account Type
-  # =============================================================================
-  # Based on the CI/CD strategy Branch → Environment Deployment Matrix:
-  #   - production:  main, hotfix/* (manual + approval)
-  #   - staging:     main, release/*, hotfix/* (demo, uat, performance)
-  #   - engineering: main, release/*, dev, feat/*, bugfix/* (dev01, test)
-  #   - sandbox:     all branches (devops* environments)
-  
-  branch_patterns = {
-    production  = ["main", "hotfix/*"]
-    staging     = ["main", "release/*", "hotfix/*"]
-    engineering = ["main", "release/*", "dev", "feat/*", "bugfix/*"]
-    sandbox     = ["*"]
-  }
-
-  # Get branch patterns for the current account type
-  allowed_branches = local.branch_patterns[var.account_type]
-
-  # =============================================================================
   # Environment Mapping by Account Type
   # =============================================================================
-  # Environments hosted in each account type
+  # Environments hosted in each account type. Branch restrictions are enforced
+  # via GitHub Environment protection rules, not IAM trust policy.
   
   environment_patterns = {
     production  = ["prod01"]
@@ -75,35 +55,25 @@ locals {
   # =============================================================================
   # GitHub OIDC Subject Configuration
   # =============================================================================
-  # Build trust policy subjects using a repo pattern (supports wildcards).
-  # This approach keeps the trust policy compact to stay under the 2048 char limit.
+  # Build trust policy subjects using environment-based conditions.
+  # Branch restrictions are enforced via GitHub Environment protection rules.
   #
-  # IMPORTANT: Environment-based subjects are ONLY included for sandbox accounts.
-  # For other account types (production, staging, engineering), we enforce branch
-  # restrictions at the IAM layer by only allowing branch-based subjects.
-  # This prevents workflows with `environment: X` from bypassing branch restrictions.
-  # GitHub Environment protection rules can still provide additional controls.
+  # IMPORTANT: Configure branch restrictions in GitHub repository settings:
+  #   Settings → Environments → [env] → Deployment branches
+  # This ensures only allowed branches can deploy to each environment.
   
   # Repository pattern for trust policy (e.g., "312826_*" matches all 312826_ repos)
   repo_pattern = "repo:${var.github_org}/${var.repo_pattern}"
 
-  # Build subject conditions using the repo pattern
-  # This produces a compact trust policy that stays under the 2048 char limit
+  # Build subject conditions using environment-based subjects only
+  # Branch restrictions are enforced via GitHub Environment protection rules
   repo_subjects = concat(
-    # Branch-based subjects (always included)
+    # Environment-based subjects
     [
-      for branch in local.allowed_branches :
-      branch == "*" 
-        ? "${local.repo_pattern}:ref:refs/heads/*"
-        : "${local.repo_pattern}:ref:refs/heads/${branch}"
-    ],
-    # Environment-based subjects (ONLY for sandbox - no branch restrictions there)
-    # For other account types, omit environment subjects to enforce branch restrictions at IAM layer
-    var.account_type == "sandbox" ? [
       for env in local.allowed_environments :
       "${local.repo_pattern}:environment:${env}"
-    ] : [],
-    # Tag-based subjects (always included for releases)
+    ],
+    # Tag-based subjects (for releases)
     ["${local.repo_pattern}:ref:refs/tags/v*"]
   )
 

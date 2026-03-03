@@ -14,11 +14,11 @@
 # - IAM role 'github-actions-deploy' will be available for all workflows
 # - Long-term credentials can be rotated/removed from repository secrets
 #
-# Account Type Mapping:
-#   SANDBOX     -> sandbox     (all branches, devops* environments)
-#   ENGINEERING -> engineering (main/release/*/dev/feat/*/bugfix/*, dev01/test)
-#   STAGING     -> staging     (main/release/*/hotfix/*, uat/demo/performance)
-#   PRODUCTION  -> production  (main/hotfix/*, prod01)
+# Account Type Mapping (IAM allows environments, GitHub enforces branches):
+#   SANDBOX     -> sandbox     (devops* environments)
+#   ENGINEERING -> engineering (dev01, test environments)
+#   STAGING     -> staging     (uat, demo, performance environments)
+#   PRODUCTION  -> production  (prod01 environment)
 # =============================================================================
 
 name: OT IAM Bootstrap
@@ -158,11 +158,12 @@ jobs:
           # Account Type: ${ACCOUNT_TYPE}
           # Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")
           
-          # Account type determines branch/environment restrictions automatically:
-          #   sandbox:     all branches, devops* environments
-          #   engineering: main/release/*/dev/feat/*/bugfix/*, dev01/test environments
-          #   staging:     main/release/*/hotfix/*, uat/demo/performance environments
-          #   production:  main/hotfix/*, prod01 environment
+          # Account type determines which environments can assume the role.
+          # Branch restrictions are enforced via GitHub Environment protection rules.
+          #   sandbox:     devops* environments
+          #   engineering: dev01, test environments
+          #   staging:     uat, demo, performance environments
+          #   production:  prod01 environment
           account_type = "${ACCOUNT_TYPE}"
 
           # GitHub Repository Configuration

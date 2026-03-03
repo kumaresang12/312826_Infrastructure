@@ -78,7 +78,6 @@ output "github_actions_config" {
     github_org           = var.github_org
     repo_pattern         = var.repo_pattern
     allowed_environments = local.allowed_environments
-    allowed_branches     = local.allowed_branches
   }
 }
 
@@ -138,14 +137,23 @@ output "next_steps" {
     Account Type: ${var.account_type}
     Role ARN: ${aws_iam_role.github_actions.arn}
     
-    Allowed Branches: ${join(", ", local.allowed_branches)}
     Allowed Environments: ${join(", ", local.allowed_environments)}
     
     Repository Pattern: ${var.repo_pattern}
     
     NEXT STEPS:
     
-    1. Configure GitHub Repository Environment Variables:
+    1. Configure GitHub Environment branch restrictions:
+       
+       Settings → Environments → [env] → Deployment branches
+       
+       Recommended branch patterns per account type:
+       - production:  main, hotfix/*
+       - staging:     main, release/*, hotfix/*
+       - engineering: main, release/*, dev, feat/*, bugfix/*
+       - sandbox:     All branches
+    
+    2. Configure GitHub Repository Environment Variables:
        
        For EACH environment available, set:
        
