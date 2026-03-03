@@ -23,40 +23,47 @@ The module automatically configures trust policy based on `account_type`:
 | `engineering` | `main`, `release/*`, `dev` | `dev01`, `test`        | Development & integration |
 | `sandbox`     | All branches (`*`)       | `devops*`               | Experimentation |
 
-> **Note**: All tags (`refs/tags/*`) are allowed in all account types to support release workflows.
+> **Note**: All tags (`refs/tags/v*`) are allowed in all account types to support release workflows.
+
+### Trust Policy Enforcement
+
+**Important Security Design**: To enforce branch restrictions at the IAM layer:
+
+- **Sandbox accounts**: Trust policy includes both branch-based AND environment-based subjects. Since all branches are allowed anyway, workflows can use `environment: devopsXX` freely.
+
+- **All other accounts** (production, staging, engineering): Trust policy includes **only branch-based subjects**. This ensures that even if a workflow specifies `environment: prod01`, it cannot assume the role unless it's running from an allowed branch (e.g., `main`).
+
+This design prevents a security bypass where a workflow on a feature branch could use `environment: prod01` to assume the production role. GitHub Environment protection rules provide an additional layer of control but are not relied upon as the sole enforcement mechanism.
 
 ## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                           AWS Account (e.g., Sandbox)                        │
+│                       AWS Account (Sandbox - all branches allowed)          │
 │                                                                             │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │                   GitHub OIDC Provider                               │   │
-│  │           arn:aws:iam::123456789012:oidc-provider/...               │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                                    │                                        │
-│                                    ▼                                        │
 │  ┌─────────────────────────────────────────────────────────────────────┐   │
 │  │              IAM Role: github-actions-deploy                         │   │
-│  │         arn:aws:iam::123456789012:role/github-actions-deploy        │   │
 │  │                                                                      │   │
-│  │  Trust Policy (sandbox account_type):                                │   │
+│  │  Trust Policy (sandbox):                                             │   │
 │  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/heads/*               │   │
-│  │  ✓ repo:my-org/312826_Infrastructure:environment:devops*            │   │
-│  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/tags/*                │   │
-│  │  ✓ repo:my-org/312826_Reinvention.AI:ref:refs/heads/*               │   │
-│  │  ✓ repo:my-org/312826_Reinvention.AI:environment:devops*            │   │
-│  │  ✓ ... (same for all application repos)                             │   │
+│  │  ✓ repo:my-org/312826_Infrastructure:environment:devops*  ← included│   │
+│  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/tags/v*               │   │
 │  │                                                                      │   │
-│  │  Permissions: EKS, SSM, ECR, RDS, EFS, IAM, VPC, S3, KMS, etc.      │   │
 │  └─────────────────────────────────────────────────────────────────────┘   │
-│                                    │                                        │
-│                    Used by all devops environments:                         │
-│           ┌────────────┬────────────┬────────────┐                         │
-│           ▼            ▼            ▼            ▼                         │
-│      [devops01]   [devops03]   [devops11]  [devops15]                     │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                       AWS Account (Production - main only)                  │
 │                                                                             │
+│  ┌─────────────────────────────────────────────────────────────────────┐   │
+│  │              IAM Role: github-actions-deploy                         │   │
+│  │                                                                      │   │
+│  │  Trust Policy (production):                                          │   │
+│  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/heads/main            │   │
+│  │  ✗ environment:prod01 NOT included (enforces branch restriction)    │   │
+│  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/tags/v*               │   │
+│  │                                                                      │   │
+│  └─────────────────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 

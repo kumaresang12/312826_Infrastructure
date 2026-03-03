@@ -77,33 +77,36 @@ locals {
   # =============================================================================
   # Build trust policy subjects for container and application repos.
   # All repos (container + application) get the same permissions based on account_type.
+  #
+  # IMPORTANT: Environment-based subjects are ONLY included for sandbox accounts.
+  # For other account types (production, staging, engineering), we enforce branch
+  # restrictions at the IAM layer by only allowing branch-based subjects.
+  # This prevents workflows with `environment: X` from bypassing branch restrictions.
+  # GitHub Environment protection rules can still provide additional controls.
   
   # All repositories that can assume this role
   all_repos = concat([var.container_repo], var.application_repos)
 
   # Build subject conditions for each repository
-  # Subjects include: branches, environments, and tags (all tags allowed)
+  # - Branch-based subjects: Always included (enforces branch restrictions)
+  # - Environment-based subjects: Only for sandbox (no branch restrictions)
+  # - Tag-based subjects: Always included (for releases)
   repo_subjects = flatten([
     for repo in local.all_repos : concat(
-      # Branch-based subjects
+      # Branch-based subjects (always included)
       [
         for branch in local.allowed_branches :
         branch == "*" 
           ? "repo:${var.github_org}/${repo}:ref:refs/heads/*"
-          : (
-            endswith(branch, "/*")
-              ? "repo:${var.github_org}/${repo}:ref:refs/heads/${branch}"
-              : "repo:${var.github_org}/${repo}:ref:refs/heads/${branch}"
-          )
+          : "repo:${var.github_org}/${repo}:ref:refs/heads/${branch}"
       ],
-      # Environment-based subjects
-      [
+      # Environment-based subjects (ONLY for sandbox - no branch restrictions there)
+      # For other account types, omit environment subjects to enforce branch restrictions at IAM layer
+      var.account_type == "sandbox" ? [
         for env in local.allowed_environments :
-        endswith(env, "*")
-          ? "repo:${var.github_org}/${repo}:environment:${env}"
-          : "repo:${var.github_org}/${repo}:environment:${env}"
-      ],
-      # All tags are allowed (for releases)
+        "repo:${var.github_org}/${repo}:environment:${env}"
+      ] : [],
+      # Tag-based subjects (always included for releases)
       ["repo:${var.github_org}/${repo}:ref:refs/tags/v*"]
     )
   ])
