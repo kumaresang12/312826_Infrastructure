@@ -36,8 +36,9 @@ resource "helm_release" "litellm" {
 
   create_namespace = !var.create_namespace
 
-  # Wait for deployment to complete
-  wait    = true
+  # Wait for deployment to complete - disabled to allow manual troubleshooting
+  # Enable this after verifying the deployment works correctly
+  wait    = false
   timeout = 600
 
   # Replicas
@@ -83,7 +84,7 @@ resource "helm_release" "litellm" {
     for_each = var.litellm_use_redis ? [1] : []
     content {
       name  = "envVars.REDIS_URL"
-      value = data.aws_ssm_parameter.redis_url[0].value
+      value = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
     }
   }
 
