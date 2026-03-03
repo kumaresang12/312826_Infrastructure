@@ -141,8 +141,7 @@ output "next_steps" {
     Allowed Branches: ${join(", ", local.allowed_branches)}
     Allowed Environments: ${join(", ", local.allowed_environments)}
     
-    Container Repo: ${var.container_repo}
-    Application Repos: ${join(", ", var.application_repos)}
+    Repository Pattern: ${var.repo_pattern}
     
     NEXT STEPS:
     
