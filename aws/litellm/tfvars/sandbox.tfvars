@@ -14,12 +14,12 @@ litellm_replicas = 1
 # Resource Configuration - Minimal for sandbox
 litellm_resources = {
   requests = {
-    memory = "256Mi"
-    cpu    = "100m"
+    memory = "512Mi"
+    cpu    = "250m"
   }
   limits = {
-    memory = "512Mi"
-    cpu    = "500m"
+    memory = "1Gi"
+    cpu    = "1000m"
   }
 }
 

@@ -49,6 +49,11 @@ resource "helm_release" "litellm" {
 
   # Image configuration
   set {
+    name  = "image.repository"
+    value = "ghcr.io/berriai/litellm"
+  }
+
+  set {
     name  = "image.tag"
     value = var.litellm_image_tag
   }
