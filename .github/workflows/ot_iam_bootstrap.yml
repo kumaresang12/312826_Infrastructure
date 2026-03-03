@@ -171,7 +171,6 @@ jobs:
           
           # Application repositories - all get the same permissions as container_repo
           application_repos = [
-            "312826_architecture-security-poc",
             "312826_sre-sec-and-gov-control-plane-api",
             "312826_architecture_blueprints",
             "312826_Reinvention.AI",
