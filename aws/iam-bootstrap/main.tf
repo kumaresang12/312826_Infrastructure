@@ -104,7 +104,7 @@ locals {
           : "repo:${var.github_org}/${repo}:environment:${env}"
       ],
       # All tags are allowed (for releases)
-      ["repo:${var.github_org}/${repo}:ref:refs/tags/*"]
+      ["repo:${var.github_org}/${repo}:ref:refs/tags/v*"]
     )
   ])
 

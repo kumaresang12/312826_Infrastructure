@@ -149,15 +149,14 @@ output "next_steps" {
     
     1. Configure GitHub Repository Environment Variables:
        
-       For EACH environment (${join(", ", local.allowed_environments)}), set:
+       For EACH environment available, set:
        
        AWS_ACCOUNT_ID = ${local.aws_account_id}
        AWS_REGION     = ${local.aws_region}
-       AWS_ROLE_NAME  = ${var.role_name}
     
     2. The aws-oidc-auth action will derive the role ARN automatically:
        
-       arn:aws:iam::${local.aws_account_id}:role/${var.role_name}
+       arn:aws:iam::${local.aws_account_id}:role/github-actions-deploy
     
     3. You can now run infrastructure deployments using OIDC authentication!
     
