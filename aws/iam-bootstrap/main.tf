@@ -118,7 +118,6 @@ locals {
     AccountId   = local.aws_account_id
     AccountType = var.account_type
     GitHubOrg   = var.github_org
-    RepoPattern = var.repo_pattern
   })
 }
 
