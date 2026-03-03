@@ -15,9 +15,8 @@ environment_type = "development"
 # Redis Configuration
 redis_namespace     = "redis"
 redis_release_name  = "redis"
-# Note: redis_image_tag is not used - Helm chart selects compatible image automatically
-# redis_image_tag     = "7.4.1-debian-12-r3"
-redis_architecture  = "standalone"  # or "replication"
+redis_image_tag     = "7-alpine"  # Official Alpine-based Redis image
+redis_architecture  = "standalone"  # Note: replication not supported with custom chart
 
 # =============================================================================
 # Redis Configuration (based on project configmap.yaml)

@@ -1,0 +1,41 @@
+# =============================================================================
+# Redis ConfigMap
+# =============================================================================
+# Redis configuration settings
+# Based on: devops/kubernetes/infrastructure/redis/configmap.yaml
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-config
+  namespace: ${namespace}
+  labels:
+    app: redis
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: cache
+    app.kubernetes.io/part-of: reinvention-ai
+data:
+  redis.conf: |
+    # Memory management
+    maxmemory ${maxmemory}
+    maxmemory-policy ${maxmemory_policy}
+    
+    # Persistence (AOF)
+    appendonly ${appendonly}
+    appendfsync ${appendfsync}
+    dir /data
+    
+    # Security
+    protected-mode yes
+    requirepass ${redis_password}
+    
+    # Performance
+    tcp-keepalive ${tcp_keepalive}
+    timeout ${timeout}
+    
+    # Logging
+    loglevel ${loglevel}
+    
+    # Network
+    bind 0.0.0.0
+    port 6379

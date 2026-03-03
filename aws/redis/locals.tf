@@ -24,9 +24,9 @@ locals {
     Application     = "redis"
   })
 
-  # Redis connection info
-  redis_host          = "${var.redis_release_name}-master.${var.redis_namespace}.svc.cluster.local"
-  redis_headless_host = "${var.redis_release_name}-headless.${var.redis_namespace}.svc.cluster.local"
+  # Redis connection info (manifest uses "redis" as service name)
+  redis_host          = "redis.${var.redis_namespace}.svc.cluster.local"
+  redis_headless_host = "redis-headless.${var.redis_namespace}.svc.cluster.local"
   redis_port          = 6379
 
   # Redis configuration (based on project manifests)

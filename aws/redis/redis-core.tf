@@ -1,10 +1,9 @@
 # =============================================================================
 # Redis Core Deployment
 # =============================================================================
-# Deploys Redis using the Bitnami Helm chart
+# Deploys Redis using Kubernetes manifests (like Keycloak pattern)
 # Based on project manifests from devops/kubernetes/infrastructure/redis
-# Features: Bitnami image, security context, network policy, custom config
-# Note: Bitnami uses Debian-based images (e.g., 7.4.1-debian-12-r3), not Alpine
+# Features: redis:7-alpine image, security context, network policy, custom config
 # =============================================================================
 
 # Generate random password if not provided
@@ -18,246 +17,98 @@ locals {
   redis_password = var.redis_password != "" ? var.redis_password : random_password.redis_password[0].result
 }
 
-# Create namespace for Redis
-resource "kubernetes_namespace" "redis" {
-  metadata {
-    name = var.redis_namespace
-    labels = {
-      name                           = var.redis_namespace
-      environment                    = var.environment_name
-      managed-by                     = var.managed_by
-      "app.kubernetes.io/name"       = "redis"
-      "app.kubernetes.io/component"  = "cache"
-      "app.kubernetes.io/part-of"    = "reinvention-ai"
-    }
-  }
+# =============================================================================
+# Deploy Redis Namespace
+# =============================================================================
+resource "kubectl_manifest" "redis_namespace" {
+  yaml_body = templatefile("${path.module}/redis-config/namespace.yaml", {
+    namespace   = var.redis_namespace
+    environment = var.environment_name
+  })
 }
 
-# Deploy Redis using Bitnami Helm chart
-resource "helm_release" "redis" {
-  name       = var.redis_release_name
-  repository = "oci://registry-1.docker.io/bitnamicharts"
-  chart      = "redis"
-  version    = var.redis_chart_version != "" ? var.redis_chart_version : null
-  namespace  = kubernetes_namespace.redis.metadata[0].name
+# =============================================================================
+# Deploy Redis ConfigMap
+# =============================================================================
+resource "kubectl_manifest" "redis_configmap" {
+  yaml_body = templatefile("${path.module}/redis-config/configmap.yaml", {
+    namespace        = var.redis_namespace
+    maxmemory        = var.redis_maxmemory
+    maxmemory_policy = var.redis_maxmemory_policy
+    appendonly       = var.redis_appendonly ? "yes" : "no"
+    appendfsync      = var.redis_appendfsync
+    tcp_keepalive    = var.redis_tcp_keepalive
+    timeout          = var.redis_timeout
+    loglevel         = var.redis_loglevel
+    redis_password   = local.redis_password
+  })
 
-  # Wait for the release to be deployed
-  wait          = true
-  wait_for_jobs = true
-  timeout       = 600
+  depends_on = [kubectl_manifest.redis_namespace]
+}
 
-  values = [
-    yamlencode({
-      # Global settings
-      global = {
-        storageClass = var.redis_persistence_storage_class
-      }
+# =============================================================================
+# Deploy Redis Secret
+# =============================================================================
+resource "kubectl_manifest" "redis_secret" {
+  yaml_body = templatefile("${path.module}/redis-config/secret.yaml", {
+    namespace          = var.redis_namespace
+    redis_password_b64 = base64encode(local.redis_password)
+  })
 
-      # Image configuration - use Helm chart default image
-      # The chart automatically selects the correct Bitnami Redis image version
-      image = {
-        pullPolicy = "IfNotPresent"
-      }
+  depends_on = [kubectl_manifest.redis_namespace]
+}
 
-      # Architecture: standalone or replication
-      architecture = var.redis_architecture
+# =============================================================================
+# Deploy Redis Service
+# =============================================================================
+resource "kubectl_manifest" "redis_service" {
+  yaml_body = templatefile("${path.module}/redis-config/service.yaml", {
+    namespace = var.redis_namespace
+  })
 
-      # Authentication
-      auth = {
-        enabled  = true
-        password = local.redis_password
-      }
-
-      # =======================================================================
-      # Redis Configuration (based on project configmap.yaml)
-      # Memory management, persistence, security, performance settings
-      # =======================================================================
-      commonConfiguration = <<-EOT
-        # Memory management
-        maxmemory ${local.redis_config.maxmemory}
-        maxmemory-policy ${local.redis_config.maxmemory_policy}
-
-        # Persistence (AOF)
-        appendonly ${local.redis_config.appendonly}
-        appendfsync ${local.redis_config.appendfsync}
-
-        # Security
-        protected-mode ${local.redis_config.protected_mode}
-
-        # Performance
-        tcp-keepalive ${local.redis_config.tcp_keepalive}
-        timeout ${local.redis_config.timeout}
-
-        # Logging
-        loglevel ${local.redis_config.loglevel}
-      EOT
-
-      # Master configuration
-      master = {
-        resources = {
-          requests = {
-            memory = var.redis_master_resources.requests.memory
-            cpu    = var.redis_master_resources.requests.cpu
-          }
-          limits = {
-            memory = var.redis_master_resources.limits.memory
-            cpu    = var.redis_master_resources.limits.cpu
-          }
-        }
-        persistence = {
-          enabled      = var.redis_persistence_enabled
-          size         = var.redis_persistence_size
-          storageClass = var.redis_persistence_storage_class
-        }
-        service = {
-          type = "ClusterIP"
-          ports = {
-            redis = local.redis_port
-          }
-        }
-
-        # =======================================================================
-        # Security Context (based on project statefulset.yaml)
-        # Run as non-root with read-only filesystem
-        # =======================================================================
-        podSecurityContext = {
-          enabled   = true
-          fsGroup   = 1000
-          runAsUser = 1000
-        }
-        containerSecurityContext = {
-          enabled                = true
-          runAsUser              = 1000
-          runAsNonRoot           = true
-          allowPrivilegeEscalation = false
-          readOnlyRootFilesystem = var.redis_readonly_rootfs
-          capabilities = {
-            drop = ["ALL"]
-          }
-        }
-
-        # Probes (based on project statefulset.yaml)
-        livenessProbe = {
-          enabled             = true
-          initialDelaySeconds = 15
-          periodSeconds       = 10
-          timeoutSeconds      = 5
-          failureThreshold    = 3
-        }
-        readinessProbe = {
-          enabled             = true
-          initialDelaySeconds = 5
-          periodSeconds       = 5
-          timeoutSeconds      = 3
-          failureThreshold    = 3
-        }
-      }
-
-      # Replica configuration (only used when architecture is "replication")
-      replica = {
-        replicaCount = var.redis_architecture == "replication" ? var.redis_replica_count : 0
-        resources = {
-          requests = {
-            memory = var.redis_replica_resources.requests.memory
-            cpu    = var.redis_replica_resources.requests.cpu
-          }
-          limits = {
-            memory = var.redis_replica_resources.limits.memory
-            cpu    = var.redis_replica_resources.limits.cpu
-          }
-        }
-        persistence = {
-          enabled      = var.redis_persistence_enabled
-          size         = var.redis_persistence_size
-          storageClass = var.redis_persistence_storage_class
-        }
-
-        # Security Context for replicas
-        podSecurityContext = {
-          enabled   = true
-          fsGroup   = 1000
-          runAsUser = 1000
-        }
-        containerSecurityContext = {
-          enabled                = true
-          runAsUser              = 1000
-          runAsNonRoot           = true
-          allowPrivilegeEscalation = false
-          readOnlyRootFilesystem = var.redis_readonly_rootfs
-          capabilities = {
-            drop = ["ALL"]
-          }
-        }
-      }
-
-      # Metrics (optional)
-      metrics = {
-        enabled = var.redis_metrics_enabled
-      }
-
-      # Common labels (enhanced with project labels)
-      commonLabels = {
-        environment                    = var.environment_name
-        managed-by                     = var.managed_by
-        application                    = "redis"
-        "app.kubernetes.io/name"       = "redis"
-        "app.kubernetes.io/component"  = "cache"
-        "app.kubernetes.io/part-of"    = "reinvention-ai"
-      }
-
-      # Network Policy (based on project network-policy.yaml)
-      networkPolicy = {
-        enabled = var.redis_network_policy_enabled
-        allowExternal = false
-        ingressNSMatchLabels = {
-          "app.kubernetes.io/part-of" = "reinvention-ai"
-        }
-      }
-    })
+  depends_on = [
+    kubectl_manifest.redis_namespace,
+    kubectl_manifest.redis_configmap,
+    kubectl_manifest.redis_secret
   ]
-
-  depends_on = [kubernetes_namespace.redis]
 }
 
 # =============================================================================
-# Additional NetworkPolicy (for more fine-grained control)
-# Based on project network-policy.yaml
+# Deploy Redis StatefulSet
 # =============================================================================
-resource "kubernetes_network_policy" "redis_allow_apps" {
-  count = var.redis_network_policy_enabled && var.redis_custom_network_policy ? 1 : 0
+resource "kubectl_manifest" "redis_statefulset" {
+  yaml_body = templatefile("${path.module}/redis-config/statefulset.yaml", {
+    namespace        = var.redis_namespace
+    image_tag        = var.redis_image_tag
+    readonly_rootfs  = var.redis_readonly_rootfs ? "true" : "false"
+    requests_memory  = var.redis_master_resources.requests.memory
+    requests_cpu     = var.redis_master_resources.requests.cpu
+    limits_memory    = var.redis_master_resources.limits.memory
+    limits_cpu       = var.redis_master_resources.limits.cpu
+    storage_class    = var.redis_persistence_storage_class
+    persistence_size = var.redis_persistence_size
+  })
 
-  metadata {
-    name      = "redis-allow-apps"
-    namespace = kubernetes_namespace.redis.metadata[0].name
-    labels = {
-      app = "redis"
-    }
-  }
+  depends_on = [
+    kubectl_manifest.redis_namespace,
+    kubectl_manifest.redis_configmap,
+    kubectl_manifest.redis_secret,
+    kubectl_manifest.redis_service
+  ]
+}
 
-  spec {
-    pod_selector {
-      match_labels = {
-        "app.kubernetes.io/name" = "redis"
-      }
-    }
+# =============================================================================
+# Deploy Redis NetworkPolicy (optional)
+# =============================================================================
+resource "kubectl_manifest" "redis_network_policy" {
+  count = var.redis_network_policy_enabled ? 1 : 0
 
-    policy_types = ["Ingress"]
+  yaml_body = templatefile("${path.module}/redis-config/network-policy.yaml", {
+    namespace = var.redis_namespace
+  })
 
-    ingress {
-      from {
-        namespace_selector {
-          match_labels = {
-            "app.kubernetes.io/part-of" = "reinvention-ai"
-          }
-        }
-      }
-
-      ports {
-        port     = 6379
-        protocol = "TCP"
-      }
-    }
-  }
-
-  depends_on = [kubernetes_namespace.redis]
+  depends_on = [
+    kubectl_manifest.redis_namespace,
+    kubectl_manifest.redis_statefulset
+  ]
 }

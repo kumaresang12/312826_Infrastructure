@@ -34,34 +34,10 @@ variable "redis_namespace" {
   default     = "redis"
 }
 
-variable "redis_release_name" {
-  description = "Helm release name for Redis"
+variable "redis_image_tag" {
+  description = "Redis Docker image tag (e.g., 7-alpine, 7.4-alpine, latest)"
   type        = string
-  default     = "redis"
-}
-
-variable "redis_chart_version" {
-  description = "Bitnami Redis Helm chart version (empty string uses latest)"
-  type        = string
-  default     = ""
-}
-
-# Note: redis_image_tag is disabled - Helm chart automatically selects compatible image
-# Overriding can cause ImagePullBackOff if tag doesn't exist
-# variable "redis_image_tag" {
-#   description = "Redis Docker image tag (Bitnami format)"
-#   type        = string
-#   default     = "7.4.1-debian-12-r3"
-# }
-
-variable "redis_architecture" {
-  description = "Redis architecture: standalone or replication"
-  type        = string
-  default     = "standalone"
-  validation {
-    condition     = contains(["standalone", "replication"], var.redis_architecture)
-    error_message = "redis_architecture must be 'standalone' or 'replication'"
-  }
+  default     = "7-alpine"
 }
 
 # =============================================================================
@@ -85,38 +61,8 @@ variable "store_credentials_in_ssm" {
 # Redis Resources
 # =============================================================================
 
-variable "redis_replica_count" {
-  description = "Number of Redis replicas (only for replication architecture)"
-  type        = number
-  default     = 1
-}
-
 variable "redis_master_resources" {
-  description = "Resource limits and requests for Redis master"
-  type = object({
-    requests = object({
-      memory = string
-      cpu    = string
-    })
-    limits = object({
-      memory = string
-      cpu    = string
-    })
-  })
-  default = {
-    requests = {
-      memory = "128Mi"
-      cpu    = "100m"
-    }
-    limits = {
-      memory = "256Mi"
-      cpu    = "250m"
-    }
-  }
-}
-
-variable "redis_replica_resources" {
-  description = "Resource limits and requests for Redis replicas"
+  description = "Resource limits and requests for Redis"
   type = object({
     requests = object({
       memory = string
@@ -275,20 +221,4 @@ variable "redis_network_policy_enabled" {
   description = "Enable NetworkPolicy for Redis (restrict access to reinvention-ai namespaces)"
   type        = bool
   default     = true
-}
-
-variable "redis_custom_network_policy" {
-  description = "Create additional custom NetworkPolicy resource for fine-grained control"
-  type        = bool
-  default     = false
-}
-
-# =============================================================================
-# Metrics
-# =============================================================================
-
-variable "redis_metrics_enabled" {
-  description = "Enable Prometheus metrics exporter"
-  type        = bool
-  default     = false
 }

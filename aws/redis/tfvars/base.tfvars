@@ -7,12 +7,8 @@
 # =============================================================================
 
 # Redis Configuration
-redis_namespace    = "redis"
-redis_release_name = "redis"
-# redis_image_tag removed - Helm chart selects compatible image automatically
-
-# Architecture
-redis_architecture = "standalone"
+redis_namespace = "redis"
+redis_image_tag = "7-alpine"
 
 # =============================================================================
 # Redis Configuration (from project configmap.yaml)
@@ -34,19 +30,13 @@ redis_readonly_rootfs = true
 # Network Policy (from project network-policy.yaml)
 # =============================================================================
 redis_network_policy_enabled = true
-redis_custom_network_policy  = false
-
-# =============================================================================
-# Metrics
-# =============================================================================
-redis_metrics_enabled = false
 
 # =============================================================================
 # Persistence
 # =============================================================================
 redis_persistence_enabled       = true
 redis_persistence_size          = "5Gi"
-redis_persistence_storage_class = ""  # Use default storage class
+redis_persistence_storage_class = "gp3"
 
 # =============================================================================
 # Credentials
