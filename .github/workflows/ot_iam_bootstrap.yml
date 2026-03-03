@@ -175,7 +175,14 @@ jobs:
             "312826_sre-sec-and-gov-control-plane-api",
             "312826_architecture_blueprints",
             "312826_Reinvention.AI",
+            "312826_OPA",
             "312826_Canvas",
+            "312826_Marketplace",
+            "312826_Connectors",
+            "312826_Enterprise-Memory",
+            "312826_Integration-Hub",
+            "312826_Control-Tower",
+            "312826_Tools"
           ]
 
           # Role Configuration
