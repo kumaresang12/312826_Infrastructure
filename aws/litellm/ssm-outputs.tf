@@ -34,11 +34,11 @@ resource "aws_ssm_parameter" "litellm_port" {
 
 # LiteLLM Master Key (als SecureString)
 resource "aws_ssm_parameter" "litellm_master_key" {
-  count       = var.litellm_master_key != "" ? 1 : 0
+  count       = var.store_credentials_in_ssm ? 1 : 0
   name        = "/rai/${var.product}/${var.environment_name}/litellm/master_key"
   description = "LiteLLM Master Key for admin operations"
   type        = "SecureString"
-  value       = var.litellm_master_key
+  value       = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
   tags        = local.common_tags
   overwrite   = true
 }

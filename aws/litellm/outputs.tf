@@ -14,7 +14,7 @@ output "litellm_release_name" {
 
 output "litellm_service_name" {
   description = "LiteLLM Kubernetes service name"
-  value       = kubernetes_service.litellm.metadata[0].name
+  value       = "${var.litellm_release_name}-litellm-helm"
 }
 
 output "litellm_host" {
@@ -35,6 +35,16 @@ output "litellm_url" {
 output "litellm_ingress_host" {
   description = "LiteLLM ingress hostname (if enabled)"
   value       = var.litellm_ingress_enabled ? var.litellm_ingress_host : null
+}
+
+output "litellm_helm_release" {
+  description = "Helm release information"
+  value = {
+    name      = helm_release.litellm.name
+    namespace = helm_release.litellm.namespace
+    version   = helm_release.litellm.version
+    status    = helm_release.litellm.status
+  }
 }
 
 output "litellm_ssm_parameters" {

@@ -1,6 +1,6 @@
 # LiteLLM Proxy Terraform Module
 
-Dieses Terraform-Modul deployed [LiteLLM Proxy](https://github.com/BerriAI/litellm) auf Amazon EKS.
+Dieses Terraform-Modul deployed [LiteLLM Proxy](https://github.com/BerriAI/litellm) auf Amazon EKS mittels des offiziellen Helm Charts.
 
 ## Übersicht
 
@@ -14,9 +14,9 @@ LiteLLM ist ein API-Proxy, der eine einheitliche OpenAI-kompatible API für vers
 
 ## Features
 
-- **Kubernetes Deployment** mit konfigurierbaren Replicas
-- **ConfigMap-basierte Konfiguration** für Model-Routing
-- **Secrets-Management** für API-Keys
+- **Helm Chart Deployment** von `ghcr.io/berriai/litellm-helm`
+- **Konfigurierbare Replicas** und Resource Limits
+- **Secrets-Management** für Master Key und API-Keys
 - **Optional: Ingress** für externe Zugriffe
 - **Optional: HPA** für automatische Skalierung
 - **Optional: PodDisruptionBudget** für hohe Verfügbarkeit
@@ -30,6 +30,7 @@ LiteLLM ist ein API-Proxy, der eine einheitliche OpenAI-kompatible API für vers
 - EKS Cluster (deployed via `foundation` Modul)
 - OpenTofu >= 1.10.0
 - kubectl Zugriff auf EKS Cluster
+- Helm >= 3.0
 
 ## Architektur
 
@@ -38,22 +39,26 @@ LiteLLM ist ein API-Proxy, der eine einheitliche OpenAI-kompatible API für vers
 │                      EKS Cluster                            │
 │  ┌───────────────────────────────────────────────────────┐ │
 │  │                litellm Namespace                       │ │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌──────────────┐  │ │
-│  │  │  ConfigMap  │  │   Secret    │  │  Deployment  │  │ │
-│  │  │  (config)   │  │  (API Keys) │  │   (Proxy)    │  │ │
-│  │  └──────┬──────┘  └──────┬──────┘  └───────┬──────┘  │ │
-│  │         │                │                  │         │ │
-│  │         └────────────────┴─────────┬───────┘         │ │
-│  │                                    ▼                  │ │
-│  │                           ┌───────────────┐           │ │
-│  │                           │    Service    │           │ │
-│  │                           │  (ClusterIP)  │           │ │
-│  │                           └───────┬───────┘           │ │
-│  │                                   │                   │ │
-│  │                           ┌───────▼───────┐           │ │
-│  │                           │    Ingress    │ (optional)│ │
-│  │                           │    (ALB)      │           │ │
-│  │                           └───────────────┘           │ │
+│  │                                                         │ │
+│  │          ┌────────────────────────────┐                │ │
+│  │          │    Helm Release            │                │ │
+│  │          │  (litellm-helm chart)      │                │ │
+│  │          └────────────┬───────────────┘                │ │
+│  │                       │                                │ │
+│  │          ┌────────────▼───────────────┐                │ │
+│  │          │      Deployment            │                │ │
+│  │          │  (LiteLLM Proxy Pods)      │                │ │
+│  │          └────────────┬───────────────┘                │ │
+│  │                       │                                │ │
+│  │          ┌────────────▼───────────────┐                │ │
+│  │          │       Service              │                │ │
+│  │          │     (ClusterIP)            │                │ │
+│  │          └────────────┬───────────────┘                │ │
+│  │                       │                                │ │
+│  │          ┌────────────▼───────────────┐                │ │
+│  │          │       Ingress              │ (optional)     │ │
+│  │          │        (ALB)               │                │ │
+│  │          └────────────────────────────┘                │ │
 │  └───────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────┘
                               │
@@ -92,10 +97,9 @@ module "litellm" {
         api_key  = "os.environ/AZURE_API_KEY"
         api_base = "https://my-resource.openai.azure.com"
       }
-    }
   ]
 
-  litellm_api_keys = {
+  litellm_extra_env = {
     AZURE_API_KEY = "your-azure-api-key"
   }
 }
@@ -119,6 +123,7 @@ module "litellm" {
   # LiteLLM Configuration
   litellm_namespace     = "litellm"
   litellm_release_name  = "litellm-proxy"
+  litellm_chart_version = ""  # latest
   litellm_image_tag     = "main-latest"
   litellm_replicas      = 3
   litellm_master_key    = var.litellm_master_key
@@ -141,7 +146,7 @@ module "litellm" {
     }
   ]
 
-  litellm_api_keys = {
+  litellm_extra_env = {
     AZURE_API_KEY     = var.azure_api_key
     ANTHROPIC_API_KEY = var.anthropic_api_key
   }
@@ -153,9 +158,12 @@ module "litellm" {
   litellm_use_redis = true
 
   # Ingress
-  litellm_ingress_enabled = true
-  litellm_ingress_host    = "litellm.example.com"
-  litellm_ingress_class   = "alb"
+  litellm_ingress_enabled     = true
+  litellm_ingress_host        = "litellm.example.com"
+  litellm_ingress_class       = "alb"
+  litellm_ingress_path        = "/"
+  litellm_ingress_tls_enabled = true
+  litellm_ingress_tls_secret  = "litellm-tls"
   
   litellm_ingress_annotations = {
     "alb.ingress.kubernetes.io/scheme"      = "internal"
@@ -166,6 +174,8 @@ module "litellm" {
   litellm_hpa_enabled      = true
   litellm_hpa_min_replicas = 2
   litellm_hpa_max_replicas = 10
+  litellm_hpa_target_cpu   = 80
+  litellm_hpa_target_memory = 80
 
   # Resources
   litellm_resources = {
@@ -191,25 +201,34 @@ module "litellm" {
 | client_id | Client ID | `string` | `"312826"` | no |
 | eks_cluster_name | EKS Cluster name | `string` | `""` | no |
 | litellm_namespace | Kubernetes namespace | `string` | `"litellm"` | no |
-| litellm_release_name | Deployment name | `string` | `"litellm"` | no |
-| litellm_image_repository | Docker image repository | `string` | `"ghcr.io/berriai/litellm"` | no |
+| create_namespace | Create namespace | `bool` | `true` | no |
+| litellm_release_name | Helm release name | `string` | `"litellm"` | no |
+| litellm_chart_version | Helm chart version | `string` | `""` (latest) | no |
 | litellm_image_tag | Docker image tag | `string` | `"main-latest"` | no |
 | litellm_replicas | Number of replicas | `number` | `1` | no |
-| litellm_master_key | Master key for admin operations | `string` | n/a | yes |
+| litellm_master_key | Master key for admin operations (auto-generated if empty) | `string` | `""` | no |
+| store_credentials_in_ssm | Store credentials in SSM | `bool` | `true` | no |
 | litellm_model_list | List of model configurations | `list(any)` | `[]` | no |
-| litellm_api_keys | Map of API keys | `map(string)` | `{}` | no |
+| litellm_config_yaml | Complete config as YAML string | `string` | `""` | no |
+| litellm_extra_env | Additional environment variables | `map(string)` | `{}` | no |
 | litellm_use_database | Enable PostgreSQL for persistence | `bool` | `false` | no |
 | litellm_use_redis | Enable Redis for caching | `bool` | `false` | no |
+| litellm_service_port | Service port | `number` | `4000` | no |
+| litellm_hpa_enabled | Enable HPA | `bool` | `false` | no |
+| litellm_pdb_enabled | Enable PDB | `bool` | `false` | no |
 
 ## Outputs
 
 | Name | Description |
 |------|-------------|
 | litellm_namespace | Kubernetes namespace |
+| litellm_release_name | Helm release name |
+| litellm_service_name | Service name |
 | litellm_url | Internal service URL |
 | litellm_host | Internal hostname |
 | litellm_port | Service port |
 | litellm_ingress_host | Ingress hostname (if enabled) |
+| litellm_helm_release | Helm release information |
 
 ## SSM Parameters
 
