@@ -32,7 +32,7 @@ resource "aws_ssm_parameter" "litellm_port" {
   overwrite   = true
 }
 
-# LiteLLM Master Key (als SecureString)
+# LiteLLM Master Key (as SecureString)
 resource "aws_ssm_parameter" "litellm_master_key" {
   count       = var.store_credentials_in_ssm ? 1 : 0
   name        = "${local.ssm_prefix}/litellm/master_key"
