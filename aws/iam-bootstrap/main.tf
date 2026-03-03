@@ -75,8 +75,8 @@ locals {
   # =============================================================================
   # GitHub OIDC Subject Configuration
   # =============================================================================
-  # Build trust policy subjects for container and application repos.
-  # All repos (container + application) get the same permissions based on account_type.
+  # Build trust policy subjects using a repo pattern (supports wildcards).
+  # This approach keeps the trust policy compact to stay under the 2048 char limit.
   #
   # IMPORTANT: Environment-based subjects are ONLY included for sandbox accounts.
   # For other account types (production, staging, engineering), we enforce branch
@@ -84,45 +84,41 @@ locals {
   # This prevents workflows with `environment: X` from bypassing branch restrictions.
   # GitHub Environment protection rules can still provide additional controls.
   
-  # All repositories that can assume this role
-  all_repos = concat([var.container_repo], var.application_repos)
+  # Repository pattern for trust policy (e.g., "312826_*" matches all 312826_ repos)
+  repo_pattern = "repo:${var.github_org}/${var.repo_pattern}"
 
-  # Build subject conditions for each repository
-  # - Branch-based subjects: Always included (enforces branch restrictions)
-  # - Environment-based subjects: Only for sandbox (no branch restrictions)
-  # - Tag-based subjects: Always included (for releases)
-  repo_subjects = flatten([
-    for repo in local.all_repos : concat(
-      # Branch-based subjects (always included)
-      [
-        for branch in local.allowed_branches :
-        branch == "*" 
-          ? "repo:${var.github_org}/${repo}:ref:refs/heads/*"
-          : "repo:${var.github_org}/${repo}:ref:refs/heads/${branch}"
-      ],
-      # Environment-based subjects (ONLY for sandbox - no branch restrictions there)
-      # For other account types, omit environment subjects to enforce branch restrictions at IAM layer
-      var.account_type == "sandbox" ? [
-        for env in local.allowed_environments :
-        "repo:${var.github_org}/${repo}:environment:${env}"
-      ] : [],
-      # Tag-based subjects (always included for releases)
-      ["repo:${var.github_org}/${repo}:ref:refs/tags/v*"]
-    )
-  ])
+  # Build subject conditions using the repo pattern
+  # This produces a compact trust policy that stays under the 2048 char limit
+  repo_subjects = concat(
+    # Branch-based subjects (always included)
+    [
+      for branch in local.allowed_branches :
+      branch == "*" 
+        ? "${local.repo_pattern}:ref:refs/heads/*"
+        : "${local.repo_pattern}:ref:refs/heads/${branch}"
+    ],
+    # Environment-based subjects (ONLY for sandbox - no branch restrictions there)
+    # For other account types, omit environment subjects to enforce branch restrictions at IAM layer
+    var.account_type == "sandbox" ? [
+      for env in local.allowed_environments :
+      "${local.repo_pattern}:environment:${env}"
+    ] : [],
+    # Tag-based subjects (always included for releases)
+    ["${local.repo_pattern}:ref:refs/tags/v*"]
+  )
 
   # Final subject conditions for the trust policy
   subject_conditions = local.repo_subjects
 
   # Common tags
   common_tags = merge(var.tags, {
-    Module       = "iam-bootstrap"
-    ManagedBy    = "OpenTofu"
-    Purpose      = "GitHub Actions OIDC Authentication"
-    AccountId    = local.aws_account_id
-    AccountType  = var.account_type
-    GitHubOrg    = var.github_org
-    GitHubRepo   = var.container_repo
+    Module      = "iam-bootstrap"
+    ManagedBy   = "OpenTofu"
+    Purpose     = "GitHub Actions OIDC Authentication"
+    AccountId   = local.aws_account_id
+    AccountType = var.account_type
+    GitHubOrg   = var.github_org
+    RepoPattern = var.repo_pattern
   })
 }
 

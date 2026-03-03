@@ -27,20 +27,16 @@ account_type = "sandbox"  # Change to match your account
 # Required: GitHub Repository Information
 # =============================================================================
 
-github_org     = "your-organization"
-container_repo = "312826_Infrastructure"  # Infrastructure repo (this repo)
+github_org   = "your-organization"
+repo_pattern = "312826_*"  # Wildcard pattern matching all 312826 repos
 
 # =============================================================================
-# Optional: Application Repositories
+# About Repository Patterns
 # =============================================================================
-# List of application repositories that can assume this role.
-# All repos get the same permissions based on account_type.
-
-application_repos = [
-  # "312826_architecture-security-poc",
-  # "312826_Reinvention.AI",
-  # "312826_Canvas",
-]
+# repo_pattern supports wildcards to match multiple repositories:
+#   "312826_*"           - All repos starting with "312826_"
+#   "312826_Reinvention" - Just this specific repo
+#   "*"                  - All repos in the organization (not recommended)
 
 # =============================================================================
 # Required: Terraform State Configuration

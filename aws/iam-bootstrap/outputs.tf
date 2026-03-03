@@ -76,8 +76,7 @@ output "github_actions_config" {
     # Trust policy configuration
     account_type         = var.account_type
     github_org           = var.github_org
-    container_repo       = var.container_repo
-    application_repos    = var.application_repos
+    repo_pattern         = var.repo_pattern
     allowed_environments = local.allowed_environments
     allowed_branches     = local.allowed_branches
   }

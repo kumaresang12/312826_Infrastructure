@@ -73,36 +73,25 @@ variable "github_org" {
   }
 }
 
-variable "container_repo" {
+variable "repo_pattern" {
   description = <<-EOT
-    Infrastructure/container repository name (this repo).
-    Has full deployment permissions including all environments and tags.
-    Branch restrictions are determined by account_type.
-    Example: "312826_Infrastructure"
+    Repository name pattern for repos that can assume this role.
+    Supports wildcards (*) to match multiple repositories.
+    
+    Examples:
+    - "312826_*"        - All repos starting with 312826_
+    - "*"               - All repos in the organization (use with caution)
+    - "my-specific-repo" - Single specific repo (no wildcard)
+    
+    Using wildcards dramatically reduces the trust policy size,
+    avoiding the 2048 character limit on IAM trust policies.
   EOT
   type        = string
 
   validation {
-    condition     = length(var.container_repo) > 0
-    error_message = "Container repository name is required."
+    condition     = length(var.repo_pattern) > 0
+    error_message = "Repository pattern is required."
   }
-}
-
-variable "application_repos" {
-  description = <<-EOT
-    List of application repository names that can assume this role.
-    These repos get the same branch/environment permissions as the container repo,
-    determined by the account_type.
-    
-    Example:
-    application_repos = [
-      "312826_architecture-security-poc",
-      "312826_Reinvention.AI",
-      "312826_Canvas"
-    ]
-  EOT
-  type        = list(string)
-  default     = []
 }
 
 # =============================================================================

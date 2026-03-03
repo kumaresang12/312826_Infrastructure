@@ -6,7 +6,7 @@ This standalone module creates the GitHub Actions OIDC authentication infrastruc
 
 1. **Account-Type Based Configuration**: Branch and environment restrictions are automatically determined by the `account_type`, following the CI/CD strategy.
 
-2. **Simplified Repository Configuration**: Just specify your container repo (infrastructure) and a list of application repos - all get the same permissions.
+2. **Simplified Repository Configuration**: Just specify a repository pattern (with wildcard support) - no need to list individual repos.
 
 3. **One-Time Manual Setup**: Run this module once per AWS account using temporary CLI credentials.
 
@@ -45,9 +45,9 @@ This design prevents a security bypass where a workflow on a feature branch coul
 │  │              IAM Role: github-actions-deploy                         │   │
 │  │                                                                      │   │
 │  │  Trust Policy (sandbox):                                             │   │
-│  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/heads/*               │   │
-│  │  ✓ repo:my-org/312826_Infrastructure:environment:devops*  ← included│   │
-│  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/tags/v*               │   │
+│  │  ✓ repo:my-org/312826_*:ref:refs/heads/*                ← wildcard │   │
+│  │  ✓ repo:my-org/312826_*:environment:devops*              ← included │   │
+│  │  ✓ repo:my-org/312826_*:ref:refs/tags/v*                            │   │
 │  │                                                                      │   │
 │  └─────────────────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -59,9 +59,9 @@ This design prevents a security bypass where a workflow on a feature branch coul
 │  │              IAM Role: github-actions-deploy                         │   │
 │  │                                                                      │   │
 │  │  Trust Policy (production):                                          │   │
-│  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/heads/main            │   │
+│  │  ✓ repo:my-org/312826_*:ref:refs/heads/main              ← wildcard │   │
 │  │  ✗ environment:prod01 NOT included (enforces branch restriction)    │   │
-│  │  ✓ repo:my-org/312826_Infrastructure:ref:refs/tags/v*               │   │
+│  │  ✓ repo:my-org/312826_*:ref:refs/tags/v*                            │   │
 │  │                                                                      │   │
 │  └─────────────────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -126,15 +126,8 @@ Create a `terraform.tfvars` file:
 account_type = "sandbox"  # or "engineering", "staging", "production"
 
 # GitHub repository configuration
-github_org     = "your-organization"
-container_repo = "312826_Infrastructure"  # Infrastructure repo
-
-# Application repos get the same permissions as the container repo
-application_repos = [
-  "312826_Reinvention.AI",
-  "312826_Canvas",
-  "312826_architecture-security-poc",
-]
+github_org   = "your-organization"
+repo_pattern = "312826_*"  # Wildcard pattern matching all 312826 repos
 
 # Terraform state bucket(s) in this account
 terraform_state_buckets = ["your-terraform-state-bucket"]
@@ -184,14 +177,9 @@ arn:aws:iam::${AWS_ACCOUNT_ID}:role/${AWS_ROLE_NAME}
 ### Sandbox Account
 
 ```hcl
-account_type   = "sandbox"
-github_org     = "my-org"
-container_repo = "312826_Infrastructure"
-
-application_repos = [
-  "312826_Reinvention.AI",
-  "312826_Canvas",
-]
+account_type = "sandbox"
+github_org   = "my-org"
+repo_pattern = "312826_*"  # All repos starting with 312826_
 
 terraform_state_buckets = ["s3-sandbox-terraform-state"]
 
@@ -206,14 +194,9 @@ tags = {
 ### Engineering Account
 
 ```hcl
-account_type   = "engineering"
-github_org     = "my-org"
-container_repo = "312826_Infrastructure"
-
-application_repos = [
-  "312826_Reinvention.AI",
-  "312826_Canvas",
-]
+account_type = "engineering"
+github_org   = "my-org"
+repo_pattern = "312826_*"
 
 terraform_state_buckets = ["s3-engineering-terraform-state"]
 
@@ -228,14 +211,9 @@ tags = {
 ### Production Account
 
 ```hcl
-account_type   = "production"
-github_org     = "my-org"
-container_repo = "312826_Infrastructure"
-
-application_repos = [
-  "312826_Reinvention.AI",
-  "312826_Canvas",
-]
+account_type = "production"
+github_org   = "my-org"
+repo_pattern = "312826_*"
 
 terraform_state_buckets = ["s3-production-terraform-state"]
 
@@ -253,8 +231,7 @@ tags = {
 |------|-------------|------|---------|:--------:|
 | `account_type` | Account type: `production`, `staging`, `engineering`, `sandbox` | `string` | n/a | **yes** |
 | `github_org` | GitHub organization name | `string` | n/a | **yes** |
-| `container_repo` | Infrastructure repository name | `string` | n/a | **yes** |
-| `application_repos` | List of application repositories | `list(string)` | `[]` | no |
+| `repo_pattern` | Repository name pattern (supports wildcards like `312826_*`) | `string` | n/a | **yes** |
 | `role_name` | Name of the IAM role | `string` | `"github-actions-deploy"` | no |
 | `create_oidc_provider` | Create the OIDC provider | `bool` | `true` | no |
 | `max_session_duration` | Max session duration (seconds) | `number` | `3600` | no |
@@ -313,7 +290,7 @@ If you see "Role does not exist" errors in workflows:
 
 1. Check that the branch matches the allowed patterns for the account type
 2. Verify the GitHub environment name matches the account type's environments
-3. Confirm the repository is either the `container_repo` or in `application_repos`
+3. Confirm the repository name matches the `repo_pattern`
 
 ### Error: OIDC Provider Already Exists
 
