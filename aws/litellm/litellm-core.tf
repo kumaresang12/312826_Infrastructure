@@ -47,7 +47,7 @@ resource "helm_release" "litellm" {
     value = var.litellm_replicas
   }
 
-  # Image configuration
+  # Image configuration - Must use litellm, not litellm-database
   set {
     name  = "image.repository"
     value = "ghcr.io/berriai/litellm"
@@ -56,6 +56,11 @@ resource "helm_release" "litellm" {
   set {
     name  = "image.tag"
     value = var.litellm_image_tag
+  }
+
+  set {
+    name  = "image.pullPolicy"
+    value = "IfNotPresent"
   }
 
   # Service configuration
@@ -75,10 +80,15 @@ resource "helm_release" "litellm" {
     value = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
   }
 
-  # Disable built-in PostgreSQL (we use external Aurora if needed)
+  # Disable built-in PostgreSQL completely
   set {
     name  = "postgresql.enabled"
-    value = "false"
+    value = false
+  }
+
+  set {
+    name  = "postgresql.install"
+    value = false
   }
 
   # Database URL (if enabled)
