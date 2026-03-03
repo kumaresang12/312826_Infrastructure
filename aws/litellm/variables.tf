@@ -165,7 +165,25 @@ variable "litellm_resources" {
       cpu    = "500m"
     }
   }
-}service_annotations" {
+}
+
+# =============================================================================
+# LiteLLM Service Configuration
+# =============================================================================
+
+variable "litellm_service_type" {
+  description = "Kubernetes service type for LiteLLM (ClusterIP, NodePort, LoadBalancer)"
+  type        = string
+  default     = "ClusterIP"
+}
+
+variable "litellm_service_port" {
+  description = "LiteLLM service port"
+  type        = number
+  default     = 4000
+}
+
+variable "litellm_service_annotations" {
   description = "Annotations for the LiteLLM service"
   type        = map(string)
   default     = {}
