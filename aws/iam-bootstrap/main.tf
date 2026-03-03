@@ -193,7 +193,7 @@ resource "aws_iam_role" "github_actions" {
 
   tags = merge(local.common_tags, {
     Name        = var.role_name
-    Description = "GitHub Actions OIDC role for ${var.github_org}/${var.container_repo}"
+    Description = "GitHub Actions OIDC role for ${var.github_org}/${var.repo_pattern}"
   })
 }
 
