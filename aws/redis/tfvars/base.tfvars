@@ -36,7 +36,7 @@ redis_network_policy_enabled = true
 # =============================================================================
 redis_persistence_enabled       = true
 redis_persistence_size          = "5Gi"
-redis_persistence_storage_class = "gp3"
+redis_persistence_storage_class = "gp3-encrypted"  # Use encrypted GP3 storage
 
 # =============================================================================
 # Credentials
