@@ -16,9 +16,9 @@
 #
 # Account Type Mapping:
 #   SANDBOX     -> sandbox     (all branches, devops* environments)
-#   ENGINEERING -> engineering (main/release/*/dev, dev01/test)
-#   STAGING     -> staging     (main/release/*, uat/demo/performance)
-#   PRODUCTION  -> production  (main only, prod01)
+#   ENGINEERING -> engineering (main/release/*/dev/feat/*/bugfix/*, dev01/test)
+#   STAGING     -> staging     (main/release/*/hotfix/*, uat/demo/performance)
+#   PRODUCTION  -> production  (main/hotfix/*, prod01)
 # =============================================================================
 
 name: OT IAM Bootstrap
@@ -160,9 +160,9 @@ jobs:
           
           # Account type determines branch/environment restrictions automatically:
           #   sandbox:     all branches, devops* environments
-          #   engineering: main/release/*/dev, dev01/test environments
-          #   staging:     main/release/*, uat/demo/performance environments
-          #   production:  main only, prod01 environment
+          #   engineering: main/release/*/dev/feat/*/bugfix/*, dev01/test environments
+          #   staging:     main/release/*/hotfix/*, uat/demo/performance environments
+          #   production:  main/hotfix/*, prod01 environment
           account_type = "${ACCOUNT_TYPE}"
 
           # GitHub Repository Configuration

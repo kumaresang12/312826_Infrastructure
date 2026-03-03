@@ -6,9 +6,9 @@
 #
 # IMPORTANT: This module is ACCOUNT-SPECIFIC, not environment-specific.
 # A single IAM role is created per AWS account based on the account_type:
-#   - production:  Branch 'main' only
-#   - staging:     Branches 'main' and 'release/*'
-#   - engineering: Branches 'main', 'release/*', and 'dev'
+#   - production:  Branches 'main' and 'hotfix/*'
+#   - staging:     Branches 'main', 'release/*', and 'hotfix/*'
+#   - engineering: Branches 'main', 'release/*', 'dev', 'feat/*', 'bugfix/*'
 #   - sandbox:     All branches allowed
 #
 # Bootstrap Process:
@@ -42,15 +42,15 @@ locals {
   # Branch Restrictions by Account Type
   # =============================================================================
   # Based on the CI/CD strategy Branch → Environment Deployment Matrix:
-  #   - production:  main only (manual + approval)
-  #   - staging:     main, release/* (demo, uat, performance)
-  #   - engineering: main, release/*, dev (dev01, test)
+  #   - production:  main, hotfix/* (manual + approval)
+  #   - staging:     main, release/*, hotfix/* (demo, uat, performance)
+  #   - engineering: main, release/*, dev, feat/*, bugfix/* (dev01, test)
   #   - sandbox:     all branches (devops* environments)
   
   branch_patterns = {
-    production  = ["main"]
-    staging     = ["main", "release/*"]
-    engineering = ["main", "release/*", "dev"]
+    production  = ["main", "hotfix/*"]
+    staging     = ["main", "release/*", "hotfix/*"]
+    engineering = ["main", "release/*", "dev", "feat/*", "bugfix/*"]
     sandbox     = ["*"]
   }
 

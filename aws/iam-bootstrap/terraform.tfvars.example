@@ -6,12 +6,12 @@
 # This module creates an ACCOUNT-LEVEL IAM role. Branch and environment
 # restrictions are automatically determined by the account_type:
 #
-#   Account Type    | Branches Allowed             | Environments
-#   ----------------|------------------------------|---------------------------
-#   production      | main only                    | prod01
-#   staging         | main, release/*              | uat, demo, performance
-#   engineering     | main, release/*, dev         | dev01, test
-#   sandbox         | all branches                 | devops*
+#   Account Type    | Branches Allowed                          | Environments
+#   ----------------|-------------------------------------------|---------------------------
+#   production      | main, hotfix/*                            | prod01
+#   staging         | main, release/*, hotfix/*                 | uat, demo, performance
+#   engineering     | main, release/*, dev, feat/*, bugfix/*    | dev01, test
+#   sandbox         | all branches                              | devops*
 #
 # =============================================================================
 

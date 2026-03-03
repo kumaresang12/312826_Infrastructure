@@ -16,12 +16,12 @@ This standalone module creates the GitHub Actions OIDC authentication infrastruc
 
 The module automatically configures trust policy based on `account_type`:
 
-| Account Type  | Branches Allowed         | Environments            | Use Case |
-|---------------|--------------------------|-------------------------|----------|
-| `production`  | `main` only              | `prod01`                | Production deployments |
-| `staging`     | `main`, `release/*`      | `uat`, `demo`, `performance` | Pre-production testing |
-| `engineering` | `main`, `release/*`, `dev` | `dev01`, `test`        | Development & integration |
-| `sandbox`     | All branches (`*`)       | `devops*`               | Experimentation |
+| Account Type  | Branches Allowed                           | Environments            | Use Case |
+|---------------|-------------------------------------------|-------------------------|----------|
+| `production`  | `main`, `hotfix/*`                        | `prod01`                | Production deployments |
+| `staging`     | `main`, `release/*`, `hotfix/*`           | `uat`, `demo`, `performance` | Pre-production testing |
+| `engineering` | `main`, `release/*`, `dev`, `feat/*`, `bugfix/*` | `dev01`, `test`        | Development & integration |
+| `sandbox`     | All branches (`*`)                        | `devops*`               | Experimentation |
 
 > **Note**: All tags (`refs/tags/v*`) are allowed in all account types to support release workflows.
 
