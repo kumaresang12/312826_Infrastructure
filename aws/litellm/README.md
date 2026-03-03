@@ -97,6 +97,7 @@ module "litellm" {
         api_key  = "os.environ/AZURE_API_KEY"
         api_base = "https://my-resource.openai.azure.com"
       }
+    }
   ]
 
   litellm_extra_env = {
