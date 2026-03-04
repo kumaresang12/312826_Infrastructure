@@ -147,7 +147,7 @@ runs:
       run: |
         echo "Current directory: $(pwd)"
         echo "Looking for files matching: ${{ inputs.output-file-path }}*"
-        ls -la ${{ inputs.output-file-path }}* 2>/dev/null || echo "No files found matching ${{ inputs.output-file-path }}*"
+        ls -la -- "${{ inputs.output-file-path }}*" 2>/dev/null || echo "No files found matching ${{ inputs.output-file-path }}*"
         echo ""
         echo "All checkov-results files:"
         find . -name "checkov-results*" -type f 2>/dev/null || echo "No checkov-results files found"
