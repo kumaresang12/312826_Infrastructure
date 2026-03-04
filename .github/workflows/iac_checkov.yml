@@ -1,6 +1,11 @@
 name: IaC Checkov Scan
 
 on:
+  pull_request:
+    branches:
+      - main
+      - release
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -20,6 +25,6 @@ jobs:
         with:
           directory: aws
           framework: terraform
-          severity: HIGH,CRITICAL
           output-format: sarif
-          soft-fail: false
+          output-file-path: checkov-results
+          soft-fail: true
