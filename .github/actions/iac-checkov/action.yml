@@ -84,20 +84,26 @@ runs:
         EXIT_CODE=$?
         echo "exit-code=$EXIT_CODE" >> $GITHUB_OUTPUT
 
-    - name: Upload SARIF
-      if: always() && inputs.output-format == 'sarif'
+    - name: Upload SARIF to GitHub Security tab   #for Testing Security Tab integration, will remove later 
+      if: always()
       uses: github/codeql-action/upload-sarif@v3
       with:
         sarif_file: ${{ inputs.output-file }}
 
-    - name: Upload Artifact
-      if: always() && inputs.output-format == 'sarif'
-      uses: actions/upload-artifact@v4
-      with:
-        name: checkov-results
-        path: ${{ inputs.output-file }}
-        retention-days: 5
-        if-no-files-found: ignore
+    #- name: Upload SARIF
+    #  if: always() && inputs.output-format == 'sarif'
+    #  uses: github/codeql-action/upload-sarif@v3
+    #  with:
+    #    sarif_file: ${{ inputs.output-file }}
+
+    #- name: Upload Artifact
+    #  if: always() && inputs.output-format == 'sarif'
+    #  uses: actions/upload-artifact@v4
+    #  with:
+    #    name: checkov-results
+    #    path: ${{ inputs.output-file }}
+    #    retention-days: 5
+    #    if-no-files-found: ignore
 
     - name: Fail pipeline if needed
       if: inputs.soft-fail != 'true' && steps.scan.outputs.exit-code != '0'
