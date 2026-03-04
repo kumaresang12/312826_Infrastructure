@@ -86,6 +86,11 @@ on:
         required: false
         type: boolean
         default: true
+      deploy_litellm:
+        description: 'Deploy LiteLLM'
+        required: false
+        type: boolean
+        default: true
 
 # =============================================================================
 # Required Permissions for GITHUB_TOKEN
@@ -139,6 +144,7 @@ jobs:
           echo "  OPA: ${{ inputs.deploy_opa }}"
           echo "  MinIO: ${{ inputs.deploy_minio }}"
           echo "  Redis: ${{ inputs.deploy_redis }}"
+          echo "  LiteLLM: ${{ inputs.deploy_litellm }}"
 
   # ==========================================================================
   # PHASE 0: NETWORK INFRASTRUCTURE
@@ -367,6 +373,26 @@ jobs:
       stage: ${{ inputs.stage }}
     secrets: inherit
 
+  # --------------------------------------------------------------------------
+  # LiteLLM: LLM Proxy Gateway
+  # Depends on: Foundation (EKS), Aurora (optional DB), Redis (optional cache)
+  # --------------------------------------------------------------------------
+  litellm:
+    name: LiteLLM
+    needs: [foundation, aurora, dns-approval, redis]
+    if: |
+      always() &&
+      inputs.deploy_litellm &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (needs.redis.result == 'success' || needs.redis.result == 'skipped')
+    uses: ./.github/workflows/ot_litellm_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
   # ==========================================================================
   # SUMMARY: Deployment Status Report
   # ==========================================================================
@@ -375,7 +401,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm]
     if: always()
     steps:
       - name: Calculate Duration
@@ -551,6 +577,18 @@ jobs:
             *) echo "| Redis | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
+          # LiteLLM status
+          LITELLM_STATUS="${{ needs.litellm.result }}"
+          LITELLM_PLAN="${{ needs.litellm.outputs.plan_summary }}"
+          [ -z "$LITELLM_PLAN" ] && LITELLM_PLAN="-"
+          case "$LITELLM_STATUS" in
+            success) echo "| LiteLLM | ✅ Success | $LITELLM_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| LiteLLM | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| LiteLLM | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| LiteLLM | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| LiteLLM | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -561,6 +599,7 @@ jobs:
           echo "                                              │     │ (Manual Step)   │    ├── OPA        │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     └─────────────────┘    ├── MinIO      │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Redis      │" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── LiteLLM    │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            └── Temporal   │" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
@@ -595,6 +634,9 @@ jobs:
           fi
           if [ "${{ needs.redis.result }}" == "failure" ]; then
             FAILURES="${FAILURES}Redis, "
+          fi
+          if [ "${{ needs.litellm.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}LiteLLM, "
           fi
           
           if [ -n "$FAILURES" ]; then
