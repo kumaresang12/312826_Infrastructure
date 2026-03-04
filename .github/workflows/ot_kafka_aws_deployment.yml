@@ -55,101 +55,222 @@ on:
         description: 'Summary of the plan (add/change/destroy counts)'
         value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
 
+env:
+  TOFU_VERSION: '1.10.0'
+  WORKING_DIRECTORY: 'aws/kafka'
+  APPLICATION_NAME: 'kafka'
+
 permissions:
   id-token: write
   contents: write
 
 jobs:
-  # ==========================================================================
-  # PLAN JOB
-  # ==========================================================================
-  opentofu-plan:
-    name: OpenTofu Plan
+  # ============================================
+  validate-environment:
+    name: Validate Environment
     runs-on: ubuntu-latest
-    outputs:
-      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+       
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Load Environment Configuration
-        id: load-env
-        uses: ./.github/actions/load-environment-config
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
         with:
-          environment_name: ${{ inputs.environment }}
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'kafka'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/vpc/id
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/configure-aws-credentials
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
-          role_arn: ${{ steps.load-env.outputs.deploy_role_arn }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
 
-      - name: Setup EKS Kubeconfig
-        uses: ./.github/actions/setup-eks-kubeconfig
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
-          cluster_name: ${{ steps.load-env.outputs.eks_cluster_name }}
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: OpenTofu Plan
         id: plan
         uses: ./.github/actions/opentofu-plan
         with:
-          working_directory: aws/kafka
-          environment_name: ${{ inputs.environment }}
-          environment_type: ${{ steps.load-env.outputs.environment_type }}
-          state_bucket: ${{ steps.load-env.outputs.state_bucket }}
-          state_key: kafka/${{ inputs.environment }}/terraform.tfstate
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
-          var_files: tfvars/base.tfvars,tfvars/${{ steps.load-env.outputs.environment_type }}.tfvars
-          additional_vars: |
-            client_id=${{ steps.load-env.outputs.client_id }}
-            product=${{ steps.load-env.outputs.product }}
-          ot_command_arguments: ${{ inputs.ot_command_arguments }}
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: ${{ inputs.stage }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-args: ${{ inputs.ot_command_arguments }}
 
-  # ==========================================================================
-  # APPLY JOB
-  # ==========================================================================
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
   opentofu-apply:
-    name: OpenTofu Apply
+    name: OpenTofu Apply - ${{ inputs.environment }}
     runs-on: ubuntu-latest
     needs: opentofu-plan
     if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: write
+    
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Load Environment Configuration
-        id: load-env
-        uses: ./.github/actions/load-environment-config
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
         with:
-          environment_name: ${{ inputs.environment }}
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/configure-aws-credentials
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
-          role_arn: ${{ steps.load-env.outputs.deploy_role_arn }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
 
-      - name: Setup EKS Kubeconfig
-        uses: ./.github/actions/setup-eks-kubeconfig
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
-          cluster_name: ${{ steps.load-env.outputs.eks_cluster_name }}
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
-          working_directory: aws/kafka
-          environment_name: ${{ inputs.environment }}
-          environment_type: ${{ steps.load-env.outputs.environment_type }}
-          state_bucket: ${{ steps.load-env.outputs.state_bucket }}
-          state_key: kafka/${{ inputs.environment }}/terraform.tfstate
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
-          var_files: tfvars/base.tfvars,tfvars/${{ steps.load-env.outputs.environment_type }}.tfvars
-          additional_vars: |
-            client_id=${{ steps.load-env.outputs.client_id }}
-            product=${{ steps.load-env.outputs.product }}
-          ot_command_arguments: ${{ inputs.ot_command_arguments }}
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Verify Kafka Deployment
         run: |
@@ -165,46 +286,98 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           kubectl get svc -n kafka >> $GITHUB_STEP_SUMMARY || true
 
-  # ==========================================================================
-  # DESTROY JOB
-  # ==========================================================================
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
   opentofu-destroy:
-    name: OpenTofu Destroy
+    name: OpenTofu Destroy - ${{ inputs.environment }}
     runs-on: ubuntu-latest
     if: inputs.stage == 'destroy'
+    environment:
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: write
+    
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Load Environment Configuration
-        id: load-env
-        uses: ./.github/actions/load-environment-config
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
         with:
-          environment_name: ${{ inputs.environment }}
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: ./.github/actions/configure-aws-credentials
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
-          role_arn: ${{ steps.load-env.outputs.deploy_role_arn }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
 
-      - name: Setup EKS Kubeconfig
-        uses: ./.github/actions/setup-eks-kubeconfig
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
-          cluster_name: ${{ steps.load-env.outputs.eks_cluster_name }}
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: OpenTofu Destroy
         uses: ./.github/actions/opentofu-destroy
         with:
-          working_directory: aws/kafka
-          environment_name: ${{ inputs.environment }}
-          environment_type: ${{ steps.load-env.outputs.environment_type }}
-          state_bucket: ${{ steps.load-env.outputs.state_bucket }}
-          state_key: kafka/${{ inputs.environment }}/terraform.tfstate
-          aws_region: ${{ steps.load-env.outputs.aws_region }}
-          var_files: tfvars/base.tfvars,tfvars/${{ steps.load-env.outputs.environment_type }}.tfvars
-          additional_vars: |
-            client_id=${{ steps.load-env.outputs.client_id }}
-            product=${{ steps.load-env.outputs.product }}
-          ot_command_arguments: ${{ inputs.ot_command_arguments }}
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}

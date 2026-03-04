@@ -3,8 +3,8 @@
 # =============================================================================
 
 # 3 controllers and 3 brokers (HA)
-kafka_controller_replica_count = 3
-kafka_broker_replica_count     = 3
+kafka_controller_replicas = 3
+kafka_broker_replicas     = 3
 
 # Production-like Resources
 kafka_controller_resources = {
@@ -30,11 +30,11 @@ kafka_broker_resources = {
 }
 
 # Production heap for brokers
-kafka_heap_opts = "-Xms4096m -Xmx4096m"
+kafka_broker_heap_opts = "-Xms4096m -Xmx4096m"
 
 # Production storage
-kafka_controller_persistence_size = "8Gi"
-kafka_broker_persistence_size     = "100Gi"
+kafka_controller_storage_size = "8Gi"
+kafka_broker_storage_size     = "100Gi"
 
 # Standard retention
 kafka_log_retention_hours = 168
@@ -42,7 +42,6 @@ kafka_log_retention_hours = 168
 # HA partition/replica settings
 kafka_num_partitions      = 6
 kafka_default_replication_factor = 3
-kafka_min_insync_replicas = 2
 
 # Wait for deployment
 kafka_wait_for_deployment = true

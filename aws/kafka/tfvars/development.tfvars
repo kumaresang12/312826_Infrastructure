@@ -3,8 +3,8 @@
 # =============================================================================
 
 # 2 controllers and 2 brokers
-kafka_controller_replica_count = 2
-kafka_broker_replica_count     = 2
+kafka_controller_replicas = 2
+kafka_broker_replicas     = 2
 
 # Moderate Resources
 kafka_controller_resources = {
@@ -30,11 +30,11 @@ kafka_broker_resources = {
 }
 
 # Moderate heap for brokers
-kafka_heap_opts = "-Xms3072m -Xmx3072m"
+kafka_broker_heap_opts = "-Xms3072m -Xmx3072m"
 
 # Medium storage
-kafka_controller_persistence_size = "8Gi"
-kafka_broker_persistence_size     = "50Gi"
+kafka_controller_storage_size = "8Gi"
+kafka_broker_storage_size     = "50Gi"
 
 # Standard retention
 kafka_log_retention_hours = 72
@@ -42,7 +42,6 @@ kafka_log_retention_hours = 72
 # Development partition/replica settings
 kafka_num_partitions      = 3
 kafka_default_replication_factor = 2
-kafka_min_insync_replicas = 1
 
 # Wait for deployment in dev
 kafka_wait_for_deployment = true

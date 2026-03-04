@@ -10,8 +10,9 @@ kafka_chart_version = "30.1.6"
 # Service Configuration
 kafka_service_port = 9092
 
-# Security - SASL/PLAIN enabled by default
-kafka_sasl_enabled_mechanisms = "PLAIN"
+# Security - SASL disabled by default (enable per environment if needed)
+# kafka_enable_sasl = false
+# kafka_sasl_mechanism = "SCRAM-SHA-256"
 
 # Metrics - Enable Prometheus metrics
 kafka_metrics_enabled = true

@@ -134,9 +134,9 @@ consumer = KafkaConsumer(
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `kafka_controller_replica_count` | `3` | Number of controller nodes |
-| `kafka_broker_replica_count` | `3` | Number of broker nodes |
-| `kafka_heap_opts` | `-Xms4096m -Xmx4096m` | JVM heap settings |
+| `kafka_controller_replicas` | `3` | Number of controller nodes |
+| `kafka_broker_replicas` | `3` | Number of broker nodes |
+| `kafka_broker_heap_opts` | `-Xms4096m -Xmx4096m` | JVM heap settings |
 | `kafka_log_retention_hours` | `168` | Log retention (hours) |
 | `kafka_default_replication_factor` | `3` | Default replication factor |
 | `kafka_storage_class_name` | `gp3-encrypted` | StorageClass for persistence |
@@ -197,9 +197,9 @@ kubectl logs -n kafka kafka-broker-0
 
 ### Common Issues
 
-1. **OOMKilled**: Increase `kafka_broker_resources.limits.memory` and `kafka_heap_opts`
-2. **Disk Full**: Increase `kafka_broker_persistence_size` or reduce `kafka_log_retention_hours`
-3. **Under-Replicated Partitions**: Check broker health, increase `kafka_min_insync_replicas`
+1. **OOMKilled**: Increase `kafka_broker_resources.limits.memory` and `kafka_broker_heap_opts`
+2. **Disk Full**: Increase `kafka_broker_storage_size` or reduce `kafka_log_retention_hours`
+3. **Under-Replicated Partitions**: Check broker health, ensure sufficient replicas
 
 ### Testing Connection
 
@@ -241,7 +241,7 @@ kubectl exec -it -n kafka kafka-broker-0 -- kafka-console-consumer.sh \
 
 ```bash
 # Horizontal scaling (add brokers)
-# Update kafka_broker_replica_count in tfvars
+# Update kafka_broker_replicas in tfvars
 tofu apply -var-file=tfvars/base.tfvars -var-file=tfvars/production.tfvars
 
 # Vertical scaling (increase resources)
@@ -251,9 +251,9 @@ tofu apply -var-file=tfvars/base.tfvars -var-file=tfvars/production.tfvars
 
 ## Security Considerations
 
-- **SASL/PLAIN**: Enabled by default (configure users via `kafka_sasl_users`)
+- **SASL Authentication**: Disabled by default. Enable via `kafka_enable_sasl = true` and configure `kafka_sasl_mechanism` (SCRAM-SHA-256, SCRAM-SHA-512, or PLAIN)
 - **Network Policies**: Apply Kubernetes NetworkPolicies to restrict access
-- **Encryption**: Consider enabling SSL/TLS for production
+- **Encryption**: Consider enabling SSL/TLS for production (set `auth.client.tls.enabled = true` in Helm values)
 - **Secrets**: Store credentials in AWS Secrets Manager or Kubernetes Secrets
 
 ## References
