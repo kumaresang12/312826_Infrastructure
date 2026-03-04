@@ -6,15 +6,20 @@ on:
       - main
       - release
       - dev
+    paths:
+      - 'aws/**'
   workflow_dispatch:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   checkov:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
 
     steps:
       - name: Checkout Code
@@ -28,3 +33,10 @@ jobs:
           output-format: sarif
           output-file-path: checkov-results
           soft-fail: true
+
+      - name: Upload SARIF to GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: checkov-results/results_sarif.sarif
+          category: checkov
