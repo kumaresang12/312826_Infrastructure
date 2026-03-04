@@ -1,0 +1,53 @@
+# =============================================================================
+# Redis NetworkPolicy
+# =============================================================================
+# Restricts Redis access to namespaces with label: app.kubernetes.io/part-of=reinvention-ai
+# Based on: devops/kubernetes/infrastructure/redis/network-policy.yaml
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-network-policy
+  namespace: ${namespace}
+  labels:
+    app: redis
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: cache
+    app.kubernetes.io/part-of: reinvention-ai
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes:
+    - Ingress
+    - Egress
+  
+  ingress:
+    # Allow traffic from namespaces with reinvention-ai label
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: reinvention-ai
+      ports:
+        - protocol: TCP
+          port: 6379
+    
+    # Allow traffic from same namespace
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 6379
+  
+  egress:
+    # Allow DNS resolution
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

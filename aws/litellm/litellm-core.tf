@@ -1,0 +1,283 @@
+# =============================================================================
+# LiteLLM Proxy Deployment via Helm Chart
+# =============================================================================
+# LiteLLM ist ein Proxy für LLM APIs (OpenAI, Azure, Anthropic, etc.)
+# Deployed using official Helm Chart from ghcr.io/berriai/litellm-helm
+# https://github.com/BerriAI/litellm/pkgs/container/litellm-helm
+# =============================================================================
+
+# Generate random master key if not provided
+resource "random_password" "litellm_master_key" {
+  count   = var.litellm_master_key == "" ? 1 : 0
+  length  = 32
+  special = true
+}
+
+# Namespace für LiteLLM
+resource "kubernetes_namespace" "litellm" {
+  count = var.create_namespace ? 1 : 0
+
+  metadata {
+    name = var.litellm_namespace
+    labels = {
+      "app.kubernetes.io/name"       = "litellm"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+}
+
+# LiteLLM Helm Release
+resource "helm_release" "litellm" {
+  name       = var.litellm_release_name
+  repository = "oci://ghcr.io/berriai"
+  chart      = "litellm-helm"
+  version    = var.litellm_chart_version != "" ? var.litellm_chart_version : null
+  namespace  = var.litellm_namespace
+
+  create_namespace = !var.create_namespace
+
+  # Wait for deployment to complete
+  wait    = true
+  timeout = 600
+
+  # Replicas
+  set {
+    name  = "replicaCount"
+    value = var.litellm_replicas
+  }
+
+  # Image configuration
+  set {
+    name  = "image.tag"
+    value = var.litellm_image_tag
+  }
+
+  # Service configuration
+  set {
+    name  = "service.type"
+    value = var.litellm_service_type
+  }
+
+  set {
+    name  = "service.port"
+    value = var.litellm_service_port
+  }
+
+  # Master Key
+  set_sensitive {
+    name  = "masterKey"
+    value = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
+  }
+
+  # Database URL (if enabled)
+  dynamic "set_sensitive" {
+    for_each = var.litellm_use_database && local.database_url != "" ? [1] : []
+    content {
+      name  = "envVars.DATABASE_URL"
+      value = local.database_url
+    }
+  }
+
+  # Redis URL (if enabled)
+  dynamic "set_sensitive" {
+    for_each = var.litellm_use_redis ? [1] : []
+    content {
+      name  = "envVars.REDIS_URL"
+      value = data.aws_ssm_parameter.redis_url[0].value
+    }
+  }
+
+  # Additional environment variables
+  dynamic "set" {
+    for_each = var.litellm_extra_env
+    content {
+      name  = "envVars.${set.key}"
+      value = set.value
+    }
+  }
+
+  # Resource limits and requests
+  set {
+    name  = "resources.requests.cpu"
+    value = var.litellm_resources.requests.cpu
+  }
+
+  set {
+    name  = "resources.requests.memory"
+    value = var.litellm_resources.requests.memory
+  }
+
+  set {
+    name  = "resources.limits.cpu"
+    value = var.litellm_resources.limits.cpu
+  }
+
+  set {
+    name  = "resources.limits.memory"
+    value = var.litellm_resources.limits.memory
+  }
+
+  # Service Account
+  dynamic "set" {
+    for_each = var.litellm_service_account_name != "" ? [1] : []
+    content {
+      name  = "serviceAccount.name"
+      value = var.litellm_service_account_name
+    }
+  }
+
+  # Ingress configuration
+  set {
+    name  = "ingress.enabled"
+    value = var.litellm_ingress_enabled
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_ingress_enabled ? [1] : []
+    content {
+      name  = "ingress.className"
+      value = var.litellm_ingress_class
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_ingress_enabled ? [1] : []
+    content {
+      name  = "ingress.hosts[0].host"
+      value = var.litellm_ingress_host
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_ingress_enabled ? [1] : []
+    content {
+      name  = "ingress.hosts[0].paths[0].path"
+      value = var.litellm_ingress_path
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_ingress_enabled ? [1] : []
+    content {
+      name  = "ingress.hosts[0].paths[0].pathType"
+      value = "Prefix"
+    }
+  }
+
+  # TLS configuration
+  dynamic "set" {
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled ? [1] : []
+    content {
+      name  = "ingress.tls[0].secretName"
+      value = var.litellm_ingress_tls_secret
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled ? [1] : []
+    content {
+      name  = "ingress.tls[0].hosts[0]"
+      value = var.litellm_ingress_host
+    }
+  }
+
+  # HPA configuration
+  set {
+    name  = "autoscaling.enabled"
+    value = var.litellm_hpa_enabled
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_hpa_enabled ? [1] : []
+    content {
+      name  = "autoscaling.minReplicas"
+      value = var.litellm_hpa_min_replicas
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_hpa_enabled ? [1] : []
+    content {
+      name  = "autoscaling.maxReplicas"
+      value = var.litellm_hpa_max_replicas
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_hpa_enabled ? [1] : []
+    content {
+      name  = "autoscaling.targetCPUUtilizationPercentage"
+      value = var.litellm_hpa_target_cpu
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_hpa_enabled ? [1] : []
+    content {
+      name  = "autoscaling.targetMemoryUtilizationPercentage"
+      value = var.litellm_hpa_target_memory
+    }
+  }
+
+  # PodDisruptionBudget
+  dynamic "set" {
+    for_each = var.litellm_pdb_enabled ? [1] : []
+    content {
+      name  = "podDisruptionBudget.enabled"
+      value = true
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.litellm_pdb_enabled ? [1] : []
+    content {
+      name  = "podDisruptionBudget.minAvailable"
+      value = var.litellm_pdb_min_available
+    }
+  }
+
+  # Tolerations
+  dynamic "set" {
+    for_each = { for idx, t in var.litellm_tolerations : idx => t }
+    content {
+      name  = "tolerations[${set.key}].key"
+      value = set.value.key
+    }
+  }
+
+  dynamic "set" {
+    for_each = { for idx, t in var.litellm_tolerations : idx => t }
+    content {
+      name  = "tolerations[${set.key}].operator"
+      value = set.value.operator
+    }
+  }
+
+  dynamic "set" {
+    for_each = { for idx, t in var.litellm_tolerations : idx => t if lookup(t, "value", null) != null }
+    content {
+      name  = "tolerations[${set.key}].value"
+      value = set.value.value
+    }
+  }
+
+  dynamic "set" {
+    for_each = { for idx, t in var.litellm_tolerations : idx => t }
+    content {
+      name  = "tolerations[${set.key}].effect"
+      value = set.value.effect
+    }
+  }
+
+  # Model configuration via values
+  values = var.litellm_config_yaml != "" ? [var.litellm_config_yaml] : [yamlencode({
+    config = {
+      model_list = var.litellm_model_list
+      general_settings = {
+        master_key = "os.environ/LITELLM_MASTER_KEY"
+      }
+    }
+  })]
+
+  depends_on = [kubernetes_namespace.litellm]
+}

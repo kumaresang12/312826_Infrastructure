@@ -81,6 +81,11 @@ on:
         required: false
         type: boolean
         default: true
+      deploy_redis:
+        description: 'Deploy Redis'
+        required: false
+        type: boolean
+        default: true
 
 # =============================================================================
 # Required Permissions for GITHUB_TOKEN
@@ -133,6 +138,7 @@ jobs:
           echo "  Milvus: ${{ inputs.deploy_milvus }}"
           echo "  OPA: ${{ inputs.deploy_opa }}"
           echo "  MinIO: ${{ inputs.deploy_minio }}"
+          echo "  Redis: ${{ inputs.deploy_redis }}"
 
   # ==========================================================================
   # PHASE 0: NETWORK INFRASTRUCTURE
@@ -343,6 +349,24 @@ jobs:
       stage: ${{ inputs.stage }}
     secrets: inherit
 
+  # --------------------------------------------------------------------------
+  # Redis: In-Memory Cache and Message Broker
+  # Depends on: Foundation (EKS), runs after MinIO
+  # --------------------------------------------------------------------------
+  redis:
+    name: Redis
+    needs: [foundation, dns-approval, minio]
+    if: |
+      always() &&
+      inputs.deploy_redis &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+    uses: ./.github/workflows/ot_redis_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
   # ==========================================================================
   # SUMMARY: Deployment Status Report
   # ==========================================================================
@@ -351,7 +375,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis]
     if: always()
     steps:
       - name: Calculate Duration
@@ -515,6 +539,18 @@ jobs:
             *) echo "| MinIO | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
+          # Redis status
+          REDIS_STATUS="${{ needs.redis.result }}"
+          REDIS_PLAN="${{ needs.redis.outputs.plan_summary }}"
+          [ -z "$REDIS_PLAN" ] && REDIS_PLAN="-"
+          case "$REDIS_STATUS" in
+            success) echo "| Redis | ✅ Success | $REDIS_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Redis | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Redis | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Redis | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Redis | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -524,6 +560,7 @@ jobs:
           echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus     │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     │ (Manual Step)   │    ├── OPA        │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     └─────────────────┘    ├── MinIO      │" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── Redis      │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            └── Temporal   │" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
@@ -555,6 +592,9 @@ jobs:
           fi
           if [ "${{ needs.minio.result }}" == "failure" ]; then
             FAILURES="${FAILURES}MinIO, "
+          fi
+          if [ "${{ needs.redis.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Redis, "
           fi
           
           if [ -n "$FAILURES" ]; then

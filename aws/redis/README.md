@@ -1,20 +1,20 @@
 # Redis Module
 
-This module deploys Redis to AWS EKS using the Bitnami Helm chart.
+This module deploys Redis to AWS EKS using Kubernetes manifests (like Keycloak pattern).
 
 ## Overview
 
-Redis is an in-memory data structure store, used as a database, cache, message broker, and queue. This module deploys Redis version **7-alpine** (lightweight Alpine-based image) to EKS.
+Redis is an in-memory data structure store, used as a database, cache, message broker, and queue. This module deploys Redis to EKS using **Kubernetes manifests** with the official **redis:7-alpine** image (lightweight Alpine-based).
 
 ## Features
 
-- **Standalone or Replication Mode**: Choose between single-node or replicated setup
+- **Standalone Mode**: Single-node Redis deployment
 - **Authentication**: Password-protected access with auto-generated or custom passwords
-- **Persistence**: Optional PVC-backed storage for data durability with AOF (Append Only File)
+- **Persistence**: PVC-backed storage for data durability with AOF (Append Only File)
 - **SSM Integration**: Automatically stores connection details in AWS SSM Parameter Store
 - **Resource Management**: Configurable CPU and memory limits
 - **Security Hardened**: 
-  - Run as non-root user (UID 1000)
+  - Run as non-root user (UID 999)
   - Read-only root filesystem
   - Dropped capabilities (ALL)
   - Protected mode enabled
@@ -23,18 +23,19 @@ Redis is an in-memory data structure store, used as a database, cache, message b
 
 ## Configuration Source
 
-This module incorporates settings from the project's Kubernetes manifests:
-- `devops/kubernetes/infrastructure/redis/configmap.yaml` - Redis configuration
-- `devops/kubernetes/infrastructure/redis/statefulset.yaml` - Security context and probes
-- `devops/kubernetes/infrastructure/redis/network-policy.yaml` - Network restrictions
-- `devops/kubernetes/infrastructure/redis/service.yaml` - Service definitions
+This module uses Kubernetes manifests based on the project's infrastructure:
+- `redis-config/configmap.yaml` - Redis configuration
+- `redis-config/statefulset.yaml` - StatefulSet with security context and probes
+- `redis-config/network-policy.yaml` - Network restrictions
+- `redis-config/service.yaml` - ClusterIP and Headless services
+- `redis-config/secret.yaml` - Redis password secret
+- `redis-config/namespace.yaml` - Namespace definition
 
 ## Prerequisites
 
 - EKS cluster deployed (Foundation module)
 - SSM parameters from Foundation:
   - `/${environment}/riai/eks/cluster_name`
-  - `/${environment}/riai/vpc/id`
 
 ## Usage
 
@@ -71,10 +72,11 @@ gh workflow run "OT Redis AWS Deployment" \
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `redis_image_tag` | Redis Docker image tag | `7-alpine` |
-| `redis_architecture` | `standalone` or `replication` | `standalone` |
 | `redis_namespace` | Kubernetes namespace | `redis` |
 | `redis_persistence_enabled` | Enable persistent storage | `true` |
 | `redis_persistence_size` | PVC size | `5Gi` |
+
+**Note**: This module uses a custom Helm chart with the official `redis:7-alpine` image. Replication mode is not supported; use standalone only.
 
 ### Redis Configuration (from project configmap.yaml)
 
