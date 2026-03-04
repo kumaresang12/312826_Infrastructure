@@ -86,6 +86,11 @@ on:
         required: false
         type: boolean
         default: true
+      deploy_kafka:
+        description: 'Deploy Kafka'
+        required: false
+        type: boolean
+        default: true
 
 # =============================================================================
 # Required Permissions for GITHUB_TOKEN
@@ -139,6 +144,7 @@ jobs:
           echo "  OPA: ${{ inputs.deploy_opa }}"
           echo "  MinIO: ${{ inputs.deploy_minio }}"
           echo "  Redis: ${{ inputs.deploy_redis }}"
+          echo "  Kafka: ${{ inputs.deploy_kafka }}"
 
   # ==========================================================================
   # PHASE 0: NETWORK INFRASTRUCTURE
@@ -367,6 +373,21 @@ jobs:
       stage: ${{ inputs.stage }}
     secrets: inherit
 
+  # --------------------------------------------------------------------------
+  kafka:
+    name: Kafka
+    needs: [foundation, dns-approval]
+    if: |
+      always() &&
+      inputs.deploy_kafka &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+    uses: ./.github/workflows/ot_kafka_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
   # ==========================================================================
   # SUMMARY: Deployment Status Report
   # ==========================================================================
@@ -375,7 +396,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, kafka]
     if: always()
     steps:
       - name: Calculate Duration
@@ -551,6 +572,18 @@ jobs:
             *) echo "| Redis | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
           
+          # Kafka status
+          KAFKA_STATUS="${{ needs.kafka.result }}"
+          KAFKA_PLAN="${{ needs.kafka.outputs.plan_summary }}"
+          [ -z "$KAFKA_PLAN" ] && KAFKA_PLAN="-"
+          case "$KAFKA_STATUS" in
+            success) echo "| Kafka | ✅ Success | $KAFKA_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Kafka | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Kafka | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Kafka | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Kafka | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -561,6 +594,7 @@ jobs:
           echo "                                              │     │ (Manual Step)   │    ├── OPA        │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     └─────────────────┘    ├── MinIO      │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Redis      │" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── Kafka      │" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            └── Temporal   │" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
@@ -595,6 +629,9 @@ jobs:
           fi
           if [ "${{ needs.redis.result }}" == "failure" ]; then
             FAILURES="${FAILURES}Redis, "
+          fi
+          if [ "${{ needs.kafka.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Kafka, "
           fi
           
           if [ -n "$FAILURES" ]; then

@@ -1,0 +1,210 @@
+# =============================================================================
+# GitHub Actions Workflow for Kafka Deployment
+# =============================================================================
+# Deploys Apache Kafka to AWS EKS using OpenTofu and Bitnami Helm Chart
+# Reads configuration from environment settings and SSM Parameter Store
+#
+# Kafka Mode: KRaft (no Zookeeper)
+# Chart: bitnami/kafka
+#
+# Refactored to use reusable composite actions for maintainability.
+# =============================================================================
+
+name: OT Kafka AWS Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  # Enable calling from master workflows
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of the plan (add/change/destroy counts)'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+
+permissions:
+  id-token: write
+  contents: write
+
+jobs:
+  # ==========================================================================
+  # PLAN JOB
+  # ==========================================================================
+  opentofu-plan:
+    name: OpenTofu Plan
+    runs-on: ubuntu-latest
+    outputs:
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Load Environment Configuration
+        id: load-env
+        uses: ./.github/actions/load-environment-config
+        with:
+          environment_name: ${{ inputs.environment }}
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/configure-aws-credentials
+        with:
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          role_arn: ${{ steps.load-env.outputs.deploy_role_arn }}
+
+      - name: Setup EKS Kubeconfig
+        uses: ./.github/actions/setup-eks-kubeconfig
+        with:
+          cluster_name: ${{ steps.load-env.outputs.eks_cluster_name }}
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working_directory: aws/kafka
+          environment_name: ${{ inputs.environment }}
+          environment_type: ${{ steps.load-env.outputs.environment_type }}
+          state_bucket: ${{ steps.load-env.outputs.state_bucket }}
+          state_key: kafka/${{ inputs.environment }}/terraform.tfstate
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          var_files: tfvars/base.tfvars,tfvars/${{ steps.load-env.outputs.environment_type }}.tfvars
+          additional_vars: |
+            client_id=${{ steps.load-env.outputs.client_id }}
+            product=${{ steps.load-env.outputs.product }}
+          ot_command_arguments: ${{ inputs.ot_command_arguments }}
+
+  # ==========================================================================
+  # APPLY JOB
+  # ==========================================================================
+  opentofu-apply:
+    name: OpenTofu Apply
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Load Environment Configuration
+        id: load-env
+        uses: ./.github/actions/load-environment-config
+        with:
+          environment_name: ${{ inputs.environment }}
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/configure-aws-credentials
+        with:
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          role_arn: ${{ steps.load-env.outputs.deploy_role_arn }}
+
+      - name: Setup EKS Kubeconfig
+        uses: ./.github/actions/setup-eks-kubeconfig
+        with:
+          cluster_name: ${{ steps.load-env.outputs.eks_cluster_name }}
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working_directory: aws/kafka
+          environment_name: ${{ inputs.environment }}
+          environment_type: ${{ steps.load-env.outputs.environment_type }}
+          state_bucket: ${{ steps.load-env.outputs.state_bucket }}
+          state_key: kafka/${{ inputs.environment }}/terraform.tfstate
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          var_files: tfvars/base.tfvars,tfvars/${{ steps.load-env.outputs.environment_type }}.tfvars
+          additional_vars: |
+            client_id=${{ steps.load-env.outputs.client_id }}
+            product=${{ steps.load-env.outputs.product }}
+          ot_command_arguments: ${{ inputs.ot_command_arguments }}
+
+      - name: Verify Kafka Deployment
+        run: |
+          echo "Waiting for Kafka pods to be ready..."
+          kubectl wait --for=condition=ready pod \
+            -l app.kubernetes.io/name=kafka \
+            -n kafka \
+            --timeout=600s || true
+          
+          echo "### Kafka Deployment Status" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          kubectl get pods -n kafka -l app.kubernetes.io/name=kafka >> $GITHUB_STEP_SUMMARY || true
+          echo "" >> $GITHUB_STEP_SUMMARY
+          kubectl get svc -n kafka >> $GITHUB_STEP_SUMMARY || true
+
+  # ==========================================================================
+  # DESTROY JOB
+  # ==========================================================================
+  opentofu-destroy:
+    name: OpenTofu Destroy
+    runs-on: ubuntu-latest
+    if: inputs.stage == 'destroy'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Load Environment Configuration
+        id: load-env
+        uses: ./.github/actions/load-environment-config
+        with:
+          environment_name: ${{ inputs.environment }}
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.github/actions/configure-aws-credentials
+        with:
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          role_arn: ${{ steps.load-env.outputs.deploy_role_arn }}
+
+      - name: Setup EKS Kubeconfig
+        uses: ./.github/actions/setup-eks-kubeconfig
+        with:
+          cluster_name: ${{ steps.load-env.outputs.eks_cluster_name }}
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+
+      - name: OpenTofu Destroy
+        uses: ./.github/actions/opentofu-destroy
+        with:
+          working_directory: aws/kafka
+          environment_name: ${{ inputs.environment }}
+          environment_type: ${{ steps.load-env.outputs.environment_type }}
+          state_bucket: ${{ steps.load-env.outputs.state_bucket }}
+          state_key: kafka/${{ inputs.environment }}/terraform.tfstate
+          aws_region: ${{ steps.load-env.outputs.aws_region }}
+          var_files: tfvars/base.tfvars,tfvars/${{ steps.load-env.outputs.environment_type }}.tfvars
+          additional_vars: |
+            client_id=${{ steps.load-env.outputs.client_id }}
+            product=${{ steps.load-env.outputs.product }}
+          ot_command_arguments: ${{ inputs.ot_command_arguments }}
