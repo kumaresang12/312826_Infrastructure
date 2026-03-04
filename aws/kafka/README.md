@@ -139,7 +139,7 @@ consumer = KafkaConsumer(
 | `kafka_broker_heap_opts` | `-Xms4096m -Xmx4096m` | JVM heap settings |
 | `kafka_log_retention_hours` | `168` | Log retention (hours) |
 | `kafka_default_replication_factor` | `3` | Default replication factor |
-| `kafka_storage_class_name` | `gp3-encrypted` | StorageClass for persistence |
+| `kafka_storage_class` | `gp3-encrypted` | StorageClass for persistence |
 
 See [variables.tf](variables.tf) for complete list.
 
