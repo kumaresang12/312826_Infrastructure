@@ -1,0 +1,339 @@
+# =============================================================================
+# AWS Configuration
+# =============================================================================
+
+variable "aws_region" {
+  description = "AWS region"
+  type        = string
+}
+
+variable "environment_name" {
+  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  type        = string
+}
+
+variable "environment_type" {
+  description = "Environment type (sandbox, development, staging, production)"
+  type        = string
+  default     = "sandbox"
+}
+
+variable "eks_cluster_name" {
+  description = "EKS Cluster name - if empty, read from SSM"
+  type        = string
+  default     = ""
+}
+
+variable "domain_name" {
+  description = "Domain name for the environment (optional, for ingress)"
+  type        = string
+  default     = ""
+}
+
+# =============================================================================
+# LiteLLM Configuration
+# =============================================================================
+
+variable "litellm_namespace" {
+  description = "Kubernetes namespace for LiteLLM"
+  type        = string
+  default     = "litellm"
+}
+
+variable "create_namespace" {
+  description = "Create the namespace if it doesn't exist"
+  type        = bool
+  default     = true
+}
+
+variable "litellm_release_name" {
+  description = "Helm release name for LiteLLM"
+  type        = string
+  default     = "litellm"
+}
+
+variable "litellm_chart_version" {
+  description = "Helm chart version for LiteLLM (empty = latest)"
+  type        = string
+  default     = ""
+}
+
+variable "litellm_image_tag" {
+  description = "LiteLLM Docker image tag"
+  type        = string
+  default     = "main-latest"
+}
+
+variable "litellm_replicas" {
+  description = "Number of LiteLLM replicas"
+  type        = number
+  default     = 1
+}
+
+# =============================================================================
+# LiteLLM Authentication
+# =============================================================================
+
+variable "litellm_master_key" {
+  description = "LiteLLM master key for admin API access (if empty, auto-generated)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "store_credentials_in_ssm" {
+  description = "Store LiteLLM credentials in SSM Parameter Store"
+  type        = bool
+  default     = true
+}
+
+# =============================================================================
+# LiteLLM Database Configuration
+# =============================================================================
+
+variable "litellm_use_database" {
+  description = "Use PostgreSQL database for persistent storage (API keys, usage tracking)"
+  type        = bool
+  default     = false
+}
+
+variable "litellm_database_url" {
+  description = "PostgreSQL connection URL (if empty and use_database=true, read from SSM)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+# =============================================================================
+# LiteLLM Model Configuration
+# =============================================================================
+
+variable "litellm_model_list" {
+  description = "List of LLM models to configure"
+  type = list(object({
+    model_name    = string
+    litellm_params = object({
+      model    = string
+      api_base = optional(string)
+      api_key  = optional(string)
+    })
+  }))
+  default = []
+}
+
+variable "litellm_config_yaml" {
+  description = "Complete LiteLLM configuration as YAML string (overrides model_list if set)"
+  type        = string
+  default     = ""
+}
+
+variable "litellm_extra_env" {
+  description = "Additional environment variables for LiteLLM"
+  type        = map(string)
+  default     = {}
+}
+
+variable "litellm_use_redis" {
+  description = "Enable Redis connection for caching and rate limiting"
+  type        = bool
+  default     = false
+}
+
+# =============================================================================
+# LiteLLM Resources
+# =============================================================================
+
+variable "litellm_resources" {
+  description = "Resource limits and requests for LiteLLM"
+  type = object({
+    requests = object({
+      memory = string
+      cpu    = string
+    })
+    limits = object({
+      memory = string
+      cpu    = string
+    })
+  })
+  default = {
+    requests = {
+      memory = "256Mi"
+      cpu    = "100m"
+    }
+    limits = {
+      memory = "512Mi"
+      cpu    = "500m"
+    }
+  }
+}service_annotations" {
+  description = "Annotations for the LiteLLM service"
+  type        = map(string)
+  default     = {}
+}
+
+variable "litellm_service_account_name" {
+  description = "Service account name for LiteLLM pods (empty = default)"
+  type        = string
+  default     = ""
+}
+
+# =============================================================================
+# LiteLLM Ingress Configuration
+# =============================================================================
+
+variable "litellm_ingress_enabled" {
+  description = "Enable ingress for external access"
+  type        = bool
+  default     = false
+}
+
+variable "litellm_ingress_class" {
+  description = "Ingress class name"
+  type        = string
+  default     = "alb"
+}
+
+variable "litellm_ingress_host" {
+  description = "Ingress hostname"
+  type        = string
+  default     = ""
+}
+
+variable "litellm_ingress_path" {
+  description = "Ingress path"
+  type        = string
+  default     = "/"
+}
+
+variable "litellm_ingress_tls_enabled" {
+  description = "Enable TLS for ingress"
+  type        = bool
+  default     = false
+}
+
+variable "litellm_ingress_tls_secret" {
+  description = "TLS secret name for ingress"
+  type        = string
+  default     = ""
+}
+
+variable "litellm_ingress_annotations" {
+  description = "Additional ingress annotations"
+  type        = map(string)
+  default     = {}
+}
+
+# =============================================================================
+# LiteLLM Autoscaling Configuration
+# =============================================================================
+
+variable "litellm_hpa_enabled" {
+  description = "Enable Horizontal Pod Autoscaler"
+  type        = bool
+  default     = false
+}
+
+variable "litellm_hpa_min_replicas" {
+  description = "Minimum number of replicas for HPA"
+  type        = number
+  default     = 1
+}
+
+variable "litellm_hpa_max_replicas" {
+  description = "Maximum number of replicas for HPA"
+  type        = number
+  default     = 10
+}
+
+variable "litellm_hpa_target_cpu" {
+  description = "Target CPU utilization percentage for HPA"
+  type        = number
+  default     = 80
+}
+
+variable "litellm_hpa_target_memory" {
+  description = "Target memory utilization percentage for HPA"
+  type        = number
+  default     = 80
+}
+
+# =============================================================================
+# LiteLLM Pod Disruption Budget
+# =============================================================================
+
+variable "litellm_pdb_enabled" {
+  description = "Enable Pod Disruption Budget"
+  type        = bool
+  default     = false
+}
+
+variable "litellm_pdb_min_available" {
+  description = "Minimum available pods for PDB"
+  type        = number
+  default     = 1
+}
+
+# =============================================================================
+# LiteLLM Scheduling
+# =============================================================================
+
+variable "litellm_tolerations" {
+  description = "Tolerations for LiteLLM pods"
+  type = list(object({
+    key      = string
+    operator = string
+    value    = optional(string)
+    effect   = string
+  }))
+  default = []
+}
+
+variable "litellm_node_affinity" {
+  description = "Node affinity for LiteLLM pods"
+  type = list(object({
+    key      = string
+    operator = string
+    values   = list(string)
+  }))
+  default = []
+}
+
+variable "litellm_image_pull_secrets" {
+  description = "Image pull secrets for LiteLLM pods"
+  type        = list(string)
+  default     = []
+}
+
+# =============================================================================
+# Tagging
+# =============================================================================
+
+variable "tags" {
+  description = "Additional tags to apply to all resources"
+  type        = map(string)
+  default     = {}
+}
+
+variable "client_id" {
+  description = "Client identifier for resource tagging"
+  type        = string
+  default     = ""
+}
+
+variable "product" {
+  description = "Product name for resource tagging"
+  type        = string
+  default     = ""
+}
+
+variable "owner" {
+  description = "Owner for resource tagging"
+  type        = string
+  default     = ""
+}
+
+variable "managed_by" {
+  description = "Managed by for resource tagging"
+  type        = string
+  default     = "opentofu"
+}

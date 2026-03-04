@@ -53,6 +53,9 @@ resource "keycloak_openid_client" "marketplace" {
   direct_access_grants_enabled = false
   service_accounts_enabled     = false
 
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
+
   # PKCE is required for public clients
   pkce_code_challenge_method = "S256"
 
@@ -131,6 +134,122 @@ resource "keycloak_openid_user_attribute_protocol_mapper" "marketplace_email" {
 }
 
 # =============================================================================
+# Keycloak OIDC Confidential Client for Marketplace Backend
+# =============================================================================
+
+resource "keycloak_openid_client" "marketplace_backend" {
+  realm_id  = var.keycloak_realm_name
+  client_id = var.keycloak_client_id_backend
+
+  name        = "Marketplace Backend Application"
+  description = "Confidential OIDC client for Marketplace Backend"
+  enabled     = true
+
+  # Confidential client - has client secret
+  access_type                  = "CONFIDENTIAL"
+  standard_flow_enabled        = false
+  implicit_flow_enabled        = false
+  direct_access_grants_enabled = false
+  service_accounts_enabled     = true
+
+  # Enable Standard Token Exchange
+  standard_token_exchange_enabled = true
+
+  valid_redirect_uris = []
+  web_origins         = []
+}
+
+# =============================================================================
+# Client Roles for Marketplace
+# =============================================================================
+
+resource "keycloak_role" "marketplace_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace.id
+  name        = "manager"
+  description = "Manager role for Marketplace application"
+}
+
+resource "keycloak_role" "marketplace_viewer" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace.id
+  name        = "viewer"
+  description = "Viewer role for Marketplace application"
+}
+
+# =============================================================================
+# Client Roles for Marketplace Backend
+# =============================================================================
+
+resource "keycloak_role" "marketplace_backend_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace_backend.id
+  name        = "manager"
+  description = "Manager role for Marketplace Backend application"
+}
+
+resource "keycloak_role" "marketplace_backend_viewer" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace_backend.id
+  name        = "viewer"
+  description = "Viewer role for Marketplace Backend application"
+}
+
+# =============================================================================
+# Role Mappers - Add Marketplace Backend roles to Marketplace Web client scope
+# =============================================================================
+
+resource "keycloak_generic_role_mapper" "marketplace_web_backend_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.marketplace.id
+  role_id   = keycloak_role.marketplace_backend_manager.id
+}
+
+resource "keycloak_generic_role_mapper" "marketplace_web_backend_viewer" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.marketplace.id
+  role_id   = keycloak_role.marketplace_backend_viewer.id
+}
+
+# =============================================================================
+# Hardcoded Claim Mappers - Region
+# =============================================================================
+
+resource "keycloak_openid_hardcoded_claim_protocol_mapper" "marketplace_region" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.marketplace.id
+  name      = "region"
+
+  claim_name       = "region"
+
+  # TODO This is just a pleceholder, we will need a variable(s) for it
+  claim_value      = var.aws_region
+  
+  claim_value_type = "String"
+
+  add_to_id_token     = true
+  add_to_access_token = true
+  add_to_userinfo     = false
+}
+
+resource "keycloak_openid_hardcoded_claim_protocol_mapper" "marketplace_backend_region" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.marketplace_backend.id
+  name      = "region"
+
+  claim_name       = "region"
+  
+  # TODO This is just a pleceholder, we will need a variable(s) for it
+  claim_value      = var.aws_region
+  
+  claim_value_type = "String"
+
+  add_to_id_token     = true
+  add_to_access_token = true
+  add_to_userinfo     = false
+}
+
+# =============================================================================
 # SSM Parameters for Marketplace
 # =============================================================================
 
@@ -139,6 +258,24 @@ resource "aws_ssm_parameter" "marketplace_client_id" {
   type        = "String"
   value       = keycloak_openid_client.marketplace.client_id
   description = "Keycloak client ID for Marketplace (public client)"
+
+  tags = local.module_tags
+}
+
+resource "aws_ssm_parameter" "marketplace_backend_client_id" {
+  name        = "${local.ssm_prefix}/marketplace/keycloak/backend_client_id"
+  type        = "String"
+  value       = keycloak_openid_client.marketplace_backend.client_id
+  description = "Keycloak client ID for marketplace backend (confidential client)"
+
+  tags = local.module_tags
+}
+
+resource "aws_ssm_parameter" "marketplace_backend_client_secret" {
+  name        = "${local.ssm_prefix}/marketplace/keycloak/backend_client_secret"
+  type        = "SecureString"
+  value       = keycloak_openid_client.marketplace_backend.client_secret
+  description = "Keycloak client secret for marketplace backend (confidential client)"
 
   tags = local.module_tags
 }

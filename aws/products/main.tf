@@ -58,9 +58,6 @@ module "marketplace" {
   marketplace_path       = var.marketplace_path
   environment_base_url   = local.environment_base_url
 
-  # Keycloak client configuration
-  keycloak_client_id = var.marketplace_keycloak_client_id
-
   # Tags
   tags = local.common_tags
 }
@@ -86,9 +83,6 @@ module "canvas" {
   domain_name          = var.domain_name
   canvas_path          = var.canvas_path
   environment_base_url = local.environment_base_url
-
-  # Keycloak client configuration
-  keycloak_client_id = var.canvas_keycloak_client_id
 
   # Tags
   tags = local.common_tags
@@ -116,9 +110,6 @@ module "control_tower" {
   control_tower_path   = var.control_tower_path
   environment_base_url = local.environment_base_url
 
-  # Keycloak client configuration
-  keycloak_client_id = var.control_tower_keycloak_client_id
-
   # Tags
   tags = local.common_tags
 }
@@ -145,9 +136,6 @@ module "enterprise_memory" {
   enterprise_memory_path = var.enterprise_memory_path
   environment_base_url   = local.environment_base_url
 
-  # Keycloak client configuration
-  keycloak_client_id = var.enterprise_memory_keycloak_client_id
-
   # Tags
   tags = local.common_tags
 }
@@ -173,9 +161,6 @@ module "integration_hub" {
   domain_name          = var.domain_name
   integration_hub_path = var.integration_hub_path
   environment_base_url = local.environment_base_url
-
-  # Keycloak client configuration
-  keycloak_client_id = var.integration_hub_keycloak_client_id
 
   # Tags
   tags = local.common_tags

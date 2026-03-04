@@ -1,0 +1,17 @@
+# MinIO Deployment Outputs
+# Generated: 2026-02-25T17:11:02Z
+# Environment: devops17
+
+minio_api_external_url: https://devops17.riai-le.accenture.com/minio
+minio_api_target_group_arn: ""
+minio_console_endpoint: http://minio-console.minio.svc.cluster.local:9001
+minio_console_external_url: https://devops17.riai-le.accenture.com/minio-console
+minio_console_target_group_arn: ""
+minio_endpoint: http://minio.minio.svc.cluster.local:9000
+minio_ingress_mode: nginx
+minio_namespace: minio
+minio_release_name: minio
+minio_root_password: DNhRjHQY3ijE0LsCjZh5sMxo
+minio_root_user: admin
+ssm_minio_console_endpoint: /devops17/riai/minio/console_endpoint
+ssm_minio_endpoint: /devops17/riai/minio/endpoint

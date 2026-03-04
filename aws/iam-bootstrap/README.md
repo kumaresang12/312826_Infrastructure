@@ -4,41 +4,63 @@ This standalone module creates the GitHub Actions OIDC authentication infrastruc
 
 ## Key Design Principles
 
-1. **Account-Specific, Not Environment-Specific**: A single IAM role is created per AWS account that can deploy **multiple environments** (devops01, devops03, prod01, etc.)
+1. **Account-Type Based Configuration**: Environment restrictions in the IAM trust policy are determined by `account_type`. Branch restrictions are enforced via GitHub Environment protection rules.
 
-2. **One-Time Manual Setup**: Run this module once per AWS account using temporary CLI credentials
+2. **Simplified Repository Configuration**: Just specify a repository pattern (with wildcard support) - no need to list individual repos.
 
-3. **Zero Infrastructure Dependencies**: No dependencies on VPC, EKS, or any other resources
+3. **One-Time Manual Setup**: Run this module once per AWS account using temporary CLI credentials.
+
+4. **Zero Infrastructure Dependencies**: No dependencies on VPC, EKS, or any other resources.
+
+## Account Type to Environment Mapping
+
+The module automatically configures trust policy based on `account_type`:
+
+| Account Type  | Environments            | Recommended Branch Restrictions (GitHub) |
+|---------------|-------------------------|------------------------------------------|
+| `production`  | `prod01`                | `main`, `hotfix/*` |
+| `staging`     | `uat`, `demo`, `performance` | `main`, `release/*`, `hotfix/*` |
+| `engineering` | `dev01`, `test`         | `main`, `release/*`, `dev`, `feat/*`, `bugfix/*` |
+| `sandbox`     | `devops*`               | All branches |
+
+> **Note**: Tags (`refs/tags/v*`) are also allowed in all account types to support release workflows.
+
+### Branch Restriction Enforcement
+
+**Important**: Branch restrictions are enforced via **GitHub Environment protection rules**, not IAM trust policy.
+
+Configure branch restrictions in your repository:
+1. Go to **Settings** → **Environments** → Select environment (e.g., `prod01`)
+2. Under **Deployment branches**, select "Selected branches"
+3. Add the allowed branch patterns (e.g., `main`, `hotfix/*`)
+
+This ensures that only workflows running from allowed branches can deploy to each environment. The IAM trust policy validates the environment name, and GitHub validates the branch.
 
 ## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                           AWS Account                                        │
+│                       AWS Account (Any account type)                        │
 │                                                                             │
 │  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │                   GitHub OIDC Provider                               │   │
-│  │           arn:aws:iam::123456789012:oidc-provider/...               │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                                    │                                        │
-│                                    ▼                                        │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
 │  │              IAM Role: github-actions-deploy                         │   │
-│  │         arn:aws:iam::123456789012:role/github-actions-deploy        │   │
 │  │                                                                      │   │
 │  │  Trust Policy:                                                       │   │
-│  │  ✓ repo:my-org/my-repo:environment:devops01                         │   │
-│  │  ✓ repo:my-org/my-repo:environment:devops03                         │   │
-│  │  ✓ repo:my-org/my-repo:environment:prod01                           │   │
-│  │  ✓ (or all environments if not restricted)                          │   │
+│  │  ✓ repo:my-org/312826_*:environment:<env>    ← environment subjects │   │
+│  │  ✓ repo:my-org/312826_*:ref:refs/tags/v*     ← tag subjects         │   │
 │  │                                                                      │   │
-│  │  Permissions: EKS, SSM, ECR, RDS, EFS, IAM, VPC, S3, KMS, etc.      │   │
 │  └─────────────────────────────────────────────────────────────────────┘   │
-│                                    │                                        │
-│                    Used by all environments:                                │
-│           ┌────────────┬────────────┬────────────┐                         │
-│           ▼            ▼            ▼            ▼                         │
-│      [devops01]   [devops03]   [dev01]     [prod01]                       │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                       GitHub Repository Settings                            │
+│                                                                             │
+│  Environment: prod01                                                        │
+│  ├── Deployment branches: main, hotfix/*        ← branch restrictions     │
+│  └── Required reviewers: 2                      ← approval workflow        │
+│                                                                             │
+│  Environment: dev01                                                         │
+│  └── Deployment branches: main, release/*, dev, feat/*, bugfix/*           │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -60,12 +82,14 @@ The repository includes a workflow that automates the bootstrap process using pr
 Repository secrets must be configured:
 - `AWS_SANDBOX_ACCESS_KEY_ID` / `AWS_SANDBOX_SECRET_ACCESS_KEY`
 - `AWS_ENGINEERING_ACCESS_KEY_ID` / `AWS_ENGINEERING_SECRET_ACCESS_KEY`
+- `AWS_STAGING_ACCESS_KEY_ID` / `AWS_STAGING_SECRET_ACCESS_KEY`
+- `AWS_PRODUCTION_ACCESS_KEY_ID` / `AWS_PRODUCTION_SECRET_ACCESS_KEY`
 
 #### Step 1: Run the Pipeline
 
 1. Go to **Actions** → **OT IAM Bootstrap**
 2. Click **Run workflow**
-3. Select the target account: `SANDBOX` or `ENGINEERING`
+3. Select the target account: `SANDBOX`, `ENGINEERING`, `STAGING`, or `PRODUCTION`
 4. Select stage: `plan` (review first) or `apply`
 5. Click **Run workflow**
 
@@ -79,22 +103,16 @@ gh workflow run ot_iam_bootstrap.yml -f account=SANDBOX -f stage=apply
 
 #### Step 2: Verify in Workflow Output
 
-The workflow will display the role ARN and next steps upon successful completion.
-
-#### Step 3: (Optional) Rotate Access Keys
-
-After OIDC is working, consider rotating or removing the static access keys from repository secrets since they're no longer needed for normal operations.
+The workflow will display the role ARN, allowed branches, and environments upon successful completion.
 
 ---
 
 ### Option B: Manual CLI Execution
 
-Use this method if you prefer to run Terraform locally or for accounts without pre-configured secrets.
-
 #### Prerequisites
 
 1. AWS CLI configured with administrative credentials (temporary, for bootstrap only)
-2. Terraform or OpenTofu installed
+2. OpenTofu installed
 3. Access to the target AWS account
 
 #### Step 1: Configure Variables
@@ -102,35 +120,20 @@ Use this method if you prefer to run Terraform locally or for accounts without p
 Create a `terraform.tfvars` file:
 
 ```hcl
-# Required: GitHub repository information
-github_org  = "your-organization"
-github_repo = "your-infrastructure-repo"
+# Account type determines branch/environment restrictions automatically
+account_type = "sandbox"  # or "engineering", "staging", "production"
 
-# Optional: Restrict to specific environments (recommended for production accounts)
-allowed_environments = ["devops01", "devops03", "dev01", "prod01"]
+# GitHub repository configuration
+github_org   = "your-organization"
+repo_pattern = "312826_*"  # Wildcard pattern matching all 312826 repos
 
-# Optional: Restrict to specific branches
-allowed_branches = ["main"]
-
-# Required: Terraform state bucket(s) in this account
+# Terraform state bucket(s) in this account
 terraform_state_buckets = ["your-terraform-state-bucket"]
-
-# Optional: DynamoDB table for state locking
-terraform_state_dynamodb_tables = ["terraform-state-lock"]
-
-# Optional: SSM parameter prefixes for all environments
-ssm_parameter_prefixes = [
-  "/devops01/riai",
-  "/devops03/riai",
-  "/dev01/riai",
-  "/prod01/riai"
-]
 
 # Tags
 tags = {
-  Project     = "RIAI"
-  ManagedBy   = "Terraform"
-  Purpose     = "GitHub Actions OIDC"
+  Project   = "RIAI"
+  ManagedBy = "OpenTofu"
 }
 ```
 
@@ -140,14 +143,14 @@ tags = {
 # Navigate to the bootstrap module
 cd aws/iam-bootstrap
 
-# Initialize Terraform
-terraform init
+# Initialize OpenTofu
+tofu init
 
 # Review the plan
-terraform plan -var-file=terraform.tfvars
+tofu plan -var-file=terraform.tfvars
 
 # Apply (creates the OIDC provider and IAM role)
-terraform apply -var-file=terraform.tfvars
+tofu apply -var-file=terraform.tfvars
 ```
 
 ---
@@ -167,82 +170,67 @@ The `aws-oidc-auth` action will automatically derive the role ARN:
 arn:aws:iam::${AWS_ACCOUNT_ID}:role/${AWS_ROLE_NAME}
 ```
 
-### Step 4: Verify Authentication
-
-Run the OIDC validation workflow to confirm everything works:
-
-```bash
-# Trigger the validation workflow
-gh workflow run test_oidc_validation.yml -f environment=devops03
-```
-
 ## Usage Examples
 
-### Sandbox Account (Multiple Environments)
+### Sandbox Account
 
 ```hcl
-# terraform.tfvars for sandbox account (787673060237)
+account_type = "sandbox"
+github_org   = "my-org"
+repo_pattern = "312826_*"  # All repos starting with 312826_
 
-github_org  = "my-org"
-github_repo = "312826_Infrastructure"
-
-# Allow all sandbox environments
-allowed_environments = ["devops01", "devops03", "devops11"]
-
-# Sandbox: allow all branches for flexibility
-allowed_branches = []
-
-terraform_state_buckets         = ["s3-c4a-terraform-remote-state"]
-terraform_state_dynamodb_tables = []
-
-ssm_parameter_prefixes = [
-  "/devops01/riai",
-  "/devops03/riai",
-  "/devops11/riai"
-]
+terraform_state_buckets = ["s3-sandbox-terraform-state"]
 
 tags = {
   Project     = "RIAI"
   Environment = "sandbox"
-  AccountType = "sandbox"
 }
+
+# Result: All branches allowed, deploys to devops* environments
 ```
 
-### Production Account (Restricted Access)
+### Engineering Account
 
 ```hcl
-# terraform.tfvars for production account
+account_type = "engineering"
+github_org   = "my-org"
+repo_pattern = "312826_*"
 
-github_org  = "my-org"
-github_repo = "312826_Infrastructure"
+terraform_state_buckets = ["s3-engineering-terraform-state"]
 
-# Only allow production environment
-allowed_environments = ["prod01"]
+tags = {
+  Project     = "RIAI"
+  Environment = "engineering"
+}
 
-# Production: only main branch
-allowed_branches = ["main"]
+# Result: main, release/*, dev branches allowed, deploys to dev01, test
+```
 
-terraform_state_buckets         = ["prod-terraform-state-bucket"]
-terraform_state_dynamodb_tables = ["terraform-state-lock"]
+### Production Account
 
-ssm_parameter_prefixes = ["/prod01/riai"]
+```hcl
+account_type = "production"
+github_org   = "my-org"
+repo_pattern = "312826_*"
+
+terraform_state_buckets = ["s3-production-terraform-state"]
 
 tags = {
   Project     = "RIAI"
   Environment = "production"
-  AccountType = "production"
 }
+
+# Result: main branch only, deploys to prod01 environment
 ```
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| `role_name` | Name of the IAM role | `string` | `"github-actions-deploy"` | no |
+| `account_type` | Account type: `production`, `staging`, `engineering`, `sandbox` | `string` | n/a | **yes** |
 | `github_org` | GitHub organization name | `string` | n/a | **yes** |
-| `github_repo` | GitHub repository name | `string` | n/a | **yes** |
-| `allowed_environments` | GitHub environments allowed to assume role | `list(string)` | `[]` | no |
-| `allowed_branches` | Branches allowed to assume role | `list(string)` | `[]` | no |
+| `repo_pattern` | Repository name pattern (supports wildcards like `312826_*`) | `string` | n/a | **yes** |
+| `role_name` | Name of the IAM role | `string` | `"github-actions-deploy"` | no |
 | `create_oidc_provider` | Create the OIDC provider | `bool` | `true` | no |
 | `max_session_duration` | Max session duration (seconds) | `number` | `3600` | no |
 | `terraform_state_buckets` | S3 buckets for Terraform state | `list(string)` | `[]` | no |
@@ -263,6 +251,7 @@ tags = {
 | `enable_elb_access` | Enable ELB | `bool` | `true` | no |
 | `enable_autoscaling_access` | Enable Auto Scaling | `bool` | `true` | no |
 | `enable_ec2_launch_template_access` | Enable EC2 Launch Templates | `bool` | `true` | no |
+| `enable_network_access` | Enable network infrastructure | `bool` | `true` | no |
 | `tags` | Tags for all resources | `map(string)` | `{}` | no |
 
 ## Outputs
@@ -285,21 +274,6 @@ tags = {
 Options:
 1. **Local state with backup**: Store state locally and back up to a secure location
 2. **S3 with CLI credentials**: Use the same state bucket but access with CLI credentials
-3. **Terraform Cloud/Enterprise**: Managed state solution
-
-Example backend configuration:
-
-```hcl
-terraform {
-  backend "s3" {
-    bucket         = "your-terraform-state-bucket"
-    key            = "bootstrap/iam-oidc/terraform.tfstate"
-    region         = "us-east-1"
-    encrypt        = true
-    dynamodb_table = "terraform-state-lock"
-  }
-}
-```
 
 ## Troubleshooting
 
@@ -312,9 +286,9 @@ If you see "Role does not exist" errors in workflows:
 
 ### Error: Not Authorized to Perform AssumeRoleWithWebIdentity
 
-1. Check that the GitHub environment name matches `allowed_environments`
-2. Verify the branch is in `allowed_branches` (if restricted)
-3. Confirm the repository matches `github_org/github_repo`
+1. Check that the branch matches the allowed patterns for the account type
+2. Verify the GitHub environment name matches the account type's environments
+3. Confirm the repository name matches the `repo_pattern`
 
 ### Error: OIDC Provider Already Exists
 
@@ -323,14 +297,7 @@ Set `create_oidc_provider = false` if the provider already exists in the account
 ## Security Considerations
 
 1. **Least Privilege**: Disable unused permission sets (e.g., `enable_rds_access = false`)
-2. **Environment Restrictions**: Use `allowed_environments` to limit access
-3. **Branch Restrictions**: Use `allowed_branches = ["main"]` for production
+2. **Account Separation**: Use separate AWS accounts for different environments
+3. **Branch Restrictions**: Production accounts only allow `main` branch
 4. **Audit Trail**: All role assumptions are logged in CloudTrail
 5. **Session Duration**: Keep `max_session_duration` at 3600 for security
-
-## Related Documentation
-
-- [AWS Access Security Model](../../.github/docs/security-model.md)
-- [GitHub Environment Setup Guide](../../.github/docs/github-environment-setup.md)
-- [AWS ARN Derivation Pattern](../../.github/docs/aws-arn-derivation.md)
-- [aws-oidc-auth Action](../../.github/actions/aws-oidc-auth/action.yml)

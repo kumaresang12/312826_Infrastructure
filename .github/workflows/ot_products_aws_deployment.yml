@@ -39,7 +39,7 @@ on:
         description: '🎨 Enable Canvas'
         required: true
         type: boolean
-        default: false
+        default: true
       enable_control_tower:
         description: '🗼 Enable Control Tower'
         required: true
@@ -201,7 +201,7 @@ jobs:
       contents: read
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
-      plan_summary: ${{ steps.plan.outputs.plan-summary }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
       enabled_products: ${{ steps.products.outputs.enabled_products }}
     
     steps:
@@ -433,7 +433,7 @@ jobs:
           echo "# Enabled Products: ${{ needs.opentofu-plan.outputs.enabled_products }}" >> "$OUTPUT_DIR/products.yaml"
           echo "" >> "$OUTPUT_DIR/products.yaml"
           
-          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/products.yaml"
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/products.yaml"
           
           echo "Outputs exported to $OUTPUT_DIR/products.yaml"
 

@@ -7,6 +7,16 @@ output "enterprise_memory_url" {
   value       = local.enterprise_memory_external_url
 }
 
+output "keycloak_client_id" {
+  description = "Keycloak client ID for Enterprise Memory"
+  value       = keycloak_openid_client.enterprise_memory.client_id
+}
+
+output "keycloak_client_uuid" {
+  description = "Keycloak client internal UUID"
+  value       = keycloak_openid_client.enterprise_memory.id
+}
+
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = var.keycloak_realm_name
@@ -24,8 +34,18 @@ output "keycloak_issuer_url" {
   sensitive   = true
 }
 
-# TODO: Add more outputs as resources are created
-# output "keycloak_client_id" {
-#   description = "Keycloak client ID for Enterprise Memory"
-#   value       = keycloak_openid_client.enterprise_memory.client_id
-# }
+# SSM Parameter paths
+output "ssm_client_id_path" {
+  description = "SSM parameter path for Enterprise Memory Keycloak client ID"
+  value       = aws_ssm_parameter.enterprise_memory_client_id.name
+}
+
+output "ssm_keycloak_realm_path" {
+  description = "SSM parameter path for Enterprise Memory Keycloak realm"
+  value       = aws_ssm_parameter.enterprise_memory_keycloak_realm.name
+}
+
+output "ssm_keycloak_url_path" {
+  description = "SSM parameter path for Enterprise Memory Keycloak URL"
+  value       = aws_ssm_parameter.enterprise_memory_keycloak_url.name
+}

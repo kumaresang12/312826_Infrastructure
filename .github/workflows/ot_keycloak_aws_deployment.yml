@@ -102,7 +102,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
-      plan_summary: ${{ steps.plan.outputs.plan-summary }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
     
     steps:
       - name: Checkout Repository
@@ -220,6 +220,7 @@ jobs:
 
       - name: OpenTofu Plan
         id: plan
+        continue-on-error: true
         uses: ./.github/actions/opentofu-plan
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -232,6 +233,68 @@ jobs:
           stage: ${{ inputs.stage }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+
+      # Check if plan failed - only allow Keycloak connectivity errors during destroy
+      - name: Evaluate Plan Result
+        if: steps.plan.outcome == 'failure'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "🔍 Plan failed - analyzing error from log file..."
+          
+          # The opentofu-plan action writes to this file in the working directory
+          PLAN_LOG="tofu-plan-output.log"
+          
+          if [ ! -f "$PLAN_LOG" ]; then
+            echo "❌ Plan log file not found: $PLAN_LOG"
+            echo "ℹ️ Cannot analyze error - failing the job"
+            exit 1
+          fi
+          
+          echo "📋 Plan log file: $PLAN_LOG"
+          echo ""
+          
+          # Check if this is destroy stage AND a known dependency error
+          if [ "${{ inputs.stage }}" == "destroy" ]; then
+            # Pattern 1: Keycloak API is unreachable
+            KEYCLOAK_ERROR_PATTERNS="error sending POST request.*keycloak|keycloak.*500 Internal Server Error|keycloak.*connection refused|keycloak.*timeout|keycloak.*no such host|keycloak.*unreachable"
+            
+            # Pattern 2: Aurora/database SSM parameters are missing (database already deleted)
+            AURORA_SSM_ERROR_PATTERNS="SSM Parameter.*aurora.*couldn't find|reading SSM Parameter.*aurora|aurora.*couldn't find resource"
+            
+            # Combined patterns for dependencies that may be deleted before Keycloak
+            DEPENDENCY_ERROR_PATTERNS="$KEYCLOAK_ERROR_PATTERNS|$AURORA_SSM_ERROR_PATTERNS"
+            
+            if grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$PLAN_LOG" > /dev/null 2>&1; then
+              echo "⚠️ Detected dependency error during destroy"
+              echo "ℹ️ This is expected when dependencies are already deleted (e.g., Aurora database)"
+              echo "ℹ️ The destroy job will handle state cleanup and retry automatically"
+              echo ""
+              echo "🔍 Matched error patterns:"
+              grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$PLAN_LOG" | head -10
+              echo ""
+              echo "KEYCLOAK_UNREACHABLE=true" >> $GITHUB_ENV
+              exit 0
+            fi
+          fi
+          
+          # For all other errors: show the error and fail the job
+          echo "❌ Plan failed with an unexpected error"
+          echo "ℹ️ This is NOT a known dependency issue - failing the job"
+          echo ""
+          echo "📋 Error details from log:"
+          echo "============================================"
+          # Show the last 50 lines which usually contain the error
+          tail -50 "$PLAN_LOG"
+          echo "============================================"
+          exit 1
+
+      # Info message when plan fails due to Keycloak connectivity during destroy
+      - name: Plan Failed - Destroy Will Handle Cleanup
+        if: inputs.stage == 'destroy' && steps.plan.outcome == 'failure' && env.KEYCLOAK_UNREACHABLE == 'true'
+        run: |
+          echo "⚠️ Plan failed due to Keycloak connectivity issue during destroy stage"
+          echo "ℹ️ The destroy job will handle state cleanup and retry automatically"
+          echo "📋 Continuing to destroy job..."
 
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v4
@@ -451,7 +514,7 @@ jobs:
           echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/keycloak.yaml"
           echo "" >> "$OUTPUT_DIR/keycloak.yaml"
           
-          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/keycloak.yaml"
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/keycloak.yaml"
           
           echo "Outputs exported to $OUTPUT_DIR/keycloak.yaml"
 
@@ -574,6 +637,8 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Apply (Destroy)
+        id: destroy
+        continue-on-error: true
         uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -589,6 +654,126 @@ jobs:
           stage: destroy
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+
+      # Check if destroy failed - only allow fallback for Keycloak connectivity errors
+      - name: Evaluate Destroy Result
+        id: evaluate-destroy
+        if: always()
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          # The opentofu-apply action writes to this file in the working directory
+          APPLY_LOG="tofu-apply-output.log"
+          
+          # Check if the log file exists (indicates the action ran)
+          if [ ! -f "$APPLY_LOG" ]; then
+            echo "ℹ️ No apply log found - destroy step may not have run or succeeded without logging"
+            echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+            exit 0
+          fi
+          
+          # Check if there were any errors in the log
+          if ! grep -qE "Error:|❌|exit code:" "$APPLY_LOG"; then
+            echo "✅ Destroy completed successfully (no errors in log)"
+            echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+            exit 0
+          fi
+          
+          echo "🔍 Destroy had errors - analyzing log file..."
+          echo "📋 Apply log file: $APPLY_LOG"
+          echo ""
+          
+          # Pattern 1: Keycloak API is unreachable
+          KEYCLOAK_ERROR_PATTERNS="error sending POST request.*keycloak|keycloak.*500 Internal Server Error|keycloak.*connection refused|keycloak.*timeout|keycloak.*no such host|keycloak.*unreachable"
+          
+          # Pattern 2: Aurora/database SSM parameters are missing (database already deleted)
+          AURORA_SSM_ERROR_PATTERNS="SSM Parameter.*aurora.*couldn't find|reading SSM Parameter.*aurora|aurora.*couldn't find resource"
+          
+          # Pattern 3: Kubernetes API auth errors (token expired, unauthorized)
+          K8S_ERROR_PATTERNS="failed to delete kubernetes resource.*Unauthorized|kubernetes.*Unauthorized|kubectl.*Unauthorized"
+          
+          # Combined patterns for dependencies that may be deleted before Keycloak
+          DEPENDENCY_ERROR_PATTERNS="$KEYCLOAK_ERROR_PATTERNS|$AURORA_SSM_ERROR_PATTERNS|$K8S_ERROR_PATTERNS"
+          
+          if grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$APPLY_LOG" > /dev/null 2>&1; then
+            echo "⚠️ Detected dependency error during destroy"
+            echo "ℹ️ This is expected when dependencies are already deleted (e.g., Aurora database)"
+            echo "ℹ️ Will attempt state cleanup and retry destroy"
+            echo ""
+            echo "🔍 Matched error patterns:"
+            grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$APPLY_LOG" | head -10
+            echo ""
+            echo "DESTROY_NEEDS_FALLBACK=true" >> $GITHUB_ENV
+            exit 0
+          fi
+          
+          # For all other errors: show the error and fail the job
+          echo "❌ Destroy failed with an unexpected error"
+          echo "ℹ️ This is NOT a known dependency issue - failing the job"
+          echo ""
+          echo "📋 Error details from log:"
+          echo "============================================"
+          # Show the last 50 lines which usually contain the error
+          tail -50 "$APPLY_LOG"
+          echo "============================================"
+          echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+          exit 1
+
+      - name: Fallback - Remove Problematic Resources from State
+        if: always() && env.DESTROY_NEEDS_FALLBACK == 'true'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "⚠️ Dependency error detected - performing state cleanup"
+          echo "🔧 Removing resources that require external API access from state"
+          echo "   This is necessary when dependencies are deleted (e.g., database, Keycloak API)"
+          echo ""
+          
+          # List all resources in state
+          echo "📋 Current state resources:"
+          tofu state list || true
+          echo ""
+          
+          # Remove ALL Keycloak provider resources (keycloak_realm, keycloak_user, keycloak_client, etc.)
+          # These all require Keycloak API access for refresh/destroy
+          echo "🗑️ Removing all keycloak_* resources from state..."
+          for resource in $(tofu state list 2>/dev/null | grep "^keycloak_" || true); do
+            echo "   Removing: $resource"
+            tofu state rm "$resource" || echo "   ⚠️ Could not remove $resource (may not exist)"
+          done
+          
+          # Remove kubectl_manifest resources (may fail with Unauthorized if K8s auth expires)
+          echo "🗑️ Removing kubectl_manifest resources from state..."
+          for resource in $(tofu state list 2>/dev/null | grep "^kubectl_manifest" || true); do
+            echo "   Removing: $resource"
+            tofu state rm "$resource" || echo "   ⚠️ Could not remove $resource (may not exist)"
+          done
+          
+          # Remove null_resource.keycloak_readiness if it exists
+          echo "🗑️ Removing keycloak readiness check from state..."
+          tofu state rm "null_resource.keycloak_readiness" 2>/dev/null || echo "   ⚠️ null_resource.keycloak_readiness not found"
+          
+          echo ""
+          echo "✅ Problematic resources removed from state"
+          echo "📋 Remaining resources:"
+          tofu state list || true
+
+      - name: Fallback - Retry Destroy
+        if: always() && env.DESTROY_NEEDS_FALLBACK == 'true'
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          # Use -refresh=false to skip data source evaluation when dependencies are deleted
+          additional-args: -refresh=false ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()

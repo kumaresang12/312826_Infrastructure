@@ -74,10 +74,10 @@ output "github_actions_config" {
     oidc_provider_arn = local.oidc_provider_arn
     
     # Trust policy configuration
-    github_org             = var.github_org
-    github_repo            = var.github_repo
-    allowed_environments   = var.allowed_environments
-    allowed_branches       = var.allowed_branches
+    account_type         = var.account_type
+    github_org           = var.github_org
+    repo_pattern         = var.repo_pattern
+    allowed_environments = local.allowed_environments
   }
 }
 
@@ -134,21 +134,35 @@ output "next_steps" {
     IAM Bootstrap Complete!
     ============================================================================
     
+    Account Type: ${var.account_type}
     Role ARN: ${aws_iam_role.github_actions.arn}
+    
+    Allowed Environments: ${join(", ", local.allowed_environments)}
+    
+    Repository Pattern: ${var.repo_pattern}
     
     NEXT STEPS:
     
-    1. Configure GitHub Repository Environment Variables:
+    1. Configure GitHub Environment branch restrictions:
        
-       For EACH environment (devops01, devops03, prod01, etc.), set:
+       Settings → Environments → [env] → Deployment branches
+       
+       Recommended branch patterns per account type:
+       - production:  main, hotfix/*
+       - staging:     main, release/*, hotfix/*
+       - engineering: main, release/*, dev, feat/*, bugfix/*
+       - sandbox:     All branches
+    
+    2. Configure GitHub Repository Environment Variables:
+       
+       For EACH environment available, set:
        
        AWS_ACCOUNT_ID = ${local.aws_account_id}
        AWS_REGION     = ${local.aws_region}
-       AWS_ROLE_NAME  = ${var.role_name}
     
     2. The aws-oidc-auth action will derive the role ARN automatically:
        
-       arn:aws:iam::${local.aws_account_id}:role/${var.role_name}
+       arn:aws:iam::${local.aws_account_id}:role/github-actions-deploy
     
     3. You can now run infrastructure deployments using OIDC authentication!
     

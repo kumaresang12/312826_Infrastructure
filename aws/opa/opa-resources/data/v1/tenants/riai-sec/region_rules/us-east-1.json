@@ -1,0 +1,18 @@
+{
+  "us-east-1": {
+    "data_residency": {
+      "restricted": {
+        "allow_cross_region": false,
+        "allowed_regions": ["us-east-1"]
+      },
+      "confidential": {
+        "allow_cross_region": true,
+        "allowed_regions": ["us-west-2", "us-east-1"]
+      },
+      "public": {
+        "allow_cross_region": true,
+        "allowed_regions": ["*"]
+      }
+    }
+  }
+}

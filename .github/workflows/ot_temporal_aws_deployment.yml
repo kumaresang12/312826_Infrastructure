@@ -107,7 +107,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
-      plan_summary: ${{ steps.plan.outputs.plan-summary }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
     
     steps:
       - name: Checkout Repository
@@ -429,7 +429,7 @@ jobs:
           echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/temporal.yaml"
           echo "" >> "$OUTPUT_DIR/temporal.yaml"
           
-          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/temporal.yaml"
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/temporal.yaml"
           
           echo "Outputs exported to $OUTPUT_DIR/temporal.yaml"
 

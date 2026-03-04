@@ -100,7 +100,7 @@ jobs:
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       aurora_cluster_name: ${{ steps.generate-names.outputs.aurora_cluster_name }}
-      plan_summary: ${{ steps.plan.outputs.plan-summary }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
     
     steps:
       - name: Checkout Repository
@@ -314,7 +314,7 @@ jobs:
           echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/aurora.yaml"
           echo "" >> "$OUTPUT_DIR/aurora.yaml"
           
-          tofu output -json | jq -r 'to_entries | map({key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/aurora.yaml"
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/aurora.yaml"
           
           echo "Outputs exported to $OUTPUT_DIR/aurora.yaml"
           cat "$OUTPUT_DIR/aurora.yaml"

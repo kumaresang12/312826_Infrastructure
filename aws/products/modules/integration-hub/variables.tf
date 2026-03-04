@@ -34,7 +34,13 @@ variable "keycloak_external_url" {
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Integration Hub"
   type        = string
-  default     = "integration-hub-public-client"
+  default     = "integration-hub-web-core"
+}
+
+variable "keycloak_client_id_backend" {
+  description = "Keycloak client ID for Integration Hub Backend"
+  type        = string
+  default     = "integration-hub-backend-core"
 }
 
 # -----------------------------------------------------------------------------
@@ -50,7 +56,7 @@ variable "domain_name" {
 variable "integration_hub_path" {
   description = "URL path for Integration Hub"
   type        = string
-  default     = "/integration-hub"
+  default     = "/riai/integration_hub"
 }
 
 variable "environment_base_url" {

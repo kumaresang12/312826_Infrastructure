@@ -99,15 +99,6 @@ resource "aws_ssm_parameter" "keycloak_listener_rule_arn" {
 # -----------------------------------------------------------------------------
 # Keycloak Configuration Outputs
 # -----------------------------------------------------------------------------
-resource "aws_ssm_parameter" "keycloak_realm" {
-  name        = "${local.ssm_prefix}/keycloak/realm"
-  type        = "String"
-  value       = var.client_alias
-  description = "Keycloak realm name"
-
-  tags = local.common_tags
-}
-
 resource "aws_ssm_parameter" "keycloak_admin_user" {
   name        = "${local.ssm_prefix}/keycloak/admin_user"
   type        = "SecureString"
