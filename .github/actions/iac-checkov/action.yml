@@ -16,11 +16,6 @@ inputs:
     required: false
     default: "false"
 
-  severity:
-    description: "Run only specific severities (e.g., HIGH,CRITICAL)"
-    required: false
-    default: ""
-
   output-format:
     description: "Output format (cli, json, junitxml, sarif)"
     required: false
@@ -58,6 +53,7 @@ runs:
     - name: Install Checkov
       shell: bash
       run: |
+        python -m pip install --upgrade pip
         if [ "${{ inputs.checkov-version }}" = "latest" ]; then
           pip install checkov
         else
@@ -72,27 +68,21 @@ runs:
 
         ARGS=( -d "${{ inputs.directory }}" --framework "${{ inputs.framework }}" )
 
-        if [ -n "${{ inputs.severity }}" ]; then
-          ARGS+=( --severity "${{ inputs.severity }}" )
-        fi
-
         if [ -n "${{ inputs.skip-check }}" ]; then
           ARGS+=( --skip-check "${{ inputs.skip-check }}" )
         fi
 
         if [ "${{ inputs.output-format }}" = "sarif" ]; then
-          ARGS+=( -o sarif )
-          echo "Running Checkov..."
-          checkov "${ARGS[@]}" > "${{ inputs.output-file }}"
+          ARGS+=( -o sarif --output-file-path "${{ inputs.output-file }}" )
         else
           ARGS+=( -o "${{ inputs.output-format }}" )
-          echo "Running Checkov..."
-          checkov "${ARGS[@]}"
         fi
+
+        echo "Running Checkov..."
+        checkov "${ARGS[@]}"
 
         EXIT_CODE=$?
         echo "exit-code=$EXIT_CODE" >> $GITHUB_OUTPUT
-
 
     - name: Upload SARIF
       if: always() && inputs.output-format == 'sarif'
@@ -101,7 +91,7 @@ runs:
         sarif_file: ${{ inputs.output-file }}
 
     - name: Upload Artifact
-      if: always()
+      if: always() && inputs.output-format == 'sarif'
       uses: actions/upload-artifact@v4
       with:
         name: checkov-results
@@ -114,4 +104,4 @@ runs:
       shell: bash
       run: |
         echo "Checkov detected issues. Failing pipeline."
-        exit 1 
+        exit 1
