@@ -19,4 +19,3 @@ data "aws_ssm_parameter" "redis_url" {
   count = var.litellm_use_redis && var.litellm_redis_url == "" ? 1 : 0
   name  = "${local.ssm_prefix}/redis/url"
 }
-}
