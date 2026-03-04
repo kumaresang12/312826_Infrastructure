@@ -401,8 +401,8 @@ jobs:
     secrets: inherit
 
   # --------------------------------------------------------------------------
-  # Kafka
-  # Depends on: Foundation (EKS), Aurora (optional DB), Redis (optional cache)
+  # Kafka: Event Streaming Platform
+  # Depends on: Foundation (EKS), runs after LiteLLM
   # --------------------------------------------------------------------------
   kafka:
     name: Kafka
@@ -411,7 +411,13 @@ jobs:
       always() &&
       inputs.deploy_kafka &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
-      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (
+        inputs.stage == 'destroy' ||
+        !inputs.deploy_litellm ||
+        needs.litellm.result == 'success' ||
+        needs.litellm.result == 'skipped'
+      )
     uses: ./.github/workflows/ot_kafka_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
