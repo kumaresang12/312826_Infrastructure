@@ -36,9 +36,9 @@ resource "helm_release" "litellm" {
 
   create_namespace = !var.create_namespace
 
-  # Wait for deployment to complete - disabled to allow manual troubleshooting
-  # Enable this after verifying the deployment works correctly
-  wait    = false
+  # Wait for deployment to complete
+  # Set litellm_wait_for_deployment=false for troubleshooting only
+  wait    = var.litellm_wait_for_deployment
   timeout = 600
 
   # Replicas
@@ -83,12 +83,12 @@ resource "helm_release" "litellm" {
   # Disable built-in PostgreSQL completely
   set {
     name  = "postgresql.enabled"
-    value = false
+    value = "false"
   }
 
   set {
     name  = "postgresql.install"
-    value = false
+    value = "false"
   }
 
   # Database URL (if enabled)

@@ -8,6 +8,9 @@
 # Environment Type
 environment_type = "sandbox"
 
+# Wait for deployment - disabled for sandbox troubleshooting
+litellm_wait_for_deployment = false
+
 # Replicas - Single instance for sandbox
 litellm_replicas = 1
 

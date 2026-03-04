@@ -51,7 +51,11 @@ variable "litellm_release_name" {
   type        = string
   default     = "litellm"
 }
-
+variable "litellm_wait_for_deployment" {
+  description = "Wait for Helm release to become healthy before marking as complete. Set to false only for troubleshooting."
+  type        = bool
+  default     = true
+}
 variable "litellm_chart_version" {
   description = "Helm chart version for LiteLLM (empty = latest)"
   type        = string
@@ -137,6 +141,13 @@ variable "litellm_use_redis" {
   description = "Enable Redis connection for caching and rate limiting"
   type        = bool
   default     = false
+}
+
+variable "litellm_redis_url" {
+  description = "Redis connection URL (if empty and use_redis=true, read from SSM). Format: redis://:password@host:port"
+  type        = string
+  default     = ""
+  sensitive   = true
 }
 
 # =============================================================================
