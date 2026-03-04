@@ -294,18 +294,19 @@ jobs:
     secrets: inherit
 
   # --------------------------------------------------------------------------
-  # Kafka: Event Streaming Platform
-  # Depends on: Foundation (EKS), runs after Temporal
+  # Milvus: Vector Database
+  # Depends on: Foundation (EKS), DNS approval
+  # Runs after Temporal to avoid parallel execution (no technical dependency)
   # --------------------------------------------------------------------------
-  kafka:
-    name: Kafka
+  milvus:
+    name: Milvus
     needs: [foundation, dns-approval, temporal]
     if: |
       always() &&
-      inputs.deploy_kafka &&
+      inputs.deploy_milvus &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
-    uses: ./.github/workflows/ot_kafka_aws_deployment.yml
+    uses: ./.github/workflows/ot_milvus_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
       stage: ${{ inputs.stage }}
@@ -313,7 +314,7 @@ jobs:
 
   # --------------------------------------------------------------------------
   # OPA: Open Policy Agent
-  # Depends on: Foundation (EKS only), runs after Kafka
+  # Depends on: Foundation (EKS only), runs after Milvus
   # --------------------------------------------------------------------------
   # OLD CONFIG (parallel execution):
   #   needs: [foundation, dns-approval]
@@ -325,7 +326,7 @@ jobs:
   # --------------------------------------------------------------------------
   opa:
     name: OPA
-    needs: [foundation, dns-approval, kafka]
+    needs: [foundation, dns-approval, milvus]
     if: |
       always() &&
       inputs.deploy_opa &&
@@ -333,9 +334,9 @@ jobs:
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
       (
         inputs.stage == 'destroy' ||
-        !inputs.deploy_kafka ||
-        needs.kafka.result == 'success' ||
-        needs.kafka.result == 'skipped'
+        !inputs.deploy_milvus ||
+        needs.milvus.result == 'success' ||
+        needs.milvus.result == 'skipped'
       )
     uses: ./.github/workflows/ot_opa_aws_deployment.yml
     with:
@@ -401,15 +402,15 @@ jobs:
     secrets: inherit
 
   # --------------------------------------------------------------------------
-  # Milvus: Vector Database
+  # Kafka: Event Streaming Platform
   # Depends on: Foundation (EKS), runs after LiteLLM
   # --------------------------------------------------------------------------
-  milvus:
-    name: Milvus
+  kafka:
+    name: Kafka
     needs: [foundation, dns-approval, litellm]
     if: |
       always() &&
-      inputs.deploy_milvus &&
+      inputs.deploy_kafka &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
       (
@@ -418,7 +419,7 @@ jobs:
         needs.litellm.result == 'success' ||
         needs.litellm.result == 'skipped'
       )
-    uses: ./.github/workflows/ot_milvus_aws_deployment.yml
+    uses: ./.github/workflows/ot_kafka_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
       stage: ${{ inputs.stage }}
