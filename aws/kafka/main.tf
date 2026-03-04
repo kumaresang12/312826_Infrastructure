@@ -18,10 +18,6 @@ terraform {
       source  = "hashicorp/helm"
       version = "~> 2.0"
     }
-    random = {
-      source  = "hashicorp/random"
-      version = ">= 3.0"
-    }
   }
 
   backend "s3" {
