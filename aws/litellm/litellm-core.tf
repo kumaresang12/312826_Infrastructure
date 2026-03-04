@@ -60,7 +60,7 @@ resource "helm_release" "litellm" {
 
   set {
     name  = "image.pullPolicy"
-    value = "IfNotPresent"
+    value = var.litellm_image_pull_policy
   }
 
   # Service configuration

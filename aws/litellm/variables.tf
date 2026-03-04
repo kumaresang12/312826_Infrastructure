@@ -67,6 +67,16 @@ variable "litellm_image_tag" {
   type        = string
   default     = "main-latest"
 }
+variable "litellm_image_pull_policy" {
+  description = "Image pull policy (Always, IfNotPresent, Never). Use Always for mutable tags like main-latest."
+  type        = string
+  default     = "Always"
+}
+variable "litellm_image_pull_policy" {
+  description = "Image pull policy (Always, IfNotPresent, Never). Use Always for mutable tags like main-latest."
+  type        = string
+  default     = "Always"
+}
 
 variable "litellm_replicas" {
   description = "Number of LiteLLM replicas"
