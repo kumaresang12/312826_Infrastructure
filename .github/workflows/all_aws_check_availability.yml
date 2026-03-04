@@ -64,7 +64,7 @@ jobs:
   # job builds the final consolidated report and artifact.
   # ============================================
   sanity-checks:
-    name: Component Sanity Checks (${{ matrix.component }})
+    name: "Sanity: ${{ matrix.component }}"
     runs-on: ubuntu-latest
     needs: check-all
     if: inputs.environment != ''
@@ -126,6 +126,12 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      # Brief settle delay – when multiple matrix runners whitelist
+      # their IPs in parallel the EKS API may need a few extra seconds
+      # before kubectl calls succeed reliably.
+      - name: Post-propagation settle
+        run: sleep 10
+
       # ------------------------------------------
       # Determine if this component is enabled
       # ------------------------------------------
@@ -177,17 +183,17 @@ jobs:
           echo "OPA_PF_PID=${OPA_PF_PID}" >> $GITHUB_ENV
           # Wait for the port-forward to be ready
           OPA_READY=0
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8181/health | grep -q "200"; then
               OPA_READY=1
               echo "✅ OPA port-forward is ready"
               break
             fi
-            echo "Waiting for port-forward... (${i}/30)"
+            echo "Waiting for port-forward... (${i}/60)"
             sleep 2
           done
           if [ "$OPA_READY" -ne 1 ]; then
-            echo "❌ OPA port-forward did not become ready within the expected time (60 seconds)"
+            echo "❌ OPA port-forward did not become ready within the expected time (120 seconds)"
             echo "Please check the OPA service and port-forward configuration."
             exit 1
           fi
@@ -229,17 +235,17 @@ jobs:
           echo "TEMPORAL_PF_PID=${TEMPORAL_PF_PID}" >> $GITHUB_ENV
           # Wait for the port-forward to be ready
           TEMPORAL_READY=0
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7243/api/v1/system-info | grep -q "200"; then
               TEMPORAL_READY=1
               echo "✅ Temporal port-forward is ready"
               break
             fi
-            echo "Waiting for port-forward... (${i}/30)"
+            echo "Waiting for port-forward... (${i}/60)"
             sleep 2
           done
           if [ "$TEMPORAL_READY" -ne 1 ]; then
-            echo "❌ Temporal port-forward did not become ready within the expected time (60 seconds)"
+            echo "❌ Temporal port-forward did not become ready within the expected time (120 seconds)"
             echo "Please check the Temporal service and port-forward configuration."
             exit 1
           fi
@@ -281,17 +287,17 @@ jobs:
           echo "KEYCLOAK_PF_PID=${KEYCLOAK_PF_PID}" >> $GITHUB_ENV
           # Wait for the port-forward to be ready
           KEYCLOAK_READY=0
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/keycloak/health/ready | grep -q "200"; then
               KEYCLOAK_READY=1
               echo "✅ Keycloak port-forward is ready"
               break
             fi
-            echo "Waiting for port-forward... (${i}/30)"
+            echo "Waiting for port-forward... (${i}/60)"
             sleep 2
           done
           if [ "$KEYCLOAK_READY" -ne 1 ]; then
-            echo "❌ Keycloak port-forward did not become ready within the expected time (60 seconds)"
+            echo "❌ Keycloak port-forward did not become ready within the expected time (120 seconds)"
             echo "Please check the Keycloak service and port-forward configuration."
             exit 1
           fi
@@ -368,17 +374,17 @@ jobs:
 
           # Wait for the main Milvus port-forward to be ready
           MILVUS_READY=0
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9091/healthz 2>/dev/null | grep -q "200"; then
               MILVUS_READY=1
               echo "✅ Milvus port-forwards are ready"
               break
             fi
-            echo "Waiting for port-forwards... (${i}/30)"
+            echo "Waiting for port-forwards... (${i}/60)"
             sleep 2
           done
           if [ "$MILVUS_READY" -ne 1 ]; then
-            echo "❌ Milvus port-forward did not become ready within the expected time (60 seconds)"
+            echo "❌ Milvus port-forward did not become ready within the expected time (120 seconds)"
             echo "Please check the Milvus service and port-forward configuration."
             exit 1
           fi
@@ -483,17 +489,17 @@ jobs:
           echo "TUNNEL_POD_NAME=${TUNNEL_POD_NAME}" >> $GITHUB_ENV
           # Wait for the port-forward to be ready (TCP check on 5432)
           AURORA_READY=0
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if nc -z 127.0.0.1 5432 2>/dev/null; then
               AURORA_READY=1
               echo "✅ Aurora port-forward is ready"
               break
             fi
-            echo "Waiting for port-forward... (${i}/30)"
+            echo "Waiting for port-forward... (${i}/60)"
             sleep 2
           done
           if [ "$AURORA_READY" -ne 1 ]; then
-            echo "❌ Aurora port-forward did not become ready within the expected time (60 seconds)"
+            echo "❌ Aurora port-forward did not become ready within the expected time (120 seconds)"
             echo "Please check the Aurora tunnel pod and port-forward configuration."
             exit 1
           fi
