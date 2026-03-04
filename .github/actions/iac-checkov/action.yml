@@ -81,15 +81,16 @@ runs:
         fi
 
         if [ "${{ inputs.output-format }}" = "sarif" ]; then
-          ARGS+=( -o sarif --output-file-path "${{ inputs.output-file }}" )
+          ARGS+=( -o sarif )
+          echo "Running Checkov..."
+          checkov "${ARGS[@]}" > "${{ inputs.output-file }}"
         else
           ARGS+=( -o "${{ inputs.output-format }}" )
+          echo "Running Checkov..."
+          checkov "${ARGS[@]}"
         fi
 
-        echo "Running Checkov..."
-        checkov "${ARGS[@]}"
         EXIT_CODE=$?
-
         echo "exit-code=$EXIT_CODE" >> $GITHUB_OUTPUT
 
 
