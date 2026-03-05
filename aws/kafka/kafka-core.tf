@@ -30,12 +30,7 @@ resource "null_resource" "cleanup_strimzi_rolebindings" {
   }
 
   provisioner "local-exec" {
-    command = <<-EOT
-      kubectl delete rolebinding strimzi-cluster-operator -n ${var.kafka_namespace} --ignore-not-found=true
-      kubectl delete rolebinding strimzi-cluster-operator-watched -n ${var.kafka_namespace} --ignore-not-found=true
-      kubectl delete rolebinding strimzi-cluster-operator-entity-operator-delegation -n ${var.kafka_namespace} --ignore-not-found=true
-    EOT
-    interpreter = ["PowerShell", "-Command"]
+    command = "kubectl delete rolebinding strimzi-cluster-operator -n ${var.kafka_namespace} --ignore-not-found=true && kubectl delete rolebinding strimzi-cluster-operator-watched -n ${var.kafka_namespace} --ignore-not-found=true && kubectl delete rolebinding strimzi-cluster-operator-entity-operator-delegation -n ${var.kafka_namespace} --ignore-not-found=true"
   }
 
   depends_on = [
