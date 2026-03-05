@@ -357,26 +357,20 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: OpenTofu Init
-        uses: ./.github/actions/opentofu-init
+      - name: OpenTofu Apply (Destroy)
+        uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
           environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: OpenTofu Destroy
-        uses: ./.github/actions/opentofu-destroy
-        with:
-          working-directory: ${{ env.WORKING_DIRECTORY }}
-          environment: ${{ inputs.environment }}
-          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}
           owner: ${{ vars.OWNER }}
+          stage: destroy
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
