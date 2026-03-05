@@ -78,6 +78,17 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Validate Environment
+        uses: ./.github/actions/validate-environment
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'all-aws-check-availability'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/aurora/reader_endpoint
+            /${{ inputs.environment }}/riai/aurora/master_username
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:

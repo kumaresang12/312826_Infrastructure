@@ -31,6 +31,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Validate Environment
+        uses: ./.github/actions/validate-environment
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'keycloak-auth-validation'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/keycloak/oidc/issuer_url
+            /${{ inputs.environment }}/riai/keycloak/realm_name
+            /${{ inputs.environment }}/riai/keycloak/temporal/client_id
+            /${{ inputs.environment }}/riai/keycloak/temporal/client_secret
+
       - name: Validate inputs
         run: |
           if [ -z "${{ inputs.environment }}" ]; then
