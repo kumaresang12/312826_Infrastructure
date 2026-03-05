@@ -1,8 +1,8 @@
 # =============================================================================
 # Kafka Core Deployment using Helm
 # =============================================================================
-# Deploys Apache Kafka using kafka/kafka Helm Chart from artifact hub
-# Chart: https://artifacthub.io/packages/helm/kafka/kafka/13.2.0
+# Deploys Apache Kafka using Helm Chart
+# Chart: https://helm-charts.itboon.top/kafka
 # =============================================================================
 
 # Create namespace
@@ -21,7 +21,7 @@ resource "kubernetes_namespace" "kafka" {
 # Deploy Kafka using Helm
 resource "helm_release" "kafka" {
   name       = var.kafka_release_name
-  repository = "https://charts.helm.sh/incubator"
+  repository = "https://helm-charts.itboon.top/kafka"
   chart      = "kafka"
   version    = var.kafka_chart_version != "" ? var.kafka_chart_version : null
   namespace  = var.kafka_namespace
