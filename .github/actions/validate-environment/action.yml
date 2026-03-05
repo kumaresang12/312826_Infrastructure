@@ -85,7 +85,14 @@ runs:
         http_code=$(echo "$response" | tail -n1)
         
         if [ "$http_code" != "200" ]; then
-          echo "❌ ERROR: Environment '${ENVIRONMENT}' does not exist in GitHub repository settings.${CONTEXT_MSG}"
+          if [ "$http_code" == "403" ] || [ "$http_code" == "401" ]; then
+            echo "❌ ERROR: Permission denied (HTTP ${http_code}) when checking environment '${ENVIRONMENT}'.${CONTEXT_MSG}"
+            echo ""
+            echo "The GITHUB_TOKEN may lack the required permissions."
+            echo "Ensure the job has 'actions: read' in its permissions block."
+          else
+            echo "❌ ERROR: Environment '${ENVIRONMENT}' does not exist or is not accessible (HTTP ${http_code}).${CONTEXT_MSG}"
+          fi
           echo ""
           echo "Please create the environment at:"
           echo "https://github.com/${GITHUB_REPO}/settings/environments"
