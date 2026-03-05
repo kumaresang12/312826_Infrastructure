@@ -21,7 +21,7 @@ resource "kubernetes_namespace" "kafka" {
 # Deploy Kafka using Helm
 resource "helm_release" "kafka" {
   name       = var.kafka_release_name
-  repository = "https://nakeyjakey.github.io/kafka-helm-charts"
+  repository = "https://charts.helm.sh/incubator"
   chart      = "kafka"
   version    = var.kafka_chart_version != "" ? var.kafka_chart_version : null
   namespace  = var.kafka_namespace
