@@ -305,6 +305,7 @@ jobs:
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}
     runs-on: ubuntu-latest
+    needs: opentofu-plan
     if: inputs.stage == 'destroy'
     environment:
       name: ${{ inputs.environment }}
