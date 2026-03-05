@@ -53,7 +53,7 @@ variable "kafka_release_name" {
 variable "kafka_chart_version" {
   description = "Kafka Helm chart version (empty = latest)"
   type        = string
-  default     = "30.1.6"  # Latest stable version
+  default     = "13.2.0"  # kafka/kafka chart version
 }
 
 variable "kafka_wait_for_deployment" {
@@ -62,11 +62,17 @@ variable "kafka_wait_for_deployment" {
   default     = true
 }
 
+variable "kafka_image_tag" {
+  description = "Kafka Docker image tag"
+  type        = string
+  default     = "7.2.1"  # Confluent Platform version
+}
+
 # =============================================================================
-# Kafka Controller Configuration (KRaft mode)
+# Kafka Broker Configuration
 # =============================================================================
 
-variable "kafka_controller_replicas" {
+variable "kafka_broker_replicas" {
   description = "Number of Kafka controller replicas"
   type        = number
   default     = 3
@@ -146,6 +152,46 @@ variable "kafka_broker_storage_size" {
   description = "Storage size for Kafka broker persistent volume"
   type        = string
   default     = "100Gi"
+}
+
+# =============================================================================
+# Zookeeper Configuration
+# =============================================================================
+
+variable "kafka_zookeeper_replicas" {
+  description = "Number of Zookeeper replicas"
+  type        = number
+  default     = 3
+}
+
+variable "kafka_zookeeper_resources" {
+  description = "Resource limits and requests for Zookeeper"
+  type = object({
+    requests = object({
+      memory = string
+      cpu    = string
+    })
+    limits = object({
+      memory = string
+      cpu    = string
+    })
+  })
+  default = {
+    requests = {
+      memory = "512Mi"
+      cpu    = "250m"
+    }
+    limits = {
+      memory = "1Gi"
+      cpu    = "500m"
+    }
+  }
+}
+
+variable "kafka_zookeeper_storage_size" {
+  description = "Storage size for Zookeeper persistent volume"
+  type        = string
+  default     = "8Gi"
 }
 
 # =============================================================================
