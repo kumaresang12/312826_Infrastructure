@@ -1,12 +1,9 @@
 # =============================================================================
-# Performance Environment - High-Throughput Configuration
+# Performance Environment - High-Throughput Configuration (KRaft Mode)
 # =============================================================================
 
-# 5 brokers and 3 zookeepers for high throughput
-kafka_broker_replicas    = 5
-kafka_zookeeper_replicas = 3
-
-# High-Performance Resources for Brokers
+# 5 brokers for high throughput
+kafka_broker_replicas = 5
 kafka_broker_resources = {
   requests = {
     cpu    = "4000m"
@@ -18,24 +15,12 @@ kafka_broker_resources = {
   }
 }
 
-# High-Performance Resources for Zookeeper
-kafka_zookeeper_resources = {
-  requests = {
-    cpu    = "1000m"
-    memory = "2Gi"
-  }
-  limits = {
-    cpu    = "2000m"
-    memory = "4Gi"
-  }
-}
-
 # Large heap for brokers
-kafka_broker_heap_opts = "-Xms8192m -Xmx8192m"
+kafka_broker_heap_min = "8192m"
+kafka_broker_heap_max = "8192m"
 
 # Large storage
-kafka_broker_storage_size    = "200Gi"
-kafka_zookeeper_storage_size = "16Gi"
+kafka_broker_storage_size = "200Gi"
 
 # Longer retention
 kafka_log_retention_hours = 336

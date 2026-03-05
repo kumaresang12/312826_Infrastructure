@@ -1,22 +1,27 @@
 # =============================================================================
-# Base Configuration - Shared across all environments
+# Base Configuration for Kafka (Strimzi with KRaft)
+# =============================================================================
+# Shared configuration across all environments
+# Environment-specific settings in separate tfvars files
 # =============================================================================
 
-# Release Information
-kafka_namespace     = "kafka"
-kafka_release_name  = "kafka"
-kafka_chart_version = "13.2.0"
-kafka_image_tag     = "7.2.1"  # Confluent Platform version
+# Strimzi Operator
+strimzi_operator_version = "0.43.0"
+kafka_cluster_name       = "kafka-cluster"
+kafka_version            = "3.8.0"
+kafka_metadata_version   = "3.8-IV0"
 
-# Service Configuration
-kafka_service_port = 9092
-kafka_service_type = "ClusterIP"
+# Kafka Namespace
+kafka_namespace  = "kafka"
+create_namespace = true
+managed_by       = "opentofu"
 
-# Metrics - Enable Prometheus metrics
-kafka_metrics_enabled = true
-
-# Storage Class
+# Storage
 kafka_storage_class = "gp3-encrypted"
 
-# Store connection info in SSM
-store_credentials_in_ssm = true
+# Service
+kafka_service_type = "ClusterIP"
+kafka_service_port = 9092
+
+# Metrics
+kafka_metrics_enabled = true

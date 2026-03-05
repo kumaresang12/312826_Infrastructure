@@ -1,13 +1,13 @@
 # =============================================================================
-# Kafka Core Deployment using Helm
+# Kafka Deployment using Strimzi Operator
 # =============================================================================
-# Deploys Apache Kafka with separate Zookeeper
-# Kafka Chart: https://helm-charts.itboon.top/kafka
-# Zookeeper Chart: https://charts.bitnami.com/bitnami/zookeeper
-# Images pulled from AWS ECR Public to avoid Docker Hub rate limiting
+# This file deploys Kafka using the Strimzi Kafka Operator
+# - Uses KRaft mode (no Zookeeper required)
+# - Strimzi provides production-ready Kafka on Kubernetes with CRDs
+# - Chart: https://strimzi.io/charts/
 # =============================================================================
 
-# Create namespace
+# Create Kafka namespace
 resource "kubernetes_namespace" "kafka" {
   count = var.create_namespace ? 1 : 0
 
@@ -20,254 +20,213 @@ resource "kubernetes_namespace" "kafka" {
   }
 }
 
-# Deploy Zookeeper using Bitnami Helm Chart
-resource "helm_release" "zookeeper" {
-  name       = "${var.kafka_release_name}-zookeeper"
-  repository = "https://charts.bitnami.com/bitnami"
-  chart      = "zookeeper"
+# -----------------------------------------------------------------------------
+# Strimzi Kafka Operator Helm Release
+# -----------------------------------------------------------------------------
+resource "helm_release" "strimzi_operator" {
+  name       = "strimzi-kafka-operator"
+  repository = "https://strimzi.io/charts/"
+  chart      = "strimzi-kafka-operator"
+  version    = var.strimzi_operator_version
   namespace  = var.kafka_namespace
 
-  create_namespace = false
+  create_namespace = !var.create_namespace
 
-  # Wait for deployment
-  wait    = true
-  timeout = 600
+  # Wait for operator to be ready
+  wait          = true
+  wait_for_jobs = true
+  timeout       = 600
 
-  # Replica Configuration
+  # Watch only this namespace
   set {
-    name  = "replicaCount"
-    value = var.kafka_zookeeper_replicas
+    name  = "watchNamespaces"
+    value = var.kafka_namespace
   }
 
-  # Resources
+  # Resource limits for operator pods
   set {
     name  = "resources.requests.cpu"
-    value = var.kafka_zookeeper_resources.requests.cpu
+    value = "200m"
   }
 
   set {
     name  = "resources.requests.memory"
-    value = var.kafka_zookeeper_resources.requests.memory
+    value = "256Mi"
   }
 
   set {
     name  = "resources.limits.cpu"
-    value = var.kafka_zookeeper_resources.limits.cpu
+    value = "500m"
   }
 
   set {
     name  = "resources.limits.memory"
-    value = var.kafka_zookeeper_resources.limits.memory
+    value = "512Mi"
   }
 
-  # Persistence
+  # Logging level
   set {
-    name  = "persistence.enabled"
-    value = "true"
+    name  = "logLevel"
+    value = "INFO"
   }
 
-  set {
-    name  = "persistence.size"
-    value = var.kafka_zookeeper_storage_size
-  }
-
-  set {
-    name  = "persistence.storageClass"
-    value = var.kafka_storage_class
-  }
-
-  depends_on = [kubernetes_namespace.kafka]
+  depends_on = [
+    kubernetes_namespace.kafka
+  ]
 }
 
-# Deploy Kafka using Helm
-resource "helm_release" "kafka" {
-  name       = var.kafka_release_name
-  repository = "https://helm-charts.itboon.top/kafka"
-  chart      = "kafka"
-  version    = var.kafka_chart_version != "" ? var.kafka_chart_version : null
-  namespace  = var.kafka_namespace
-
-  create_namespace = false
-
-  # Wait for deployment to complete
-  wait    = var.kafka_wait_for_deployment
-  timeout = 900  # 15 minutes for Kafka cluster
-
-  # =============================================================================
-  # Kafka Broker Configuration
-  # =============================================================================
-  
-  set {
-    name  = "replicas"
-    value = var.kafka_broker_replicas
+# -----------------------------------------------------------------------------
+# Kafka Metrics ConfigMap (JMX Prometheus Exporter)
+# -----------------------------------------------------------------------------
+resource "kubernetes_config_map" "kafka_metrics" {
+  metadata {
+    name      = "kafka-metrics"
+    namespace = var.kafka_namespace
   }
 
-  set {
-    name  = "image.repository"
-    value = "confluentinc/cp-kafka"
+  data = {
+    "kafka-metrics-config.yml" = file("${path.module}/metrics-config.yml")
   }
 
-  set {
-    name  = "image.tag"
-    value = var.kafka_image_tag
+  depends_on = [
+    kubernetes_namespace.kafka,
+    helm_release.strimzi_operator
+  ]
+}
+
+# -----------------------------------------------------------------------------
+# Strimzi Kafka Cluster (KRaft Mode)
+# -----------------------------------------------------------------------------
+resource "kubectl_manifest" "kafka_cluster" {
+  yaml_body = <<-YAML
+    apiVersion: kafka.strimzi.io/v1beta2
+    kind: Kafka
+    metadata:
+      name: ${var.kafka_cluster_name}
+      namespace: ${var.kafka_namespace}
+      annotations:
+        strimzi.io/kraft: "enabled"
+    spec:
+      kafka:
+        version: "${var.kafka_version}"
+        replicas: ${var.kafka_broker_replicas}
+        
+        # KRaft metadata version
+        metadataVersion: ${var.kafka_metadata_version}
+        
+        # Listeners configuration
+        listeners:
+          - name: plain
+            port: 9092
+            type: internal
+            tls: false
+          - name: tls
+            port: 9093
+            type: internal
+            tls: true
+        
+        # Kafka broker configuration
+        config:
+          # Log retention
+          log.retention.hours: ${var.kafka_log_retention_hours}
+          log.segment.bytes: 1073741824
+          log.retention.check.interval.ms: 300000
+          
+          # Partition and replication defaults
+          num.partitions: ${var.kafka_num_partitions}
+          default.replication.factor: ${var.kafka_default_replication_factor}
+          min.insync.replicas: ${var.kafka_min_insync_replicas}
+          
+          # Topic management
+          auto.create.topics.enable: ${var.kafka_auto_create_topics_enable}
+          delete.topic.enable: ${var.kafka_delete_topic_enable}
+          
+          # Performance tuning
+          compression.type: producer
+          num.network.threads: 3
+          num.io.threads: 8
+          socket.send.buffer.bytes: 102400
+          socket.receive.buffer.bytes: 102400
+          socket.request.max.bytes: 104857600
+          
+          # Leader election
+          unclean.leader.election.enable: false
+          leader.imbalance.check.interval.seconds: 300
+          leader.imbalance.per.broker.percentage: 10
+        
+        # Storage configuration
+        storage:
+          type: persistent-claim
+          size: ${var.kafka_broker_storage_size}
+          storageClass: ${var.kafka_storage_class}
+          deleteClaim: false
+        
+        # Resource allocation
+        resources:
+          requests:
+            memory: ${var.kafka_broker_resources.requests.memory}
+            cpu: ${var.kafka_broker_resources.requests.cpu}
+          limits:
+            memory: ${var.kafka_broker_resources.limits.memory}
+            cpu: ${var.kafka_broker_resources.limits.cpu}
+        
+        # JVM options
+        jvmOptions:
+          -Xms: ${var.kafka_broker_heap_min}
+          -Xmx: ${var.kafka_broker_heap_max}
+          -XX:
+            +UseG1GC: true
+            MaxGCPauseMillis: 20
+            InitiatingHeapOccupancyPercent: 35
+            G1HeapRegionSize: 16M
+        
+        # Metrics configuration (Prometheus JMX Exporter)
+        metricsConfig:
+          type: jmxPrometheusExporter
+          valueFrom:
+            configMapKeyRef:
+              name: kafka-metrics
+              key: kafka-metrics-config.yml
+      
+      # Entity Operator (manages topics and users via CRDs)
+      entityOperator:
+        topicOperator:
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 100m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+        userOperator:
+          resources:
+            requests:
+              memory: 256Mi
+              cpu: 100m
+            limits:
+              memory: 512Mi
+              cpu: 500m
+  YAML
+
+  depends_on = [
+    helm_release.strimzi_operator,
+    kubernetes_config_map.kafka_metrics
+  ]
+}
+
+# -----------------------------------------------------------------------------
+# Wait for Kafka cluster to be ready
+# -----------------------------------------------------------------------------
+resource "time_sleep" "wait_for_kafka" {
+  count = var.kafka_wait_for_deployment ? 1 : 0
+
+  create_duration = "180s"
+
+  depends_on = [
+    kubectl_manifest.kafka_cluster
+  ]
+
+  triggers = {
+    kafka_cluster = kubectl_manifest.kafka_cluster.yaml_body_parsed
   }
-
-  set {
-    name  = "image.pullPolicy"
-    value = "IfNotPresent"
-  }
-
-  # =============================================================================
-  # Zookeeper Connection
-  # =============================================================================
-
-  set {
-    name  = "envOverrides.KAFKA_ZOOKEEPER_CONNECT"
-    value = "${var.kafka_release_name}-zookeeper:2181"
-  }
-
-  # =============================================================================
-  # Resource Configuration
-  # =============================================================================
-
-  set {
-    name  = "resources.requests.cpu"
-    value = var.kafka_broker_resources.requests.cpu
-  }
-
-  set {
-    name  = "resources.requests.memory"
-    value = var.kafka_broker_resources.requests.memory
-  }
-
-  set {
-    name  = "resources.limits.cpu"
-    value = var.kafka_broker_resources.limits.cpu
-  }
-
-  set {
-    name  = "resources.limits.memory"
-    value = var.kafka_broker_resources.limits.memory
-  }
-
-  # Heap options
-  set {
-    name  = "kafkaHeapOptions"
-    value = var.kafka_broker_heap_opts
-  }
-
-  # =============================================================================
-  # Persistence Configuration
-  # =============================================================================
-
-  set {
-    name  = "persistence.enabled"
-    value = "true"
-  }
-
-  set {
-    name  = "persistence.size"
-    value = var.kafka_broker_storage_size
-  }
-
-  set {
-    name  = "persistence.storageClass"
-    value = var.kafka_storage_class
-  }
-
-  # =============================================================================
-  # Kafka Configuration
-  # =============================================================================
-
-  # Log retention
-  set {
-    name  = "configurationOverrides.log\\.retention\\.bytes"
-    value = var.kafka_log_retention_bytes
-  }
-
-  set {
-    name  = "configurationOverrides.log\\.retention\\.hours"
-    value = var.kafka_log_retention_hours
-  }
-
-  set {
-    name  = "configurationOverrides.log\\.segment\\.bytes"
-    value = var.kafka_log_segment_bytes
-  }
-
-  # Number of partitions
-  set {
-    name  = "configurationOverrides.num\\.partitions"
-    value = var.kafka_num_partitions
-  }
-
-  # Default replication factor
-  set {
-    name  = "configurationOverrides.default\\.replication\\.factor"
-    value = var.kafka_default_replication_factor
-  }
-
-  # Min in-sync replicas
-  set {
-    name  = "configurationOverrides.min\\.insync\\.replicas"
-    value = "2"
-  }
-
-  # Auto create topics
-  set {
-    name  = "configurationOverrides.auto\\.create\\.topics\\.enable"
-    value = "true"
-  }
-
-  # =============================================================================
-  # Service Configuration
-  # =============================================================================
-
-  set {
-    name  = "external.enabled"
-    value = var.kafka_service_type == "LoadBalancer" ? "true" : "false"
-  }
-
-  set {
-    name  = "external.type"
-    value = var.kafka_service_type
-  }
-
-  # Service annotations
-  dynamic "set" {
-    for_each = var.kafka_service_annotations
-    content {
-      name  = "external.annotations.${replace(set.key, ".", "\\.")}"
-      value = set.value
-    }
-  }
-
-  # =============================================================================
-  # Monitoring Configuration
-  # =============================================================================
-
-  set {
-    name  = "prometheus.jmx.enabled"
-    value = var.kafka_metrics_enabled
-  }
-
-  set {
-    name  = "prometheus.kafka.enabled"
-    value = var.kafka_metrics_enabled
-  }
-
-  # =============================================================================
-  # Additional Configuration
-  # =============================================================================
-
-  # Pod annotations
-  dynamic "set" {
-    for_each = var.kafka_extra_env
-    content {
-      name  = "podAnnotations.${set.key}"
-      value = set.value
-    }
-  }
-
-  depends_on = [kubernetes_namespace.kafka, helm_release.zookeeper]
 }

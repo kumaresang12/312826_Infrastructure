@@ -40,32 +40,44 @@ variable "create_namespace" {
   default     = true
 }
 
-# =============================================================================
-# Kafka Helm Chart Configuration
-# =============================================================================
-
-variable "kafka_release_name" {
-  description = "Helm release name for Kafka"
+variable "managed_by" {
+  description = "Label indicating how the resources are managed"
   type        = string
-  default     = "kafka"
+  default     = "terraform"
 }
 
-variable "kafka_chart_version" {
-  description = "Kafka Helm chart version (empty = latest)"
+# =============================================================================
+# Strimzi Operator Configuration
+# =============================================================================
+
+variable "strimzi_operator_version" {
+  description = "Version of the Strimzi Kafka Operator Helm chart"
   type        = string
-  default     = "13.2.0"  # kafka/kafka chart version
+  default     = "0.43.0"
+}
+
+variable "kafka_cluster_name" {
+  description = "Name of the Kafka cluster (Strimzi CR)"
+  type        = string
+  default     = "kafka-cluster"
+}
+
+variable "kafka_version" {
+  description = "Kafka version to deploy (e.g., 3.8.0, 3.7.1)"
+  type        = string
+  default     = "3.8.0"
+}
+
+variable "kafka_metadata_version" {
+  description = "Kafka metadata version for KRaft mode (e.g., 3.8-IV0)"
+  type        = string
+  default     = "3.8-IV0"
 }
 
 variable "kafka_wait_for_deployment" {
-  description = "Wait for Helm release to become healthy before marking as complete"
+  description = "Wait for Kafka cluster to become ready"
   type        = bool
   default     = true
-}
-
-variable "kafka_image_tag" {
-  description = "Kafka Docker image tag"
-  type        = string
-  default     = "7.2.1"  # Confluent Platform version
 }
 
 # =============================================================================
@@ -76,12 +88,6 @@ variable "kafka_broker_replicas" {
   description = "Number of Kafka broker replicas"
   type        = number
   default     = 3
-}
-
-variable "kafka_broker_heap_opts" {
-  description = "Kafka broker JVM heap options"
-  type        = string
-  default     = "-Xms4096m -Xmx4096m"
 }
 
 variable "kafka_broker_resources" {
@@ -108,98 +114,76 @@ variable "kafka_broker_resources" {
   }
 }
 
+variable "kafka_broker_heap_min" {
+  description = "Minimum JVM heap size for Kafka brokers (e.g., 4096m)"
+  type        = string
+  default     = "4096m"
+}
+
+variable "kafka_broker_heap_max" {
+  description = "Maximum JVM heap size for Kafka brokers (e.g., 4096m)"
+  type        = string
+  default     = "4096m"
+}
+
 variable "kafka_broker_storage_size" {
-  description = "Storage size for Kafka broker persistent volume"
+  description = "Storage size for each Kafka broker"
   type        = string
   default     = "100Gi"
 }
 
 # =============================================================================
-# Zookeeper Configuration
-# =============================================================================
-
-variable "kafka_zookeeper_replicas" {
-  description = "Number of Zookeeper replicas"
-  type        = number
-  default     = 3
-}
-
-variable "kafka_zookeeper_resources" {
-  description = "Resource limits and requests for Zookeeper"
-  type = object({
-    requests = object({
-      memory = string
-      cpu    = string
-    })
-    limits = object({
-      memory = string
-      cpu    = string
-    })
-  })
-  default = {
-    requests = {
-      memory = "512Mi"
-      cpu    = "250m"
-    }
-    limits = {
-      memory = "1Gi"
-      cpu    = "500m"
-    }
-  }
-}
-
-variable "kafka_zookeeper_storage_size" {
-  description = "Storage size for Zookeeper persistent volume"
-  type        = string
-  default     = "8Gi"
-}
-
-# =============================================================================
-# Kafka Configuration Parameters
-# =============================================================================
-
-variable "kafka_log_retention_bytes" {
-  description = "Maximum size of log before deleting it"
-  type        = string
-  default     = "1073741824"  # 1GB
-}
-
-variable "kafka_log_retention_hours" {
-  description = "Number of hours to keep a log file before deleting it"
-  type        = number
-  default     = 168  # 7 days
-}
-
-variable "kafka_log_segment_bytes" {
-  description = "Size of a log segment file"
-  type        = string
-  default     = "1073741824"  # 1GB
-}
-
-variable "kafka_num_partitions" {
-  description = "Default number of partitions for new topics"
-  type        = number
-  default     = 3
-}
-
-variable "kafka_default_replication_factor" {
-  description = "Default replication factor for topics"
-  type        = number
-  default     = 3
-}
-
-# =============================================================================
-# Storage Configuration
+# Kafka Storage Configuration
 # =============================================================================
 
 variable "kafka_storage_class" {
-  description = "Storage class for Kafka persistent volumes"
+  description = "Kubernetes StorageClass for Kafka persistent volumes"
   type        = string
   default     = "gp3-encrypted"
 }
 
 # =============================================================================
-# Service Configuration
+# Kafka Configuration Settings
+# =============================================================================
+
+variable "kafka_log_retention_hours" {
+  description = "Log retention time in hours"
+  type        = number
+  default     = 168  # 7 days
+}
+
+variable "kafka_num_partitions" {
+  description = "Default number of partitions for new topics"
+  type        = number
+  default     = 6
+}
+
+variable "kafka_default_replication_factor" {
+  description = "Default replication factor for new topics"
+  type        = number
+  default     = 3
+}
+
+variable "kafka_min_insync_replicas" {
+  description = "Minimum number of in-sync replicas"
+  type        = number
+  default     = 2
+}
+
+variable "kafka_auto_create_topics_enable" {
+  description = "Enable auto-creation of topics"
+  type        = bool
+  default     = true
+}
+
+variable "kafka_delete_topic_enable" {
+  description = "Enable topic deletion"
+  type        = bool
+  default     = true
+}
+
+# =============================================================================
+# Kafka Service Configuration
 # =============================================================================
 
 variable "kafka_service_type" {
@@ -209,31 +193,9 @@ variable "kafka_service_type" {
 }
 
 variable "kafka_service_port" {
-  description = "Kafka service port"
+  description = "Kafka service port (plain listener)"
   type        = number
   default     = 9092
-}
-
-variable "kafka_service_annotations" {
-  description = "Annotations for the Kafka service"
-  type        = map(string)
-  default     = {}
-}
-
-# =============================================================================
-# Security Configuration
-# =============================================================================
-
-variable "kafka_enable_sasl" {
-  description = "Enable SASL authentication"
-  type        = bool
-  default     = false
-}
-
-variable "kafka_sasl_mechanism" {
-  description = "SASL mechanism (PLAIN, SCRAM-SHA-256, SCRAM-SHA-512)"
-  type        = string
-  default     = "SCRAM-SHA-256"
 }
 
 # =============================================================================
@@ -241,23 +203,7 @@ variable "kafka_sasl_mechanism" {
 # =============================================================================
 
 variable "kafka_metrics_enabled" {
-  description = "Enable Kafka metrics export (JMX/Prometheus)"
-  type        = bool
-  default     = true
-}
-
-# =============================================================================
-# Additional Configuration
-# =============================================================================
-
-variable "kafka_extra_env" {
-  description = "Additional environment variables for Kafka"
-  type        = map(string)
-  default     = {}
-}
-
-variable "store_credentials_in_ssm" {
-  description = "Store Kafka connection details in SSM Parameter Store"
+  description = "Enable Prometheus metrics export"
   type        = bool
   default     = true
 }
@@ -266,32 +212,8 @@ variable "store_credentials_in_ssm" {
 # Tagging
 # =============================================================================
 
-variable "tags" {
-  description = "Additional tags for resources"
+variable "common_tags" {
+  description = "Common tags to apply to all resources"
   type        = map(string)
   default     = {}
-}
-
-variable "client_id" {
-  description = "Client identifier for resource tagging"
-  type        = string
-  default     = ""
-}
-
-variable "product" {
-  description = "Product name for resource tagging"
-  type        = string
-  default     = ""
-}
-
-variable "owner" {
-  description = "Owner for resource tagging"
-  type        = string
-  default     = ""
-}
-
-variable "managed_by" {
-  description = "Tool managing this infrastructure"
-  type        = string
-  default     = "terraform"
 }

@@ -1,12 +1,9 @@
 # =============================================================================
-# Production Environment - Full HA Configuration
+# Production Environment - Full HA Configuration (KRaft Mode)
 # =============================================================================
 
-# 3 brokers and 3 zookeepers (HA)
-kafka_broker_replicas    = 3
-kafka_zookeeper_replicas = 3
-
-# Production Resources for Brokers
+# 3 brokers (HA)
+kafka_broker_replicas = 3
 kafka_broker_resources = {
   requests = {
     cpu    = "4000m"
@@ -18,24 +15,12 @@ kafka_broker_resources = {
   }
 }
 
-# Production Resources for Zookeeper
-kafka_zookeeper_resources = {
-  requests = {
-    cpu    = "1000m"
-    memory = "2Gi"
-  }
-  limits = {
-    cpu    = "2000m"
-    memory = "4Gi"
-  }
-}
-
 # Production heap for brokers
-kafka_broker_heap_opts = "-Xms8192m -Xmx8192m"
+kafka_broker_heap_min = "8192m"
+kafka_broker_heap_max = "8192m"
 
 # Production storage with room for growth
-kafka_broker_storage_size    = "200Gi"
-kafka_zookeeper_storage_size = "16Gi"
+kafka_broker_storage_size = "200Gi"
 
 # Production retention (7 days)
 kafka_log_retention_hours = 168
