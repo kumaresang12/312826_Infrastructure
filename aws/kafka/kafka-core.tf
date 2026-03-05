@@ -32,6 +32,9 @@ resource "helm_release" "strimzi_operator" {
 
   create_namespace = !var.create_namespace
 
+  # Replace existing release to avoid conflicts
+  replace = true
+  
   # Wait for operator to be ready
   wait          = true
   wait_for_jobs = true
