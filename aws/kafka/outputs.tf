@@ -7,9 +7,14 @@ output "kafka_namespace" {
   value       = var.kafka_namespace
 }
 
-output "kafka_release_name" {
-  description = "Helm release name for Kafka"
-  value       = helm_release.kafka.name
+output "kafka_cluster_name" {
+  description = "Strimzi Kafka cluster name"
+  value       = var.kafka_cluster_name
+}
+
+output "strimzi_operator_release" {
+  description = "Strimzi Operator Helm release name"
+  value       = helm_release.strimzi_operator.name
 }
 
 output "kafka_bootstrap_servers" {
@@ -22,13 +27,14 @@ output "kafka_service_port" {
   value       = var.kafka_service_port
 }
 
-output "kafka_helm_release" {
-  description = "Kafka Helm release information"
+output "kafka_deployment_info" {
+  description = "Kafka deployment information"
   value = {
-    name      = helm_release.kafka.name
-    namespace = helm_release.kafka.namespace
-    version   = helm_release.kafka.version
-    status    = helm_release.kafka.status
+    cluster_name      = var.kafka_cluster_name
+    namespace         = var.kafka_namespace
+    kafka_version     = var.kafka_version
+    operator_version  = var.strimzi_operator_version
+    broker_replicas   = var.kafka_broker_replicas
   }
 }
 

@@ -212,8 +212,38 @@ variable "kafka_metrics_enabled" {
 # Tagging
 # =============================================================================
 
+variable "client_id" {
+  description = "Client ID for tagging"
+  type        = string
+  default     = "312826"
+}
+
+variable "product" {
+  description = "Product name for tagging"
+  type        = string
+  default     = "riai"
+}
+
+variable "owner" {
+  description = "Owner for tagging"
+  type        = string
+  default     = "platform-team"
+}
+
+variable "tags" {
+  description = "Additional tags to apply to resources"
+  type        = map(string)
+  default     = {}
+}
+
 variable "common_tags" {
   description = "Common tags to apply to all resources"
   type        = map(string)
   default     = {}
+}
+
+variable "store_credentials_in_ssm" {
+  description = "Store Kafka connection info in SSM Parameter Store"
+  type        = bool
+  default     = true
 }

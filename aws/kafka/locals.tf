@@ -23,6 +23,6 @@ locals {
     var.tags
   )
 
-  # Kafka connection info
-  kafka_bootstrap_servers = "${var.kafka_release_name}.${var.kafka_namespace}.svc.cluster.local:${var.kafka_service_port}"
+  # Kafka connection info (Strimzi service naming: <cluster-name>-kafka-bootstrap)
+  kafka_bootstrap_servers = "${var.kafka_cluster_name}-kafka-bootstrap.${var.kafka_namespace}.svc.cluster.local:${var.kafka_service_port}"
 }
