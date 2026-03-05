@@ -73,46 +73,6 @@ variable "kafka_image_tag" {
 # =============================================================================
 
 variable "kafka_broker_replicas" {
-  description = "Number of Kafka controller replicas"
-  type        = number
-  default     = 3
-}
-
-variable "kafka_controller_resources" {
-  description = "Resource limits and requests for Kafka controllers"
-  type = object({
-    requests = object({
-      memory = string
-      cpu    = string
-    })
-    limits = object({
-      memory = string
-      cpu    = string
-    })
-  })
-  default = {
-    requests = {
-      memory = "512Mi"
-      cpu    = "250m"
-    }
-    limits = {
-      memory = "2Gi"
-      cpu    = "1000m"
-    }
-  }
-}
-
-variable "kafka_controller_storage_size" {
-  description = "Storage size for Kafka controller persistent volume"
-  type        = string
-  default     = "8Gi"
-}
-
-# =============================================================================
-# Kafka Broker Configuration
-# =============================================================================
-
-variable "kafka_broker_replicas" {
   description = "Number of Kafka broker replicas"
   type        = number
   default     = 3
