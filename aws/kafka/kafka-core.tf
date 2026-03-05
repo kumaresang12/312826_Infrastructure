@@ -33,17 +33,6 @@ resource "helm_release" "zookeeper" {
   wait    = true
   timeout = 600
 
-  # Image Configuration - Use AWS ECR Public
-  set {
-    name  = "image.registry"
-    value = "public.ecr.aws"
-  }
-
-  set {
-    name  = "image.pullPolicy"
-    value = "IfNotPresent"
-  }
-
   # Replica Configuration
   set {
     name  = "replicaCount"
