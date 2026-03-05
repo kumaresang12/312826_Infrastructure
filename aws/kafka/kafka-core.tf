@@ -158,6 +158,12 @@ resource "helm_release" "kafka" {
   # Kafka Configuration
   # =============================================================================
 
+  # Zookeeper connection string
+  set {
+    name  = "envOverrides.KAFKA_ZOOKEEPER_CONNECT"
+    value = "kafka-zookeeper:2181"
+  }
+
   # Log retention
   set {
     name  = "configurationOverrides.log\\.retention\\.bytes"
