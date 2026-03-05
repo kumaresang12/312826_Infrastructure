@@ -128,6 +128,22 @@ resource "helm_release" "kafka" {
   }
 
   # =============================================================================
+  # Image Configuration
+  # =============================================================================
+
+  # Use AWS ECR Public to avoid Docker Hub rate limiting
+  set {
+    name  = "image.registry"
+    value = "public.ecr.aws"
+  }
+
+  # Image pull policy - use IfNotPresent to reduce registry calls
+  set {
+    name  = "image.pullPolicy"
+    value = "IfNotPresent"
+  }
+
+  # =============================================================================
   # Kafka Configuration
   # =============================================================================
 
