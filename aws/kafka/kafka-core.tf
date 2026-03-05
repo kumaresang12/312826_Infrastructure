@@ -42,17 +42,17 @@ resource "helm_release" "kafka" {
   }
 
   set {
-    name  = "image"
+    name  = "image.repository"
     value = "confluentinc/cp-kafka"
   }
 
   set {
-    name  = "imageTag"
+    name  = "image.tag"
     value = var.kafka_image_tag
   }
 
   set {
-    name  = "imagePullPolicy"
+    name  = "image.pullPolicy"
     value = "IfNotPresent"
   }
 
