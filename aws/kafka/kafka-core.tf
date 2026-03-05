@@ -21,6 +21,29 @@ resource "kubernetes_namespace" "kafka" {
 }
 
 # -----------------------------------------------------------------------------
+# Clean up orphaned RoleBindings before Strimzi installation
+# -----------------------------------------------------------------------------
+resource "null_resource" "cleanup_strimzi_rolebindings" {
+  triggers = {
+    namespace         = var.kafka_namespace
+    operator_version  = var.strimzi_operator_version
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      kubectl delete rolebinding strimzi-cluster-operator -n ${var.kafka_namespace} --ignore-not-found=true
+      kubectl delete rolebinding strimzi-cluster-operator-watched -n ${var.kafka_namespace} --ignore-not-found=true
+      kubectl delete rolebinding strimzi-cluster-operator-entity-operator-delegation -n ${var.kafka_namespace} --ignore-not-found=true
+    EOT
+    interpreter = ["PowerShell", "-Command"]
+  }
+
+  depends_on = [
+    kubernetes_namespace.kafka
+  ]
+}
+
+# -----------------------------------------------------------------------------
 # Strimzi Kafka Operator Helm Release
 # -----------------------------------------------------------------------------
 resource "helm_release" "strimzi_operator" {
@@ -74,7 +97,8 @@ resource "helm_release" "strimzi_operator" {
   }
 
   depends_on = [
-    kubernetes_namespace.kafka
+    kubernetes_namespace.kafka,
+    null_resource.cleanup_strimzi_rolebindings
   ]
 }
 
