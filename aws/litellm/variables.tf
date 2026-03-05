@@ -51,7 +51,11 @@ variable "litellm_release_name" {
   type        = string
   default     = "litellm"
 }
-
+variable "litellm_wait_for_deployment" {
+  description = "Wait for Helm release to become healthy before marking as complete. Set to false only for troubleshooting."
+  type        = bool
+  default     = true
+}
 variable "litellm_chart_version" {
   description = "Helm chart version for LiteLLM (empty = latest)"
   type        = string
@@ -62,6 +66,12 @@ variable "litellm_image_tag" {
   description = "LiteLLM Docker image tag"
   type        = string
   default     = "main-latest"
+}
+
+variable "litellm_image_pull_policy" {
+  description = "Image pull policy (Always, IfNotPresent, Never). Use Always for mutable tags like main-latest."
+  type        = string
+  default     = "Always"
 }
 
 variable "litellm_replicas" {
@@ -139,6 +149,13 @@ variable "litellm_use_redis" {
   default     = false
 }
 
+variable "litellm_redis_url" {
+  description = "Redis connection URL (if empty and use_redis=true, read from SSM). Format: redis://:password@host:port"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 # =============================================================================
 # LiteLLM Resources
 # =============================================================================
@@ -165,7 +182,25 @@ variable "litellm_resources" {
       cpu    = "500m"
     }
   }
-}service_annotations" {
+}
+
+# =============================================================================
+# LiteLLM Service Configuration
+# =============================================================================
+
+variable "litellm_service_type" {
+  description = "Kubernetes service type for LiteLLM (ClusterIP, NodePort, LoadBalancer)"
+  type        = string
+  default     = "ClusterIP"
+}
+
+variable "litellm_service_port" {
+  description = "LiteLLM service port"
+  type        = number
+  default     = 4000
+}
+
+variable "litellm_service_annotations" {
   description = "Annotations for the LiteLLM service"
   type        = map(string)
   default     = {}

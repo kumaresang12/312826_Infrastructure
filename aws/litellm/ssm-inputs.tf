@@ -14,8 +14,8 @@ data "aws_ssm_parameter" "aurora_url" {
   name  = "${local.ssm_prefix}/aurora/litellm_url"
 }
 
-# Optional: Redis URL für Caching (wenn verfügbar)
+# Optional: Redis URL from SSM (if not provided via variable)
 data "aws_ssm_parameter" "redis_url" {
-  count = var.litellm_use_redis ? 1 : 0
+  count = var.litellm_use_redis && var.litellm_redis_url == "" ? 1 : 0
   name  = "${local.ssm_prefix}/redis/url"
 }

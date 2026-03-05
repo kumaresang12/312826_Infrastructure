@@ -1,0 +1,10 @@
+# Ignore all tfvars files (they may contain sensitive data)
+*.tfvars
+
+# But keep the example files tracked
+!base.tfvars
+!sandbox.tfvars
+!development.tfvars
+!test.tfvars
+!performance.tfvars
+!production.tfvars

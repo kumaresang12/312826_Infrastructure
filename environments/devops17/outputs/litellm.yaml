@@ -1,0 +1,20 @@
+# LiteLLM Deployment Outputs
+# Generated: 2026-03-04T06:38:21Z
+# Environment: devops17
+
+litellm_helm_release:
+  name: litellm
+  namespace: litellm
+  status: deployed
+  version: 1.81.13
+litellm_host: litellm.litellm.svc.cluster.local
+litellm_namespace: litellm
+litellm_port: 4000
+litellm_release_name: litellm
+litellm_service_name: litellm-litellm-helm
+litellm_ssm_parameters:
+  host: /devops17/riai/litellm/host
+  namespace: /devops17/riai/litellm/namespace
+  port: /devops17/riai/litellm/port
+  url: /devops17/riai/litellm/url
+litellm_url: http://litellm.litellm.svc.cluster.local:4000

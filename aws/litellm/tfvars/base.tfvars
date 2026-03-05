@@ -1,0 +1,34 @@
+# =============================================================================
+# LiteLLM Base Configuration
+# =============================================================================
+# Technical settings shared across all environment types.
+# These are defaults that can be overridden by environment-specific tfvars.
+# =============================================================================
+
+# LiteLLM Configuration
+litellm_namespace     = "litellm"
+litellm_release_name  = "litellm"
+litellm_chart_version = ""  # Use latest
+litellm_image_tag     = "main-latest"
+
+# Service Configuration
+litellm_service_type = "ClusterIP"
+litellm_service_port = 4000
+
+# Security
+store_credentials_in_ssm = true
+
+# Database - Disabled by default (enable per environment if needed)
+litellm_use_database = false
+
+# Redis - Disabled by default (enable per environment if needed)
+litellm_use_redis = false
+
+# Ingress - Disabled by default (enable per environment if needed)
+litellm_ingress_enabled = false
+
+# HPA - Disabled by default (enable for production)
+litellm_hpa_enabled = false
+
+# PDB - Disabled by default (enable for production)
+litellm_pdb_enabled = false

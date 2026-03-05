@@ -37,7 +37,8 @@ resource "helm_release" "litellm" {
   create_namespace = !var.create_namespace
 
   # Wait for deployment to complete
-  wait    = true
+  # Set litellm_wait_for_deployment=false for troubleshooting only
+  wait    = var.litellm_wait_for_deployment
   timeout = 600
 
   # Replicas
@@ -46,10 +47,20 @@ resource "helm_release" "litellm" {
     value = var.litellm_replicas
   }
 
-  # Image configuration
+  # Image configuration - Must use litellm, not litellm-database
+  set {
+    name  = "image.repository"
+    value = "ghcr.io/berriai/litellm"
+  }
+
   set {
     name  = "image.tag"
     value = var.litellm_image_tag
+  }
+
+  set {
+    name  = "image.pullPolicy"
+    value = var.litellm_image_pull_policy
   }
 
   # Service configuration
@@ -69,6 +80,17 @@ resource "helm_release" "litellm" {
     value = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
   }
 
+  # Disable built-in PostgreSQL completely
+  set {
+    name  = "postgresql.enabled"
+    value = "false"
+  }
+
+  set {
+    name  = "postgresql.install"
+    value = "false"
+  }
+
   # Database URL (if enabled)
   dynamic "set_sensitive" {
     for_each = var.litellm_use_database && local.database_url != "" ? [1] : []
@@ -83,7 +105,7 @@ resource "helm_release" "litellm" {
     for_each = var.litellm_use_redis ? [1] : []
     content {
       name  = "envVars.REDIS_URL"
-      value = data.aws_ssm_parameter.redis_url[0].value
+      value = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
     }
   }
 

@@ -1,15 +1,27 @@
 name: IaC Checkov Scan
 
 on:
+  pull_request:
+    branches:
+      - main
+      - release
+      - dev
+    paths:
+      - 'aws/**'
+      - '.github/workflows/iac_checkov.yml'
+      - '.github/actions/iac-checkov/**'
   workflow_dispatch:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   checkov:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
 
     steps:
       - name: Checkout Code
@@ -20,6 +32,13 @@ jobs:
         with:
           directory: aws
           framework: terraform
-          severity: HIGH,CRITICAL
           output-format: sarif
-          soft-fail: false
+          output-file-path: checkov-results
+          soft-fail: true
+
+      - name: Upload SARIF to GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: checkov-results/results_sarif.sarif
+          category: checkov
