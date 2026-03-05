@@ -37,9 +37,9 @@ resource "helm_release" "strimzi_operator" {
   wait_for_jobs = true
   timeout       = 600
 
-  # Watch only this namespace
+  # Watch only this namespace (array format)
   set {
-    name  = "watchNamespaces"
+    name  = "watchNamespaces[0]"
     value = var.kafka_namespace
   }
 
