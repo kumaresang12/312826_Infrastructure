@@ -1,8 +1,10 @@
 # =============================================================================
 # Kafka Core Deployment using Helm
 # =============================================================================
-# Deploys Apache Kafka using Helm Chart
-# Chart: https://helm-charts.itboon.top/kafka
+# Deploys Apache Kafka with separate Zookeeper
+# Kafka Chart: https://helm-charts.itboon.top/kafka
+# Zookeeper Chart: https://charts.bitnami.com/bitnami/zookeeper
+# Images pulled from AWS ECR Public to avoid Docker Hub rate limiting
 # =============================================================================
 
 # Create namespace
@@ -18,6 +20,76 @@ resource "kubernetes_namespace" "kafka" {
   }
 }
 
+# Deploy Zookeeper using Bitnami Helm Chart
+resource "helm_release" "zookeeper" {
+  name       = "${var.kafka_release_name}-zookeeper"
+  repository = "https://charts.bitnami.com/bitnami"
+  chart      = "zookeeper"
+  namespace  = var.kafka_namespace
+
+  create_namespace = false
+
+  # Wait for deployment
+  wait    = true
+  timeout = 600
+
+  # Image Configuration - Use AWS ECR Public
+  set {
+    name  = "image.registry"
+    value = "public.ecr.aws"
+  }
+
+  set {
+    name  = "image.pullPolicy"
+    value = "IfNotPresent"
+  }
+
+  # Replica Configuration
+  set {
+    name  = "replicaCount"
+    value = var.kafka_zookeeper_replicas
+  }
+
+  # Resources
+  set {
+    name  = "resources.requests.cpu"
+    value = var.kafka_zookeeper_resources.requests.cpu
+  }
+
+  set {
+    name  = "resources.requests.memory"
+    value = var.kafka_zookeeper_resources.requests.memory
+  }
+
+  set {
+    name  = "resources.limits.cpu"
+    value = var.kafka_zookeeper_resources.limits.cpu
+  }
+
+  set {
+    name  = "resources.limits.memory"
+    value = var.kafka_zookeeper_resources.limits.memory
+  }
+
+  # Persistence
+  set {
+    name  = "persistence.enabled"
+    value = "true"
+  }
+
+  set {
+    name  = "persistence.size"
+    value = var.kafka_zookeeper_storage_size
+  }
+
+  set {
+    name  = "persistence.storageClass"
+    value = var.kafka_storage_class
+  }
+
+  depends_on = [kubernetes_namespace.kafka]
+}
+
 # Deploy Kafka using Helm
 resource "helm_release" "kafka" {
   name       = var.kafka_release_name
@@ -26,7 +98,7 @@ resource "helm_release" "kafka" {
   version    = var.kafka_chart_version != "" ? var.kafka_chart_version : null
   namespace  = var.kafka_namespace
 
-  create_namespace = !var.create_namespace
+  create_namespace = false
 
   # Wait for deployment to complete
   wait    = var.kafka_wait_for_deployment
@@ -54,6 +126,15 @@ resource "helm_release" "kafka" {
   set {
     name  = "image.pullPolicy"
     value = "IfNotPresent"
+  }
+
+  # =============================================================================
+  # Zookeeper Connection
+  # =============================================================================
+
+  set {
+    name  = "envOverrides.KAFKA_ZOOKEEPER_CONNECT"
+    value = "${var.kafka_release_name}-zookeeper:2181"
   }
 
   # =============================================================================
@@ -106,63 +187,8 @@ resource "helm_release" "kafka" {
   }
 
   # =============================================================================
-  # Zookeeper Configuration
-  # =============================================================================
-
-  set {
-    name  = "zookeeper.enabled"
-    value = "true"
-  }
-
-  set {
-    name  = "zookeeper.replicaCount"
-    value = var.kafka_zookeeper_replicas
-  }
-
-  set {
-    name  = "zookeeper.persistence.enabled"
-    value = "true"
-  }
-
-  set {
-    name  = "zookeeper.persistence.size"
-    value = var.kafka_zookeeper_storage_size
-  }
-
-  set {
-    name  = "zookeeper.persistence.storageClass"
-    value = var.kafka_storage_class
-  }
-
-  set {
-    name  = "zookeeper.resources.requests.cpu"
-    value = var.kafka_zookeeper_resources.requests.cpu
-  }
-
-  set {
-    name  = "zookeeper.resources.requests.memory"
-    value = var.kafka_zookeeper_resources.requests.memory
-  }
-
-  set {
-    name  = "zookeeper.resources.limits.cpu"
-    value = var.kafka_zookeeper_resources.limits.cpu
-  }
-
-  set {
-    name  = "zookeeper.resources.limits.memory"
-    value = var.kafka_zookeeper_resources.limits.memory
-  }
-
-  # =============================================================================
   # Kafka Configuration
   # =============================================================================
-
-  # Zookeeper connection string
-  set {
-    name  = "envOverrides.KAFKA_ZOOKEEPER_CONNECT"
-    value = "kafka-zookeeper:2181"
-  }
 
   # Log retention
   set {
@@ -236,14 +262,6 @@ resource "helm_release" "kafka" {
     value = var.kafka_metrics_enabled
   }
 
-  dynamic "set" {
-    for_each = var.kafka_metrics_enabled ? [1] : []
-    content {
-      name  = "prometheus.jmx.image"
-      value = "solsson/kafka-prometheus-jmx-exporter@sha256"
-    }
-  }
-
   set {
     name  = "prometheus.kafka.enabled"
     value = var.kafka_metrics_enabled
@@ -262,5 +280,5 @@ resource "helm_release" "kafka" {
     }
   }
 
-  depends_on = [kubernetes_namespace.kafka]
+  depends_on = [kubernetes_namespace.kafka, helm_release.zookeeper]
 }
