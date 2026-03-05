@@ -229,6 +229,23 @@ resource "helm_release" "kafka" {
     value = var.kafka_metrics_enabled
   }
 
+  # JMX Exporter image configuration - use AWS ECR Public
+  dynamic "set" {
+    for_each = var.kafka_metrics_enabled ? [1] : []
+    content {
+      name  = "metrics.jmx.image.registry"
+      value = "public.ecr.aws"
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.kafka_metrics_enabled ? [1] : []
+    content {
+      name  = "metrics.jmx.image.pullPolicy"
+      value = "IfNotPresent"
+    }
+  }
+
   dynamic "set" {
     for_each = var.kafka_metrics_enabled ? [1] : []
     content {
