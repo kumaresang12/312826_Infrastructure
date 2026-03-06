@@ -291,12 +291,25 @@ jobs:
 
       - name: Final Strimzi cleanup before Apply
         run: |
-          echo "🧹 Final cleanup immediately before tofu apply..."
-          kubectl delete rolebinding -n kafka -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
-          kubectl delete rolebinding strimzi-cluster-operator strimzi-cluster-operator-watched strimzi-cluster-operator-entity-operator-delegation -n kafka --ignore-not-found=true || true
-          helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null || true
-          sleep 3
-          echo "✅ Final cleanup completed"
+          echo "🧹 AGGRESSIVE cleanup before tofu apply..."
+          
+          # Remove helm release secret (marks the release as not existing)
+          kubectl delete secret -n kafka -l owner=helm,name=strimzi-kafka-operator --ignore-not-found=true || true
+          
+          # Delete ALL Strimzi-related resources in kafka namespace
+          kubectl delete rolebinding -n kafka --all --ignore-not-found=true || true
+          kubectl delete serviceaccount strimzi-cluster-operator -n kafka --ignore-not-found=true || true
+          kubectl delete deployment strimzi-cluster-operator -n kafka --ignore-not-found=true || true
+          kubectl delete configmap -n kafka -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
+          
+          # Delete cluster-scoped resources
+          kubectl delete clusterrolebinding -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
+          kubectl delete clusterrole -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
+          
+          # Wait for resources to be deleted
+          sleep 10
+          
+          echo "✅ Aggressive cleanup completed"
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply

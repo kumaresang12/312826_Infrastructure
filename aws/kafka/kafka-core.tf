@@ -33,9 +33,12 @@ resource "helm_release" "strimzi_operator" {
 
   create_namespace = !var.create_namespace
 
-  # Force recreation to clean up orphaned resources
-  force_update = true
+  # Atomic installation - rolls back on failure
+  atomic          = true
+  force_update    = true
   cleanup_on_fail = true
+  replace         = true
+  reset_values    = true
   
   # Wait for operator to be ready
   wait          = true
