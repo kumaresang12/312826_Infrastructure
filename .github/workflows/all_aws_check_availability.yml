@@ -56,18 +56,67 @@ jobs:
           echo "Triggered from branch: ${{ github.ref_name }}"
 
   # ============================================
+  # JOB: Setup IP Coordination
+  # ============================================
+  # Determines which components are enabled and picks
+  # a coordinator runner that will batch-whitelist all
+  # matrix runner IPs in a single EKS update call.
+  # ============================================
+  setup-coordination:
+    name: Setup IP Coordination
+    runs-on: ubuntu-latest
+    needs: check-all
+    if: inputs.environment != ''
+    outputs:
+      coordinator: ${{ steps.resolve.outputs.coordinator }}
+      expected-count: ${{ steps.resolve.outputs.expected_count }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
+      enabled-list: ${{ steps.resolve.outputs.enabled_list }}
+    steps:
+      - name: Resolve enabled components and coordinator
+        id: resolve
+        run: |
+          ENABLED=()
+          [ "${{ inputs.check_opa }}" == "true" ] && ENABLED+=(opa)
+          [ "${{ inputs.check_temporal }}" == "true" ] && ENABLED+=(temporal)
+          [ "${{ inputs.check_keycloak }}" == "true" ] && ENABLED+=(keycloak)
+          [ "${{ inputs.check_milvus }}" == "true" ] && ENABLED+=(milvus)
+          [ "${{ inputs.check_aurora }}" == "true" ] && ENABLED+=(aurora)
+
+          if [ ${#ENABLED[@]} -eq 0 ]; then
+            echo "⚠️ No components enabled, coordination not needed"
+            echo "coordinator=" >> $GITHUB_OUTPUT
+            echo "expected_count=0" >> $GITHUB_OUTPUT
+            echo "matrix=[]" >> $GITHUB_OUTPUT
+            echo "enabled_list=" >> $GITHUB_OUTPUT
+          else
+            COORDINATOR="${ENABLED[0]}"
+            echo "coordinator=${COORDINATOR}" >> $GITHUB_OUTPUT
+            echo "expected_count=${#ENABLED[@]}" >> $GITHUB_OUTPUT
+            echo "📋 Coordinator: ${COORDINATOR}"
+            echo "📋 Expected runners: ${#ENABLED[@]} (${ENABLED[*]})"
+
+            # Build JSON array for dynamic matrix
+            MATRIX_JSON=$(printf '%s\n' "${ENABLED[@]}" | jq -R . | jq -sc .)
+            echo "matrix=${MATRIX_JSON}" >> $GITHUB_OUTPUT
+            echo "enabled_list=${ENABLED[*]}" >> $GITHUB_OUTPUT
+            echo "📋 Matrix JSON: ${MATRIX_JSON}"
+          fi
+
+  # ============================================
   # JOB: Component Sanity Checks (matrix)
   # ============================================
   # Runs each component sanity check in parallel using
-  # a matrix, producing per-component result JSON +
-  # per-component logs artifacts. A separate collector
-  # job builds the final consolidated report and artifact.
+  # a matrix. Uses S3-based IP coordination so that a
+  # single coordinator runner batch-whitelists all
+  # runner IPs in one EKS update call, eliminating
+  # race conditions and redundant API calls.
   # ============================================
   sanity-checks:
     name: "Sanity: ${{ matrix.component }}"
     runs-on: ubuntu-latest
-    needs: check-all
-    if: inputs.environment != ''
+    needs: [check-all, setup-coordination]
+    if: inputs.environment != '' && needs.setup-coordination.outputs.expected-count != '0'
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -76,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [opa, temporal, keycloak, milvus, aurora]
+        component: ${{ fromJSON(needs.setup-coordination.outputs.matrix) }}
 
     steps:
       # ------------------------------------------
@@ -112,13 +161,177 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           whitelist-runner-ip: 'false'
 
-      - name: Add runner IP to EKS whitelist
-        id: whitelist-ip
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+      # ------------------------------------------
+      # IP Coordination: register, coordinate/wait
+      # ------------------------------------------
+      - name: Register runner IP in S3
+        id: register-ip
+        env:
+          S3_BUCKET: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          COORDINATION_PREFIX: _gha-coordination/${{ github.run_id }}-${{ github.run_attempt }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          RUNNER_IP=$(curl -s --retry 3 --max-time 10 https://checkip.amazonaws.com)
+          echo "runner_ip=${RUNNER_IP}" >> $GITHUB_OUTPUT
+          echo "📋 Runner IP: ${RUNNER_IP}/32"
+
+          echo "${RUNNER_IP}/32" | aws s3 cp - \
+            "s3://${S3_BUCKET}/${COORDINATION_PREFIX}/${{ matrix.component }}.ip" \
+            --region "${AWS_REGION}"
+          echo "✅ Registered IP in S3: s3://${S3_BUCKET}/${COORDINATION_PREFIX}/${{ matrix.component }}.ip"
+
+      - name: "Coordinator: Collect IPs and whitelist all runners"
+        id: coordinator-whitelist
+        if: matrix.component == needs.setup-coordination.outputs.coordinator
+        env:
+          S3_BUCKET: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          COORDINATION_PREFIX: _gha-coordination/${{ github.run_id }}-${{ github.run_attempt }}
+          EXPECTED_COUNT: ${{ needs.setup-coordination.outputs.expected-count }}
+          EKS_CLUSTER_NAME: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          echo "🎯 This runner is the coordinator"
+          echo "Waiting for ${EXPECTED_COUNT} IPs to be registered..."
+
+          TIMEOUT=300  # 5 minutes
+          ELAPSED=0
+          INTERVAL=5
+          COUNT=0
+
+          while [ "$ELAPSED" -lt "$TIMEOUT" ]; do
+            COUNT=$(aws s3 ls "s3://${S3_BUCKET}/${COORDINATION_PREFIX}/" \
+              --region "${AWS_REGION}" 2>/dev/null | grep -c '\.ip$' || true)
+            echo "  Registered IPs: ${COUNT}/${EXPECTED_COUNT} (${ELAPSED}s elapsed)"
+            if [ "$COUNT" -ge "$EXPECTED_COUNT" ]; then
+              echo "✅ All ${EXPECTED_COUNT} IPs registered"
+              break
+            fi
+            sleep "$INTERVAL"
+            ELAPSED=$((ELAPSED + INTERVAL))
+          done
+
+          if [ "$COUNT" -lt "$EXPECTED_COUNT" ]; then
+            echo "❌ Timeout: only ${COUNT}/${EXPECTED_COUNT} IPs registered after ${TIMEOUT}s"
+            exit 1
+          fi
+
+          # Download all IPs
+          mkdir -p /tmp/runner-ips
+          aws s3 cp "s3://${S3_BUCKET}/${COORDINATION_PREFIX}/" /tmp/runner-ips/ \
+            --recursive --exclude "*" --include "*.ip" --region "${AWS_REGION}"
+
+          RUNNER_CIDRS=()
+          for f in /tmp/runner-ips/*.ip; do
+            IP=$(cat "$f" | tr -d '[:space:]')
+            RUNNER_CIDRS+=("$IP")
+            echo "  Found IP: ${IP} ($(basename "$f" .ip))"
+          done
+
+          # Get current EKS public access CIDRs
+          CURRENT_CIDRS=$(aws eks describe-cluster \
+            --name "${EKS_CLUSTER_NAME}" \
+            --region "${AWS_REGION}" \
+            --query 'cluster.resourcesVpcConfig.publicAccessCidrs' \
+            --output json)
+
+          echo "📋 Current CIDRs: ${CURRENT_CIDRS}"
+
+          # Save original CIDRs for cleanup job to restore
+          echo "${CURRENT_CIDRS}" | aws s3 cp - \
+            "s3://${S3_BUCKET}/${COORDINATION_PREFIX}/ORIGINAL_CIDRS" \
+            --region "${AWS_REGION}"
+
+          # Merge runner IPs into current CIDRs (deduplicated)
+          RUNNER_JSON=$(printf '%s\n' "${RUNNER_CIDRS[@]}" | jq -R . | jq -s .)
+          NEW_CIDRS=$(echo "${CURRENT_CIDRS}" | jq --argjson runners "$RUNNER_JSON" '. + $runners | unique')
+          echo "📋 New CIDRs: ${NEW_CIDRS}"
+
+          # Update EKS cluster config with all runner IPs
+          echo "Updating EKS cluster public access CIDRs..."
+          UPDATE_RESPONSE=$(aws eks update-cluster-config \
+            --name "${EKS_CLUSTER_NAME}" \
+            --region "${AWS_REGION}" \
+            --resources-vpc-config "{\"publicAccessCidrs\": ${NEW_CIDRS}}")
+
+          UPDATE_ID=$(echo "$UPDATE_RESPONSE" | jq -r '.update.id')
+          echo "📋 Update ID: ${UPDATE_ID}"
+
+          # Wait for EKS update to complete
+          echo "Waiting for EKS config update to complete..."
+          MAX_WAIT=300
+          ELAPSED=0
+          STATUS=""
+          while [ "$ELAPSED" -lt "$MAX_WAIT" ]; do
+            STATUS=$(aws eks describe-update \
+              --name "${EKS_CLUSTER_NAME}" \
+              --region "${AWS_REGION}" \
+              --update-id "${UPDATE_ID}" \
+              --query 'update.status' \
+              --output text)
+            echo "  Update status: ${STATUS} (${ELAPSED}s)"
+            if [ "$STATUS" == "Successful" ]; then
+              echo "✅ EKS update completed successfully"
+              break
+            elif [ "$STATUS" == "Failed" ] || [ "$STATUS" == "Cancelled" ]; then
+              echo "❌ EKS update ${STATUS}"
+              aws eks describe-update \
+                --name "${EKS_CLUSTER_NAME}" \
+                --region "${AWS_REGION}" \
+                --update-id "${UPDATE_ID}"
+              exit 1
+            fi
+            sleep 10
+            ELAPSED=$((ELAPSED + 10))
+          done
+
+          if [ "$STATUS" != "Successful" ]; then
+            echo "❌ EKS update timed out after ${MAX_WAIT}s (status: ${STATUS})"
+            exit 1
+          fi
+
+          # Signal to all other runners that whitelist is ready
+          echo "ready" | aws s3 cp - \
+            "s3://${S3_BUCKET}/${COORDINATION_PREFIX}/READY" \
+            --region "${AWS_REGION}"
+          echo "✅ READY signal sent to all runners"
+
+      - name: "Wait for coordinator whitelist signal"
+        if: matrix.component != needs.setup-coordination.outputs.coordinator
+        env:
+          S3_BUCKET: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          COORDINATION_PREFIX: _gha-coordination/${{ github.run_id }}-${{ github.run_attempt }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          echo "⏳ Waiting for coordinator to whitelist all runner IPs..."
+          TIMEOUT=600  # 10 minutes (coordinator needs time to collect + update EKS)
+          ELAPSED=0
+          INTERVAL=10
+
+          while [ "$ELAPSED" -lt "$TIMEOUT" ]; do
+            if aws s3 ls "s3://${S3_BUCKET}/${COORDINATION_PREFIX}/READY" \
+                --region "${AWS_REGION}" > /dev/null 2>&1; then
+              echo "✅ READY signal received — all IPs whitelisted"
+              break
+            fi
+            echo "  Waiting for READY signal... (${ELAPSED}s elapsed)"
+            sleep "$INTERVAL"
+            ELAPSED=$((ELAPSED + INTERVAL))
+          done
+
+          if [ "$ELAPSED" -ge "$TIMEOUT" ]; then
+            echo "❌ Timeout waiting for coordinator after ${TIMEOUT}s"
+            exit 1
+          fi
+
+      # ------------------------------------------
+      # Refresh AWS credentials after coordination wait
+      # ------------------------------------------
+      - name: Refresh AWS Credentials (post-coordination)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
-          action: add
-          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
-          aws_region: ${{ vars.AWS_REGION }}
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
 
       - name: Wait for EKS API access propagation
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
@@ -126,56 +339,14 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      # Brief settle delay – when multiple matrix runners whitelist
-      # their IPs in parallel the EKS API may need a few extra seconds
-      # before kubectl calls succeed reliably.
+      # Brief settle delay after whitelist propagation
       - name: Post-propagation settle
         run: sleep 15
-
-      # ------------------------------------------
-      # Determine if this component is enabled
-      # ------------------------------------------
-      - name: Resolve component enable flag
-        id: component-flags
-        run: |
-          COMPONENT="${{ matrix.component }}"
-          ENABLED="false"
-
-          case "$COMPONENT" in
-            opa)
-              ENABLED="${{ inputs.check_opa }}"
-              ;;
-            temporal)
-              ENABLED="${{ inputs.check_temporal }}"
-              ;;
-            keycloak)
-              ENABLED="${{ inputs.check_keycloak }}"
-              ;;
-            milvus)
-              ENABLED="${{ inputs.check_milvus }}"
-              ;;
-            aurora)
-              ENABLED="${{ inputs.check_aurora }}"
-              ;;
-          esac
-
-          echo "component=${COMPONENT}" >> $GITHUB_OUTPUT
-          echo "enabled=${ENABLED}" >> $GITHUB_OUTPUT
-          echo "COMPONENT=${COMPONENT}" >> $GITHUB_ENV
-          echo "ENABLED=${ENABLED}" >> $GITHUB_ENV
-
-      # ------------------------------------------
-      # Write result JSON (always, handles all cases)
-      # ------------------------------------------
-
-      # ------------------------------------------
-      # Component-specific checks (only if enabled)
-      # ------------------------------------------
 
       # OPA SANITY CHECK
       - name: Port-forward OPA service
         id: opa-port-forward
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'opa'
+        if: matrix.component == 'opa'
         run: |
           MAX_ATTEMPTS=3
           OPA_READY=0
@@ -212,7 +383,7 @@ jobs:
 
       - name: Run OPA Sanity Script
         id: opa-sanity
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'opa' && steps.opa-port-forward.outcome == 'success'
+        if: matrix.component == 'opa' && steps.opa-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -229,7 +400,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop OPA port-forward
-        if: always() && matrix.component == 'opa' && steps.component-flags.outputs.enabled == 'true'
+        if: always() && matrix.component == 'opa'
         run: |
           if [ -n "${OPA_PF_PID}" ]; then
             echo "Stopping OPA port-forward (PID: ${OPA_PF_PID})..."
@@ -239,7 +410,7 @@ jobs:
       # TEMPORAL SANITY CHECK
       - name: Port-forward Temporal service
         id: temporal-port-forward
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'temporal'
+        if: matrix.component == 'temporal'
         run: |
           MAX_ATTEMPTS=3
           TEMPORAL_READY=0
@@ -276,7 +447,7 @@ jobs:
 
       - name: Run Temporal Sanity Script
         id: temporal-sanity
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'temporal' && steps.temporal-port-forward.outcome == 'success'
+        if: matrix.component == 'temporal' && steps.temporal-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -293,7 +464,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop Temporal port-forward
-        if: always() && matrix.component == 'temporal' && steps.component-flags.outputs.enabled == 'true'
+        if: always() && matrix.component == 'temporal'
         run: |
           if [ -n "${TEMPORAL_PF_PID}" ]; then
             echo "Stopping Temporal port-forward (PID: ${TEMPORAL_PF_PID})..."
@@ -303,7 +474,7 @@ jobs:
       # KEYCLOAK SANITY CHECK
       - name: Port-forward Keycloak service
         id: keycloak-port-forward
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'keycloak'
+        if: matrix.component == 'keycloak'
         run: |
           MAX_ATTEMPTS=3
           KEYCLOAK_READY=0
@@ -340,7 +511,7 @@ jobs:
 
       - name: Run Keycloak Sanity Script
         id: keycloak-sanity
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'keycloak' && steps.keycloak-port-forward.outcome == 'success'
+        if: matrix.component == 'keycloak' && steps.keycloak-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -357,7 +528,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop Keycloak port-forward
-        if: always() && matrix.component == 'keycloak' && steps.component-flags.outputs.enabled == 'true'
+        if: always() && matrix.component == 'keycloak'
         run: |
           if [ -n "${KEYCLOAK_PF_PID}" ]; then
             echo "Stopping Keycloak port-forward (PID: ${KEYCLOAK_PF_PID})..."
@@ -366,12 +537,12 @@ jobs:
 
       # MILVUS SANITY CHECK
       - name: Install pymilvus
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'milvus'
+        if: matrix.component == 'milvus'
         run: pip install pymilvus
 
       - name: Port-forward Milvus services
         id: milvus-port-forward
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'milvus'
+        if: matrix.component == 'milvus'
         run: |
           start_milvus_port_forwards() {
             kubectl port-forward svc/milvus 19530:19530 9091:9091 -n milvus &
@@ -451,7 +622,7 @@ jobs:
 
       - name: Run Milvus Sanity Script
         id: milvus-sanity
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'milvus' && steps.milvus-port-forward.outcome == 'success'
+        if: matrix.component == 'milvus' && steps.milvus-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -477,7 +648,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop Milvus port-forwards
-        if: always() && matrix.component == 'milvus' && steps.component-flags.outputs.enabled == 'true'
+        if: always() && matrix.component == 'milvus'
         run: |
           for PID_VAR in MILVUS_PF_MAIN_PID MILVUS_PF_STREAMING_PID MILVUS_PF_QUERYNODE_PID MILVUS_PF_MIXCOORD_PID MILVUS_PF_DATANODE_PID MILVUS_PF_ETCD_PID MILVUS_PF_ZK_PID MILVUS_PF_BOOKIE_PID MILVUS_PF_BROKER_PID MILVUS_PF_PROXY_PID; do
             PID="${!PID_VAR}"
@@ -489,15 +660,15 @@ jobs:
 
       # AURORA POSTGRESQL SANITY CHECK
       - name: Install psycopg2
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora'
+        if: matrix.component == 'aurora'
         run: pip install psycopg2-binary
 
       - name: Fetch Aurora connection details from SSM
         id: aurora-endpoint
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora'
+        if: matrix.component == 'aurora'
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
-          ENVIRONMENT="${{ inputs.environment }}"
-
           # Fetch reader endpoint
           SSM_KEY="/${ENVIRONMENT}/riai/aurora/reader_endpoint"
           echo "Fetching Aurora reader endpoint from SSM parameter: ${SSM_KEY}"
@@ -521,7 +692,7 @@ jobs:
 
       - name: Create Aurora socat tunnel pod
         id: aurora-tunnel
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora'
+        if: matrix.component == 'aurora'
         run: |
           AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
           TUNNEL_POD_NAME="pg-tunnel-${{ github.run_id }}-${{ github.run_attempt }}"
@@ -539,7 +710,7 @@ jobs:
 
       - name: Port-forward Aurora tunnel
         id: aurora-port-forward
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora'
+        if: matrix.component == 'aurora'
         run: |
           TUNNEL_POD_NAME="${TUNNEL_POD_NAME:-pg-tunnel-${{ github.run_id }}-${{ github.run_attempt }}}"
           MAX_ATTEMPTS=3
@@ -578,7 +749,7 @@ jobs:
 
       - name: Run Aurora Sanity Script
         id: aurora-sanity
-        if: steps.component-flags.outputs.enabled == 'true' && matrix.component == 'aurora' && steps.aurora-port-forward.outcome == 'success'
+        if: matrix.component == 'aurora' && steps.aurora-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -601,7 +772,7 @@ jobs:
           exit $EXIT_CODE
 
       - name: Stop Aurora port-forward and cleanup tunnel
-        if: always() && matrix.component == 'aurora' && steps.component-flags.outputs.enabled == 'true'
+        if: always() && matrix.component == 'aurora'
         run: |
           if [ -n "${AURORA_PF_PID}" ]; then
             echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
@@ -616,53 +787,24 @@ jobs:
       # ------------------------------------------
       - name: Component Sanity Step Summary
         if: always()
+        env:
+          COMPONENT: ${{ matrix.component }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          REGION: ${{ vars.AWS_REGION }}
         run: |
-          COMPONENT="${{ matrix.component }}"
-
           echo "## ${COMPONENT^} Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${ENVIRONMENT}\` | **Region:** \`${REGION}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
-          case "$COMPONENT" in
-            opa)
-              if [ -f .github/scripts/__logs__/opa_summary.log ]; then
-                cat .github/scripts/__logs__/opa_summary.log >> $GITHUB_STEP_SUMMARY
-              else
-                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
-              fi
-              ;;
-            temporal)
-              if [ -f .github/scripts/__logs__/temporal_summary.log ]; then
-                cat .github/scripts/__logs__/temporal_summary.log >> $GITHUB_STEP_SUMMARY
-              else
-                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
-              fi
-              ;;
-            keycloak)
-              if [ -f .github/scripts/__logs__/keycloak_summary.log ]; then
-                cat .github/scripts/__logs__/keycloak_summary.log >> $GITHUB_STEP_SUMMARY
-              else
-                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
-              fi
-              ;;
-            milvus)
-              if [ -f .github/scripts/__logs__/milvus_summary.log ]; then
-                cat .github/scripts/__logs__/milvus_summary.log >> $GITHUB_STEP_SUMMARY
-              else
-                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
-              fi
-              ;;
-            aurora)
-              if [ -f .github/scripts/__logs__/aurora_summary.log ]; then
-                cat .github/scripts/__logs__/aurora_summary.log >> $GITHUB_STEP_SUMMARY
-              else
-                echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
-              fi
-              ;;
-          esac
+          LOG_FILE=".github/scripts/__logs__/${COMPONENT}_summary.log"
+          if [ -f "$LOG_FILE" ]; then
+            cat "$LOG_FILE" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
 
           echo '```' >> $GITHUB_STEP_SUMMARY
 
@@ -671,92 +813,68 @@ jobs:
       # ------------------------------------------
       - name: Write result JSON
         if: always()
+        env:
+          COMPONENT: ${{ matrix.component }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          REGION: ${{ vars.AWS_REGION }}
+          OPA_SANITY_OUTCOME: ${{ steps.opa-sanity.outcome }}
+          OPA_SANITY_DURATION: ${{ steps.opa-sanity.outputs.duration }}
+          OPA_PF_OUTCOME: ${{ steps.opa-port-forward.outcome }}
+          TEMPORAL_SANITY_OUTCOME: ${{ steps.temporal-sanity.outcome }}
+          TEMPORAL_SANITY_DURATION: ${{ steps.temporal-sanity.outputs.duration }}
+          TEMPORAL_PF_OUTCOME: ${{ steps.temporal-port-forward.outcome }}
+          KEYCLOAK_SANITY_OUTCOME: ${{ steps.keycloak-sanity.outcome }}
+          KEYCLOAK_SANITY_DURATION: ${{ steps.keycloak-sanity.outputs.duration }}
+          KEYCLOAK_PF_OUTCOME: ${{ steps.keycloak-port-forward.outcome }}
+          MILVUS_SANITY_OUTCOME: ${{ steps.milvus-sanity.outcome }}
+          MILVUS_SANITY_DURATION: ${{ steps.milvus-sanity.outputs.duration }}
+          MILVUS_PF_OUTCOME: ${{ steps.milvus-port-forward.outcome }}
+          AURORA_SANITY_OUTCOME: ${{ steps.aurora-sanity.outcome }}
+          AURORA_SANITY_DURATION: ${{ steps.aurora-sanity.outputs.duration }}
+          AURORA_PF_OUTCOME: ${{ steps.aurora-port-forward.outcome }}
         run: |
           mkdir -p results
 
-          COMPONENT="${{ matrix.component }}"
-          ENABLED="${{ steps.component-flags.outputs.enabled }}"
-          FLAGS_OUTCOME="${{ steps.component-flags.outcome }}"
           STATUS="skipped"
           DURATION="0"
           NOTES=""
 
-          # If the component-flags step never ran, setup failed before we
-          # could even determine whether the component was selected.
-          if [ "${FLAGS_OUTCOME}" != "success" ]; then
+          # Resolve outcomes for this component via env vars
+          UPPER_COMP=$(echo "${COMPONENT}" | tr '[:lower:]' '[:upper:]')
+          SCRIPT_OUTCOME=$(printenv "${UPPER_COMP}_SANITY_OUTCOME" 2>/dev/null || true)
+          SCRIPT_DURATION=$(printenv "${UPPER_COMP}_SANITY_DURATION" 2>/dev/null || true)
+          PF_OUTCOME=$(printenv "${UPPER_COMP}_PF_OUTCOME" 2>/dev/null || true)
+
+          # Determine status based on outcomes
+          if [ -n "${PF_OUTCOME}" ] && [ "${PF_OUTCOME}" = "failure" ]; then
             STATUS="failure"
-            NOTES="Job failed during shared setup before component checks (flags step outcome: ${FLAGS_OUTCOME})"
-          # Handle disabled components
-          elif [ "${ENABLED}" != "true" ]; then
-            STATUS="skipped"
-            NOTES="Component not selected in workflow inputs"
+            NOTES="Port-forward failed or timed out"
+          elif [ -z "${PF_OUTCOME}" ] && [ -z "${SCRIPT_OUTCOME}" ]; then
+            STATUS="failure"
+            NOTES="Job failed before sanity step (likely setup failure)"
           else
-            # Component is enabled - check outcomes
-            case "$COMPONENT" in
-              opa)
-                SCRIPT_OUTCOME="${{ steps.opa-sanity.outcome }}"
-                SCRIPT_DURATION="${{ steps.opa-sanity.outputs.duration }}"
-                PF_OUTCOME="${{ steps.opa-port-forward.outcome }}"
-                ;;
-              temporal)
-                SCRIPT_OUTCOME="${{ steps.temporal-sanity.outcome }}"
-                SCRIPT_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
-                PF_OUTCOME="${{ steps.temporal-port-forward.outcome }}"
-                ;;
-              keycloak)
-                SCRIPT_OUTCOME="${{ steps.keycloak-sanity.outcome }}"
-                SCRIPT_DURATION="${{ steps.keycloak-sanity.outputs.duration }}"
-                PF_OUTCOME="${{ steps.keycloak-port-forward.outcome }}"
-                ;;
-              milvus)
-                SCRIPT_OUTCOME="${{ steps.milvus-sanity.outcome }}"
-                SCRIPT_DURATION="${{ steps.milvus-sanity.outputs.duration }}"
-                PF_OUTCOME="${{ steps.milvus-port-forward.outcome }}"
-                ;;
-              aurora)
-                SCRIPT_OUTCOME="${{ steps.aurora-sanity.outcome }}"
-                SCRIPT_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
-                PF_OUTCOME="${{ steps.aurora-port-forward.outcome }}"
-                ;;
-            esac
-
-            # Determine status based on outcomes
-            # If port-forward step exists and failed, that's the primary failure
-            if [ -n "${PF_OUTCOME}" ] && [ "${PF_OUTCOME}" = "failure" ]; then
-              STATUS="failure"
-              NOTES="Port-forward failed or timed out"
-            # If setup failed before port-forward step ran, PF_OUTCOME will be empty
-            elif [ -z "${PF_OUTCOME}" ] && [ -z "${SCRIPT_OUTCOME}" ]; then
-              STATUS="failure"
-              NOTES="Job failed before sanity step (likely setup failure)"
-            # Otherwise use script outcome (success/failure/skipped)
-            else
-              STATUS="${SCRIPT_OUTCOME:-skipped}"
-              if [ "$STATUS" = "" ]; then
-                STATUS="skipped"
-              fi
-              # Add note if script was skipped due to port-forward
-              if [ "$STATUS" = "skipped" ] && [ -n "${PF_OUTCOME}" ] && [ "${PF_OUTCOME}" != "success" ]; then
-                NOTES="Port-forward failed, sanity script skipped"
-              fi
+            STATUS="${SCRIPT_OUTCOME:-skipped}"
+            if [ "$STATUS" = "" ]; then
+              STATUS="skipped"
             fi
-
-            # Capture duration if available
-            if [ -n "${SCRIPT_DURATION}" ] && [ "${SCRIPT_DURATION}" != "" ]; then
-              DURATION="${SCRIPT_DURATION}"
+            if [ "$STATUS" = "skipped" ] && [ -n "${PF_OUTCOME}" ] && [ "${PF_OUTCOME}" != "success" ]; then
+              NOTES="Port-forward failed, sanity script skipped"
             fi
+          fi
+
+          if [ -n "${SCRIPT_DURATION}" ] && [ "${SCRIPT_DURATION}" != "" ]; then
+            DURATION="${SCRIPT_DURATION}"
           fi
 
           TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-          # Use jq to produce valid JSON (safe against special chars in NOTES etc.)
           jq -n \
             --arg component "${COMPONENT}" \
             --arg status "${STATUS}" \
             --argjson duration "${DURATION:-0}" \
             --arg notes "${NOTES}" \
-            --arg environment "${{ inputs.environment }}" \
-            --arg region "${{ vars.AWS_REGION }}" \
+            --arg environment "${ENVIRONMENT}" \
+            --arg region "${REGION}" \
             --arg timestamp "${TIMESTAMP}" \
             '{
               component: $component,
@@ -769,15 +887,9 @@ jobs:
             }' > "results/${COMPONENT}.json"
 
       # ------------------------------------------
-      # SHARED CLEANUP (per job)
+      # NOTE: IP cleanup is handled by the centralized
+      # cleanup-whitelist job after all matrix runners finish.
       # ------------------------------------------
-      - name: Remove runner IP from EKS whitelist
-        if: always()
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
-        with:
-          action: remove
-          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
-          aws_region: ${{ vars.AWS_REGION }}
 
       # ------------------------------------------
       # Upload per-component artifacts
@@ -803,12 +915,133 @@ jobs:
           retention-days: 30
 
   # ============================================
+  # JOB: Cleanup EKS Whitelist
+  # ============================================
+  # Restores the original EKS public access CIDRs
+  # and cleans up S3 coordination files. Runs after
+  # all matrix sanity checks complete (success or fail).
+  # ============================================
+  cleanup-whitelist:
+    name: Cleanup EKS Whitelist
+    runs-on: ubuntu-latest
+    needs: [setup-coordination, sanity-checks]
+    if: always() && inputs.environment != ''
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Restore original EKS CIDRs and cleanup S3
+        env:
+          S3_BUCKET: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          COORDINATION_PREFIX: _gha-coordination/${{ github.run_id }}-${{ github.run_attempt }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          echo "============================================"
+          echo "EKS Whitelist Cleanup"
+          echo "============================================"
+
+          # Get EKS cluster name from SSM
+          EKS_CLUSTER_NAME=$(aws ssm get-parameter \
+            --name "/${ENVIRONMENT}/riai/eks/cluster_name" \
+            --query "Parameter.Value" \
+            --output text \
+            --region "${AWS_REGION}")
+          echo "📋 EKS Cluster: ${EKS_CLUSTER_NAME}"
+
+          # Try to restore original CIDRs
+          if aws s3 cp "s3://${S3_BUCKET}/${COORDINATION_PREFIX}/ORIGINAL_CIDRS" \
+              /tmp/original_cidrs.json --region "${AWS_REGION}" 2>/dev/null; then
+
+            ORIGINAL_CIDRS=$(cat /tmp/original_cidrs.json)
+            echo "📋 Restoring original CIDRs: ${ORIGINAL_CIDRS}"
+
+            # Check if EKS is currently updating (wait if so)
+            MAX_WAIT=120
+            ELAPSED=0
+            while [ "$ELAPSED" -lt "$MAX_WAIT" ]; do
+              CLUSTER_STATUS=$(aws eks describe-cluster \
+                --name "${EKS_CLUSTER_NAME}" \
+                --region "${AWS_REGION}" \
+                --query 'cluster.status' \
+                --output text)
+              if [ "$CLUSTER_STATUS" == "ACTIVE" ]; then
+                break
+              fi
+              echo "  Cluster status: ${CLUSTER_STATUS}, waiting... (${ELAPSED}s)"
+              sleep 10
+              ELAPSED=$((ELAPSED + 10))
+            done
+
+            UPDATE_RESPONSE=$(aws eks update-cluster-config \
+              --name "${EKS_CLUSTER_NAME}" \
+              --region "${AWS_REGION}" \
+              --resources-vpc-config "{\"publicAccessCidrs\": ${ORIGINAL_CIDRS}}")
+
+            UPDATE_ID=$(echo "$UPDATE_RESPONSE" | jq -r '.update.id')
+            echo "📋 Restore update ID: ${UPDATE_ID}"
+
+            # Wait for restore to complete
+            MAX_WAIT=300
+            ELAPSED=0
+            STATUS=""
+            while [ "$ELAPSED" -lt "$MAX_WAIT" ]; do
+              STATUS=$(aws eks describe-update \
+                --name "${EKS_CLUSTER_NAME}" \
+                --region "${AWS_REGION}" \
+                --update-id "${UPDATE_ID}" \
+                --query 'update.status' \
+                --output text)
+              echo "  Restore status: ${STATUS} (${ELAPSED}s)"
+              if [ "$STATUS" == "Successful" ]; then
+                echo "✅ Original CIDRs restored successfully"
+                break
+              elif [ "$STATUS" == "Failed" ] || [ "$STATUS" == "Cancelled" ]; then
+                echo "⚠️ Restore ${STATUS} — manual cleanup may be needed"
+                echo "Runner IPs stored at: s3://${S3_BUCKET}/${COORDINATION_PREFIX}/"
+                break
+              fi
+              sleep 10
+              ELAPSED=$((ELAPSED + 10))
+            done
+
+            if [ "$STATUS" != "Successful" ] && [ "$STATUS" != "Failed" ] && [ "$STATUS" != "Cancelled" ]; then
+              echo "⚠️ Restore timed out after ${MAX_WAIT}s (status: ${STATUS})"
+            fi
+          else
+            echo "⚠️ No ORIGINAL_CIDRS found in S3 — coordination may not have completed."
+            echo "No CIDRs to restore."
+          fi
+
+          # Clean up S3 coordination files
+          echo ""
+          echo "Cleaning up S3 coordination files..."
+          aws s3 rm "s3://${S3_BUCKET}/${COORDINATION_PREFIX}/" \
+            --recursive --region "${AWS_REGION}" 2>/dev/null || true
+          echo "✅ S3 cleanup done"
+
+  # ============================================
   # JOB: Collector - merge results and build final artifact
   # ============================================
   sanity-collector:
     name: Collect Sanity Results
     runs-on: ubuntu-latest
-    needs: sanity-checks
+    needs: [setup-coordination, sanity-checks, cleanup-whitelist]
     if: always()
     permissions:
       contents: read
@@ -836,12 +1069,44 @@ jobs:
           path: collected/logs
           merge-multiple: true
 
+      - name: Generate skipped results for disabled components
+        env:
+          ENABLED_LIST: ${{ needs.setup-coordination.outputs.enabled-list }}
+        run: |
+          mkdir -p collected/results
+          ALL_COMPONENTS="opa temporal keycloak milvus aurora"
+          for comp in $ALL_COMPONENTS; do
+            if ! echo "${ENABLED_LIST}" | grep -qw "$comp"; then
+              echo "Generating skipped result for disabled component: $comp"
+              jq -n \
+                --arg component "$comp" \
+                --arg status "skipped" \
+                --argjson duration 0 \
+                --arg notes "Component not selected in workflow inputs" \
+                --arg environment "" \
+                --arg region "" \
+                --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                '{
+                  component: $component,
+                  status: $status,
+                  duration: $duration,
+                  notes: $notes,
+                  environment: $environment,
+                  region: $region,
+                  timestamp: $timestamp
+                }' > "collected/results/${comp}.json"
+            fi
+          done
+
       - name: Merge component results into summary.json
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          REGION: ${{ vars.AWS_REGION }}
         run: |
           python .github/scripts/utilities/merge_results.py \
             --results-dir collected/results \
-            --environment "${{ inputs.environment }}" \
-            --region "${{ vars.AWS_REGION }}" \
+            --environment "${ENVIRONMENT}" \
+            --region "${REGION}" \
             --components opa temporal keycloak milvus aurora \
             --output sanity-logs-artifact/summary.json
 
