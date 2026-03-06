@@ -158,28 +158,31 @@ jobs:
           echo "### Helm releases with strimzi" >> $GITHUB_STEP_SUMMARY
           helm list -A | grep -i strimzi >> $GITHUB_STEP_SUMMARY || echo "None found"
 
-      - name: Cleanup ALL Strimzi resources cluster-wide
+      - name: Cleanup Strimzi resources for this deployment
+        if: ${{ inputs.stage == 'apply' || inputs.stage == 'destroy' }}
         run: |
-          echo "🧹 FULL Strimzi cleanup cluster-wide..."
+          echo "🧹 Strimzi cleanup for this deployment (non-plan stages only)..."
           
-          # Find and delete ALL Strimzi deployments in any namespace
-          for ns in $(kubectl get deployment -A -l app.kubernetes.io/name=strimzi-cluster-operator -o jsonpath='{.items[*].metadata.namespace}' 2>/dev/null); do
-            echo "Found Strimzi in namespace: $ns"
-            helm uninstall strimzi-kafka-operator -n $ns 2>/dev/null || true
-          done
+          # Uninstall Strimzi operator Helm release in the kafka namespace (if present)
+          if kubectl get deployment -n kafka -l app.kubernetes.io/name=strimzi-cluster-operator >/dev/null 2>&1; then
+            echo "Found Strimzi in namespace: kafka"
+            helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null || true
+          else
+            echo "No Strimzi operator deployment found in namespace: kafka"
+          fi
           
           # Delete RoleBindings in kafka namespace
           kubectl delete rolebinding -n kafka --all --ignore-not-found=true 2>/dev/null || true
           
-          # Delete ALL Strimzi cluster-scoped resources
+          # Delete Strimzi cluster-scoped resources by label
           kubectl delete clusterrolebinding -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true 2>/dev/null || true
           kubectl delete clusterrole -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true 2>/dev/null || true
           
-          # Delete any Kafka CRDs that might have finalizers
+          # Delete any Kafka CRDs in kafka namespace that might have finalizers
           kubectl delete kafka --all -n kafka --ignore-not-found=true 2>/dev/null || true
           
           sleep 5
-          echo "✅ Full cleanup completed"
+          echo "✅ Strimzi cleanup for this deployment completed"
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
