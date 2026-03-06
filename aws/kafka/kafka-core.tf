@@ -25,30 +25,29 @@ resource "kubernetes_namespace" "kafka" {
 # Strimzi Kafka Operator Helm Release
 # -----------------------------------------------------------------------------
 resource "helm_release" "strimzi_operator" {
-  name       = "strimzi-kafka-operator"
-  repository = "https://strimzi.io/charts/"
-  chart      = "strimzi-kafka-operator"
-  version    = var.strimzi_operator_version
-  namespace  = var.kafka_namespace
+  name             = "strimzi-kafka-operator"
+  repository       = "https://strimzi.io/charts/"
+  chart            = "strimzi-kafka-operator"
+  version          = var.strimzi_operator_version
+  namespace        = var.kafka_namespace
 
-  create_namespace = !var.create_namespace
+  create_namespace = false  # We create the namespace ourselves
 
-  # Atomic installation - rolls back on failure
-  atomic          = true
+  # Installation options - be permissive
+  atomic          = false
   force_update    = true
   cleanup_on_fail = true
   replace         = true
-  reset_values    = true
   
   # Wait for operator to be ready
   wait          = true
   wait_for_jobs = true
-  timeout       = 600
+  timeout       = 900
 
-  # Watch only this namespace (array format)
+  # Do not watch other namespaces, only this one
   set {
-    name  = "watchNamespaces[0]"
-    value = var.kafka_namespace
+    name  = "watchAnyNamespace"
+    value = "false"
   }
 
   # Resource limits for operator pods
