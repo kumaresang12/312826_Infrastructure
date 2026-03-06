@@ -21,16 +21,12 @@ resource "kubernetes_namespace" "kafka" {
 }
 
 # -----------------------------------------------------------------------------
-# Clean up orphaned RoleBindings before Strimzi installation
+# Clean up orphaned RoleBindings from previous installations
 # -----------------------------------------------------------------------------
-resource "null_resource" "cleanup_strimzi_rolebindings" {
-  triggers = {
-    namespace         = var.kafka_namespace
-    operator_version  = var.strimzi_operator_version
-  }
-
+resource "terraform_data" "cleanup_strimzi_rolebindings" {
   provisioner "local-exec" {
-    command = "kubectl delete rolebinding strimzi-cluster-operator -n ${var.kafka_namespace} --ignore-not-found=true && kubectl delete rolebinding strimzi-cluster-operator-watched -n ${var.kafka_namespace} --ignore-not-found=true && kubectl delete rolebinding strimzi-cluster-operator-entity-operator-delegation -n ${var.kafka_namespace} --ignore-not-found=true"
+    when    = create
+    command = "kubectl delete rolebinding strimzi-cluster-operator strimzi-cluster-operator-watched strimzi-cluster-operator-entity-operator-delegation -n ${var.kafka_namespace} --ignore-not-found=true || true"
   }
 
   depends_on = [
@@ -50,8 +46,9 @@ resource "helm_release" "strimzi_operator" {
 
   create_namespace = !var.create_namespace
 
-  # Replace existing release to avoid conflicts
-  replace = true
+  # Force recreation to clean up orphaned resources
+  force_update = true
+  cleanup_on_fail = true
   
   # Wait for operator to be ready
   wait          = true
@@ -96,7 +93,7 @@ resource "helm_release" "strimzi_operator" {
     null_resource.cleanup_strimzi_rolebindings
   ]
 }
-
+terraform_data
 # -----------------------------------------------------------------------------
 # Kafka Metrics ConfigMap (JMX Prometheus Exporter)
 # -----------------------------------------------------------------------------
