@@ -146,6 +146,19 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Cleanup orphaned Strimzi resources (Plan)
+        run: |
+          echo "🧹 Cleaning up orphaned Strimzi RoleBindings before plan..."
+          kubectl delete rolebinding strimzi-cluster-operator \
+            strimzi-cluster-operator-watched \
+            strimzi-cluster-operator-entity-operator-delegation \
+            -n kafka --ignore-not-found=true || true
+          kubectl delete clusterrolebinding strimzi-cluster-operator \
+            strimzi-cluster-operator-kafka-broker-delegation \
+            strimzi-cluster-operator-kafka-client-delegation \
+            --ignore-not-found=true || true
+          echo "✅ Cleanup completed"
+
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
@@ -257,6 +270,13 @@ jobs:
             strimzi-cluster-operator-watched \
             strimzi-cluster-operator-entity-operator-delegation \
             -n kafka --ignore-not-found=true || true
+          kubectl delete clusterrolebinding strimzi-cluster-operator \
+            strimzi-cluster-operator-kafka-broker-delegation \
+            strimzi-cluster-operator-kafka-client-delegation \
+            --ignore-not-found=true || true
+          # Also clean up any failed helm releases
+          helm uninstall strimzi-kafka-operator -n kafka --ignore-not-found || true
+          sleep 5
           echo "✅ Cleanup completed"
 
       - name: OpenTofu Init
