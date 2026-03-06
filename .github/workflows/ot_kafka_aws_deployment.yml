@@ -250,6 +250,15 @@ jobs:
           name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
 
+      - name: Cleanup orphaned Strimzi RoleBindings
+        run: |
+          echo "🧹 Cleaning up orphaned Strimzi RoleBindings..."
+          kubectl delete rolebinding strimzi-cluster-operator \
+            strimzi-cluster-operator-watched \
+            strimzi-cluster-operator-entity-operator-delegation \
+            -n kafka --ignore-not-found=true || true
+          echo "✅ Cleanup completed"
+
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:

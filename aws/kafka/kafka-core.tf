@@ -5,6 +5,7 @@
 # - Uses KRaft mode (no Zookeeper required)
 # - Strimzi provides production-ready Kafka on Kubernetes with CRDs
 # - Chart: https://strimzi.io/charts/
+# NOTE: Orphaned RoleBindings are cleaned up in the workflow before apply
 # =============================================================================
 
 # Create Kafka namespace
@@ -20,77 +21,6 @@ resource "kubernetes_namespace" "kafka" {
   }
 }
 
-# -----------------------------------------------------------------------------
-# Delete orphaned RoleBindings from failed installations
-# -----------------------------------------------------------------------------
-resource "kubernetes_manifest" "delete_strimzi_rb_operator" {
-  manifest = {
-    apiVersion = "rbac.authorization.k8s.io/v1"
-    kind       = "RoleBinding"
-    metadata = {
-      name      = "strimzi-cluster-operator"
-      namespace = var.kafka_namespace
-    }
-  }
-
-  lifecycle {
-    ignore_changes = all
-  }
-
-  depends_on = [
-    kubernetes_namespace.kafka
-  ]
-}
-
-resource "kubernetes_manifest" "delete_strimzi_rb_watched" {
-  manifest = {
-    apiVersion = "rbac.authorization.k8s.io/v1"
-    kind       = "RoleBinding"
-    metadata = {
-      name      = "strimzi-cluster-operator-watched"
-      namespace = var.kafka_namespace
-    }
-  }
-
-  lifecycle {
-    ignore_changes = all
-  }
-
-  depends_on = [
-    kubernetes_namespace.kafka
-  ]
-}
-
-resource "kubernetes_manifest" "delete_strimzi_rb_entity" {
-  manifest = {
-    apiVersion = "rbac.authorization.k8s.io/v1"
-    kind       = "RoleBinding"
-    metadata = {
-      name      = "strimzi-cluster-operator-entity-operator-delegation"
-      namespace = var.kafka_namespace
-    }
-  }
-
-  lifecycle {
-    ignore_changes = all
-  }
-
-  depends_on = [
-    kubernetes_namespace.kafka
-  ]
-}
-
-# Wait for deletions to complete
-resource "time_sleep" "wait_for_rb_deletion" {
-  destroy_duration = "10s"
-
-  depends_on = [
-    kubernetes_manifest.delete_strimzi_rb_operator,
-    kubernetes_manifest.delete_strimzi_rb_watched,
-    kubernetes_manifest.delete_strimzi_rb_entity
-  ]
-}
-ime_sleep.wait_for_rb_deletion
 # -----------------------------------------------------------------------------
 # Strimzi Kafka Operator Helm Release
 # -----------------------------------------------------------------------------
@@ -146,8 +76,7 @@ resource "helm_release" "strimzi_operator" {
   }
 
   depends_on = [
-    kubernetes_namespace.kafka,
-    terraform_data.cleanup_strimzi_rolebindings
+    kubernetes_namespace.kafka
   ]
 }
 
