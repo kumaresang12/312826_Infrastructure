@@ -134,10 +134,10 @@ resource "kubectl_manifest" "kafka_nodepool" {
         -Xms: ${var.kafka_broker_heap_min}
         -Xmx: ${var.kafka_broker_heap_max}
         -XX:
-          "+UseG1GC": "true"
-          "MaxGCPauseMillis": "20"
-          "InitiatingHeapOccupancyPercent": "35"
-          "G1HeapRegionSize": "16M"
+          +UseG1GC: {}
+          MaxGCPauseMillis: "20"
+          InitiatingHeapOccupancyPercent: "35"
+          G1HeapRegionSize: "16M"
   YAML
 
   depends_on = [
