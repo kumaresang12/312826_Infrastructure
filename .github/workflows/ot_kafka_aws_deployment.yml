@@ -146,18 +146,40 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Cleanup orphaned Strimzi resources (Plan)
+      - name: Check for existing Strimzi installations
         run: |
-          echo "🧹 Cleaning up orphaned Strimzi RoleBindings before plan..."
-          kubectl delete rolebinding strimzi-cluster-operator \
-            strimzi-cluster-operator-watched \
-            strimzi-cluster-operator-entity-operator-delegation \
-            -n kafka --ignore-not-found=true || true
-          kubectl delete clusterrolebinding strimzi-cluster-operator \
-            strimzi-cluster-operator-kafka-broker-delegation \
-            strimzi-cluster-operator-kafka-client-delegation \
-            --ignore-not-found=true || true
-          echo "✅ Cleanup completed"
+          echo "🔍 Checking for existing Strimzi installations across all namespaces..."
+          echo "### Strimzi Deployments" >> $GITHUB_STEP_SUMMARY
+          kubectl get deployment -A -l app.kubernetes.io/name=strimzi-cluster-operator 2>/dev/null >> $GITHUB_STEP_SUMMARY || echo "None found"
+          
+          echo "### Strimzi RoleBindings in kafka namespace" >> $GITHUB_STEP_SUMMARY
+          kubectl get rolebinding -n kafka 2>/dev/null >> $GITHUB_STEP_SUMMARY || echo "Namespace not found"
+          
+          echo "### Helm releases with strimzi" >> $GITHUB_STEP_SUMMARY
+          helm list -A | grep -i strimzi >> $GITHUB_STEP_SUMMARY || echo "None found"
+
+      - name: Cleanup ALL Strimzi resources cluster-wide
+        run: |
+          echo "🧹 FULL Strimzi cleanup cluster-wide..."
+          
+          # Find and delete ALL Strimzi deployments in any namespace
+          for ns in $(kubectl get deployment -A -l app.kubernetes.io/name=strimzi-cluster-operator -o jsonpath='{.items[*].metadata.namespace}' 2>/dev/null); do
+            echo "Found Strimzi in namespace: $ns"
+            helm uninstall strimzi-kafka-operator -n $ns 2>/dev/null || true
+          done
+          
+          # Delete RoleBindings in kafka namespace
+          kubectl delete rolebinding -n kafka --all --ignore-not-found=true 2>/dev/null || true
+          
+          # Delete ALL Strimzi cluster-scoped resources
+          kubectl delete clusterrolebinding -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true 2>/dev/null || true
+          kubectl delete clusterrole -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true 2>/dev/null || true
+          
+          # Delete any Kafka CRDs that might have finalizers
+          kubectl delete kafka --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          
+          sleep 5
+          echo "✅ Full cleanup completed"
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
@@ -293,22 +315,34 @@ jobs:
         run: |
           echo "🧹 AGGRESSIVE cleanup before tofu apply..."
           
-          # Remove helm release secret (marks the release as not existing)
-          kubectl delete secret -n kafka -l owner=helm,name=strimzi-kafka-operator --ignore-not-found=true || true
+          # Check what's creating these RoleBindings
+          echo "🔍 Checking for Strimzi operators across cluster..."
+          kubectl get deployment -A -l app.kubernetes.io/name=strimzi-cluster-operator || true
           
-          # Delete ALL Strimzi-related resources in kafka namespace
-          kubectl delete rolebinding -n kafka --all --ignore-not-found=true || true
+          # Uninstall ANY existing Strimzi helm releases
+          for ns in $(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}'); do
+            helm uninstall strimzi-kafka-operator -n $ns 2>/dev/null && echo "Uninstalled from $ns" || true
+          done
+          
+          # Remove helm release secrets
+          kubectl delete secret -A -l owner=helm,name=strimzi-kafka-operator --ignore-not-found=true || true
+          
+          # Delete ALL RoleBindings in kafka namespace
+          kubectl delete rolebinding -n kafka --all --ignore-not-found=true 2>/dev/null || true
+          
+          # Delete ServiceAccounts
+          kubectl delete serviceaccount -n kafka -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
           kubectl delete serviceaccount strimzi-cluster-operator -n kafka --ignore-not-found=true || true
-          kubectl delete deployment strimzi-cluster-operator -n kafka --ignore-not-found=true || true
-          kubectl delete configmap -n kafka -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
           
           # Delete cluster-scoped resources
           kubectl delete clusterrolebinding -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
           kubectl delete clusterrole -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
           
-          # Wait for resources to be deleted
-          sleep 10
+          # Final check
+          echo "🔍 RoleBindings in kafka after cleanup:"
+          kubectl get rolebinding -n kafka 2>/dev/null || echo "Namespace does not exist yet"
           
+          sleep 10
           echo "✅ Aggressive cleanup completed"
 
       - name: OpenTofu Apply
