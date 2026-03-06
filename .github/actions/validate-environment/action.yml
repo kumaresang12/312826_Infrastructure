@@ -1,25 +1,3 @@
-# =============================================================================
-# Validate Environment - Composite Action
-# =============================================================================
-# Validates that a GitHub Environment exists and is properly configured.
-# 
-# This action provides consistent environment validation across all workflows,
-# with helpful error messages guiding users to configure missing resources.
-#
-# Usage:
-#   - uses: ./.github/actions/validate-environment
-#     with:
-#       environment: 'devops03'
-#       github-token: ${{ secrets.GITHUB_TOKEN }}
-#       required-ssm-parameters: |
-#         /${{ inputs.environment }}/riai/eks/cluster_name
-#         /${{ inputs.environment }}/riai/vpc/id
-#
-# Documentation:
-#   - Reusable Actions Guide: .github/docs/reusable-actions.md
-#   - Environment Setup: .github/docs/github-environment-setup.md
-# =============================================================================
-
 name: 'Validate Environment'
 description: 'Validate GitHub Environment exists and is properly configured'
 
