@@ -237,6 +237,6 @@ resource "time_sleep" "wait_for_kafka" {
   ]
 
   triggers = {
-    kafka_cluster = kubectl_manifest.kafka_cluster.yaml_body_parsed
+    kafka_cluster = md5(kubectl_manifest.kafka_cluster.yaml_body)
   }
 }
