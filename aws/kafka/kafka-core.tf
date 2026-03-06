@@ -21,12 +21,20 @@ resource "kubernetes_namespace" "kafka" {
 }
 
 # -----------------------------------------------------------------------------
-# Clean up orphaned RoleBindings from previous installations
+# Delete orphaned RoleBindings from failed installations
 # -----------------------------------------------------------------------------
-resource "terraform_data" "cleanup_strimzi_rolebindings" {
-  provisioner "local-exec" {
-    when    = create
-    command = "kubectl delete rolebinding strimzi-cluster-operator strimzi-cluster-operator-watched strimzi-cluster-operator-entity-operator-delegation -n ${var.kafka_namespace} --ignore-not-found=true || true"
+resource "kubernetes_manifest" "delete_strimzi_rb_operator" {
+  manifest = {
+    apiVersion = "rbac.authorization.k8s.io/v1"
+    kind       = "RoleBinding"
+    metadata = {
+      name      = "strimzi-cluster-operator"
+      namespace = var.kafka_namespace
+    }
+  }
+
+  lifecycle {
+    ignore_changes = all
   }
 
   depends_on = [
@@ -34,6 +42,55 @@ resource "terraform_data" "cleanup_strimzi_rolebindings" {
   ]
 }
 
+resource "kubernetes_manifest" "delete_strimzi_rb_watched" {
+  manifest = {
+    apiVersion = "rbac.authorization.k8s.io/v1"
+    kind       = "RoleBinding"
+    metadata = {
+      name      = "strimzi-cluster-operator-watched"
+      namespace = var.kafka_namespace
+    }
+  }
+
+  lifecycle {
+    ignore_changes = all
+  }
+
+  depends_on = [
+    kubernetes_namespace.kafka
+  ]
+}
+
+resource "kubernetes_manifest" "delete_strimzi_rb_entity" {
+  manifest = {
+    apiVersion = "rbac.authorization.k8s.io/v1"
+    kind       = "RoleBinding"
+    metadata = {
+      name      = "strimzi-cluster-operator-entity-operator-delegation"
+      namespace = var.kafka_namespace
+    }
+  }
+
+  lifecycle {
+    ignore_changes = all
+  }
+
+  depends_on = [
+    kubernetes_namespace.kafka
+  ]
+}
+
+# Wait for deletions to complete
+resource "time_sleep" "wait_for_rb_deletion" {
+  destroy_duration = "10s"
+
+  depends_on = [
+    kubernetes_manifest.delete_strimzi_rb_operator,
+    kubernetes_manifest.delete_strimzi_rb_watched,
+    kubernetes_manifest.delete_strimzi_rb_entity
+  ]
+}
+ime_sleep.wait_for_rb_deletion
 # -----------------------------------------------------------------------------
 # Strimzi Kafka Operator Helm Release
 # -----------------------------------------------------------------------------
