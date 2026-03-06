@@ -275,7 +275,7 @@ jobs:
             strimzi-cluster-operator-kafka-client-delegation \
             --ignore-not-found=true || true
           # Also clean up any failed helm releases
-          helm uninstall strimzi-kafka-operator -n kafka --ignore-not-found || true
+          helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null || true
           sleep 5
           echo "✅ Cleanup completed"
 
@@ -288,6 +288,15 @@ jobs:
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Final Strimzi cleanup before Apply
+        run: |
+          echo "🧹 Final cleanup immediately before tofu apply..."
+          kubectl delete rolebinding -n kafka -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true || true
+          kubectl delete rolebinding strimzi-cluster-operator strimzi-cluster-operator-watched strimzi-cluster-operator-entity-operator-delegation -n kafka --ignore-not-found=true || true
+          helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null || true
+          sleep 3
+          echo "✅ Final cleanup completed"
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
