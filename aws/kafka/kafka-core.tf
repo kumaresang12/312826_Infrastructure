@@ -90,10 +90,10 @@ resource "helm_release" "strimzi_operator" {
 
   depends_on = [
     kubernetes_namespace.kafka,
-    null_resource.cleanup_strimzi_rolebindings
+    terraform_data.cleanup_strimzi_rolebindings
   ]
 }
-terraform_data
+
 # -----------------------------------------------------------------------------
 # Kafka Metrics ConfigMap (JMX Prometheus Exporter)
 # -----------------------------------------------------------------------------
