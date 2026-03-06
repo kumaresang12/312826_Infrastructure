@@ -102,7 +102,52 @@ resource "kubernetes_config_map" "kafka_metrics" {
 }
 
 # -----------------------------------------------------------------------------
-# Strimzi Kafka Cluster (KRaft Mode)
+# Strimzi KafkaNodePool (required for Strimzi 0.49+)
+# -----------------------------------------------------------------------------
+resource "kubectl_manifest" "kafka_nodepool" {
+  yaml_body = <<-YAML
+    apiVersion: kafka.strimzi.io/v1beta2
+    kind: KafkaNodePool
+    metadata:
+      name: kafka-brokers
+      namespace: ${var.kafka_namespace}
+      labels:
+        strimzi.io/cluster: ${var.kafka_cluster_name}
+    spec:
+      replicas: ${var.kafka_broker_replicas}
+      roles:
+        - controller
+        - broker
+      storage:
+        type: persistent-claim
+        size: ${var.kafka_broker_storage_size}
+        class: ${var.kafka_storage_class}
+        deleteClaim: false
+      resources:
+        requests:
+          memory: ${var.kafka_broker_resources.requests.memory}
+          cpu: ${var.kafka_broker_resources.requests.cpu}
+        limits:
+          memory: ${var.kafka_broker_resources.limits.memory}
+          cpu: ${var.kafka_broker_resources.limits.cpu}
+      jvmOptions:
+        -Xms: ${var.kafka_broker_heap_min}
+        -Xmx: ${var.kafka_broker_heap_max}
+        -XX:
+          "+UseG1GC": "true"
+          "MaxGCPauseMillis": "20"
+          "InitiatingHeapOccupancyPercent": "35"
+          "G1HeapRegionSize": "16M"
+  YAML
+
+  depends_on = [
+    helm_release.strimzi_operator,
+    kubernetes_config_map.kafka_metrics
+  ]
+}
+
+# -----------------------------------------------------------------------------
+# Strimzi Kafka Cluster (KRaft Mode with NodePools)
 # -----------------------------------------------------------------------------
 resource "kubectl_manifest" "kafka_cluster" {
   yaml_body = <<-YAML
@@ -113,12 +158,10 @@ resource "kubectl_manifest" "kafka_cluster" {
       namespace: ${var.kafka_namespace}
       annotations:
         strimzi.io/kraft: "enabled"
+        strimzi.io/node-pools: "enabled"
     spec:
       kafka:
         version: "${var.kafka_version}"
-        replicas: ${var.kafka_broker_replicas}
-        
-        # KRaft metadata version
         metadataVersion: ${var.kafka_metadata_version}
         
         # Listeners configuration
@@ -161,32 +204,6 @@ resource "kubectl_manifest" "kafka_cluster" {
           leader.imbalance.check.interval.seconds: 300
           leader.imbalance.per.broker.percentage: 10
         
-        # Storage configuration
-        storage:
-          type: persistent-claim
-          size: ${var.kafka_broker_storage_size}
-          storageClass: ${var.kafka_storage_class}
-          deleteClaim: false
-        
-        # Resource allocation
-        resources:
-          requests:
-            memory: ${var.kafka_broker_resources.requests.memory}
-            cpu: ${var.kafka_broker_resources.requests.cpu}
-          limits:
-            memory: ${var.kafka_broker_resources.limits.memory}
-            cpu: ${var.kafka_broker_resources.limits.cpu}
-        
-        # JVM options
-        jvmOptions:
-          -Xms: ${var.kafka_broker_heap_min}
-          -Xmx: ${var.kafka_broker_heap_max}
-          -XX:
-            "+UseG1GC": "true"
-            "MaxGCPauseMillis": "20"
-            "InitiatingHeapOccupancyPercent": "35"
-            "G1HeapRegionSize": "16M"
-        
         # Metrics configuration (Prometheus JMX Exporter)
         metricsConfig:
           type: jmxPrometheusExporter
@@ -217,7 +234,10 @@ resource "kubectl_manifest" "kafka_cluster" {
 
   depends_on = [
     helm_release.strimzi_operator,
-    kubernetes_config_map.kafka_metrics
+    kubernetes_config_map.kafka_metrics,
+    kubectl_manifest.kafka_nodepool
+  ]
+}
   ]
 }
 
