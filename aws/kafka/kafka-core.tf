@@ -182,10 +182,10 @@ resource "kubectl_manifest" "kafka_cluster" {
           -Xms: ${var.kafka_broker_heap_min}
           -Xmx: ${var.kafka_broker_heap_max}
           -XX:
-            +UseG1GC: true
-            MaxGCPauseMillis: 20
-            InitiatingHeapOccupancyPercent: 35
-            G1HeapRegionSize: 16M
+            "+UseG1GC": "true"
+            "MaxGCPauseMillis": "20"
+            "InitiatingHeapOccupancyPercent": "35"
+            "G1HeapRegionSize": "16M"
         
         # Metrics configuration (Prometheus JMX Exporter)
         metricsConfig:
