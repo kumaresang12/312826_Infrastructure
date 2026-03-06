@@ -1,23 +1,9 @@
 # =============================================================================
-# Performance Environment - High-Throughput Configuration
+# Performance Environment - High-Throughput Configuration (KRaft Mode)
 # =============================================================================
 
-# 3 controllers and 5 brokers for high throughput
-kafka_controller_replicas = 3
-kafka_broker_replicas     = 5
-
-# High-Performance Resources
-kafka_controller_resources = {
-  requests = {
-    cpu    = "1000m"
-    memory = "2Gi"
-  }
-  limits = {
-    cpu    = "2000m"
-    memory = "4Gi"
-  }
-}
-
+# 5 brokers for high throughput
+kafka_broker_replicas = 5
 kafka_broker_resources = {
   requests = {
     cpu    = "4000m"
@@ -30,17 +16,17 @@ kafka_broker_resources = {
 }
 
 # Large heap for brokers
-kafka_broker_heap_opts = "-Xms8192m -Xmx8192m"
+kafka_broker_heap_min = "8192m"
+kafka_broker_heap_max = "8192m"
 
 # Large storage
-kafka_controller_storage_size = "16Gi"
-kafka_broker_storage_size     = "200Gi"
+kafka_broker_storage_size = "200Gi"
 
 # Longer retention
 kafka_log_retention_hours = 336
 
 # High-throughput partition/replica settings
-kafka_num_partitions      = 12
+kafka_num_partitions             = 12
 kafka_default_replication_factor = 3
 
 # Wait for deployment

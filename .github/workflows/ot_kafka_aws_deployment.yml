@@ -63,6 +63,7 @@ env:
 permissions:
   id-token: write
   contents: write
+  actions: read
 
 jobs:
   # ============================================
@@ -144,6 +145,44 @@ jobs:
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Check for existing Strimzi installations
+        run: |
+          echo "🔍 Checking for existing Strimzi installations across all namespaces..."
+          echo "### Strimzi Deployments" >> $GITHUB_STEP_SUMMARY
+          kubectl get deployment -A -l app.kubernetes.io/name=strimzi-cluster-operator 2>/dev/null >> $GITHUB_STEP_SUMMARY || echo "None found"
+          
+          echo "### Strimzi RoleBindings in kafka namespace" >> $GITHUB_STEP_SUMMARY
+          kubectl get rolebinding -n kafka 2>/dev/null >> $GITHUB_STEP_SUMMARY || echo "Namespace not found"
+          
+          echo "### Helm releases with strimzi" >> $GITHUB_STEP_SUMMARY
+          helm list -A | grep -i strimzi >> $GITHUB_STEP_SUMMARY || echo "None found"
+
+      - name: Cleanup Strimzi resources for this deployment
+        if: ${{ inputs.stage == 'apply' || inputs.stage == 'destroy' }}
+        run: |
+          echo "🧹 Strimzi cleanup for this deployment (non-plan stages only)..."
+          
+          # Uninstall Strimzi operator Helm release in the kafka namespace (if present)
+          if kubectl get deployment -n kafka -l app.kubernetes.io/name=strimzi-cluster-operator >/dev/null 2>&1; then
+            echo "Found Strimzi in namespace: kafka"
+            helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null || true
+          else
+            echo "No Strimzi operator deployment found in namespace: kafka"
+          fi
+          
+          # Delete RoleBindings in kafka namespace
+          kubectl delete rolebinding -n kafka --all --ignore-not-found=true 2>/dev/null || true
+          
+          # Delete Strimzi cluster-scoped resources by label
+          kubectl delete clusterrolebinding -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true 2>/dev/null || true
+          kubectl delete clusterrole -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true 2>/dev/null || true
+          
+          # Delete any Kafka CRDs in kafka namespace that might have finalizers
+          kubectl delete kafka --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          
+          sleep 5
+          echo "✅ Strimzi cleanup for this deployment completed"
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
@@ -249,6 +288,22 @@ jobs:
           name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
 
+      - name: Cleanup orphaned Strimzi RoleBindings
+        run: |
+          echo "🧹 Cleaning up orphaned Strimzi RoleBindings..."
+          kubectl delete rolebinding strimzi-cluster-operator \
+            strimzi-cluster-operator-watched \
+            strimzi-cluster-operator-entity-operator-delegation \
+            -n kafka --ignore-not-found=true || true
+          kubectl delete clusterrolebinding strimzi-cluster-operator \
+            strimzi-cluster-operator-kafka-broker-delegation \
+            strimzi-cluster-operator-kafka-client-delegation \
+            --ignore-not-found=true || true
+          # Also clean up any failed helm releases
+          helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null || true
+          sleep 5
+          echo "✅ Cleanup completed"
+
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
@@ -259,20 +314,89 @@ jobs:
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Final Strimzi cleanup before Apply
+        run: |
+          echo "🧹 AGGRESSIVE cleanup before tofu apply..."
+          
+          # List what's currently in kafka namespace
+          echo "📋 Current state of kafka namespace:"
+          kubectl get all,rolebindings,secrets -n kafka 2>/dev/null || echo "Namespace might not exist"
+          
+          # List helm releases
+          echo "📋 Helm releases in kafka namespace:"
+          helm list -n kafka || true
+          
+          # Uninstall any existing strimzi release
+          helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null && echo "✅ Uninstalled existing release" || echo "No existing release"
+          
+          # Delete ALL resources in kafka namespace (except the namespace itself)
+          kubectl delete rolebinding --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          kubectl delete secret -n kafka -l owner=helm --ignore-not-found=true 2>/dev/null || true
+          kubectl delete serviceaccount --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          kubectl delete deployment --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          kubectl delete configmap --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          
+          # Wait for cleanup
+          sleep 5
+          
+          # Final verification
+          echo "📋 After cleanup:"
+          kubectl get all,rolebindings -n kafka 2>/dev/null || echo "Clean"
+          
+          echo "✅ Cleanup completed"
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
           environment: ${{ inputs.environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}
           owner: ${{ vars.OWNER }}
+          stage: apply
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
+      - name: Debug Strimzi Operator Status
+        if: always()
+        run: |
+          echo "🔍 DEBUGGING STRIMZI OPERATOR DEPLOYMENT"
+          echo "========================================="
+          
+          echo ""
+          echo "📋 All pods in kafka namespace:"
+          kubectl get pods -n kafka -o wide || echo "No pods found"
+          
+          echo ""
+          echo "📋 Pod descriptions (for events):"
+          kubectl describe pods -n kafka || echo "No pods to describe"
+          
+          echo ""
+          echo "📋 Helm release status:"
+          helm status strimzi-kafka-operator -n kafka || echo "Helm release not found"
+          
+          echo ""
+          echo "📋 Helm release history:"
+          helm history strimzi-kafka-operator -n kafka || echo "No history"
+          
+          echo ""
+          echo "📋 Events in kafka namespace:"
+          kubectl get events -n kafka --sort-by='.lastTimestamp' | tail -50 || echo "No events"
+          
+          echo ""
+          echo "📋 Container logs (if pod exists):"
+          for pod in $(kubectl get pods -n kafka -o name 2>/dev/null); do
+            echo "--- Logs for $pod ---"
+            kubectl logs $pod -n kafka --tail=100 || echo "No logs available"
+          done
+
       - name: Verify Kafka Deployment
+        if: success()
         run: |
           echo "Waiting for Kafka pods to be ready..."
           kubectl wait --for=condition=ready pod \
@@ -300,6 +424,7 @@ jobs:
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}
     runs-on: ubuntu-latest
+    needs: opentofu-plan
     if: inputs.stage == 'destroy'
     environment:
       name: ${{ inputs.environment }}
@@ -351,26 +476,20 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: OpenTofu Init
-        uses: ./.github/actions/opentofu-init
+      - name: OpenTofu Apply (Destroy)
+        uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
           environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      - name: OpenTofu Destroy
-        uses: ./.github/actions/opentofu-destroy
-        with:
-          working-directory: ${{ env.WORKING_DIRECTORY }}
-          environment: ${{ inputs.environment }}
-          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
           product: ${{ vars.PRODUCT }}
           owner: ${{ vars.OWNER }}
+          stage: destroy
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 

@@ -1,24 +1,27 @@
 # =============================================================================
-# Base Configuration - Shared across all environments
+# Base Configuration for Kafka (Strimzi with KRaft)
+# =============================================================================
+# Shared configuration across all environments
+# Environment-specific settings in separate tfvars files
 # =============================================================================
 
-# Release Information
-kafka_namespace     = "kafka"
-kafka_release_name  = "kafka"
-kafka_chart_version = "30.1.6"
+# Strimzi Operator (0.51.0 required for Kubernetes 1.30-1.34 compatibility)
+strimzi_operator_version = "0.51.0"
+kafka_cluster_name       = "kafka-cluster"
+kafka_version            = "4.2.0"
+kafka_metadata_version   = "4.2-IV0"
 
-# Service Configuration
+# Kafka Namespace
+kafka_namespace  = "kafka"
+create_namespace = true
+managed_by       = "opentofu"
+
+# Storage
+kafka_storage_class = "gp3-encrypted"
+
+# Service
+kafka_service_type = "ClusterIP"
 kafka_service_port = 9092
 
-# Security - SASL disabled by default (enable per environment if needed)
-# kafka_enable_sasl = false
-# kafka_sasl_mechanism = "SCRAM-SHA-256"
-
-# Metrics - Enable Prometheus metrics
+# Metrics
 kafka_metrics_enabled = true
-
-# Storage Class
-kafka_storage_class_name = "gp3-encrypted"
-
-# Store connection info in SSM
-store_credentials_in_ssm = true
