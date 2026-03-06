@@ -212,24 +212,9 @@ resource "kubectl_manifest" "kafka_cluster" {
               name: kafka-metrics
               key: kafka-metrics-config.yml
       
-      # Entity Operator (manages topics and users via CRDs)
-      entityOperator:
-        topicOperator:
-          resources:
-            requests:
-              memory: 256Mi
-              cpu: 100m
-            limits:
-              memory: 512Mi
-              cpu: 500m
-        userOperator:
-          resources:
-            requests:
-              memory: 256Mi
-              cpu: 100m
-            limits:
-              memory: 512Mi
-              cpu: 500m
+      # Entity Operator disabled (CRD API v1 not available in Strimzi 0.51.0 Helm chart)
+      # Topics and users can be managed directly via Kafka APIs
+      entityOperator: {}
   YAML
 
   depends_on = [
