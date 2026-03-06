@@ -11,6 +11,7 @@ locals {
 
   # Common tags for all resources
   common_tags = merge(
+    var.common_tags,
     {
       EnvironmentName = var.environment_name
       EnvironmentType = var.environment_type
