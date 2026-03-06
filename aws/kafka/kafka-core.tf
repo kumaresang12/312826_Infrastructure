@@ -162,7 +162,7 @@ resource "kubectl_manifest" "kafka_cluster" {
     spec:
       kafka:
         version: "${var.kafka_version}"
-        metadataVersion: ${var.kafka_metadata_version}
+        metadataVersion: "${var.kafka_metadata_version}"
         
         # Listeners configuration
         listeners:
