@@ -39,10 +39,10 @@ resource "helm_release" "strimzi_operator" {
   cleanup_on_fail = true
   replace         = true
   
-  # Wait for operator to be ready - increased timeout
+  # Wait for operator to be ready
   wait          = true
   wait_for_jobs = true
-  timeout       = 1200  # 20 minutes
+  timeout       = 300  # 5 minutes
 
   # Do not watch other namespaces, only this one
   set {
