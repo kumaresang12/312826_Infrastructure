@@ -53,7 +53,7 @@ variable "managed_by" {
 variable "strimzi_operator_version" {
   description = "Version of the Strimzi Kafka Operator Helm chart"
   type        = string
-  default     = "0.45.0"  # Updated for Kubernetes 1.31+ compatibility
+  default     = "0.51.0"  # Updated for Kubernetes 1.30-1.34 compatibility (March 2026)
 }
 
 variable "kafka_cluster_name" {
@@ -63,15 +63,15 @@ variable "kafka_cluster_name" {
 }
 
 variable "kafka_version" {
-  description = "Kafka version to deploy (e.g., 3.9.0, 3.8.1)"
+  description = "Kafka version to deploy (e.g., 4.2.0, 4.1.1)"
   type        = string
-  default     = "3.9.0"  # Updated for Strimzi 0.45.0
+  default     = "4.2.0"  # Updated for Strimzi 0.51.0
 }
 
 variable "kafka_metadata_version" {
-  description = "Kafka metadata version for KRaft mode (e.g., 3.9-IV0)"
+  description = "Kafka metadata version for KRaft mode (e.g., 4.2-IV0)"
   type        = string
-  default     = "3.9-IV0"  # Updated for Kafka 3.9.0
+  default     = "4.2-IV0"  # Updated for Kafka 4.2.0
 }
 
 variable "kafka_wait_for_deployment" {

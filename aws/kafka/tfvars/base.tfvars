@@ -5,11 +5,11 @@
 # Environment-specific settings in separate tfvars files
 # =============================================================================
 
-# Strimzi Operator (0.45.0 required for Kubernetes 1.31+ compatibility)
-strimzi_operator_version = "0.45.0"
+# Strimzi Operator (0.51.0 required for Kubernetes 1.30-1.34 compatibility)
+strimzi_operator_version = "0.51.0"
 kafka_cluster_name       = "kafka-cluster"
-kafka_version            = "3.9.0"
-kafka_metadata_version   = "3.9-IV0"
+kafka_version            = "4.2.0"
+kafka_metadata_version   = "4.2-IV0"
 
 # Kafka Namespace
 kafka_namespace  = "kafka"
