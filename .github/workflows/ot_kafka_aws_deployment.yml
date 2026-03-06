@@ -359,7 +359,41 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
+      - name: Debug Strimzi Operator Status
+        if: always()
+        run: |
+          echo "🔍 DEBUGGING STRIMZI OPERATOR DEPLOYMENT"
+          echo "========================================="
+          
+          echo ""
+          echo "📋 All pods in kafka namespace:"
+          kubectl get pods -n kafka -o wide || echo "No pods found"
+          
+          echo ""
+          echo "📋 Pod descriptions (for events):"
+          kubectl describe pods -n kafka || echo "No pods to describe"
+          
+          echo ""
+          echo "📋 Helm release status:"
+          helm status strimzi-kafka-operator -n kafka || echo "Helm release not found"
+          
+          echo ""
+          echo "📋 Helm release history:"
+          helm history strimzi-kafka-operator -n kafka || echo "No history"
+          
+          echo ""
+          echo "📋 Events in kafka namespace:"
+          kubectl get events -n kafka --sort-by='.lastTimestamp' | tail -50 || echo "No events"
+          
+          echo ""
+          echo "📋 Container logs (if pod exists):"
+          for pod in $(kubectl get pods -n kafka -o name 2>/dev/null); do
+            echo "--- Logs for $pod ---"
+            kubectl logs $pod -n kafka --tail=100 || echo "No logs available"
+          done
+
       - name: Verify Kafka Deployment
+        if: success()
         run: |
           echo "Waiting for Kafka pods to be ready..."
           kubectl wait --for=condition=ready pod \
