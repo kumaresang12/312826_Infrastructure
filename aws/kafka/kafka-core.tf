@@ -238,8 +238,6 @@ resource "kubectl_manifest" "kafka_cluster" {
     kubectl_manifest.kafka_nodepool
   ]
 }
-  ]
-}
 
 # -----------------------------------------------------------------------------
 # Wait for Kafka cluster to be ready
