@@ -122,5 +122,4 @@ locals {
   
   # Keycloak realm URL for OIDC configuration
   keycloak_realm_url = local.resolved_domain_name != "" ? "${local.keycloak_external_url}/realms/${var.client_alias}" : ""
-
 }

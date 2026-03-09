@@ -226,11 +226,9 @@ resource "keycloak_realm" "riai" {
 # =============================================================================
 
 resource "keycloak_oidc_identity_provider" "external_oidc" {
-  count = var.enable_oidc_identity_provider ? 1 : 0
-
   realm              = keycloak_realm.riai.id
-  alias              = var.oidc_identity_provider_alias
-  display_name       = var.oidc_identity_provider_display_name
+  alias              = "accenture-oidc"
+  display_name       = "Accenture ESO"
   authorization_url  = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/authorize"
   token_url          = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/token"
   logout_url         = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/logout"
@@ -249,18 +247,18 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "external_oidc_realm_roles" {
-  for_each = var.enable_oidc_identity_provider && var.oidc_identity_provider_enable_role_mappers ? {
+  for_each = {
     canvas_admin = {
       role_name   = "canvas-admin"
       claim_value = "canvas-admin"
     }
-  } : {}
+  }
 
   realm                   = keycloak_realm.riai.id
   name                    = "external-oidc-${each.key}-role-mapper"
-  identity_provider_alias = keycloak_oidc_identity_provider.external_oidc[0].alias
+  identity_provider_alias = keycloak_oidc_identity_provider.external_oidc.alias
   role                    = each.value.role_name
-  claim_name              = var.oidc_identity_provider_roles_claim_name
+  claim_name              = "roles"
   claim_value             = each.value.claim_value
 
   extra_config = {
@@ -274,26 +272,26 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "external_oidc_re
 }
 
 resource "keycloak_custom_identity_provider_mapper" "external_oidc_groups" {
-  for_each = var.enable_oidc_identity_provider && var.oidc_identity_provider_enable_group_mappers ? {
+  for_each = {
     canvas_admins = {
       mapper_name = "external-oidc-canvas-admins-group-mapper"
       group_path  = "/canvas-admins"
       claim_value = "canvas-admins"
     }
-  } : {}
+  }
 
   realm                    = keycloak_realm.riai.id
   name                     = each.value.mapper_name
-  identity_provider_alias  = keycloak_oidc_identity_provider.external_oidc[0].alias
+  identity_provider_alias  = keycloak_oidc_identity_provider.external_oidc.alias
   identity_provider_mapper = "oidc-advanced-group-idp-mapper"
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    syncMode                 = "FORCE"
     "are.claim.values.regex" = "false"
     group                    = each.value.group_path
     claims = jsonencode([
       {
-        key   = var.oidc_identity_provider_groups_claim_name
+        key   = "roles"
         value = each.value.claim_value
       }
     ])
