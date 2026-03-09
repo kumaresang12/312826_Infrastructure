@@ -36,12 +36,12 @@
     "integration_hub": {
       "displayName": "Integration Hub",
       "description": "Integration Hub",
-      "modules": ["foundation", "aurora", "keycloak", "opa", "temporal", "kafka", "redis", "minio"]
+      "modules": ["foundation", "aurora","opa","temporal","litellm"]
     },
     "canvas": {
       "displayName": "Canvas",
       "description": "AI Canvas application for visual workflow design",
-      "modules": ["foundation", "aurora", "keycloak", "milvus", "litellm", "redis"]
+      "modules": ["foundation", "aurora", "keycloak", "minio"]
     },
     "ent_memory": {
       "displayName": "Ent. Memory",
