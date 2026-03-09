@@ -35,6 +35,30 @@ postgresql_user = "postgres"
 client_alias        = "your-client-alias"
 client_display_name = "Your Client Display Name"
 
+# OIDC Identity Provider Configuration (OpenID Connect v1.0)
+# Set enable_oidc_identity_provider = true to create the IdP in Keycloak
+enable_oidc_identity_provider             = false
+oidc_identity_provider_alias              = "external-oidc"
+oidc_identity_provider_display_name       = "External OIDC"
+oidc_identity_provider_authorization_url  = "https://idp.example.com/oauth2/v1/authorize"
+oidc_identity_provider_token_url          = "https://idp.example.com/oauth2/v1/token"
+oidc_identity_provider_user_info_url      = "https://idp.example.com/oauth2/v1/userinfo"
+oidc_identity_provider_jwks_url           = "https://idp.example.com/oauth2/v1/keys"
+oidc_identity_provider_issuer             = "https://idp.example.com"
+oidc_identity_provider_logout_url         = "https://idp.example.com/oauth2/v1/logout"
+oidc_identity_provider_client_id          = "your-oidc-client-id"
+# oidc_identity_provider_client_secret should be passed via environment variable TF_VAR_oidc_identity_provider_client_secret or pipeline secret
+oidc_identity_provider_default_scopes     = "openid profile email"
+oidc_identity_provider_sync_mode          = "IMPORT"
+oidc_identity_provider_hide_on_login_page = false
+oidc_identity_provider_enabled            = true
+oidc_identity_provider_client_auth_method = "client_secret_post"
+oidc_identity_provider_enable_role_mappers = true
+oidc_identity_provider_enable_group_mappers = true
+oidc_identity_provider_roles_claim_name     = "roles"
+oidc_identity_provider_groups_claim_name    = "groups"
+oidc_identity_provider_mapper_sync_mode     = "INHERIT"
+
 # SMTP Configuration (optional)
 smtp_host = "smtp.example.com"
 smtp_port = "587"
