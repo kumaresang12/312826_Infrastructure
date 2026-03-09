@@ -228,24 +228,21 @@ resource "keycloak_realm" "riai" {
 resource "keycloak_oidc_identity_provider" "external_oidc" {
   count = var.enable_oidc_identity_provider ? 1 : 0
 
-  realm             = keycloak_realm.riai.id
-  alias             = var.oidc_identity_provider_alias
-  display_name      = local.resolved_oidc_identity_provider_display_name
-  enabled           = local.resolved_oidc_identity_provider_enabled
-  authorization_url = local.resolved_oidc_identity_provider_authorization_url
-  token_url         = local.resolved_oidc_identity_provider_token_url
-  user_info_url     = local.resolved_oidc_identity_provider_user_info_url
-  jwks_url          = local.resolved_oidc_identity_provider_jwks_url
-  issuer            = local.resolved_oidc_identity_provider_issuer
-  logout_url        = local.resolved_oidc_identity_provider_logout_url
-  client_id         = local.resolved_oidc_identity_provider_client_id
-  client_secret     = local.resolved_oidc_identity_provider_client_secret
-  default_scopes    = local.resolved_oidc_identity_provider_default_scopes
-  sync_mode         = local.resolved_oidc_identity_provider_sync_mode
-  hide_on_login_page = local.resolved_oidc_identity_provider_hide_on_login_page
-
+  realm              = keycloak_realm.riai.id
+  alias              = var.oidc_identity_provider_alias
+  display_name       = var.oidc_identity_provider_display_name
+  authorization_url  = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/authorize"
+  token_url          = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/token"
+  logout_url         = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/logout"
+  user_info_url      = "https://graph.microsoft.com/oidc/userinfo"
+  jwks_url           = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/discovery/v2.0/keys"
+  client_id          = var.oidc_identity_provider_client_id
+  client_secret      = var.oidc_identity_provider_client_secret
+  validate_signature = true
+  default_scopes     = var.oidc_identity_provider_default_scopes
+  sync_mode          = var.oidc_identity_provider_sync_mode
   extra_config = {
-    clientAuthMethod = local.resolved_oidc_identity_provider_client_auth_method
+    clientAuthMethod = var.oidc_identity_provider_client_auth_method
   }
 
   depends_on = [keycloak_realm.riai]
@@ -253,18 +250,6 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "external_oidc_realm_roles" {
   for_each = var.enable_oidc_identity_provider && var.oidc_identity_provider_enable_role_mappers ? {
-    admin = {
-      role_name   = "admin"
-      claim_value = "admin"
-    }
-    developer = {
-      role_name   = "developer"
-      claim_value = "developer"
-    }
-    viewer = {
-      role_name   = "viewer"
-      claim_value = "viewer"
-    }
     canvas_admin = {
       role_name   = "canvas-admin"
       claim_value = "canvas-admin"
@@ -284,30 +269,12 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "external_oidc_re
 
   depends_on = [
     keycloak_oidc_identity_provider.external_oidc,
-    keycloak_role.admin,
-    keycloak_role.developer,
-    keycloak_role.viewer,
-    keycloak_role.canvas-admin
+    keycloak_role.canvas_admin
   ]
 }
 
 resource "keycloak_custom_identity_provider_mapper" "external_oidc_groups" {
   for_each = var.enable_oidc_identity_provider && var.oidc_identity_provider_enable_group_mappers ? {
-    platform_admins = {
-      mapper_name = "external-oidc-platform-admins-group-mapper"
-      group_path  = "/platform-admins"
-      claim_value = "platform-admins"
-    }
-    developers = {
-      mapper_name = "external-oidc-developers-group-mapper"
-      group_path  = "/developers"
-      claim_value = "developers"
-    }
-    viewers = {
-      mapper_name = "external-oidc-viewers-group-mapper"
-      group_path  = "/viewers"
-      claim_value = "viewers"
-    }
     canvas_admins = {
       mapper_name = "external-oidc-canvas-admins-group-mapper"
       group_path  = "/canvas-admins"
@@ -334,9 +301,6 @@ resource "keycloak_custom_identity_provider_mapper" "external_oidc_groups" {
 
   depends_on = [
     keycloak_oidc_identity_provider.external_oidc,
-    keycloak_group.platform_admins,
-    keycloak_group.developers,
-    keycloak_group.viewers,
     keycloak_group.canvas_admins
   ]
 }
