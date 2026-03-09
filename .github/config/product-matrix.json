@@ -26,17 +26,17 @@
     "connectors": {
       "displayName": "Connectors",
       "description": "Connectors",
-      "modules": ["foundation", "aurora", "keycloak", "opa", "kafka", "redis"]
+      "modules": ["foundation", "aurora", "opa", "redis"]
     },
     "control_tower": {
       "displayName": "Control Tower",
       "description": "Central management and monitoring platform",
-      "modules": ["foundation", "aurora", "redis"]
+      "modules": ["foundation", "aurora", "keycloak", "redis", "minio"]
     },
     "integration_hub": {
       "displayName": "Integration Hub",
       "description": "Integration Hub",
-      "modules": ["foundation", "aurora","opa","temporal","litellm"]
+      "modules": ["foundation","opa","temporal","litellm"]
     },
     "canvas": {
       "displayName": "Canvas",
@@ -46,12 +46,12 @@
     "ent_memory": {
       "displayName": "Ent. Memory",
       "description": "Ent. Memory",
-      "modules": ["foundation", "aurora", "milvus", "redis", "minio"]
+      "modules": ["foundation", "minio"]
     },
     "marketplace": {
       "displayName": "Marketplace",
       "description": "Service Marketplace",
-      "modules": ["foundation", "aurora", "keycloak", "redis", "minio"]
+      "modules": ["foundation", "aurora", "keycloak"]
     },
     "full_platform": {
       "displayName": "Full Platform",
