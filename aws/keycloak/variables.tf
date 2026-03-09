@@ -286,3 +286,50 @@ variable "enable_https" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# External OIDC Identity Provider Configuration
+# =============================================================================
+
+variable "sso_oidc_provider_id" {
+  description = "Microsoft Entra tenant/directory ID used to build OIDC endpoint URLs"
+  type        = string
+  default     = ""
+}
+
+variable "oidc_identity_provider_client_id" {
+  description = "OIDC application client ID for external identity provider"
+  type        = string
+  default     = ""
+}
+
+variable "oidc_identity_provider_client_secret" {
+  description = "OIDC application client secret for external identity provider"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "oidc_identity_provider_default_scopes" {
+  description = "Default scopes requested from external OIDC provider"
+  type        = string
+  default     = "openid profile email"
+}
+
+variable "oidc_identity_provider_sync_mode" {
+  description = "Keycloak identity provider sync mode (e.g., IMPORT, FORCE, LEGACY)"
+  type        = string
+  default     = "IMPORT"
+}
+
+variable "oidc_identity_provider_client_auth_method" {
+  description = "Client authentication method used at OIDC token endpoint"
+  type        = string
+  default     = "client_secret_post"
+}
+
+variable "oidc_identity_provider_mapper_sync_mode" {
+  description = "Sync mode applied by IDP mappers"
+  type        = string
+  default     = "FORCE"
+}
