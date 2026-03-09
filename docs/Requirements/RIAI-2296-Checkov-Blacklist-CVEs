@@ -1,0 +1,14 @@
+## User Story: Configurable Checkov Rule Exceptions
+
+### Description
+As a DevOps engineer, I want the ability to configure exceptions for specific Checkov rules (such as unencrypted SSM values), so that sandbox accounts can intentionally expose certain values for ease of use, while maintaining security and compliance in production environments. The configuration for rule exceptions should be easily managed via repository settings, allowing flexibility for different subscriptions and branches. The workflow should adapt to these settings, ensuring that special rule exceptions are allowed and that rule exception and branch targeting are straightforward and maintainable.
+
+#### Example
+It should be possible to skip Checkov rule `CKV2_AWS_34` (e.g., unencrypted SSM values) on sandbox environments by specifying this exception in a config file.
+
+### Acceptance Criteria
+- Exceptions for specific Checkov rules (e.g., unencrypted SSM values) can be enabled for specific branch.
+- The configuration for rule exceptions is maintained in a JSON file within the reusable action directory, file should be easily mergeable (one file contains information for all branches)
+- The workflow (CI/CD or validation pipeline) reads and applies the JSON configuration, skipping rule exceptions as specified.
+- A markdown file is maintained in parallel, documenting which rules are skipped, the reason for skipping, and for which branch.
+- Documentation is updated to reflect the new configuration options and workflow changes.
