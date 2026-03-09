@@ -80,7 +80,6 @@ jobs:
       deploy_kafka: ${{ steps.resolve.outputs.deploy_kafka }}
       selected_products: ${{ steps.resolve.outputs.selected_products }}
       resolved_modules: ${{ steps.resolve.outputs.resolved_modules }}
-      product_details: ${{ steps.resolve.outputs.product_details }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -138,7 +137,6 @@ jobs:
           KAFKA=false
           
           SELECTED_PRODUCTS=""
-          PRODUCT_DETAILS=""
           
           # Function to process a product selection
           process_product() {
@@ -155,12 +153,6 @@ jobs:
             SELECTED_PRODUCTS="${SELECTED_PRODUCTS}${DISPLAY_NAME}, "
             
             MODULES=$(jq -r ".products.${product_key}.modules[]" "$MATRIX_FILE" 2>/dev/null)
-            MODULE_LIST=$(jq -r ".products.${product_key}.modules | join(\", \")" "$MATRIX_FILE" 2>/dev/null)
-            
-            # Build product details for summary
-            if [ -n "$MODULE_LIST" ]; then
-              PRODUCT_DETAILS="${PRODUCT_DETAILS}**${DISPLAY_NAME}:** \`${MODULE_LIST}\`<br>"
-            fi
             if [ -n "$MODULES" ]; then
               for module in $MODULES; do
                 case $module in
@@ -245,7 +237,6 @@ jobs:
           echo "deploy_kafka=$KAFKA" >> $GITHUB_OUTPUT
           echo "selected_products=$SELECTED_PRODUCTS" >> $GITHUB_OUTPUT
           echo "resolved_modules=$RESOLVED_MODULES" >> $GITHUB_OUTPUT
-          echo "product_details=$PRODUCT_DETAILS" >> $GITHUB_OUTPUT
           
           # Validate at least one product was selected
           if [ -z "$SELECTED_PRODUCTS" ]; then
@@ -466,11 +457,15 @@ jobs:
   summary:
     name: Deployment Summary
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
     needs: [init, network, foundation, aurora, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka]
     if: always()
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Calculate Duration
         id: duration
         run: |
@@ -482,6 +477,8 @@ jobs:
           echo "duration=${MINUTES}m ${SECONDS}s" >> $GITHUB_OUTPUT
 
       - name: Generate Deployment Summary
+        env:
+          PRODUCTS_INSTALLED: ${{ vars.PRODUCTS_INSTALLED }}
         run: |
           echo "# 🚀 RIAI Product-Based Deployment Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -498,7 +495,23 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Selected Products and Modules" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "${{ needs.init.outputs.product_details }}" >> $GITHUB_STEP_SUMMARY
+          
+          # Read the product matrix
+          MATRIX_FILE=".github/config/product-matrix.json"
+          
+          # Parse and display each product with its modules
+          IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
+          for product in "${PRODUCTS[@]}"; do
+            product=$(echo "$product" | xargs)
+            if [ -n "$product" ]; then
+              if jq -e ".products.${product}" "$MATRIX_FILE" > /dev/null 2>&1; then
+                DISPLAY_NAME=$(jq -r ".products.${product}.displayName // \"${product}\"" "$MATRIX_FILE")
+                MODULE_LIST=$(jq -r ".products.${product}.modules | join(\", \")" "$MATRIX_FILE")
+                echo "**${DISPLAY_NAME}:** \`${MODULE_LIST}\`  " >> $GITHUB_STEP_SUMMARY
+              fi
+            fi
+          done
+          
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Resolved Modules (Deduplicated)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
