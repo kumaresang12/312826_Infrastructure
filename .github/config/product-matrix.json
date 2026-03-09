@@ -10,49 +10,53 @@
       "keycloak": "Identity Provider (SSO)",
       "temporal": "Workflow Engine",
       "milvus": "Vector Database",
-      "opa": "Open Policy Agent"
+      "opa": "Open Policy Agent",
+      "minio": "Object Storage (S3-compatible)",
+      "redis": "In-Memory Cache and Data Store",
+      "litellm": "LLM Proxy Gateway",
+      "kafka": "Event Streaming Platform"
     }
   },
   "products": {
     "tools": {
       "displayName": "Tools",
       "description": "Basic Tools",
-      "modules": ["foundation", "aurora"]
+      "modules": ["foundation", "aurora", "redis", "minio"]
     },
     "connectors": {
       "displayName": "Connectors",
       "description": "Connectors",
-      "modules": ["foundation", "aurora", "keycloak", "opa"]
+      "modules": ["foundation", "aurora", "keycloak", "opa", "kafka", "redis"]
     },
     "control_tower": {
       "displayName": "Control Tower",
       "description": "Central management and monitoring platform",
-      "modules": ["foundation", "aurora"]
+      "modules": ["foundation", "aurora", "redis"]
     },
     "integration_hub": {
       "displayName": "Integration Hub",
       "description": "Integration Hub",
-      "modules": ["foundation", "aurora", "keycloak", "opa", "temporal"]
+      "modules": ["foundation", "aurora", "keycloak", "opa", "temporal", "kafka", "redis", "minio"]
     },
     "canvas": {
       "displayName": "Canvas",
       "description": "AI Canvas application for visual workflow design",
-      "modules": ["foundation", "aurora", "keycloak"]
+      "modules": ["foundation", "aurora", "keycloak", "milvus", "litellm", "redis"]
     },
     "ent_memory": {
       "displayName": "Ent. Memory",
       "description": "Ent. Memory",
-      "modules": ["foundation", "aurora"]
+      "modules": ["foundation", "aurora", "milvus", "redis", "minio"]
     },
     "marketplace": {
       "displayName": "Marketplace",
       "description": "Service Marketplace",
-      "modules": ["foundation", "aurora", "keycloak"]
+      "modules": ["foundation", "aurora", "keycloak", "redis", "minio"]
     },
     "full_platform": {
       "displayName": "Full Platform",
       "description": "Complete RIAI platform with all Products",
-      "modules": ["network", "foundation", "aurora", "keycloak", "temporal", "milvus", "opa"]
+      "modules": ["network", "foundation", "aurora", "keycloak", "temporal", "milvus", "opa", "minio", "redis", "litellm", "kafka"]
     }
   }
 }
