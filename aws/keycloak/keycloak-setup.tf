@@ -286,7 +286,7 @@ resource "keycloak_custom_identity_provider_mapper" "external_oidc_groups" {
   identity_provider_mapper = "oidc-advanced-group-idp-mapper"
 
   extra_config = {
-    syncMode                 = "FORCE"
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
     "are.claim.values.regex" = "false"
     group                    = each.value.group_path
     claims = jsonencode([
