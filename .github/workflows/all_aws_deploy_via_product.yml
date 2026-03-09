@@ -11,6 +11,12 @@
 # When multiple products are selected, their modules are merged and deduplicated,
 # ensuring each module is deployed only once.
 #
+# Deployment Stages:
+#   - info:  Preview deployment plan - shows which modules would be deployed
+#            without executing any infrastructure changes. Generates summary only.
+#   - plan:  Validates changes - runs terraform plan to preview infrastructure changes
+#   - apply: Executes deployment - runs terraform apply to create/modify infrastructure
+#
 # Module Execution Order:
 #   Phase 0: Network (VPC, Subnets, Transit Gateway)
 #   Phase 1 (Parallel, after Network): Foundation + Aurora
@@ -35,9 +41,10 @@ on:
         required: true
         type: choice
         options:
+          - info
           - plan
           - apply
-        default: 'plan'
+        default: 'info'
       # -------------------------------------------------------------------------
       # Product Selection
       # Products are read from PRODUCTS_INSTALLED environment variable
@@ -251,7 +258,9 @@ jobs:
   network:
     name: Network
     needs: init
-    if: needs.init.outputs.deploy_network == 'true'
+    if: |
+      needs.init.outputs.deploy_network == 'true' &&
+      inputs.stage != 'info'
     uses: ./.github/workflows/cli_network_aws_deployment.yml
     with:
       target_environment: ${{ inputs.environment }}
@@ -266,6 +275,7 @@ jobs:
     needs: [init, network]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_foundation == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -283,6 +293,7 @@ jobs:
     needs: [init, network]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_aurora == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -303,6 +314,7 @@ jobs:
     needs: [init, network, foundation, aurora]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_keycloak == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -322,6 +334,7 @@ jobs:
     needs: [init, network, foundation, aurora, keycloak]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_temporal == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -342,6 +355,7 @@ jobs:
     needs: [init, network, foundation, temporal]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_milvus == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -361,6 +375,7 @@ jobs:
     needs: [init, network, foundation, milvus]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_opa == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -380,6 +395,7 @@ jobs:
     needs: [init, network, foundation, opa]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_minio == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -399,6 +415,7 @@ jobs:
     needs: [init, network, foundation, minio]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_redis == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -418,6 +435,7 @@ jobs:
     needs: [init, network, foundation, redis]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_litellm == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -437,6 +455,7 @@ jobs:
     needs: [init, network, foundation, litellm]
     if: |
       always() &&
+      inputs.stage != 'info' &&
       needs.init.outputs.deploy_kafka == 'true' &&
       (needs.network.result == 'success' || needs.network.result == 'skipped') &&
       (
@@ -453,6 +472,9 @@ jobs:
 
   # ==========================================================================
   # SUMMARY: Deployment Status Report
+  # This job runs for all stages (info, plan, apply) to show configuration
+  # and deployment outcomes. For 'info' stage, it provides a preview of what
+  # would be deployed without executing any infrastructure changes.
   # ==========================================================================
   summary:
     name: Deployment Summary
@@ -491,6 +513,13 @@ jobs:
           echo "| **Duration** | ${{ steps.duration.outputs.duration }} |" >> $GITHUB_STEP_SUMMARY
           echo "| **Run ID** | \`${{ github.run_id }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Add info stage notice
+          if [ "${{ inputs.stage }}" == "info" ]; then
+            echo "> 📋 **Info Mode**: This is a preview only. No infrastructure changes were executed." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+          
           echo "## Product Selection" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Selected Products and Modules" >> $GITHUB_STEP_SUMMARY
