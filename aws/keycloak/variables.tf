@@ -142,6 +142,93 @@ variable "client_display_name" {
 }
 
 # =============================================================================
+# SMTP Configuration
+# =============================================================================
+
+variable "smtp_host" {
+  description = "SMTP server host for email notifications"
+  type        = string
+  default     = ""
+}
+
+variable "smtp_port" {
+  description = "SMTP server port"
+  type        = string
+  default     = "587"
+}
+
+variable "smtp_from" {
+  description = "SMTP from email address"
+  type        = string
+  default     = "noreply@example.com"
+}
+
+variable "smtp_user" {
+  description = "SMTP user for authentication"
+  type        = string
+  default     = ""
+}
+
+variable "smtp_password" {
+  description = "SMTP password for authentication"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+# =============================================================================
+# ALB Integration (read from SSM but can be overridden)
+# =============================================================================
+
+variable "enable_alb_integration" {
+  description = "Enable ALB integration (listener rule, target group). Set to false if ALB is not yet deployed."
+  type        = bool
+  default     = true
+}
+
+variable "alb_https_listener_arn" {
+  description = "DEPRECATED: ARN of the ALB HTTPS listener - now read from SSM"
+  type        = string
+  default     = ""
+}
+
+variable "autoscaling_group_name" {
+  description = "DEPRECATED: Name of the EKS node group autoscaling group - now read from SSM"
+  type        = string
+  default     = ""
+}
+
+variable "vpc_id" {
+  description = "DEPRECATED: VPC ID - now read from SSM"
+  type        = string
+  default     = ""
+}
+
+variable "keycloak_health_check_path" {
+  description = "Health check path for Keycloak target group"
+  type        = string
+  default     = "/keycloak/realms/master"
+}
+
+variable "keycloak_health_check_interval" {
+  description = "Health check interval in seconds"
+  type        = number
+  default     = 30
+}
+
+variable "keycloak_health_check_timeout" {
+  description = "Health check timeout in seconds"
+  type        = number
+  default     = 5
+}
+
+variable "alb_listener_rule_priority" {
+  description = "Priority for the Keycloak ALB listener rule"
+  type        = number
+  default     = 100
+}
+
+# =============================================================================
 # Tagging Configuration
 # =============================================================================
 
