@@ -37,12 +37,12 @@ tools, connectors, canvas, ent_memory
 | Product Key | Display Name | Description | Required Modules |
 |-------------|--------------|-------------|------------------|
 | `tools` | Tools | Basic Tools | foundation, aurora, redis, minio |
-| `connectors` | Connectors | Connectors | foundation, aurora, keycloak, opa, kafka, redis |
-| `control_tower` | Control Tower | Central management and monitoring platform | foundation, aurora, redis |
-| `integration_hub` | Integration Hub | Integration Hub | foundation, aurora, keycloak, opa, temporal, kafka, redis, minio |
-| `canvas` | Canvas | AI Canvas application for visual workflow design | foundation, aurora, keycloak, milvus, litellm, redis |
-| `ent_memory` | Ent. Memory | Enterprise Memory | foundation, aurora, milvus, redis, minio |
-| `marketplace` | Marketplace | Service Marketplace | foundation, aurora, keycloak, redis, minio |
+| `connectors` | Connectors | Connectors | foundation, aurora, opa, redis |
+| `control_tower` | Control Tower | Central management and monitoring platform | foundation, aurora, keycloak, redis, minio |
+| `integration_hub` | Integration Hub | Integration Hub | foundation, aurora, keycloak, opa, temporal, litellm |
+| `canvas` | Canvas | AI Canvas application for visual workflow design | foundation, aurora, keycloak, minio |
+| `ent_memory` | Ent. Memory | Ent. Memory | foundation, minio |
+| `marketplace` | Marketplace | Service Marketplace | foundation, aurora, keycloak |
 | `full_platform` | Full Platform | Complete RIAI platform with all Products | network, foundation, aurora, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka |
 
 ## Module Definitions

@@ -150,16 +150,16 @@ jobs:
             local product_key="$1"
             
             # Check if product exists in matrix
-            if ! jq -e ".products.${product_key}" "$MATRIX_FILE" > /dev/null 2>&1; then
+            if ! jq --arg key "$product_key" -e '.products[$key]' "$MATRIX_FILE" > /dev/null 2>&1; then
               echo "⚠️  Warning: Product '${product_key}' not found in matrix, skipping"
               return
             fi
             
-            DISPLAY_NAME=$(jq -r ".products.${product_key}.displayName // \"${product_key}\"" "$MATRIX_FILE")
+            DISPLAY_NAME=$(jq --arg key "$product_key" -r '.products[$key].displayName // $key' "$MATRIX_FILE")
             echo "✅ $DISPLAY_NAME selected"
             SELECTED_PRODUCTS="${SELECTED_PRODUCTS}${DISPLAY_NAME}, "
             
-            MODULES=$(jq -r ".products.${product_key}.modules[]" "$MATRIX_FILE" 2>/dev/null)
+            MODULES=$(jq --arg key "$product_key" -r '.products[$key].modules[]' "$MATRIX_FILE" 2>/dev/null)
             if [ -n "$MODULES" ]; then
               for module in $MODULES; do
                 case $module in
@@ -533,9 +533,9 @@ jobs:
           for product in "${PRODUCTS[@]}"; do
             product=$(echo "$product" | xargs)
             if [ -n "$product" ]; then
-              if jq -e ".products.${product}" "$MATRIX_FILE" > /dev/null 2>&1; then
-                DISPLAY_NAME=$(jq -r ".products.${product}.displayName // \"${product}\"" "$MATRIX_FILE")
-                MODULE_LIST=$(jq -r ".products.${product}.modules | join(\", \")" "$MATRIX_FILE")
+              if jq --arg key "$product" -e '.products[$key]' "$MATRIX_FILE" > /dev/null 2>&1; then
+                DISPLAY_NAME=$(jq --arg key "$product" -r '.products[$key].displayName // $key' "$MATRIX_FILE")
+                MODULE_LIST=$(jq --arg key "$product" -r '.products[$key].modules | join(", ")' "$MATRIX_FILE")
                 echo "**${DISPLAY_NAME}:** \`${MODULE_LIST}\`  " >> $GITHUB_STEP_SUMMARY
               fi
             fi
