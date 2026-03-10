@@ -1,7 +1,7 @@
 ﻿# Database Best Practices Guide
 
 This guide defines the standards for how product teams interact with the shared database
-infrastructure. All databases are shared across products â€” proper isolation through schemas,
+infrastructure. All databases are shared across products — proper isolation through schemas,
 dedicated users, and access controls is mandatory.
 
 **Key principle:** Database credential generation and storage is managed through Terraform
@@ -68,6 +68,7 @@ graph LR
     ct --> redis
     ct --> minio
 
+    em --> aurora
     em --> minio
 
     ih --> aurora
@@ -100,7 +101,7 @@ Do NOT use the `public` schema for product data.
 **Why schemas instead of separate databases:**
 - Shared Aurora cluster means cross-database queries are not possible in PostgreSQL
 - Schemas provide logical isolation within the same database
-- Easier connection management â€” one connection string, different `search_path`
+- Easier connection management — one connection string, different `search_path`
 - Simpler backup and restore at the cluster level
 
 ### 1.2 User-Per-Product Isolation
@@ -128,11 +129,11 @@ their database bootstrapping today.
 
 | Service | Pattern | Location |
 |---------|---------|----------|
-| Audit | Kubernetes Job via `kubectl_manifest` | `aws/audit/audit-core.tf` â†’ `aws/audit/audit-config/audit-db-init-job.yaml` + `audit-db-init-script.yaml` |
+| Audit | Kubernetes Job via `kubectl_manifest` | `aws/audit/audit-core.tf` -> `aws/audit/audit-config/audit-db-init-job.yaml` + `audit-db-init-script.yaml` |
 | Keycloak | Init container in Deployment | `aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml` |
 | Temporal | Helm chart built-in schema jobs | `aws/temporal/values.postgresql.yaml` (`schema.createDatabase`, `schema.setup`, `schema.update`) |
 
-The Audit module is the most complete reference â€” it uses a Kubernetes Job that:
+The Audit module is the most complete reference — it uses a Kubernetes Job that:
 1. Waits for PostgreSQL to be available
 2. Creates the database if it doesn't exist
 3. Runs an init SQL script that creates the user, grants, and tables
@@ -184,11 +185,11 @@ graph LR
 
 ```
 aws/products/modules/<product>/
-└── main.tf                    # Keycloak OIDC clients (existing)
-└── db-credentials.tf          # Password generation + SSM + K8s secret
-└── redis-init.tf              # Redis ACL user (if product uses Redis)
-└── minio-init.tf              # MinIO bucket + user (if product uses MinIO)
-└── outputs.tf
+├── main.tf                    # Keycloak OIDC clients (existing)
+├── db-credentials.tf          # Password generation + SSM + K8s secret
+├── redis-init.tf              # Redis ACL user (if product uses Redis)
+├── minio-init.tf              # MinIO bucket + user (if product uses MinIO)
+├── outputs.tf
 └── variables.tf
 ```
 
@@ -373,14 +374,14 @@ Keycloak manages its own database schema automatically via Hibernate.
 
 - Products MUST NOT create tables or modify data directly in the `keycloak` database
 - All Keycloak interaction happens through the Keycloak Admin API or Terraform Keycloak provider
-- Product modules correctly register OIDC clients via Terraform â€” this is the approved pattern
+- Product modules correctly register OIDC clients via Terraform — this is the approved pattern
 
 ### 2.2 Keycloak User Isolation (Terraform-Managed)
 
 | User | Purpose | Managed By | Current State |
 |------|---------|------------|---------------|
-| `postgres` (master) | Should NOT be used by Keycloak | â€” | âš ï¸ Currently shared |
-| `keycloak_svc` (dedicated) | Keycloak application access | `aws/keycloak/` Terraform | âŒ Not yet created |
+| `postgres` (master) | Should NOT be used by Keycloak | — | ⚠️ Currently shared |
+| `keycloak_svc` (dedicated) | Keycloak application access | `aws/keycloak/` Terraform | ❌ Not yet created |
 
 Terraform in `aws/keycloak/` will create a dedicated `keycloak_svc` user with access
 limited to the `keycloak` database only. The Keycloak deployment will be updated to
@@ -402,8 +403,8 @@ Temporal manages its own schema via Helm chart migration jobs.
 
 | User | Purpose | Managed By | Current State |
 |------|---------|------------|---------------|
-| `postgres` (master) | Should NOT be used by Temporal | â€” | âš ï¸ Currently shared |
-| `temporal_svc` (dedicated) | Temporal server access | `aws/temporal/` Terraform | âŒ Not yet created |
+| `postgres` (master) | Should NOT be used by Temporal | — | ⚠️ Currently shared |
+| `temporal_svc` (dedicated) | Temporal server access | `aws/temporal/` Terraform | ❌ Not yet created |
 
 Terraform in `aws/temporal/` will create a dedicated `temporal_svc` user with access
 limited to the `temporal` and `temporal_visibility` databases.
@@ -421,13 +422,13 @@ limited to the `temporal` and `temporal_visibility` databases.
 
 ### 4.1 Database Index Isolation (Terraform-Managed)
 
-Redis supports 16 logical databases (DB 0â€“15). Terraform assigns a dedicated DB index per product:
+Redis supports 16 logical databases (DB 0-15). Terraform assigns a dedicated DB index per product:
 
 | Product        | Redis DB Index | Managed By | Purpose |
 |----------------|:--------------:|------------|---------|
 | Control Tower  | `1`            | `aws/products/modules/control-tower/redis-init.tf` | Caching, sessions |
-| (reserved)     | `2â€“15`         | â€” | Future products |
-| (default)      | `0`            | â€” | Do not use for products |
+| (reserved)     | `2-15`         | — | Future products |
+| (default)      | `0`            | — | Do not use for products |
 
 ### 4.2 Key Naming Convention
 
@@ -452,7 +453,7 @@ Redis config (`aws/redis/redis-config/configmap.yaml`):
 |----------------|----------------------|-------------|
 | Control Tower  | `control_tower_svc`  | Access to `control_tower:*` keys, DB 1 only |
 
-**Current state:** âŒ Single shared password, no ACLs configured.
+**Current state:** ❌ Single shared password, no ACLs configured.
 
 **Target ACL rule (provisioned by Terraform):**
 
@@ -475,7 +476,7 @@ Each product gets dedicated bucket(s) provisioned by Terraform in the product mo
 | Control Tower      | `control-tower-data`              | `aws/products/modules/control-tower/minio-init.tf` | Reports, exports |
 | Enterprise Memory  | `enterprise-memory-store`         | `aws/products/modules/enterprise-memory/minio-init.tf` | Memory/knowledge storage |
 
-> Bucket names are examples â€” product teams define their requirements, SRE implements in Terraform.
+> Bucket names are examples — product teams define their requirements, SRE implements in Terraform.
 
 ### 5.2 User-Per-Product Isolation (Terraform-Managed)
 
@@ -487,7 +488,7 @@ Terraform creates a dedicated MinIO service account per product with a scoped IA
 | Control Tower      | `control-tower-svc` | Read/write to `control-tower-*` buckets only |
 | Enterprise Memory  | `em-svc`            | Read/write to `enterprise-memory-*` buckets only |
 
-**Current state:** âŒ Single shared `minio-svc` user with a single access key for all products.
+**Current state:** ❌ Single shared `minio-svc` user with a single access key for all products.
 
 **Target MinIO policy per product (provisioned by Terraform):**
 
@@ -533,7 +534,7 @@ Examples: `canvas-uploads`, `control-tower-exports-dev`
 
 - Applications MUST use connection pooling (PgBouncer, HikariCP, etc.)
 - Max connections per product should be capped to prevent one product from exhausting the pool
-- Recommended limits per product on Aurora: 20â€“50 connections depending on workload
+- Recommended limits per product on Aurora: 20-50 connections depending on workload
 
 ### 6.3 SSL/TLS
 
@@ -598,7 +599,7 @@ graph TD
 
 ## 8. Implementation Priority
 
-1. **Aurora schemas + users per product** -- highest priority, 4 products need this (Helm init jobs + Terraform for credentials)
+1. **Aurora schemas + users per product** -- highest priority, 5 products need this (Helm init jobs + Terraform for credentials)
 2. **Keycloak dedicated user** -- stop using master credentials (Terraform)
 3. **Temporal dedicated user** -- stop using master credentials (Terraform)
 4. **MinIO per-product buckets + users** -- 3 products need this (Terraform)
