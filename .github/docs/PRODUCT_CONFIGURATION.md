@@ -39,7 +39,7 @@ tools, connectors, canvas, ent_memory
 | `tools` | Tools | Basic Tools | foundation, aurora, redis, minio |
 | `connectors` | Connectors | Connectors | foundation, aurora, opa, redis |
 | `control_tower` | Control Tower | Central management and monitoring platform | foundation, aurora, keycloak, redis, minio |
-| `integration_hub` | Integration Hub | Integration Hub | foundation, aurora, keycloak, opa, temporal, litellm |
+| `integration_hub` | Integration Hub | Integration Hub | foundation, aurora, keycloak, opa, temporal, redis, litellm |
 | `canvas` | Canvas | AI Canvas application for visual workflow design | foundation, aurora, keycloak, minio |
 | `ent_memory` | Ent. Memory | Ent. Memory | foundation, minio |
 | `marketplace` | Marketplace | Service Marketplace | foundation, aurora, keycloak |
