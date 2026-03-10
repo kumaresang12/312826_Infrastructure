@@ -227,8 +227,8 @@ resource "keycloak_realm" "riai" {
 
 resource "keycloak_oidc_identity_provider" "external_oidc" {
   realm              = keycloak_realm.riai.id
-  alias              = "accenture-oidc"
-  display_name       = "Accenture ESO"
+  alias              = var.oidc_identity_provider_alias
+  display_name       = var.oidc_identity_provider_display_name
   authorization_url  = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/authorize"
   token_url          = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/token"
   logout_url         = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/logout"

@@ -37,6 +37,8 @@ client_display_name = "Your Client Display Name"
 
 # External OIDC Identity Provider Configuration
 sso_oidc_provider_id                    = "00000000-0000-0000-0000-000000000000"
+oidc_identity_provider_alias            = "accenture-oidc"
+oidc_identity_provider_display_name     = "Accenture ESO"
 oidc_identity_provider_client_id        = "your-oidc-client-id"
 oidc_identity_provider_default_scopes   = "openid profile email"
 oidc_identity_provider_sync_mode        = "IMPORT"

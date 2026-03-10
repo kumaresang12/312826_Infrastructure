@@ -297,9 +297,21 @@ variable "sso_oidc_provider_id" {
   default     = ""
 }
 
+variable "oidc_identity_provider_alias" {
+  description = "Alias for external OIDC identity provider in Keycloak"
+  type        = string
+  default     = "accenture-oidc"
+}
+
+variable "oidc_identity_provider_display_name" {
+  description = "Display name for external OIDC identity provider in Keycloak"
+  type        = string
+  default     = "Accenture ESO"
+}
+
 variable "oidc_identity_provider_client_id" {
   description = "OIDC application client ID for external identity provider"
-  type        = string
+  type        = string 
   default     = ""
 }
 
