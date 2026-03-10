@@ -1,8 +1,9 @@
 """Helper: Validate a workflow file for common GitHub Actions issues."""
 import re
 import sys
+from pathlib import Path
 
-WORKFLOW = r".github\workflows\all_aws_check_availability.yml"
+WORKFLOW = Path(".github") / "workflows" / "all_aws_check_availability.yml"
 
 with open(WORKFLOW, encoding="utf-8") as f:
     content = f.read()
@@ -33,7 +34,7 @@ for m in expr_pat.finditer(content):
     if expr.count("'") % 2 != 0:
         errors.append(f"Line {lineno}: Unbalanced single quotes in: {expr}")
 
-# 4. Check for lines > 1000 chars (GitHub may have issues)
+# 4. Check for lines > 500 chars (GitHub may have issues)
 for i, line in enumerate(content.splitlines(), 1):
     if len(line) > 500:
         errors.append(f"Line {i}: Very long line ({len(line)} chars)")

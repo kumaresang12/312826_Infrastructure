@@ -33,9 +33,9 @@ class TestResult:
 
         for check, details in self.__results.items():
             if details["success"]:
-                self.__logger.info("| %s -> PASSED.", f"{check:<20}")
+                self.__logger.info("| %s -> PASSED", f"{check:<25}")
             else:
-                self.__logger.info("| %s -> FAILED: %s", f"{check:<20}", details["error_details"])
+                self.__logger.info("| %s -> FAILED: %s", f"{check:<25}", details["error_details"])
 
         overall_status = "PASSED" if self.__success else "FAILED"
         self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name_friendly, overall_status)
