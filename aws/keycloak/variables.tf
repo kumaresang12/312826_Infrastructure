@@ -294,7 +294,7 @@ variable "enable_https" {
 variable "sso_oidc_provider_id" {
   description = "Microsoft Entra tenant/directory ID used to build OIDC endpoint URLs"
   type        = string
-  default     = ""
+  default     = "a1b2c3d4-1a2b-4c3d-9e8f-1234abcd5678"
 }
 
 variable "oidc_identity_provider_alias" {
@@ -312,13 +312,13 @@ variable "oidc_identity_provider_display_name" {
 variable "oidc_identity_provider_client_id" {
   description = "OIDC application client ID for external identity provider"
   type        = string 
-  default     = ""
+  default     = "0f9e8d7c-6b5a-4321-a1b2-c3d4e5f67890"
 }
 
 variable "oidc_identity_provider_client_secret" {
   description = "OIDC application client secret for external identity provider"
   type        = string
-  default     = ""
+  default     = "provider-client-secret-placeholder"
   sensitive   = true
 }
 
