@@ -21,27 +21,27 @@
     "tools": {
       "displayName": "Tools",
       "description": "Basic Tools",
-      "modules": ["foundation", "aurora", "redis", "minio"]
+      "modules": ["foundation", "aurora","redis","minio"]
     },
     "connectors": {
       "displayName": "Connectors",
       "description": "Connectors",
-      "modules": ["foundation", "aurora", "opa", "redis"]
+      "modules": ["foundation","aurora","opa","redis"]
     },
     "control_tower": {
       "displayName": "Control Tower",
       "description": "Central management and monitoring platform",
-      "modules": ["foundation", "aurora", "keycloak", "redis", "minio"]
+      "modules": ["foundation","aurora","keycloak","redis","minio"]
     },
     "integration_hub": {
       "displayName": "Integration Hub",
       "description": "Integration Hub",
-      "modules": ["foundation","aurora", "keycloak","opa","temporal","litellm"]
+      "modules": ["foundation","aurora","keycloak","opa","temporal","litellm"]
     },
     "canvas": {
       "displayName": "Canvas",
       "description": "AI Canvas application for visual workflow design",
-      "modules": ["foundation", "aurora", "keycloak", "minio"]
+      "modules": ["foundation","aurora","keycloak","minio"]
     },
     "ent_memory": {
       "displayName": "Ent. Memory",
