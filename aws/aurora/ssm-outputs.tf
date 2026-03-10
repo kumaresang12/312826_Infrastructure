@@ -112,3 +112,17 @@ resource "aws_ssm_parameter" "aurora_security_group_id" {
   
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# Aurora Connection URL (for applications requiring full connection string)
+# -----------------------------------------------------------------------------
+
+resource "aws_ssm_parameter" "aurora_url" {
+  name        = "${local.ssm_prefix}/aurora/url"
+  type        = "SecureString"
+  value       = "postgresql://${var.master_username}:${var.master_password}@${aws_rds_cluster.aurora.endpoint}:${aws_rds_cluster.aurora.port}/${var.database_name}"
+  description = "Aurora PostgreSQL connection URL (full connection string)"
+  overwrite   = true
+  
+  tags = local.common_tags
+}
