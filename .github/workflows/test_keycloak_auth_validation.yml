@@ -7,6 +7,7 @@ on:
         description: 'Target Environment (e.g., devops15)'
         required: true
         type: string
+        default: 'devops15'
       validation_level:
         description: 'Validation depth'
         required: true
@@ -22,26 +23,46 @@ permissions:
   actions: read
 
 jobs:
-  keycloak-auth-validation:
-    name: Test Keycloak Auth Validation
+  check-keycloak-auth:
+    name: Ready to validate Keycloak auth
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    steps:
+      - name: Introduction
+        run: |
+          echo "This workflow validates Keycloak auth in the specified AWS environment."
+          echo "Triggered from branch: ${{ github.ref_name }}"
+
+  validate-environment:
+    name: Validate target environment
+    runs-on: ubuntu-latest
+    needs: check-keycloak-auth
+    if: github.event_name == 'workflow_dispatch'
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate inputs
-        run: |
-          if [ -z "${{ inputs.environment }}" ]; then
-            echo "❌ 'environment' input is required but was not provided."
-            exit 1
-          fi
-          if [ ! -d "environments/${{ inputs.environment }}" ]; then
-            echo "❌ Environment directory 'environments/${{ inputs.environment }}' does not exist."
-            exit 1
-          fi
-          echo "✅ Input validation passed: environment=${{ inputs.environment }}"
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'keycloak-auth-validation'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/vpc/id
+
+  keycloak-auth-validation:
+    name: Test Keycloak Auth Validation
+    runs-on: ubuntu-latest
+    needs: [check-keycloak-auth, validate-environment]
+    if: github.event_name == 'workflow_dispatch' && needs.validate-environment.result == 'success'
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -163,7 +184,7 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
         run: |
           START_TIME=$(date +%s)
-          echo "Running keycloak_auth_validation.py for environment=${ENVIRONMENT_NAME}, client_type=${{ inputs.client_type }}, validation_level=${{ inputs.validation_level }}"
+          echo "Running keycloak_auth_validation.py for environment=${ENVIRONMENT_NAME}, validation_level=${{ inputs.validation_level }}"
           python .github/scripts/keycloak/keycloak_auth_validation.py || EXIT_CODE=$?
           EXIT_CODE=${EXIT_CODE:-0}
           END_TIME=$(date +%s)
@@ -186,7 +207,7 @@ jobs:
           DURATION="${{ steps.run-script.outputs.duration || 'N/A' }}"
 
           echo "## Keycloak Auth Validation" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Client:** \`${{ inputs.client_type }}\` | **Level:** \`${{ inputs.validation_level }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Level:** \`${{ inputs.validation_level }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Script Summary" >> $GITHUB_STEP_SUMMARY

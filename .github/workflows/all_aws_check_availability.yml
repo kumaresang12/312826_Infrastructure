@@ -74,26 +74,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Validate environment input
-        run: |
-          set -euo pipefail
-          REQUESTED_ENV="${{ inputs.environment }}"
-
-          if [ -z "${REQUESTED_ENV}" ]; then
-            echo "❌ Missing required input: environment"
-            echo "Please provide a non-empty environment name (for example: devops15)."
-            exit 1
-          fi
-
-          if [ ! -d "environments/${REQUESTED_ENV}" ]; then
-            echo "❌ Invalid environment name: '${REQUESTED_ENV}'"
-            echo "Expected one of the directories under ./environments"
-            echo "Available environments:"
-            ls -1 environments | sed 's/^/- /'
-            exit 1
-          fi
-
-          echo "✅ Environment '${REQUESTED_ENV}' is valid."
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'all-aws-check-availability'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/vpc/id
 
   # ============================================
   # JOB: Component Sanity Checks
