@@ -168,7 +168,7 @@ See the product matrix documentation for details on the JSON schema.
 ## Benefits of Environment-Based Configuration
 
 ✅ **Centralized Configuration**: Products are defined per environment, not per workflow run
-✅ **Version Control**: Changes to product configuration are tracked in environment settings
+✅ **Audit Trail**: Changes to environment variables are logged in GitHub audit logs
 ✅ **Consistency**: Same products are deployed every time for a given environment
 ✅ **Simplified Workflow**: No need to select checkboxes manually each time
 ✅ **Environment Protection**: Combine with environment protection rules for production safety
