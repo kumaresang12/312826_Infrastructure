@@ -13,6 +13,18 @@
 # =============================================================================
 
 # =============================================================================
+# Import existing Realm if it already exists
+# =============================================================================
+# This import block allows OpenTofu to adopt an existing Keycloak realm that was
+# created outside of Terraform state (e.g., manual creation or previous failed run).
+# On next apply, OpenTofu will import the realm into state instead of trying to create it.
+
+import {
+  to = keycloak_realm.riai
+  id = "riai-sec"
+}
+
+# =============================================================================
 # Keycloak Readiness Check
 # =============================================================================
 # This resource ensures Keycloak is fully operational before attempting to
