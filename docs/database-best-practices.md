@@ -184,12 +184,12 @@ graph LR
 
 ```
 aws/products/modules/<product>/
-â”œâ”€â”€ main.tf                    # Keycloak OIDC clients (existing)
-â”œâ”€â”€ db-credentials.tf          # Password generation + SSM + K8s secret
-â”œâ”€â”€ redis-init.tf              # Redis ACL user (if product uses Redis)
-â”œâ”€â”€ minio-init.tf              # MinIO bucket + user (if product uses MinIO)
-â”œâ”€â”€ outputs.tf
-â””â”€â”€ variables.tf
+└── main.tf                    # Keycloak OIDC clients (existing)
+└── db-credentials.tf          # Password generation + SSM + K8s secret
+└── redis-init.tf              # Redis ACL user (if product uses Redis)
+└── minio-init.tf              # MinIO bucket + user (if product uses MinIO)
+└── outputs.tf
+└── variables.tf
 ```
 
 **Terraform resource pattern (in `db-credentials.tf`):**
