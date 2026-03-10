@@ -222,6 +222,88 @@ resource "keycloak_realm" "riai" {
 }
 
 # =============================================================================
+# Identity Providers (OpenID Connect v1.0)
+# =============================================================================
+
+resource "keycloak_oidc_identity_provider" "external_oidc" {
+  realm              = keycloak_realm.riai.id
+  alias              = var.oidc_identity_provider_alias
+  display_name       = var.oidc_identity_provider_display_name
+  authorization_url  = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/authorize"
+  token_url          = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/token"
+  logout_url         = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/logout"
+  user_info_url      = "https://graph.microsoft.com/oidc/userinfo"
+  jwks_url           = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/discovery/v2.0/keys"
+  client_id          = var.oidc_identity_provider_client_id
+  client_secret      = var.oidc_identity_provider_client_secret
+  validate_signature = true
+  default_scopes     = var.oidc_identity_provider_default_scopes
+  sync_mode          = var.oidc_identity_provider_sync_mode
+  extra_config = {
+    clientAuthMethod = var.oidc_identity_provider_client_auth_method
+  }
+
+  depends_on = [keycloak_realm.riai]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "external_oidc_realm_roles" {
+  for_each = {
+    canvas_admin = {
+      role_name   = "canvas-admin"
+      claim_value = "canvas-admin"
+    }
+  }
+
+  realm                   = keycloak_realm.riai.id
+  name                    = "external-oidc-${each.key}-role-mapper"
+  identity_provider_alias = keycloak_oidc_identity_provider.external_oidc.alias
+  role                    = each.value.role_name
+  claim_name              = "roles"
+  claim_value             = each.value.claim_value
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_oidc_identity_provider.external_oidc,
+    keycloak_role.canvas_admin
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "external_oidc_groups" {
+  for_each = {
+    canvas_admins = {
+      mapper_name = "external-oidc-canvas-admins-group-mapper"
+      group_path  = "/canvas-admins"
+      claim_value = "canvas-admins"
+    }
+  }
+
+  realm                    = keycloak_realm.riai.id
+  name                     = each.value.mapper_name
+  identity_provider_alias  = keycloak_oidc_identity_provider.external_oidc.alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = each.value.group_path
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = each.value.claim_value
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_oidc_identity_provider.external_oidc,
+    keycloak_group.canvas_admins
+  ]
+}
+
+# =============================================================================
 # Realm Roles
 # =============================================================================
 
@@ -241,6 +323,12 @@ resource "keycloak_role" "viewer" {
   realm_id    = keycloak_realm.riai.id
   name        = "viewer"
   description = "Read-only access to resources"
+}
+
+resource "keycloak_role" "canvas_admin" {
+  realm_id    = keycloak_realm.riai.id
+  name        = "canvas-admin"
+  description = "Role for Canvas application access"
 }
 
 # =============================================================================
@@ -283,6 +371,19 @@ resource "keycloak_group_roles" "viewers_roles" {
   group_id = keycloak_group.viewers.id
   role_ids = [
     keycloak_role.viewer.id
+  ]
+}
+
+resource "keycloak_group" "canvas_admins" {
+  realm_id = keycloak_realm.riai.id
+  name     = "canvas-admins"
+}
+
+resource "keycloak_group_roles" "canvas_admins_roles" {
+  realm_id = keycloak_realm.riai.id
+  group_id = keycloak_group.canvas_admins.id
+  role_ids = [
+    keycloak_role.canvas_admin.id
   ]
 }
 

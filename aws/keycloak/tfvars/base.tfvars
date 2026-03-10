@@ -15,6 +15,10 @@ use_aurora_ssm = true
 # Keycloak Admin Configuration
 keycloak_admin_user = "admin"
 
+# External OIDC Identity Provider Configuration
+oidc_identity_provider_alias        = "accenture-oidc"
+oidc_identity_provider_display_name = "Accenture ESO"
+
 # SMTP Configuration (defaults)
 smtp_host = "smtp.example.com"
 smtp_port = "587"
