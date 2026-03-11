@@ -152,6 +152,16 @@ resource "helm_release" "litellm" {
     }
   }
 
+  # Root path for reverse proxy deployments (e.g., /litellm)
+  # This allows LiteLLM UI and API to work correctly under a sub-path
+  dynamic "set" {
+    for_each = var.litellm_root_path != "" ? [1] : []
+    content {
+      name  = "envVars.ROOT_PATH"
+      value = var.litellm_root_path
+    }
+  }
+
   # Additional environment variables
   dynamic "set" {
     for_each = var.litellm_extra_env
@@ -383,7 +393,7 @@ resource "aws_lb_target_group" "litellm" {
     unhealthy_threshold = 3
     timeout             = var.litellm_health_check_timeout
     interval            = var.litellm_health_check_interval
-    path                = var.litellm_health_check_path
+    path                = local.effective_health_check_path
     port                = "traffic-port"
     protocol            = "HTTP"
     matcher             = "200-399"

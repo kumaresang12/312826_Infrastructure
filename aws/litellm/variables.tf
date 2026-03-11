@@ -382,8 +382,19 @@ variable "litellm_alb_path_pattern" {
   default     = "/litellm"
 }
 
+variable "litellm_root_path" {
+  description = <<-EOT
+    Root path for LiteLLM when running behind a reverse proxy with path prefix.
+    This sets the FastAPI ROOT_PATH so the UI and API work correctly.
+    Should match litellm_alb_path_pattern (e.g., /litellm).
+    See: https://docs.litellm.ai/docs/proxy/deploy#running-behind-a-reverse-proxy
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "litellm_health_check_path" {
-  description = "Health check path for LiteLLM target group"
+  description = "Health check path for LiteLLM target group (relative to root_path)"
   type        = string
   default     = "/health"
 }

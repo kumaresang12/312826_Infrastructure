@@ -64,4 +64,8 @@ locals {
   vpc_id                 = var.enable_alb_integration ? data.aws_ssm_parameter.vpc_id[0].value : ""
   alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
   autoscaling_group_name = var.enable_alb_integration ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
+
+  # Health check path - prepend root_path if configured
+  # e.g., /litellm + /health = /litellm/health
+  effective_health_check_path = var.litellm_root_path != "" ? "${var.litellm_root_path}${var.litellm_health_check_path}" : var.litellm_health_check_path
 }

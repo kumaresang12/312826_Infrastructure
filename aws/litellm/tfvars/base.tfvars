@@ -33,4 +33,7 @@ litellm_hpa_enabled = false
 # PDB - Disabled by default (enable for production)
 litellm_pdb_enabled = false
 
-enable_alb_integration = true
+# ALB Integration
+enable_alb_integration     = true
+litellm_alb_path_pattern   = "/litellm"
+litellm_root_path          = "/litellm"  # Must match alb_path_pattern for UI to work
