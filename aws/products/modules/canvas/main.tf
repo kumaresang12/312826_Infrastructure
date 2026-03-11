@@ -27,11 +27,78 @@ locals {
 
   # Canvas external URL
   canvas_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.canvas_path}" : ""
-
+  # Canvas Keycloak role/group names
+  canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owner"
+  canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owners"
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "canvas"
   })
+}
+
+
+# =============================================================================
+# Canvas Realm Role, Group, and External OIDC Mappers
+# =============================================================================
+
+resource "keycloak_role" "canvas_project_owner" {
+  realm_id    = var.keycloak_realm_name
+  name        = local.canvas_project_owner_role
+  description = "Role for Canvas project ownership and management"
+}
+
+
+resource "keycloak_group" "canvas_project_owners" {
+  realm_id = var.keycloak_realm_name
+  name     = local.canvas_project_owners_grp
+}
+
+resource "keycloak_group_roles" "canvas_project_owners_roles" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.canvas_project_owners.id
+  role_ids = [
+    keycloak_role.canvas_project_owner.id
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_oidc_realm_role" {
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.canvas_project_owner_role}-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = local.canvas_project_owner_role
+  claim_name              = "roles"
+  claim_value             = local.canvas_project_owner_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.canvas_project_owner
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "canvas_external_oidc_group" {
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.canvas_project_owners_grp}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.canvas_project_owners_grp}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.canvas_project_owners_grp
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.canvas_project_owners
+  ]
 }
 
 # =============================================================================

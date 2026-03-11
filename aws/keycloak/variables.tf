@@ -48,18 +48,6 @@ variable "keycloak_replicas" {
   default     = 1
 }
 
-variable "keycloak_name_prefix" {
-  description = "Prefix used for Keycloak role/group naming"
-  type        = string
-  default     = "312826-RIAI"
-}
-
-variable "keycloak_name_env_code" {
-  description = "Environment code segment used in Keycloak role/group names"
-  type        = string
-  default     = "N"
-}
-
 # =============================================================================
 # Keycloak Resource Configuration
 # =============================================================================
@@ -352,8 +340,3 @@ variable "oidc_identity_provider_client_auth_method" {
   default     = "client_secret_post"
 }
 
-variable "oidc_identity_provider_mapper_sync_mode" {
-  description = "Sync mode applied by IDP mappers"
-  type        = string
-  default     = "FORCE"
-}

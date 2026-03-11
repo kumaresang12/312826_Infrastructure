@@ -290,6 +290,23 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
           
+          # Optional Keycloak naming and mapper variables
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_alias=${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
           # Remove trailing comma from enabled products
           ENABLED_PRODUCTS="${ENABLED_PRODUCTS%,}"
           
@@ -395,7 +412,24 @@ jobs:
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
-          
+
+          # Optional Keycloak naming and mapper variables
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_alias=${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
@@ -513,6 +547,23 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
           
+          # Optional Keycloak naming and mapper variables
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_alias=${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
