@@ -345,6 +345,46 @@ variable "litellm_pdb_min_available" {
 }
 
 # =============================================================================
+# ALB Integration Configuration
+# =============================================================================
+
+variable "enable_alb_integration" {
+  description = "Enable ALB integration for external access to LiteLLM UI"
+  type        = bool
+  default     = false
+}
+
+variable "alb_listener_rule_priority" {
+  description = "Priority for the LiteLLM ALB listener rule (see docs/ALB-LISTENER-PRIORITIES.md)"
+  type        = number
+  default     = 130
+}
+
+variable "litellm_alb_path_pattern" {
+  description = "Path pattern for ALB listener rule (e.g., /litellm)"
+  type        = string
+  default     = "/litellm"
+}
+
+variable "litellm_health_check_path" {
+  description = "Health check path for LiteLLM target group"
+  type        = string
+  default     = "/health"
+}
+
+variable "litellm_health_check_interval" {
+  description = "Health check interval in seconds"
+  type        = number
+  default     = 30
+}
+
+variable "litellm_health_check_timeout" {
+  description = "Health check timeout in seconds"
+  type        = number
+  default     = 5
+}
+
+# =============================================================================
 # LiteLLM Scheduling
 # =============================================================================
 

@@ -53,4 +53,9 @@ locals {
   litellm_master_key  = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
   litellm_ui_username = var.litellm_ui_username != "" ? var.litellm_ui_username : random_password.litellm_ui_username[0].result
   litellm_ui_password = var.litellm_ui_password != "" ? var.litellm_ui_password : random_password.litellm_ui_password[0].result
+
+  # ALB Configuration (optional - only if enable_alb_integration is true)
+  vpc_id                 = var.enable_alb_integration ? data.aws_ssm_parameter.vpc_id[0].value : ""
+  alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
+  autoscaling_group_name = var.enable_alb_integration ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
 }

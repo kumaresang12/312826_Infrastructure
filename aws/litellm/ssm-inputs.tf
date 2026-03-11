@@ -19,3 +19,24 @@ data "aws_ssm_parameter" "redis_url" {
   count = var.litellm_use_redis && var.litellm_redis_url == "" ? 1 : 0
   name  = "${local.ssm_prefix}/redis/url"
 }
+
+# -----------------------------------------------------------------------------
+# VPC Configuration (from EKS pipeline - required for ALB integration)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "vpc_id" {
+  count = var.enable_alb_integration ? 1 : 0
+  name  = "${local.ssm_prefix}/vpc/id"
+}
+
+# -----------------------------------------------------------------------------
+# ALB Configuration (from EKS pipeline - required for ALB integration)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "alb_https_listener_arn" {
+  count = var.enable_alb_integration ? 1 : 0
+  name  = "${local.ssm_prefix}/alb/https_listener_arn"
+}
+
+data "aws_ssm_parameter" "autoscaling_group_name" {
+  count = var.enable_alb_integration ? 1 : 0
+  name  = "${local.ssm_prefix}/autoscaling/group_name"
+}

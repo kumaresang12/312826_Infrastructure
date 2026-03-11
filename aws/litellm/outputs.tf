@@ -56,3 +56,27 @@ output "litellm_ssm_parameters" {
     namespace = aws_ssm_parameter.litellm_namespace.name
   }
 }
+
+# =============================================================================
+# ALB Integration Outputs
+# =============================================================================
+
+output "litellm_target_group_arn" {
+  description = "ARN of the LiteLLM ALB target group (if ALB integration enabled)"
+  value       = try(aws_lb_target_group.litellm[0].arn, null)
+}
+
+output "litellm_target_group_name" {
+  description = "Name of the LiteLLM ALB target group (if ALB integration enabled)"
+  value       = try(aws_lb_target_group.litellm[0].name, null)
+}
+
+output "litellm_listener_rule_arn" {
+  description = "ARN of the LiteLLM ALB listener rule (if ALB integration enabled)"
+  value       = try(aws_lb_listener_rule.litellm[0].arn, null)
+}
+
+output "litellm_alb_path" {
+  description = "ALB path pattern for LiteLLM (if ALB integration enabled)"
+  value       = var.enable_alb_integration ? var.litellm_alb_path_pattern : null
+}

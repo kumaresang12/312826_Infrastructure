@@ -74,3 +74,29 @@ resource "aws_ssm_parameter" "litellm_namespace" {
   tags        = local.common_tags
   overwrite   = true
 }
+
+# =============================================================================
+# ALB Integration Outputs (optional)
+# =============================================================================
+
+# LiteLLM Target Group ARN
+resource "aws_ssm_parameter" "litellm_target_group_arn" {
+  count       = var.enable_alb_integration ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/target_group_arn"
+  description = "LiteLLM ALB Target Group ARN"
+  type        = "String"
+  value       = aws_lb_target_group.litellm[0].arn
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# LiteLLM Listener Rule ARN
+resource "aws_ssm_parameter" "litellm_listener_rule_arn" {
+  count       = var.enable_alb_integration ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/listener_rule_arn"
+  description = "LiteLLM ALB Listener Rule ARN"
+  type        = "String"
+  value       = aws_lb_listener_rule.litellm[0].arn
+  tags        = local.common_tags
+  overwrite   = true
+}

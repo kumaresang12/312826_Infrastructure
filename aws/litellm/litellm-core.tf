@@ -81,9 +81,10 @@ resource "helm_release" "litellm" {
   }
 
   # Service configuration
+  # When ALB integration is enabled, service must be NodePort for ALB to route traffic
   set {
     name  = "service.type"
-    value = var.litellm_service_type
+    value = var.enable_alb_integration ? "NodePort" : var.litellm_service_type
   }
 
   set {
@@ -335,4 +336,86 @@ resource "helm_release" "litellm" {
   })]
 
   depends_on = [kubernetes_namespace.litellm]
+}
+
+# =============================================================================
+# ALB Integration Resources
+# =============================================================================
+# These resources enable external access to LiteLLM UI via the shared ALB.
+# Follows the same pattern as keycloak and temporal modules.
+# =============================================================================
+
+# Data source to read the LiteLLM service and get its NodePort
+data "kubernetes_service" "litellm" {
+  count = var.enable_alb_integration ? 1 : 0
+
+  metadata {
+    name      = var.litellm_release_name
+    namespace = var.litellm_namespace
+  }
+
+  depends_on = [helm_release.litellm]
+}
+
+# Target Group for LiteLLM NodePort
+resource "aws_lb_target_group" "litellm" {
+  count = var.enable_alb_integration ? 1 : 0
+
+  name     = "litellm-${var.environment_name}-tg"
+  port     = data.kubernetes_service.litellm[0].spec[0].port[0].node_port
+  protocol = "HTTP"
+  vpc_id   = local.vpc_id
+
+  target_type = "instance"
+
+  health_check {
+    enabled             = true
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    timeout             = var.litellm_health_check_timeout
+    interval            = var.litellm_health_check_interval
+    path                = var.litellm_health_check_path
+    port                = "traffic-port"
+    protocol            = "HTTP"
+    matcher             = "200-399"
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "litellm-${var.environment_name}-tg"
+  })
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# ALB Listener Rule for LiteLLM path
+resource "aws_lb_listener_rule" "litellm" {
+  count = var.enable_alb_integration ? 1 : 0
+
+  listener_arn = local.alb_https_listener_arn
+  priority     = var.alb_listener_rule_priority
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.litellm[0].arn
+  }
+
+  condition {
+    path_pattern {
+      values = [var.litellm_alb_path_pattern, "${var.litellm_alb_path_pattern}/*"]
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "litellm-${var.environment_name}-rule"
+  })
+}
+
+# Auto-register EKS nodes to the LiteLLM target group
+resource "aws_autoscaling_attachment" "litellm" {
+  count = var.enable_alb_integration ? 1 : 0
+
+  autoscaling_group_name = local.autoscaling_group_name
+  lb_target_group_arn    = aws_lb_target_group.litellm[0].arn
 }
