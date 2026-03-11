@@ -1,12 +1,6 @@
 name: All AWS Check Availability Workflow
 
 on:
-  push:
-    branches:
-      - '**'
-  pull_request:
-    branches:
-      - '**'
   workflow_dispatch:
     inputs:
       environment:
@@ -148,6 +142,12 @@ jobs:
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: List EKS services (pre-sanity)
+        run: |
+          echo "Listing services for environment '${{ inputs.environment }}' in region '${{ vars.AWS_REGION }}'"
+          echo "EKS cluster: ${{ steps.eks-access.outputs.eks-cluster-name }}"
+          kubectl get services -A
 
       # ------------------------------------------
       # OPA SANITY CHECK
@@ -835,7 +835,7 @@ jobs:
 
       - name: Port-forward Aurora tunnel
         id: aurora-port-forward
-        if: always() && inputs.check_aurora == true
+        if: always() && inputs.check_aurora == true && steps.aurora-tunnel.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Aurora tunnel pod..."
           kubectl port-forward pod/pg-tunnel 5432:5432 &
@@ -882,13 +882,17 @@ jobs:
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
           exit $EXIT_CODE
 
-      - name: Stop Aurora port-forward and cleanup tunnel
+      - name: Stop Aurora port-forward
         if: always() && inputs.check_aurora == true
         run: |
           if [ -n "${AURORA_PF_PID}" ]; then
             echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
             kill "${AURORA_PF_PID}" 2>/dev/null || true
           fi
+
+      - name: Cleanup Aurora tunnel
+        if: always() && inputs.check_aurora == true
+        run: |
           echo "Deleting pg-tunnel pod..."
           kubectl delete pod pg-tunnel --ignore-not-found --wait=false
 
@@ -1048,6 +1052,9 @@ jobs:
         if: always()
         run: |
           echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Final Summary Table" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Status | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY

@@ -115,8 +115,8 @@ jobs:
             --output text)
 
           # Temporal client id and secret
-          CLIENT_ID_PARAM="${SSM_PREFIX}/keycloak/temporal/client_id"
-          CLIENT_SECRET_PARAM="${SSM_PREFIX}/keycloak/temporal/client_secret"
+          CLIENT_ID_PARAM="${SSM_PREFIX}/temporal/keycloak/client_id"
+          CLIENT_SECRET_PARAM="${SSM_PREFIX}/temporal/keycloak/client_secret"
 
           echo "📖 Reading: ${CLIENT_ID_PARAM}"
           TEMPORAL_CLIENT_ID=$(aws ssm get-parameter \
@@ -203,13 +203,12 @@ jobs:
       - name: Keycloak Auth Validation Summary
         if: always()
         run: |
-          SCRIPT_OUTCOME="${{ steps.run-script.outcome }}"
+          SCRIPT_OUTCOME="${{ steps.run-script.outcome == 'success' && '0' || '1' }}"
           DURATION="${{ steps.run-script.outputs.duration || 'N/A' }}"
 
           echo "## Keycloak Auth Validation" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Level:** \`${{ inputs.validation_level }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Level:** \`${{ inputs.validation_level }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-
           echo "### Script Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -221,8 +220,11 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Status | ${SCRIPT_OUTCOME} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Duration (s) | ${DURATION} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
+          if [ "$SCRIPT_OUTCOME" == "0" ]; then
+            echo "| Overall result | ✅ PASS | ${DURATION} | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | ${DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
