@@ -396,7 +396,7 @@ resource "aws_lb_target_group" "litellm" {
     path                = local.effective_health_check_path
     port                = "traffic-port"
     protocol            = "HTTP"
-    matcher             = "200-399"
+    matcher             = "200-404"
   }
 
   tags = merge(local.common_tags, {
