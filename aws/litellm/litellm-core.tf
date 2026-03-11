@@ -157,7 +157,7 @@ resource "helm_release" "litellm" {
   dynamic "set" {
     for_each = var.litellm_root_path != "" ? [1] : []
     content {
-      name  = "envVars.ROOT_PATH"
+      name  = "envVars.SERVER_ROOT_PATH"
       value = var.litellm_root_path
     }
   }
