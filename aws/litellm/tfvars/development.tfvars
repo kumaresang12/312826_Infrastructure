@@ -11,14 +11,14 @@ environment_type = "development"
 # Replicas - 2 for basic HA
 litellm_replicas = 2
 
-# Resource Configuration - Standard for development
+# Resource Configuration - Custom image with MCP tools needs more memory
 litellm_resources = {
   requests = {
-    memory = "512Mi"
-    cpu    = "250m"
+    memory = "1Gi"
+    cpu    = "500m"
   }
   limits = {
-    memory = "1Gi"
+    memory = "2Gi"
     cpu    = "1000m"
   }
 }

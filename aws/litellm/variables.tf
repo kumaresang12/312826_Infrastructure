@@ -226,12 +226,12 @@ variable "litellm_resources" {
   })
   default = {
     requests = {
-      memory = "256Mi"
-      cpu    = "100m"
+      memory = "512Mi"
+      cpu    = "250m"
     }
     limits = {
-      memory = "512Mi"
-      cpu    = "500m"
+      memory = "2Gi"
+      cpu    = "1000m"
     }
   }
 }
