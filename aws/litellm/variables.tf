@@ -145,7 +145,7 @@ variable "litellm_database_mode" {
     - "external" : Use external PostgreSQL (Aurora) - recommended for production
   EOT
   type        = string
-  default     = "none"
+  default     = "embedded"
 
   validation {
     condition     = contains(["none", "embedded", "external"], var.litellm_database_mode)
