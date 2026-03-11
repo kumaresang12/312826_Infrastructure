@@ -102,3 +102,19 @@ litellm_hpa_enabled = false
 # PDB Configuration (optional)
 litellm_pdb_enabled = false
 # litellm_pdb_min_available = 1
+
+# =============================================================================
+# Custom LiteLLM Image Configuration (optional)
+# =============================================================================
+# To use a custom LiteLLM image, run the deployment workflow with:
+#   build_custom_image = true
+#
+# The workflow will automatically:
+# 1. Build the image from aws/litellm/docker/Dockerfile
+# 2. Push it to ECR (repository created automatically)
+# 3. Deploy LiteLLM using the custom image
+#
+# These variables are set automatically by the workflow when build_custom_image=true:
+# litellm_use_custom_image    = true
+# litellm_ecr_repository_name = "reinvention-ai/litellm"
+# litellm_custom_image_tag    = "<git-sha>"

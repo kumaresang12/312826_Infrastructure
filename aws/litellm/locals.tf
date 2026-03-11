@@ -2,6 +2,10 @@
 # Local Variables
 # =============================================================================
 
+# Get current AWS account ID and region for ECR URL construction
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
 locals {
   # SSM prefix consistent with other modules
   ssm_prefix = "/${var.environment_name}/riai"
@@ -32,4 +36,16 @@ locals {
   database_url = var.litellm_use_database ? (
     var.litellm_database_url != "" ? var.litellm_database_url : try(data.aws_ssm_parameter.aurora_url[0].value, "")
   ) : ""
+
+  # Custom image configuration
+  # ECR URL is constructed from account ID and region (repo created by CI/CD action)
+  ecr_registry_url = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.name}.amazonaws.com"
+  
+  # When using custom image, repository is the ECR URL; otherwise use official ghcr.io
+  litellm_image_repository = var.litellm_use_custom_image ? (
+    "${local.ecr_registry_url}/${var.litellm_ecr_repository_name}"
+  ) : "ghcr.io/berriai/litellm"
+
+  # Image tag: use custom tag if specified, otherwise fall back to litellm_image_tag
+  litellm_effective_image_tag = var.litellm_custom_image_tag != "" ? var.litellm_custom_image_tag : var.litellm_image_tag
 }

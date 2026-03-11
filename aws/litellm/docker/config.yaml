@@ -1,0 +1,11 @@
+# LiteLLM Configuration File
+# This file should be uploaded to EFS or mounted as configuration
+ 
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  drop_params: true
+ 
+litellm_settings:
+  num_retries: 3
+  request_timeout: 600

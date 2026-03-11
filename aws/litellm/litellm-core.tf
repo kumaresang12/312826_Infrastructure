@@ -47,15 +47,15 @@ resource "helm_release" "litellm" {
     value = var.litellm_replicas
   }
 
-  # Image configuration - Must use litellm, not litellm-database
+  # Image configuration - Use custom ECR image if enabled, otherwise official ghcr.io image
   set {
     name  = "image.repository"
-    value = "ghcr.io/berriai/litellm"
+    value = local.litellm_image_repository
   }
 
   set {
     name  = "image.tag"
-    value = var.litellm_image_tag
+    value = local.litellm_effective_image_tag
   }
 
   set {
