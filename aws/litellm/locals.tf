@@ -2,10 +2,6 @@
 # Local Variables
 # =============================================================================
 
-# Get current AWS account ID and region for ECR URL construction
-data "aws_caller_identity" "current" {}
-data "aws_region" "current" {}
-
 locals {
   # SSM prefix consistent with other modules
   ssm_prefix = "/${var.environment_name}/riai"
