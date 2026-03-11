@@ -35,5 +35,6 @@ litellm_pdb_enabled = false
 
 # ALB Integration
 enable_alb_integration     = true
+use_nginx_ingress          = true   # Required for sub-path deployments (/litellm/*)
 litellm_alb_path_pattern   = "/litellm"
-litellm_root_path          = "/litellm"  # Must match alb_path_pattern for UI to work
+litellm_root_path          = "/litellm"  # Sets FastAPI ROOT_PATH for correct URL generation

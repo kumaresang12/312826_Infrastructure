@@ -358,15 +358,19 @@ resource "helm_release" "litellm" {
 }
 
 # =============================================================================
-# ALB Integration Resources
+# ALB Integration Resources (Direct Mode Only)
 # =============================================================================
 # These resources enable external access to LiteLLM UI via the shared ALB.
-# Follows the same pattern as keycloak and temporal modules.
+# IMPORTANT: Only created when use_nginx_ingress = false.
+# For sub-path deployments, use nginx-ingress mode (see litellm-ingress.tf).
+#
+# Direct mode: ALB -> LiteLLM NodePort (no path rewriting)
+# Nginx mode:  ALB -> nginx-ingress -> LiteLLM (with path rewriting)
 # =============================================================================
 
 # Data source to read the LiteLLM service and get its NodePort
 data "kubernetes_service" "litellm" {
-  count = var.enable_alb_integration ? 1 : 0
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
 
   metadata {
     name      = var.litellm_release_name
@@ -376,9 +380,9 @@ data "kubernetes_service" "litellm" {
   depends_on = [helm_release.litellm]
 }
 
-# Target Group for LiteLLM NodePort
+# Target Group for LiteLLM NodePort (Direct Mode Only)
 resource "aws_lb_target_group" "litellm" {
-  count = var.enable_alb_integration ? 1 : 0
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
 
   name     = "litellm-${var.environment_name}-tg"
   port     = data.kubernetes_service.litellm[0].spec[0].port[0].node_port
@@ -411,9 +415,9 @@ resource "aws_lb_target_group" "litellm" {
   }
 }
 
-# ALB Listener Rule for LiteLLM path
+# ALB Listener Rule for LiteLLM path (Direct Mode Only)
 resource "aws_lb_listener_rule" "litellm" {
-  count = var.enable_alb_integration ? 1 : 0
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
 
   listener_arn = local.alb_https_listener_arn
   priority     = var.alb_listener_rule_priority
@@ -434,9 +438,9 @@ resource "aws_lb_listener_rule" "litellm" {
   })
 }
 
-# Auto-register EKS nodes to the LiteLLM target group
+# Auto-register EKS nodes to the LiteLLM target group (Direct Mode Only)
 resource "aws_autoscaling_attachment" "litellm" {
-  count = var.enable_alb_integration ? 1 : 0
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
 
   autoscaling_group_name = local.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.litellm[0].arn

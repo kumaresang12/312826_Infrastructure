@@ -61,11 +61,16 @@ locals {
   litellm_ui_password = var.litellm_ui_password != "" ? var.litellm_ui_password : random_password.litellm_ui_password[0].result
 
   # ALB Configuration (optional - only if enable_alb_integration is true)
-  vpc_id                 = var.enable_alb_integration ? data.aws_ssm_parameter.vpc_id[0].value : ""
+  vpc_id                 = var.enable_alb_integration && !var.use_nginx_ingress ? data.aws_ssm_parameter.vpc_id[0].value : ""
   alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
-  autoscaling_group_name = var.enable_alb_integration ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
+  
+  # Direct mode: forward to LiteLLM NodePort target group
+  autoscaling_group_name = var.enable_alb_integration && !var.use_nginx_ingress ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
+  
+  # Nginx mode: forward to nginx-ingress target group
+  nginx_ingress_target_group_arn = var.enable_alb_integration && var.use_nginx_ingress ? data.aws_ssm_parameter.nginx_ingress_target_group_arn[0].value : ""
 
-  # Health check path - prepend root_path if configured
-  # e.g., /litellm + /health = /litellm/health
+  # Health check path - only used in direct mode
+  # In nginx mode, nginx-ingress handles health checks
   effective_health_check_path = var.litellm_root_path != "" ? "${var.litellm_root_path}${var.litellm_health_check_path}" : var.litellm_health_check_path
 }

@@ -412,6 +412,29 @@ variable "litellm_health_check_timeout" {
 }
 
 # =============================================================================
+# NGINX Ingress Configuration (for sub-path deployments)
+# =============================================================================
+
+variable "use_nginx_ingress" {
+  description = <<-EOT
+    Use nginx-ingress for path rewriting instead of direct ALB routing.
+    Required for sub-path deployments (e.g., /litellm/*) because ALB cannot
+    strip path prefixes. nginx-ingress rewrites /litellm/(.*)s to /$1.
+    
+    Direct mode (false): ALB -> LiteLLM NodePort (no path rewriting)
+    Nginx mode (true):   ALB -> nginx-ingress -> LiteLLM (with path rewriting)
+  EOT
+  type        = bool
+  default     = true
+}
+
+variable "nginx_ingress_class_name" {
+  description = "Ingress class name for nginx-ingress controller"
+  type        = string
+  default     = "nginx"
+}
+
+# =============================================================================
 # LiteLLM Scheduling
 # =============================================================================
 

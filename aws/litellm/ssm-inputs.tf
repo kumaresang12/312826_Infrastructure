@@ -37,6 +37,12 @@ data "aws_ssm_parameter" "alb_https_listener_arn" {
 }
 
 data "aws_ssm_parameter" "autoscaling_group_name" {
-  count = var.enable_alb_integration ? 1 : 0
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
   name  = "${local.ssm_prefix}/autoscaling/group_name"
+}
+
+# nginx-ingress target group ARN (required when use_nginx_ingress = true)
+data "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
+  count = var.enable_alb_integration && var.use_nginx_ingress ? 1 : 0
+  name  = "${local.ssm_prefix}/nginx-ingress/target_group_arn"
 }
