@@ -192,56 +192,6 @@ module "litellm" {
 }
 ```
 
-### Using a Custom LiteLLM Image
-
-You can use a custom LiteLLM image with your own modifications instead of the official image. The custom image build is integrated directly into the LiteLLM deployment workflow.
-
-#### Step 1: Customize the Dockerfile
-
-Edit `aws/litellm/docker/Dockerfile` with your modifications (additional packages, config files, CA certs, etc.)
-
-#### Step 2: Deploy with Custom Image Build
-
-Run the workflow with `build_custom_image=true`:
-
-**Via GitHub Actions UI:**
-1. Go to Actions → "OT LiteLLM AWS Deployment"
-2. Click "Run workflow"
-3. Select your environment (e.g., `devops03`)
-4. Set `Build and use custom LiteLLM image` to `true`
-5. Optionally set a specific base LiteLLM version
-6. Select stage (`plan` first, then `apply`)
-
-**Via GitHub CLI:**
-```bash
-# Plan first
-gh workflow run "OT LiteLLM AWS Deployment" \
-  -f environment=devops03 \
-  -f stage=plan \
-  -f build_custom_image=true \
-  -f litellm_base_version=main-latest
-
-# Then apply
-gh workflow run "OT LiteLLM AWS Deployment" \
-  -f environment=devops03 \
-  -f stage=apply \
-  -f build_custom_image=true
-```
-
-The workflow will:
-1. Build the custom image from `aws/litellm/docker/Dockerfile`
-2. Push it to ECR (`reinvention-ai/litellm`)
-3. Deploy LiteLLM using the custom image
-
-#### Local Build (Optional)
-
-For local testing before pushing:
-```bash
-cd aws/litellm/docker
-docker build -t reinvention-ai/litellm:local .
-docker run -p 4000:4000 reinvention-ai/litellm:local
-```
-
 ## Inputs
 
 | Name | Description | Type | Default | Required |
@@ -264,9 +214,6 @@ docker run -p 4000:4000 reinvention-ai/litellm:local
 | litellm_extra_env | Additional environment variables | `map(string)` | `{}` | no |
 | litellm_use_database | Enable PostgreSQL for persistence | `bool` | `false` | no |
 | litellm_use_redis | Enable Redis for caching | `bool` | `false` | no |
-| litellm_use_custom_image | Use custom image from ECR | `bool` | `false` | no |
-| litellm_ecr_repository_name | ECR repository name for custom image | `string` | `"reinvention-ai/litellm"` | no |
-| litellm_custom_image_tag | Tag for custom image | `string` | `""` | no |
 | litellm_service_port | Service port | `number` | `4000` | no |
 | litellm_hpa_enabled | Enable HPA | `bool` | `false` | no |
 | litellm_pdb_enabled | Enable PDB | `bool` | `false` | no |
