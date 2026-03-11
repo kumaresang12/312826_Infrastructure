@@ -22,12 +22,12 @@ litellm_resources = {
   }
 }
 
-# Database - Enabled for test
-litellm_use_database = true
+# Database - Disabled for test
+litellm_use_database = false
 # litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
 
-# Redis - Enabled for test
-litellm_use_redis = true
+# Redis - Disabled for test
+litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"
 
 # HPA - Production-like autoscaling

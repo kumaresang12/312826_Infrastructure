@@ -23,11 +23,11 @@ litellm_resources = {
   }
 }
 
-# Database - Enabled for development
+# Database - Disabled for development
 litellm_use_database = false
 # litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
 
-# Redis - Enabled for development
+# Redis - Disabled for development
 litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"
 
