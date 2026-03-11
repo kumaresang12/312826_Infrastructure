@@ -1,11 +1,15 @@
 # LiteLLM Configuration File
-# This file should be uploaded to EFS or mounted as configuration
+# All sensitive values use environment variables (os.environ/VAR_NAME)
+# to keep the image environment-independent
  
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL
   drop_params: true
- 
+  # UI Authentication - users must login to access the admin UI
+  # See: https://docs.litellm.ai/docs/proxy/ui
+  ui_access_mode: "admin"  # "admin" or "all" - who can access UI
+
 litellm_settings:
   num_retries: 3
   request_timeout: 600

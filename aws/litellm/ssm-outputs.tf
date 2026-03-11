@@ -38,7 +38,29 @@ resource "aws_ssm_parameter" "litellm_master_key" {
   name        = "${local.ssm_prefix}/litellm/master_key"
   description = "LiteLLM Master Key for admin operations"
   type        = "SecureString"
-  value       = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
+  value       = local.litellm_master_key
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# LiteLLM UI Username (as SecureString)
+resource "aws_ssm_parameter" "litellm_ui_username" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/ui_username"
+  description = "LiteLLM Admin UI username"
+  type        = "SecureString"
+  value       = local.litellm_ui_username
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# LiteLLM UI Password (as SecureString)
+resource "aws_ssm_parameter" "litellm_ui_password" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/ui_password"
+  description = "LiteLLM Admin UI password"
+  type        = "SecureString"
+  value       = local.litellm_ui_password
   tags        = local.common_tags
   overwrite   = true
 }

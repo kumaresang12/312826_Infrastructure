@@ -13,6 +13,23 @@ resource "random_password" "litellm_master_key" {
   special = true
 }
 
+# Generate random UI username if not provided
+resource "random_password" "litellm_ui_username" {
+  count   = var.litellm_ui_username == "" ? 1 : 0
+  length  = 12
+  special = false
+  upper   = true
+  lower   = true
+  numeric = true
+}
+
+# Generate random UI password if not provided
+resource "random_password" "litellm_ui_password" {
+  count   = var.litellm_ui_password == "" ? 1 : 0
+  length  = 24
+  special = true
+}
+
 # Namespace für LiteLLM
 resource "kubernetes_namespace" "litellm" {
   count = var.create_namespace ? 1 : 0
@@ -74,10 +91,26 @@ resource "helm_release" "litellm" {
     value = var.litellm_service_port
   }
 
-  # Master Key
+  # Master Key - passed as env var for config.yaml compatibility
   set_sensitive {
     name  = "masterKey"
-    value = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
+    value = local.litellm_master_key
+  }
+
+  set_sensitive {
+    name  = "envVars.LITELLM_MASTER_KEY"
+    value = local.litellm_master_key
+  }
+
+  # UI Authentication (https://docs.litellm.ai/docs/proxy/ui)
+  set_sensitive {
+    name  = "envVars.UI_USERNAME"
+    value = local.litellm_ui_username
+  }
+
+  set_sensitive {
+    name  = "envVars.UI_PASSWORD"
+    value = local.litellm_ui_password
   }
 
   # Disable built-in PostgreSQL completely

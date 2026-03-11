@@ -113,6 +113,20 @@ variable "litellm_master_key" {
   sensitive   = true
 }
 
+variable "litellm_ui_username" {
+  description = "Username for LiteLLM Admin UI (if empty, auto-generated). See: https://docs.litellm.ai/docs/proxy/ui"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "litellm_ui_password" {
+  description = "Password for LiteLLM Admin UI (if empty, auto-generated)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "store_credentials_in_ssm" {
   description = "Store LiteLLM credentials in SSM Parameter Store"
   type        = bool

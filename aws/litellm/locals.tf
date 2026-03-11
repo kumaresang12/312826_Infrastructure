@@ -48,4 +48,9 @@ locals {
 
   # Image tag: use custom tag if specified, otherwise fall back to litellm_image_tag
   litellm_effective_image_tag = var.litellm_custom_image_tag != "" ? var.litellm_custom_image_tag : var.litellm_image_tag
+
+  # Authentication credentials (use provided or auto-generated)
+  litellm_master_key  = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
+  litellm_ui_username = var.litellm_ui_username != "" ? var.litellm_ui_username : random_password.litellm_ui_username[0].result
+  litellm_ui_password = var.litellm_ui_password != "" ? var.litellm_ui_password : random_password.litellm_ui_password[0].result
 }
