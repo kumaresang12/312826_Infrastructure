@@ -100,6 +100,15 @@ locals {
   keycloak_realm_name         = var.keycloak_realm_name
   keycloak_realm_display_name = var.keycloak_realm_display_name
 
+  keycloak_names = {
+    canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owner"
+    canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owners"
+    connectors_admin_role     = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-conn-admin"
+    connectors_admins_grp     = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-conn-admins"
+    connectors_executor_role  = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-executor"
+    connectors_executors_grp  = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-executors"
+  }
+
   # OIDC endpoint URLs for the realm
   keycloak_issuer_url = local.resolved_domain_name != "" ? "${local.keycloak_external_url}/realms/${local.keycloak_realm_name}" : ""
   keycloak_auth_url   = local.keycloak_issuer_url != "" ? "${local.keycloak_issuer_url}/protocol/openid-connect/auth" : ""
@@ -248,9 +257,17 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "external_oidc_realm_roles" {
   for_each = {
-    canvas_admin = {
-      role_name   = "canvas-admin"
-      claim_value = "canvas-admin"
+    canvas_project_owner = {
+      role_name   = local.keycloak_names.canvas_project_owner_role
+      claim_value = local.keycloak_names.canvas_project_owner_role
+    }
+    connectors_admin = {
+      role_name   = local.keycloak_names.connectors_admin_role
+      claim_value = local.keycloak_names.connectors_admin_role
+    }
+    connectors_executor = {
+      role_name   = local.keycloak_names.connectors_executor_role
+      claim_value = local.keycloak_names.connectors_executor_role
     }
   }
 
@@ -267,16 +284,28 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "external_oidc_re
 
   depends_on = [
     keycloak_oidc_identity_provider.external_oidc,
-    keycloak_role.canvas_admin
+    keycloak_role.canvas_project_owner,
+    keycloak_role.connectors_admin,
+    keycloak_role.connectors_executor
   ]
 }
 
 resource "keycloak_custom_identity_provider_mapper" "external_oidc_groups" {
   for_each = {
-    canvas_admins = {
-      mapper_name = "external-oidc-canvas-admins-group-mapper"
-      group_path  = "/canvas-admins"
-      claim_value = "canvas-admins"
+    canvas_project_owners = {
+      mapper_name = "external-oidc-canvas-project-owners-group-mapper"
+      group_path  = "/${local.keycloak_names.canvas_project_owners_grp}"
+      claim_value = local.keycloak_names.canvas_project_owners_grp
+    }
+    connectors_admins = {
+      mapper_name = "external-oidc-connectors-admins-group-mapper"
+      group_path  = "/${local.keycloak_names.connectors_admins_grp}"
+      claim_value = local.keycloak_names.connectors_admins_grp
+    }
+    connectors_executors = {
+      mapper_name = "external-oidc-connectors-executors-group-mapper"
+      group_path  = "/${local.keycloak_names.connectors_executors_grp}"
+      claim_value = local.keycloak_names.connectors_executors_grp
     }
   }
 
@@ -299,7 +328,9 @@ resource "keycloak_custom_identity_provider_mapper" "external_oidc_groups" {
 
   depends_on = [
     keycloak_oidc_identity_provider.external_oidc,
-    keycloak_group.canvas_admins
+    keycloak_group.canvas_project_owners,
+    keycloak_group.connectors_admins,
+    keycloak_group.connectors_executors
   ]
 }
 
@@ -325,12 +356,23 @@ resource "keycloak_role" "viewer" {
   description = "Read-only access to resources"
 }
 
-resource "keycloak_role" "canvas_admin" {
+resource "keycloak_role" "canvas_project_owner" {
   realm_id    = keycloak_realm.riai.id
-  name        = "canvas-admin"
-  description = "Role for Canvas application access"
+  name        = local.keycloak_names.canvas_project_owner_role
+  description = "Role for Canvas project ownership and management"
 }
 
+resource "keycloak_role" "connectors_admin" {
+  realm_id    = keycloak_realm.riai.id
+  name        = local.keycloak_names.connectors_admin_role
+  description = "Role for Connectors administration and management"
+}
+
+resource "keycloak_role" "connectors_executor" {
+  realm_id    = keycloak_realm.riai.id
+  name        = local.keycloak_names.connectors_executor_role
+  description = "Role for Connectors execution and management"
+}
 # =============================================================================
 # Groups with Role Assignments
 # =============================================================================
@@ -374,19 +416,44 @@ resource "keycloak_group_roles" "viewers_roles" {
   ]
 }
 
-resource "keycloak_group" "canvas_admins" {
+resource "keycloak_group" "canvas_project_owners" {
   realm_id = keycloak_realm.riai.id
-  name     = "canvas-admins"
+  name     = local.keycloak_names.canvas_project_owners_grp
 }
 
-resource "keycloak_group_roles" "canvas_admins_roles" {
+resource "keycloak_group_roles" "canvas_project_owners_roles" {
   realm_id = keycloak_realm.riai.id
-  group_id = keycloak_group.canvas_admins.id
+  group_id = keycloak_group.canvas_project_owners.id
   role_ids = [
-    keycloak_role.canvas_admin.id
+    keycloak_role.canvas_project_owner.id
   ]
 }
 
+resource "keycloak_group" "connectors_admins" {
+  realm_id = keycloak_realm.riai.id
+  name     = local.keycloak_names.connectors_admins_grp
+}
+
+resource "keycloak_group_roles" "connectors_admins_roles" {
+  realm_id = keycloak_realm.riai.id
+  group_id = keycloak_group.connectors_admins.id
+  role_ids = [
+    keycloak_role.connectors_admin.id
+  ]
+}
+
+resource "keycloak_group" "connectors_executors" {
+  realm_id = keycloak_realm.riai.id
+  name     = local.keycloak_names.connectors_executors_grp
+}
+
+resource "keycloak_group_roles" "connectors_executors_roles" {
+  realm_id = keycloak_realm.riai.id
+  group_id = keycloak_group.connectors_executors.id
+  role_ids = [
+    keycloak_role.connectors_executor.id
+  ]
+}
 # =============================================================================
 # SSM Parameters for Realm Configuration
 # =============================================================================
