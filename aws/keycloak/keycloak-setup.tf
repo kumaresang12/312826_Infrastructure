@@ -100,15 +100,13 @@ locals {
   keycloak_realm_name         = var.keycloak_realm_name
   keycloak_realm_display_name = var.keycloak_realm_display_name
 
-  naming_base = "${var.keycloak_name_prefix}-${var.keycloak_name_env_code}"
-
   keycloak_names = {
-    canvas_project_owner_role = "${local.naming_base}-canvas-project-owner"
-    canvas_project_owners_grp = "${local.naming_base}-canvas-project-owners"
-    connectors_admin_role     = "${local.naming_base}-connectors-conn-admin"
-    connectors_admins_grp     = "${local.naming_base}-connectors-conn-admins"
-    connectors_executor_role  = "${local.naming_base}-connectors-connectors-executor"
-    connectors_executors_grp  = "${local.naming_base}-connectors-connectors-executors"
+    canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owner"
+    canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owners"
+    connectors_admin_role     = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-conn-admin"
+    connectors_admins_grp     = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-conn-admins"
+    connectors_executor_role  = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-executor"
+    connectors_executors_grp  = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-executors"
   }
 
   # OIDC endpoint URLs for the realm
