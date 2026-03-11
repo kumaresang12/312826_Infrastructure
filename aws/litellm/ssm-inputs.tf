@@ -8,9 +8,9 @@ data "aws_ssm_parameter" "eks_cluster_name" {
   name  = "${local.ssm_prefix}/eks/cluster_name"
 }
 
-# Aurora Database URL (wenn Database-Persistenz aktiviert ist)
+# Aurora Database URL (only when using external database mode)
 data "aws_ssm_parameter" "aurora_url" {
-  count = var.litellm_use_database && var.litellm_database_url == "" ? 1 : 0
+  count = (var.litellm_database_mode == "external" || var.litellm_use_database) && var.litellm_database_url == "" ? 1 : 0
   name  = "${local.ssm_prefix}/aurora/litellm_url"
 }
 

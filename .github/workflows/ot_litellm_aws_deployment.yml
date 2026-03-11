@@ -60,7 +60,7 @@ on:
         description: 'Build and use custom LiteLLM image'
         required: false
         type: boolean
-        default: false
+        default: true
       litellm_base_version:
         description: 'Base LiteLLM version for custom image'
         required: false

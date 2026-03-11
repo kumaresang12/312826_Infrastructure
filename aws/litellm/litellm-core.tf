@@ -114,20 +114,29 @@ resource "helm_release" "litellm" {
     value = local.litellm_ui_password
   }
 
-  # Disable built-in PostgreSQL completely
+  # ==========================================================================
+  # Database Configuration
+  # ==========================================================================
+  # Three modes supported:
+  # - "none"     : No database (in-memory, ephemeral)
+  # - "embedded" : Helm chart's built-in PostgreSQL
+  # - "external" : External PostgreSQL (Aurora)
+  # ==========================================================================
+
+  # Helm's embedded PostgreSQL - enabled only for "embedded" mode
   set {
     name  = "postgresql.enabled"
-    value = "false"
+    value = local.use_embedded_postgresql
   }
 
   set {
     name  = "postgresql.install"
-    value = "false"
+    value = local.use_embedded_postgresql
   }
 
-  # Database URL (if enabled)
+  # External Database URL (only for "external" mode - Aurora)
   dynamic "set_sensitive" {
-    for_each = var.litellm_use_database && local.database_url != "" ? [1] : []
+    for_each = local.effective_database_mode == "external" && local.database_url != "" ? [1] : []
     content {
       name  = "envVars.DATABASE_URL"
       value = local.database_url

@@ -32,10 +32,20 @@ locals {
   litellm_port = var.litellm_service_port
   litellm_url  = "http://${local.litellm_host}:${local.litellm_port}"
 
-  # Database URL from variable or SSM (Aurora)
-  database_url = var.litellm_use_database ? (
+  # Database mode resolution (new variable takes precedence over deprecated)
+  # If litellm_database_mode is explicitly set (not "none"), use it
+  # Otherwise fall back to deprecated litellm_use_database for backward compatibility
+  effective_database_mode = var.litellm_database_mode != "none" ? var.litellm_database_mode : (
+    var.litellm_use_database ? "external" : "none"
+  )
+
+  # Database URL - only relevant for "external" mode (Aurora)
+  database_url = local.effective_database_mode == "external" ? (
     var.litellm_database_url != "" ? var.litellm_database_url : try(data.aws_ssm_parameter.aurora_url[0].value, "")
   ) : ""
+
+  # Embedded PostgreSQL - enabled only for "embedded" mode
+  use_embedded_postgresql = local.effective_database_mode == "embedded"
 
   # Custom image configuration
   # ECR URL is constructed from account ID and region (repo created by CI/CD action)

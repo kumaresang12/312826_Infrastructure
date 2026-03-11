@@ -137,14 +137,30 @@ variable "store_credentials_in_ssm" {
 # LiteLLM Database Configuration
 # =============================================================================
 
+variable "litellm_database_mode" {
+  description = <<-EOT
+    Database mode for LiteLLM persistence:
+    - "none"     : No database, in-memory only (ephemeral, loses data on restart)
+    - "embedded" : Use Helm chart's built-in PostgreSQL (simple, for dev/test)
+    - "external" : Use external PostgreSQL (Aurora) - recommended for production
+  EOT
+  type        = string
+  default     = "none"
+
+  validation {
+    condition     = contains(["none", "embedded", "external"], var.litellm_database_mode)
+    error_message = "litellm_database_mode must be one of: none, embedded, external"
+  }
+}
+
 variable "litellm_use_database" {
-  description = "Use PostgreSQL database for persistent storage (API keys, usage tracking)"
+  description = "DEPRECATED: Use litellm_database_mode instead. Kept for backward compatibility."
   type        = bool
   default     = false
 }
 
 variable "litellm_database_url" {
-  description = "PostgreSQL connection URL (if empty and use_database=true, read from SSM)"
+  description = "PostgreSQL connection URL for external mode (if empty, read from SSM)"
   type        = string
   default     = ""
   sensitive   = true

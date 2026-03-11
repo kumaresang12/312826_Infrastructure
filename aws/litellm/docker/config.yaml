@@ -1,10 +1,15 @@
 # LiteLLM Configuration File
 # All sensitive values use environment variables (os.environ/VAR_NAME)
 # to keep the image environment-independent
+#
+# NOTE: database_url is NOT configured here - it's passed via environment
+# variable by the Helm chart. This allows the same image to work with:
+# - No database (in-memory)
+# - Helm's embedded PostgreSQL
+# - External Aurora PostgreSQL
  
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
-  database_url: os.environ/DATABASE_URL
   drop_params: true
   # UI Authentication - users must login to access the admin UI
   # See: https://docs.litellm.ai/docs/proxy/ui
