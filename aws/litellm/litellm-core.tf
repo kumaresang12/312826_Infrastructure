@@ -64,7 +64,7 @@ resource "helm_release" "litellm" {
     value = var.litellm_replicas
   }
 
-  # Image configuration - Use custom ECR image if enabled, otherwise official ghcr.io image
+  # Image configuration
   set {
     name  = "image.repository"
     value = local.litellm_image_repository
@@ -72,7 +72,7 @@ resource "helm_release" "litellm" {
 
   set {
     name  = "image.tag"
-    value = local.litellm_effective_image_tag
+    value = var.litellm_image_tag
   }
 
   set {

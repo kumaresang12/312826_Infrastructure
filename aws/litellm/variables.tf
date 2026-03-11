@@ -74,28 +74,6 @@ variable "litellm_image_pull_policy" {
   default     = "Always"
 }
 
-# =============================================================================
-# Custom LiteLLM Image Configuration
-# =============================================================================
-
-variable "litellm_use_custom_image" {
-  description = "Use a custom LiteLLM image from ECR instead of the official image"
-  type        = bool
-  default     = false
-}
-
-variable "litellm_ecr_repository_name" {
-  description = "ECR repository name for custom LiteLLM image"
-  type        = string
-  default     = "reinvention-ai/litellm"
-}
-
-variable "litellm_custom_image_tag" {
-  description = "Tag for the custom LiteLLM image (default: uses litellm_image_tag)"
-  type        = string
-  default     = ""
-}
-
 variable "litellm_replicas" {
   description = "Number of LiteLLM replicas"
   type        = number

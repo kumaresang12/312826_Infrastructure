@@ -30,16 +30,6 @@ on:
           - apply
           - destroy
         default: 'plan'
-      build_custom_image:
-        description: 'Build and use custom LiteLLM image from docker/ directory'
-        required: false
-        type: boolean
-        default: false
-      litellm_base_version:
-        description: 'Base LiteLLM version to build from (only if build_custom_image=true)'
-        required: false
-        type: string
-        default: 'main-latest'
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
@@ -56,16 +46,6 @@ on:
         description: 'Deployment Stage (plan, apply, destroy)'
         required: true
         type: string
-      build_custom_image:
-        description: 'Build and use custom LiteLLM image'
-        required: false
-        type: boolean
-        default: true
-      litellm_base_version:
-        description: 'Base LiteLLM version for custom image'
-        required: false
-        type: string
-        default: 'main-latest'
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
@@ -75,9 +55,6 @@ on:
       plan_summary:
         description: 'Summary of planned changes'
         value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
-      custom_image_uri:
-        description: 'Custom image URI (if built)'
-        value: ${{ jobs.build-custom-image.outputs.image_uri }}
 
 env:
   TOFU_VERSION: '1.10.6'
@@ -112,78 +89,12 @@ jobs:
             /${{ inputs.environment }}/riai/vpc/id
 
   # ============================================
-  # JOB 0.5: BUILD CUSTOM IMAGE (Optional)
-  # ============================================
-  build-custom-image:
-    name: Build Custom Image
-    runs-on: ubuntu-latest
-    needs: validate-environment
-    if: inputs.build_custom_image == true && inputs.stage != 'destroy'
-    environment: ${{ inputs.environment }}
-    permissions:
-      id-token: write
-      contents: read
-    outputs:
-      image_uri: ${{ steps.build.outputs.image-uri }}
-      image_tag: ${{ steps.tags.outputs.image_tag }}
-    
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Derive AWS Account ID
-        id: aws-vars
-        run: |
-          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
-          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
-
-      - name: Configure AWS Credentials (OIDC)
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
-        with:
-          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
-          aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ inputs.environment }}
-
-      - name: Determine Image Tag
-        id: tags
-        run: |
-          # Use git SHA as the image tag
-          IMAGE_TAG="${{ github.sha }}"
-          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
-          echo "📋 Image tag: ${IMAGE_TAG}"
-
-      - name: Build and Push Custom LiteLLM Image
-        id: build
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/docker-build-push-ecr@dev
-        with:
-          ecr-repository: 'reinvention-ai/litellm'
-          aws-region: ${{ vars.AWS_REGION }}
-          dockerfile: 'aws/litellm/docker/Dockerfile'
-          context: 'aws/litellm/docker'
-          image-tag: ${{ steps.tags.outputs.image_tag }}
-          additional-tags: 'latest'
-          build-args: |
-            LITELLM_VERSION=${{ inputs.litellm_base_version || 'main-latest' }}
-          create-repository: 'true'
-
-      - name: Build Summary
-        run: |
-          echo "## 🐳 Custom LiteLLM Image Built" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Image URI | \`${{ steps.build.outputs.image-uri }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Digest | \`${{ steps.build.outputs.image-digest }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Base Version | \`${{ inputs.litellm_base_version || 'main-latest' }}\` |" >> $GITHUB_STEP_SUMMARY
-
-  # ============================================
   # JOB 1: OPENTOFU PLAN
   # ============================================
   opentofu-plan:
     name: OpenTofu Plan - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: [validate-environment, build-custom-image]
-    if: always() && needs.validate-environment.result == 'success' && (needs.build-custom-image.result == 'success' || needs.build-custom-image.result == 'skipped')
+    needs: validate-environment
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -191,7 +102,6 @@ jobs:
     outputs:
       eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
       plan_summary: ${{ steps.plan.outputs.plan_summary }}
-      custom_image_tag: ${{ needs.build-custom-image.outputs.image_tag }}
     
     steps:
       - name: Checkout Repository
@@ -256,13 +166,6 @@ jobs:
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
-          fi
-          
-          # Custom image configuration
-          if [ "${{ inputs.build_custom_image }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_use_custom_image=true"$'\n'
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_custom_image_tag=${{ needs.build-custom-image.outputs.image_tag }}"$'\n'
-            echo "📦 Using custom image with tag: ${{ needs.build-custom-image.outputs.image_tag }}"
           fi
           
           # Store in environment file for next step
@@ -372,13 +275,6 @@ jobs:
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
-          fi
-          
-          # Custom image configuration
-          if [ "${{ inputs.build_custom_image }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_use_custom_image=true"$'\n'
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_custom_image_tag=${{ needs.opentofu-plan.outputs.custom_image_tag }}"$'\n'
-            echo "📦 Using custom image with tag: ${{ needs.opentofu-plan.outputs.custom_image_tag }}"
           fi
           
           # Store in environment file for next step
@@ -582,12 +478,6 @@ jobs:
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
-          fi
-          
-          # Custom image configuration (needed for destroy to find correct resources)
-          if [ "${{ inputs.build_custom_image }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_use_custom_image=true"$'\n'
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_custom_image_tag=${{ needs.opentofu-plan.outputs.custom_image_tag }}"$'\n'
           fi
           
           # Store in environment file for next step
