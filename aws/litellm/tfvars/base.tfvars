@@ -32,3 +32,5 @@ litellm_hpa_enabled = false
 
 # PDB - Disabled by default (enable for production)
 litellm_pdb_enabled = false
+
+enable_alb_integration = true
