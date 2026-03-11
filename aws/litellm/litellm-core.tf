@@ -13,6 +13,13 @@ resource "random_password" "litellm_master_key" {
   special = true
 }
 
+# Generate random UI password if username is set but password is not
+resource "random_password" "litellm_ui_password" {
+  count   = var.litellm_ui_username != "" && var.litellm_ui_password == "" ? 1 : 0
+  length  = 24
+  special = true
+}
+
 # Namespace für LiteLLM
 resource "kubernetes_namespace" "litellm" {
   count = var.create_namespace ? 1 : 0
@@ -106,6 +113,23 @@ resource "helm_release" "litellm" {
     content {
       name  = "envVars.REDIS_URL"
       value = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
+    }
+  }
+
+  # UI Authentication (if username is set)
+  dynamic "set" {
+    for_each = var.litellm_ui_username != "" ? [1] : []
+    content {
+      name  = "envVars.UI_USERNAME"
+      value = var.litellm_ui_username
+    }
+  }
+
+  dynamic "set_sensitive" {
+    for_each = var.litellm_ui_username != "" ? [1] : []
+    content {
+      name  = "envVars.UI_PASSWORD"
+      value = var.litellm_ui_password != "" ? var.litellm_ui_password : random_password.litellm_ui_password[0].result
     }
   }
 

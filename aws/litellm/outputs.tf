@@ -50,9 +50,12 @@ output "litellm_helm_release" {
 output "litellm_ssm_parameters" {
   description = "SSM Parameter paths for LiteLLM"
   value = {
-    url       = aws_ssm_parameter.litellm_url.name
-    host      = aws_ssm_parameter.litellm_host.name
-    port      = aws_ssm_parameter.litellm_port.name
-    namespace = aws_ssm_parameter.litellm_namespace.name
+    url         = aws_ssm_parameter.litellm_url.name
+    host        = aws_ssm_parameter.litellm_host.name
+    port        = aws_ssm_parameter.litellm_port.name
+    namespace   = aws_ssm_parameter.litellm_namespace.name
+    master_key  = var.store_credentials_in_ssm ? aws_ssm_parameter.litellm_master_key[0].name : null
+    ui_username = var.store_credentials_in_ssm && var.litellm_ui_username != "" ? aws_ssm_parameter.litellm_ui_username[0].name : null
+    ui_password = var.store_credentials_in_ssm && var.litellm_ui_username != "" ? aws_ssm_parameter.litellm_ui_password[0].name : null
   }
 }

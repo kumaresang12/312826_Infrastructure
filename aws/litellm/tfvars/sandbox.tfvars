@@ -34,10 +34,9 @@ litellm_use_database = false
 litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"
 
-# UI Configuration - No authentication for sandbox environment
-litellm_extra_env = {
-  NO_AUTH = "True"
-}
+# UI Authentication - Auto-generated password
+litellm_ui_username = "admin"
+# litellm_ui_password will be auto-generated
 
 # HPA - Disabled for sandbox
 litellm_hpa_enabled = false

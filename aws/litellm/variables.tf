@@ -97,6 +97,19 @@ variable "store_credentials_in_ssm" {
   default     = true
 }
 
+variable "litellm_ui_username" {
+  description = "Username for LiteLLM Web UI (leave empty to disable UI auth)"
+  type        = string
+  default     = ""
+}
+
+variable "litellm_ui_password" {
+  description = "Password for LiteLLM Web UI (if empty and username set, auto-generated)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 # =============================================================================
 # LiteLLM Database Configuration
 # =============================================================================

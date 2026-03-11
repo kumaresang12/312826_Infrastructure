@@ -209,6 +209,8 @@ module "litellm" {
 | litellm_replicas | Number of replicas | `number` | `1` | no |
 | litellm_master_key | Master key for admin operations (auto-generated if empty) | `string` | `""` | no |
 | store_credentials_in_ssm | Store credentials in SSM | `bool` | `true` | no |
+| litellm_ui_username | Username for Web UI (empty = no UI auth) | `string` | `""` | no |
+| litellm_ui_password | Password for Web UI (auto-generated if username set) | `string` | `""` | no |
 | litellm_model_list | List of model configurations | `list(any)` | `[]` | no |
 | litellm_config_yaml | Complete config as YAML string | `string` | `""` | no |
 | litellm_extra_env | Additional environment variables | `map(string)` | `{}` | no |
@@ -242,6 +244,8 @@ Das Modul erstellt folgende SSM Parameters:
 | `/{env}/riai/litellm/port` | LiteLLM port |
 | `/{env}/riai/litellm/namespace` | Kubernetes namespace |
 | `/{env}/riai/litellm/master_key` | Master key (SecureString) |
+| `/{env}/riai/litellm/ui_username` | Web UI Username (if UI auth enabled) |
+| `/{env}/riai/litellm/ui_password` | Web UI Password (SecureString, if UI auth enabled) |
 
 ## API Usage
 
