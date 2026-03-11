@@ -48,6 +48,18 @@ variable "keycloak_replicas" {
   default     = 1
 }
 
+variable "keycloak_name_prefix" {
+  description = "Prefix used for Keycloak role/group naming"
+  type        = string
+  default     = "312826-RIAI"
+}
+
+variable "keycloak_name_env_code" {
+  description = "Environment code segment used in Keycloak role/group names"
+  type        = string
+  default     = "N"
+}
+
 # =============================================================================
 # Keycloak Resource Configuration
 # =============================================================================
