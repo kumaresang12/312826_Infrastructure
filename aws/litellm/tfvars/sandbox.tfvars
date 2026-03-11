@@ -14,7 +14,7 @@ litellm_wait_for_deployment = false
 # Replicas - Single instance for sandbox
 litellm_replicas = 1
 
-# Resource Configuration - Custom image with MCP tools needs more memory
+# Resource Configuration
 litellm_resources = {
   requests = {
     memory = "1Gi"
