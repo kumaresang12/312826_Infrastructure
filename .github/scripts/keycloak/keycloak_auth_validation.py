@@ -452,7 +452,7 @@ def introspect_token(introspection_endpoint: str, access_token: str) -> None:
 
     if not KEYCLOAK_ENABLE_INTROSPECTION:
         logger.info("===> [%s] Introspection disabled via KEYCLOAK_ENABLE_INTROSPECTION <===", function_name)
-        results.add_passed(function_name)  # treat as pass when not enabled
+        results.add_skipped(function_name, "introspection disabled via KEYCLOAK_ENABLE_INTROSPECTION")
         return
 
     if not introspection_endpoint:

@@ -135,6 +135,8 @@ def check_connectivity() -> Optional[socket.socket]:
             return None
     else:
         logger.info("===> Skipping AUTH connection check (REDIS_PASSWORD not set) <===")
+        results.add_skipped(function_name, "REDIS_PASSWORD not set — AUTH skipped")
+        return sock
 
     results.add_passed(function_name)
     return sock
