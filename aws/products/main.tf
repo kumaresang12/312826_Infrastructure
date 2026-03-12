@@ -186,34 +186,3 @@ module "integration_hub" {
   tags = local.common_tags
 }
 
-# =============================================================================
-# Tools Component Module
-# =============================================================================
-
-module "tools" {
-  source = "./modules/tools"
-  count  = var.enable_tools ? 1 : 0
-
-  # Keycloak configuration (passed from parent)
-  keycloak_realm_name                     = local.keycloak_realm_name
-  keycloak_name_prefix                    = var.keycloak_name_prefix
-  keycloak_name_env_code                  = var.keycloak_name_env_code
-  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
-  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
-}
-
-# =============================================================================
-# Connectors Component Module
-# =============================================================================
-
-module "connectors" {
-  source = "./modules/connectors"
-  count  = var.enable_connectors ? 1 : 0
-
-  # Keycloak configuration (passed from parent)
-  keycloak_realm_name                     = local.keycloak_realm_name
-  keycloak_name_prefix                    = var.keycloak_name_prefix
-  keycloak_name_env_code                  = var.keycloak_name_env_code
-  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
-  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
-}
