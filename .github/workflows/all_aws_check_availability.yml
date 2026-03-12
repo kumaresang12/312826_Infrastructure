@@ -803,6 +803,12 @@ jobs:
             --name "${SSM_KEY}" \
             --query "Parameter.Value" \
             --output text)
+
+          if [ -z "${AURORA_RDS_HOST}" ]; then
+            echo "❌ Aurora reader endpoint is empty for SSM parameter: ${SSM_KEY}"
+            exit 1
+          fi
+
           echo "aurora_rds_host=${AURORA_RDS_HOST}" >> $GITHUB_OUTPUT
           echo "📋 Aurora RDS endpoint: ${AURORA_RDS_HOST}"
 
@@ -814,8 +820,31 @@ jobs:
             --with-decryption \
             --query "Parameter.Value" \
             --output text)
+
+          if [ -z "${AURORA_USER}" ]; then
+            echo "❌ Aurora master username is empty for SSM parameter: ${SSM_KEY_USER}"
+            exit 1
+          fi
+
           echo "aurora_user=${AURORA_USER}" >> $GITHUB_OUTPUT
           echo "📋 Aurora master username: ${AURORA_USER}"
+
+          # Fetch master password
+          SSM_KEY_PASSWORD="/${ENVIRONMENT}/riai/aurora/master_password"
+          echo "Fetching Aurora master password from SSM parameter: ${SSM_KEY_PASSWORD}"
+          AURORA_PASSWORD=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PASSWORD}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${AURORA_PASSWORD}" ]; then
+            echo "❌ Aurora master password is empty for SSM parameter: ${SSM_KEY_PASSWORD}"
+            exit 1
+          fi
+
+          echo "::add-mask::${AURORA_PASSWORD}"
+          echo "aurora_password=${AURORA_PASSWORD}" >> $GITHUB_OUTPUT
 
       - name: Create Aurora socat tunnel pod
         id: aurora-tunnel
@@ -868,7 +897,7 @@ jobs:
           AURORA_HOST: "127.0.0.1"
           AURORA_PORT: "5432"
           AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
-          AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          AURORA_PASSWORD: ${{ steps.aurora-endpoint.outputs.aurora_password }}
           AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
           AURORA_DB_NAME: "postgres"
         run: |
