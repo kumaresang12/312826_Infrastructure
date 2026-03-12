@@ -40,6 +40,6 @@ litellm_alb_path_pattern   = "/litellm"
 litellm_root_path          = "/litellm"  # Sets FastAPI ROOT_PATH for correct URL generation
 
 litellm_extra_env = {
-  LITELLM_LOG     = INFO
+  LITELLM_LOG     = "INFO"
   STORE_MODEL_IN_DB = "True"
 }
