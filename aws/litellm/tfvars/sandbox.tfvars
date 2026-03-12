@@ -40,5 +40,10 @@ litellm_hpa_enabled = false
 # PDB - Disabled for sandbox
 litellm_pdb_enabled = false
 
-# Ingress - Can be enabled for testing
-litellm_ingress_enabled = false
+# Ingress - Enabled with ALB
+litellm_ingress_enabled = true
+litellm_ingress_class   = "alb"
+litellm_ingress_annotations = {
+  "alb.ingress.kubernetes.io/scheme"      = "internal"
+  "alb.ingress.kubernetes.io/target-type" = "ip"
+}
