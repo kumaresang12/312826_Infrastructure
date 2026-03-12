@@ -87,6 +87,8 @@ jobs:
             /${{ inputs.environment }}/riai/eks/cluster_name
             /${{ inputs.environment }}/riai/eks/cluster_endpoint
             /${{ inputs.environment }}/riai/vpc/id
+            /${{ inputs.environment }}/riai/alb/https_listener_arn
+            /${{ inputs.environment }}/riai/autoscaling/group_name
 
   # ============================================
   # JOB 1: OPENTOFU PLAN
