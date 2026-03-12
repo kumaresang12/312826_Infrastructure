@@ -233,7 +233,7 @@ module "litellm" {
 
 ## SSM Parameters
 
-Das Modul erstellt folgende SSM Parameters:
+The module creates the following SSM Parameters (credentials are auto-generated if not provided):
 
 | Parameter Path | Description |
 |----------------|-------------|
@@ -241,7 +241,23 @@ Das Modul erstellt folgende SSM Parameters:
 | `/{env}/riai/litellm/host` | LiteLLM hostname |
 | `/{env}/riai/litellm/port` | LiteLLM port |
 | `/{env}/riai/litellm/namespace` | Kubernetes namespace |
-| `/{env}/riai/litellm/master_key` | Master key (SecureString) |
+| `/{env}/riai/litellm/master_key` | Master key for API access (SecureString) |
+| `/{env}/riai/litellm/ui_username` | Admin UI username (SecureString) |
+| `/{env}/riai/litellm/ui_password` | Admin UI password (SecureString) |
+
+## Environment Variables
+
+The following environment variables are passed to the LiteLLM container at runtime (not baked into the image):
+
+| Variable | Description |
+|----------|-------------|
+| `LITELLM_MASTER_KEY` | Master key for API authentication |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `UI_USERNAME` | Admin UI username |
+| `UI_PASSWORD` | Admin UI password |
+| `REDIS_URL` | Redis connection string (if enabled) |
+
+This keeps the Docker image environment-independent - all sensitive values are injected at runtime.
 
 ## API Usage
 

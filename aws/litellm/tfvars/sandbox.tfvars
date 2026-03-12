@@ -14,14 +14,14 @@ litellm_wait_for_deployment = false
 # Replicas - Single instance for sandbox
 litellm_replicas = 1
 
-# Resource Configuration - Minimal for sandbox
+# Resource Configuration
 litellm_resources = {
   requests = {
-    memory = "512Mi"
-    cpu    = "250m"
+    memory = "1Gi"
+    cpu    = "500m"
   }
   limits = {
-    memory = "1Gi"
+    memory = "2Gi"
     cpu    = "1000m"
   }
 }
@@ -40,5 +40,10 @@ litellm_hpa_enabled = false
 # PDB - Disabled for sandbox
 litellm_pdb_enabled = false
 
-# Ingress - Can be enabled for testing
-litellm_ingress_enabled = false
+# Ingress - Enabled with ALB
+litellm_ingress_enabled = true
+litellm_ingress_class   = "alb"
+litellm_ingress_annotations = {
+  "alb.ingress.kubernetes.io/scheme"      = "internal"
+  "alb.ingress.kubernetes.io/target-type" = "ip"
+}

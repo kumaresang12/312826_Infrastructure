@@ -11,24 +11,24 @@ environment_type = "development"
 # Replicas - 2 for basic HA
 litellm_replicas = 2
 
-# Resource Configuration - Standard for development
+# Resource Configuration
 litellm_resources = {
   requests = {
-    memory = "512Mi"
-    cpu    = "250m"
+    memory = "1Gi"
+    cpu    = "500m"
   }
   limits = {
-    memory = "1Gi"
+    memory = "2Gi"
     cpu    = "1000m"
   }
 }
 
-# Database - Enabled for development
-litellm_use_database = true
+# Database - Disabled for development
+litellm_use_database = false
 # litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
 
-# Redis - Enabled for development
-litellm_use_redis = true
+# Redis - Disabled for development
+litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"
 
 # HPA - Basic autoscaling

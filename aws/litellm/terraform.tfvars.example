@@ -21,8 +21,16 @@ litellm_release_name = "litellm"
 litellm_image_tag    = "main-latest"
 litellm_replicas     = 1
 
-# IMPORTANT: Set your master key (required for admin operations)
+# =============================================================================
+# Authentication (all auto-generated if not set, stored in SSM)
+# =============================================================================
+# Master key for API access (auto-generated if empty)
 # litellm_master_key = "sk-your-secret-master-key-here"
+
+# UI credentials for admin dashboard (auto-generated if empty)
+# See: https://docs.litellm.ai/docs/proxy/ui
+# litellm_ui_username = "admin"
+# litellm_ui_password = "your-secure-password"
 
 # Model Configuration Example
 # litellm_model_list = [

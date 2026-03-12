@@ -38,7 +38,29 @@ resource "aws_ssm_parameter" "litellm_master_key" {
   name        = "${local.ssm_prefix}/litellm/master_key"
   description = "LiteLLM Master Key for admin operations"
   type        = "SecureString"
-  value       = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
+  value       = local.litellm_master_key
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# LiteLLM UI Username (as SecureString)
+resource "aws_ssm_parameter" "litellm_ui_username" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/ui_username"
+  description = "LiteLLM Admin UI username"
+  type        = "SecureString"
+  value       = local.litellm_ui_username
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# LiteLLM UI Password (as SecureString)
+resource "aws_ssm_parameter" "litellm_ui_password" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/ui_password"
+  description = "LiteLLM Admin UI password"
+  type        = "SecureString"
+  value       = local.litellm_ui_password
   tags        = local.common_tags
   overwrite   = true
 }
@@ -49,6 +71,43 @@ resource "aws_ssm_parameter" "litellm_namespace" {
   description = "Kubernetes namespace where LiteLLM is deployed"
   type        = "String"
   value       = var.litellm_namespace
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# =============================================================================
+# ALB Integration Outputs (optional)
+# =============================================================================
+
+# LiteLLM Target Group ARN (Direct Mode Only)
+resource "aws_ssm_parameter" "litellm_target_group_arn" {
+  count       = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/target_group_arn"
+  description = "LiteLLM ALB Target Group ARN"
+  type        = "String"
+  value       = aws_lb_target_group.litellm[0].arn
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# LiteLLM Listener Rule ARN (Both modes)
+resource "aws_ssm_parameter" "litellm_listener_rule_arn" {
+  count       = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/listener_rule_arn"
+  description = "LiteLLM ALB Listener Rule ARN (Direct Mode)"
+  type        = "String"
+  value       = aws_lb_listener_rule.litellm[0].arn
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# LiteLLM Listener Rule ARN (Nginx Mode)
+resource "aws_ssm_parameter" "litellm_listener_rule_nginx_arn" {
+  count       = var.enable_alb_integration && var.use_nginx_ingress ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/listener_rule_arn"
+  description = "LiteLLM ALB Listener Rule ARN (Nginx Mode)"
+  type        = "String"
+  value       = aws_lb_listener_rule.litellm_nginx[0].arn
   tags        = local.common_tags
   overwrite   = true
 }
