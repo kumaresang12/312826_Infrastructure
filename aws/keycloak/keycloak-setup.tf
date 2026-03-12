@@ -226,21 +226,22 @@ resource "keycloak_realm" "riai" {
 # =============================================================================
 
 resource "keycloak_oidc_identity_provider" "external_oidc" {
-  realm              = keycloak_realm.riai.id
-  alias              = var.oidc_identity_provider_alias
-  display_name       = var.oidc_identity_provider_display_name
-  authorization_url  = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/authorize"
-  token_url          = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/token"
-  logout_url         = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/logout"
-  user_info_url      = "https://graph.microsoft.com/oidc/userinfo"
-  jwks_url           = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/discovery/v2.0/keys"
-  client_id          = var.oidc_identity_provider_client_id
-  client_secret      = var.oidc_identity_provider_client_secret
-  validate_signature = true
-  default_scopes     = var.oidc_identity_provider_default_scopes
-  sync_mode          = var.oidc_identity_provider_sync_mode
+  realm                 = keycloak_realm.riai.id
+  alias                 = var.oidc_identity_provider_alias
+  display_name          = var.oidc_identity_provider_display_name
+  authorization_url     = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/authorize"
+  token_url             = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/token"
+  logout_url            = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/logout"
+  user_info_url         = "https://graph.microsoft.com/oidc/userinfo"
+  jwks_url              = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/discovery/v2.0/keys"
+  client_id             = var.oidc_identity_provider_client_id
+  client_secret         = var.oidc_identity_provider_client_secret
+  validate_signature    = true
+  store_token           = false
+  backchannel_supported = false
+  sync_mode             = var.oidc_identity_provider_sync_mode
   extra_config = {
-    clientAuthMethod = var.oidc_identity_provider_client_auth_method
+    clientAuthMethod    = var.oidc_identity_provider_client_auth_method
   }
 
   depends_on = [keycloak_realm.riai]

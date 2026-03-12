@@ -62,6 +62,18 @@ variable "enable_integration_hub" {
   default     = false
 }
 
+variable "enable_tools" {
+  description = "Enable Tools component Keycloak role/group/mappers deployment"
+  type        = bool
+  default     = false
+}
+
+variable "enable_connectors" {
+  description = "Enable Connectors component Keycloak role/group/mappers deployment"
+  type        = bool
+  default     = false
+}
+
 # -----------------------------------------------------------------------------
 # URL Configuration
 # -----------------------------------------------------------------------------

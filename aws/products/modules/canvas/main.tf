@@ -28,8 +28,8 @@ locals {
   # Canvas external URL
   canvas_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.canvas_path}" : ""
   # Canvas Keycloak role/group names
-  canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owner"
-  canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owners"
+  canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
+  canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owners"
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "canvas"
@@ -292,7 +292,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_region" {
 
   claim_name       = "region"
 
-  # TODO This is just a pleceholder, we will need a variable(s) for it
+  # TODO This is just a placeholder, we will need a variable(s) for it
   claim_value      = var.aws_region
   
   claim_value_type = "String"
@@ -309,7 +309,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_backend_regio
 
   claim_name       = "region"
   
-  # TODO This is just a pleceholder, we will need a variable(s) for it
+  # TODO This is just a placeholder, we will need a variable(s) for it
   claim_value      = var.aws_region
   
   claim_value_type = "String"

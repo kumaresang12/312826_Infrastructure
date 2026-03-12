@@ -50,8 +50,12 @@ module "marketplace" {
   aws_region       = var.aws_region
 
   # Keycloak configuration (passed from parent)
-  keycloak_realm_name   = local.keycloak_realm_name
-  keycloak_external_url = local.keycloak_external_url
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
 
   # URL configuration
   domain_name            = var.domain_name
@@ -106,8 +110,12 @@ module "control_tower" {
   aws_region       = var.aws_region
 
   # Keycloak configuration (passed from parent)
-  keycloak_realm_name   = local.keycloak_realm_name
-  keycloak_external_url = local.keycloak_external_url
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
 
   # URL configuration
   domain_name          = var.domain_name
@@ -132,8 +140,12 @@ module "enterprise_memory" {
   aws_region       = var.aws_region
 
   # Keycloak configuration (passed from parent)
-  keycloak_realm_name   = local.keycloak_realm_name
-  keycloak_external_url = local.keycloak_external_url
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
 
   # URL configuration
   domain_name            = var.domain_name
@@ -158,8 +170,12 @@ module "integration_hub" {
   aws_region       = var.aws_region
 
   # Keycloak configuration (passed from parent)
-  keycloak_realm_name   = local.keycloak_realm_name
-  keycloak_external_url = local.keycloak_external_url
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
 
   # URL configuration
   domain_name          = var.domain_name
@@ -168,4 +184,36 @@ module "integration_hub" {
 
   # Tags
   tags = local.common_tags
+}
+
+# =============================================================================
+# Tools Component Module
+# =============================================================================
+
+module "tools" {
+  source = "./modules/tools"
+  count  = var.enable_tools ? 1 : 0
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+}
+
+# =============================================================================
+# Connectors Component Module
+# =============================================================================
+
+module "connectors" {
+  source = "./modules/connectors"
+  count  = var.enable_connectors ? 1 : 0
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
 }
