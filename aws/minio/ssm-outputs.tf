@@ -8,7 +8,7 @@ resource "aws_ssm_parameter" "minio_endpoint" {
   name        = "${local.ssm_prefix}/minio/endpoint"
   description = "MinIO internal endpoint URL"
   type        = "String"
-  value       = "http://${var.minio_release_name}.${var.minio_namespace}.svc.cluster.local:${var.minio_service_port}"
+  value       = "${var.minio_release_name}.${var.minio_namespace}.svc.cluster.local:${var.minio_service_port}"
   tags        = local.common_tags
 
   lifecycle {

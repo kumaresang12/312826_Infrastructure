@@ -14,7 +14,7 @@ output "minio_release_name" {
 
 output "minio_endpoint" {
   description = "MinIO API endpoint (internal cluster URL)"
-  value       = "http://${var.minio_release_name}.${var.minio_namespace}.svc.cluster.local:${var.minio_service_port}"
+  value       = "${var.minio_release_name}.${var.minio_namespace}.svc.cluster.local:${var.minio_service_port}"
 }
 
 output "minio_console_endpoint" {

@@ -81,6 +81,11 @@ output "litellm_alb_path" {
   value       = var.enable_alb_integration ? var.litellm_alb_path_pattern : null
 }
 
+output "litellm_external_url" {
+  description = "External URL for LiteLLM via ALB"
+  value       = var.enable_alb_integration && var.domain_name != "" ? "https://${var.environment_name}.${var.domain_name}${var.litellm_alb_path_pattern}" : null
+}
+
 output "litellm_alb_mode" {
   description = "ALB integration mode: 'nginx' or 'direct'"
   value       = var.enable_alb_integration ? (var.use_nginx_ingress ? "nginx" : "direct") : null
