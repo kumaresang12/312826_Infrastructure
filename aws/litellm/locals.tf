@@ -63,5 +63,5 @@ locals {
 
   # Health check path - only used in direct mode
   # In nginx mode, nginx-ingress handles health checks
-  effective_health_check_path = var.litellm_root_path != "" ? "${var.litellm_root_path}${var.litellm_health_check_path}" : var.litellm_health_check_path
+  effective_health_check_path = var.litellm_root_path != "" ? "${trimsuffix(var.litellm_root_path, "/")}${var.litellm_health_check_path}" : var.litellm_health_check_path
 }
