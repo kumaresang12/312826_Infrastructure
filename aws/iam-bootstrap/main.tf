@@ -583,6 +583,27 @@ data "aws_iam_policy_document" "iam_access" {
       "arn:aws:iam::${local.aws_account_id}:role/*"
     ]
   }
+
+  statement {
+    sid    = "ServiceLinkedRoleCreation"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = [
+      "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/aws-service-role/*/AWSServiceRole*"
+    ]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values   = [
+        "rds.amazonaws.com",
+        "elasticloadbalancing.amazonaws.com",
+        "autoscaling.amazonaws.com",
+        "eks.amazonaws.com"
+      ]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "iam_access" {
@@ -689,22 +710,6 @@ data "aws_iam_policy_document" "rds_access" {
       "rds:ListTagsForResource"
     ]
     resources = ["*"]
-  }
-
-  statement {
-    sid    = "RDSServiceLinkedRole"
-    effect = "Allow"
-    actions = [
-      "iam:CreateServiceLinkedRole"
-    ]
-    resources = [
-      "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/aws-service-role/rds.amazonaws.com/AWSServiceRoleForRDS"
-    ]
-    condition {
-      test     = "StringLike"
-      variable = "iam:AWSServiceName"
-      values   = ["rds.amazonaws.com"]
-    }
   }
 }
 
