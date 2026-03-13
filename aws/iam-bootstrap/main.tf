@@ -618,8 +618,10 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:DescribeAvailabilityZones",
       "ec2:DescribeTags",
       "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeNetworkInterfaceAttribute",
       "ec2:DescribeVpcAttribute",
-      "ec2:DescribePrefixLists"
+      "ec2:DescribePrefixLists",
+      "ec2:DescribeAccountAttributes"
     ]
     resources = ["*"]
   }
@@ -636,6 +638,18 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:RevokeSecurityGroupEgress",
       "ec2:CreateTags",
       "ec2:DeleteTags"
+    ]
+    resources = ["*"]
+  }
+
+  # Network interface management (required for EFS mount targets)
+  statement {
+    sid    = "NetworkInterfaceManagement"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateNetworkInterface",
+      "ec2:DeleteNetworkInterface",
+      "ec2:ModifyNetworkInterfaceAttribute"
     ]
     resources = ["*"]
   }
