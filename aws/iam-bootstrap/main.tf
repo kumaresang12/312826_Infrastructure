@@ -690,6 +690,22 @@ data "aws_iam_policy_document" "rds_access" {
     ]
     resources = ["*"]
   }
+
+  statement {
+    sid    = "RDSServiceLinkedRole"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = [
+      "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/aws-service-role/rds.amazonaws.com/AWSServiceRoleForRDS"
+    ]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values   = ["rds.amazonaws.com"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "rds_access" {
