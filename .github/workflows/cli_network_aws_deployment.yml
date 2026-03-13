@@ -1063,20 +1063,28 @@ jobs:
           SQL_SUBNETS="${PRIVATE_03},${PRIVATE_04}"
           GATEWAY_SUBNETS="${PUBLIC_01},${PUBLIC_02}"
           
-          # Function to write SSM parameter
+          # Function to write SSM parameter (with tags)
           write_param() {
+            # Create/update parameter (without tags due to AWS limitation)
             aws ssm put-parameter \
               --name "$1" \
               --value "$2" \
               --type String \
-              --overwrite \
+              --overwrite > /dev/null
+            
+            # Add tags separately (works for both new and existing parameters)
+            aws ssm add-tags-to-resource \
+              --resource-type Parameter \
+              --resource-id "$1" \
               --tags \
                 "Key=EnvironmentName,Value=${{ inputs.target_environment }}" \
                 "Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}" \
                 "Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}" \
                 "Key=Product,Value=${{ needs.load-target-config.outputs.product }}" \
                 "Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}" \
-                "Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}"
+                "Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}" \
+              > /dev/null
+            
             echo "✓ Written: $1"
           }
           
