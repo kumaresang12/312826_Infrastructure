@@ -6,7 +6,7 @@
 
 resource "aws_ssm_parameter" "minio_endpoint" {
   name        = "${local.ssm_prefix}/minio/endpoint"
-  description = "MinIO internal endpoint URL"
+  description = "MinIO internal endpoint host and port"
   type        = "String"
   value       = "${var.minio_release_name}.${var.minio_namespace}.svc.cluster.local:${var.minio_service_port}"
   tags        = local.common_tags
@@ -18,9 +18,9 @@ resource "aws_ssm_parameter" "minio_endpoint" {
 
 resource "aws_ssm_parameter" "minio_console_endpoint" {
   name        = "${local.ssm_prefix}/minio/console_endpoint"
-  description = "MinIO Console internal endpoint URL"
+  description = "MinIO Console internal endpoint host and port"
   type        = "String"
-  value       = "http://${var.minio_release_name}-console.${var.minio_namespace}.svc.cluster.local:${var.minio_console_port}"
+  value       = "${var.minio_release_name}-console.${var.minio_namespace}.svc.cluster.local:${var.minio_console_port}"
   tags        = local.common_tags
 
   lifecycle {

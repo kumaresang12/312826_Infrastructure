@@ -18,8 +18,8 @@ output "minio_endpoint" {
 }
 
 output "minio_console_endpoint" {
-  description = "MinIO Console endpoint (internal cluster URL)"
-  value       = "http://${var.minio_release_name}-console.${var.minio_namespace}.svc.cluster.local:${var.minio_console_port}"
+  description = "MinIO Console endpoint host and port (internal cluster)"
+  value       = "${var.minio_release_name}-console.${var.minio_namespace}.svc.cluster.local:${var.minio_console_port}"
 }
 
 # NOTE: Credentials are NOT exposed as outputs for security reasons.
