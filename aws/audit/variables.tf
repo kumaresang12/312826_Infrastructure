@@ -92,9 +92,15 @@ variable "postgresql_ssl_mode" {
 # =============================================================================
 
 variable "db_init_image" {
-  description = "Docker image for database initialization job"
+  description = "Docker image for database initialization (psql client for DB/user setup)"
   type        = string
   default     = "postgres:15-alpine"
+}
+
+variable "flyway_image" {
+  description = "Docker image for Flyway schema migrations"
+  type        = string
+  default     = "flyway/flyway:11-alpine"
 }
 
 variable "db_init_job_ttl_seconds" {

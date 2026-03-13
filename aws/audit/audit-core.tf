@@ -52,6 +52,17 @@ resource "kubectl_manifest" "audit_db_init_script" {
 }
 
 # =============================================================================
+# Database Flyway Migrations ConfigMap
+# =============================================================================
+resource "kubectl_manifest" "audit_db_flyway_migrations" {
+  yaml_body = templatefile("${path.module}/audit-config/audit-db-flyway-migrations.yaml", {
+    namespace = kubernetes_namespace.audit.metadata[0].name
+  })
+
+  depends_on = [kubernetes_namespace.audit]
+}
+
+# =============================================================================
 # Database Init Job Secret (Admin Credentials)
 # =============================================================================
 resource "kubectl_manifest" "audit_db_admin_secret" {
@@ -70,15 +81,16 @@ resource "kubectl_manifest" "audit_db_admin_secret" {
 # Database Init Job
 # =============================================================================
 # This Kubernetes Job:
-# 1. Creates the "audit" database if it doesn't exist
-# 2. Creates the audit_user with a unique password
-# 3. Grants appropriate permissions to the user
-# 4. Creates initial tables (hello_world for now)
+# 1. Creates the "audit" database if it doesn't exist (initContainer)
+# 2. Creates the audit_user with a unique password (initContainer)
+# 3. Grants appropriate permissions to the user (initContainer)
+# 4. Runs Flyway migrations to create/update schema (main container)
 # =============================================================================
 resource "kubectl_manifest" "audit_db_init_job" {
   yaml_body = templatefile("${path.module}/audit-config/audit-db-init-job.yaml", {
     namespace             = kubernetes_namespace.audit.metadata[0].name
     db_init_image         = var.db_init_image
+    flyway_image          = var.flyway_image
     ttl_seconds           = var.db_init_job_ttl_seconds
     postgresql_ssl_mode   = var.postgresql_ssl_mode
   })
@@ -86,6 +98,7 @@ resource "kubectl_manifest" "audit_db_init_job" {
   depends_on = [
     kubernetes_namespace.audit,
     kubectl_manifest.audit_db_init_script,
+    kubectl_manifest.audit_db_flyway_migrations,
     kubectl_manifest.audit_db_admin_secret
   ]
 }
