@@ -583,7 +583,22 @@ data "aws_iam_policy_document" "iam_access" {
       "arn:aws:iam::${local.aws_account_id}:role/*"
     ]
   }
+}
 
+resource "aws_iam_role_policy" "iam_access" {
+  count = var.enable_iam_access ? 1 : 0
+
+  name   = "iam-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.iam_access[0].json
+}
+
+# =============================================================================
+# Service-Linked Role Creation Policy
+# =============================================================================
+# Separate policy for service-linked role creation to avoid 10KB limit
+
+data "aws_iam_policy_document" "service_linked_role" {
   statement {
     sid    = "ServiceLinkedRoleCreation"
     effect = "Allow"
@@ -606,12 +621,10 @@ data "aws_iam_policy_document" "iam_access" {
   }
 }
 
-resource "aws_iam_role_policy" "iam_access" {
-  count = var.enable_iam_access ? 1 : 0
-
-  name   = "iam-access"
+resource "aws_iam_role_policy" "service_linked_role" {
+  name   = "service-linked-role-creation"
   role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.iam_access[0].json
+  policy = data.aws_iam_policy_document.service_linked_role.json
 }
 
 # =============================================================================
