@@ -26,9 +26,10 @@ eks_kubernetes_labels = {
   "nodeclass" = "production"
 }
 
-# EKS API endpoint access - Private only in production
+# EKS API endpoint access - Both private and public for production
+# Public access is restricted to specific CIDRs (VPN, CI/CD runners)
 eks_endpoint_private_access = true
-eks_endpoint_public_access  = false
+eks_endpoint_public_access  = true
 
 # =============================================================================
 # EFS Configuration
