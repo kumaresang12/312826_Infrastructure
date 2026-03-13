@@ -171,6 +171,11 @@ jobs:
             echo "Please configure this secret in the GitHub Environment settings"
             exit 1
           fi
+          if [ -z "${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}" ]; then
+            echo "❌ ERROR: OIDC_IDENTITY_PROVIDER_CLIENT_SECRET secret is required"
+            echo "Please configure this secret in the GitHub Environment settings"
+            exit 1
+          fi
           echo "✅ Required secrets are configured"
 
       - name: Build Additional Variables
@@ -179,12 +184,18 @@ jobs:
           TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
           TF_VAR_smtp_password: ${{ secrets.SMTP_PASSWORD }}
+          TF_VAR_sso_oidc_provider_id: ${{ vars.SSO_OIDC_PROVIDER_ID }}
+          TF_VAR_oidc_identity_provider_client_id: ${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}
+          TF_VAR_oidc_identity_provider_client_secret: ${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}
         run: |
           ADDITIONAL_VARS=""
           
           # Keycloak-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
           
           # Optional SMTP password
           if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
@@ -211,6 +222,15 @@ jobs:
           # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
           if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+
+          # Optional Keycloak naming variables (only pass when explicitly set)
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
           fi
           
           # Store in environment file for next step
@@ -382,6 +402,9 @@ jobs:
           # Keycloak-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
           
           # Optional SMTP password
           if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
@@ -408,6 +431,15 @@ jobs:
           # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
           if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+
+          # Optional Keycloak naming variables (only pass when explicitly set)
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
           fi
           
           # Store in environment file for next step
@@ -603,6 +635,9 @@ jobs:
           # Keycloak-specific secrets as variables (required for plan consistency)
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
           
           # Optional SMTP password
           if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
@@ -629,6 +664,15 @@ jobs:
           # Optional ALB integration (disable if ALB not deployed yet)
           if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+
+          # Optional Keycloak naming variables (only pass when explicitly set)
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
           fi
           
           # Store in environment file for next step

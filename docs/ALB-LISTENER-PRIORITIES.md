@@ -9,6 +9,7 @@ This document tracks all ALB listener rule priorities to avoid conflicts.
 | 100 | Keycloak | `/keycloak`, `/keycloak/*` | `aws/keycloak` |
 | 110 | Temporal Web | `/temporal`, `/temporal/*` | `aws/temporal` |
 | 120 | Milvus | `/milvus`, `/milvus/*` | `aws/milvus` |
+| 130 | LiteLLM | `/litellm`, `/litellm/*` | `aws/litellm` |
 | 200 | nginx-ingress | `/api`, `/api/*` | `aws/foundation` |
 | 300 | MinIO Console | `/minio-console`, `/minio-console/*` | `aws/minio` |
 | 301 | MinIO API | `/minio`, `/minio/*` | `aws/minio` |

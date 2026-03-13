@@ -1,12 +1,6 @@
 name: All AWS Check Availability Workflow
 
 on:
-  push:
-    branches:
-      - '**'
-  pull_request:
-    branches:
-      - '**'
   workflow_dispatch:
     inputs:
       environment:
@@ -39,6 +33,16 @@ on:
         required: false
         type: boolean
         default: true
+      check_redis:
+        description: 'Check Redis availability'
+        required: false
+        type: boolean
+        default: true
+      check_minio:
+        description: 'Check MinIO availability'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   id-token: write
@@ -55,6 +59,26 @@ jobs:
           echo "This workflow will check the availability of components in the specified AWS environment."
           echo "Triggered from branch: ${{ github.ref_name }}"
 
+  validate-environment:
+    name: Validate target environment
+    runs-on: ubuntu-latest
+    needs: check-all
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'all-aws-check-availability'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/vpc/id
+
   # ============================================
   # JOB: Component Sanity Checks
   # ============================================
@@ -64,8 +88,8 @@ jobs:
   sanity-checks:
     name: Component Sanity Checks
     runs-on: ubuntu-latest
-    needs: check-all
-    if: inputs.environment != ''
+    needs: [check-all, validate-environment]
+    if: github.event_name == 'workflow_dispatch' && needs.validate-environment.result == 'success'
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -118,6 +142,12 @@ jobs:
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: List EKS services (pre-sanity)
+        run: |
+          echo "Listing services for environment '${{ inputs.environment }}' in region '${{ vars.AWS_REGION }}'"
+          echo "EKS cluster: ${{ steps.eks-access.outputs.eks-cluster-name }}"
+          kubectl get services -A
 
       # ------------------------------------------
       # OPA SANITY CHECK
@@ -192,14 +222,15 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           OPA_DURATION="${{ steps.opa-sanity.outputs.duration }}"
+          OPA_DURATION="${OPA_DURATION:-N/A}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${OPA_DURATION}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${OPA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${OPA_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${OPA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -275,14 +306,15 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
+          TEMP_DURATION="${TEMP_DURATION:-N/A}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${TEMP_DURATION}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${TEMP_DURATION} | |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${TEMP_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${TEMP_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -358,14 +390,15 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           KC_DURATION="${{ steps.keycloak-sanity.outputs.duration }}"
+          KC_DURATION="${KC_DURATION:-N/A}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${KC_DURATION}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${KC_DURATION} | |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${KC_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${KC_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -488,14 +521,266 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration }}"
+          MILVUS_DURATION="${MILVUS_DURATION:-N/A}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${MILVUS_DURATION}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${MILVUS_DURATION} | |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${MILVUS_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${MILVUS_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
+      # REDIS SANITY CHECK
+      # ------------------------------------------
+      - name: Fetch Redis password from SSM
+        id: redis-password
+        if: always() && inputs.check_redis == true
+        run: |
+          set -euo pipefail
+          ENVIRONMENT="${{ inputs.environment }}"
+          SSM_KEY="/${ENVIRONMENT}/riai/redis/password"
+
+          echo "Fetching Redis password from SSM parameter: ${SSM_KEY}"
+          REDIS_PASSWORD=$(aws ssm get-parameter \
+            --name "${SSM_KEY}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${REDIS_PASSWORD}" ]; then
+            echo "❌ Redis password is empty for SSM parameter: ${SSM_KEY}"
+            exit 1
+          fi
+
+          echo "::add-mask::${REDIS_PASSWORD}"
+          echo "REDIS_PASSWORD=${REDIS_PASSWORD}" >> $GITHUB_ENV
+
+      - name: Port-forward Redis service
+        id: redis-port-forward
+        if: always() && inputs.check_redis == true && steps.redis-password.outcome == 'success'
+        run: |
+          echo "Starting kubectl port-forward to Redis service..."
+          kubectl port-forward svc/redis 6379:6379 -n redis &
+          REDIS_PF_PID=$!
+          echo "REDIS_PF_PID=${REDIS_PF_PID}" >> $GITHUB_ENV
+
+          REDIS_READY=0
+          for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 6379 2>/dev/null; then
+              REDIS_READY=1
+              echo "✅ Redis port-forward is ready"
+              break
+            fi
+            echo "Waiting for Redis port-forward... (${i}/30)"
+            sleep 2
+          done
+
+          if [ "$REDIS_READY" -ne 1 ]; then
+            echo "❌ Redis port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Redis service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run Redis Sanity Script
+        id: redis-sanity
+        if: always() && inputs.check_redis == true && steps.redis-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          REDIS_HOST: "127.0.0.1"
+          REDIS_PORT: "6379"
+          REDIS_ENDPOINT: "127.0.0.1:6379"
+          REDIS_PASSWORD: ${{ env.REDIS_PASSWORD }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running redis_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, REDIS_ENDPOINT=$REDIS_ENDPOINT"
+          python .github/scripts/redis/redis_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Redis port-forward
+        if: always() && inputs.check_redis == true
+        run: |
+          if [ -n "${REDIS_PF_PID}" ]; then
+            echo "Stopping Redis port-forward (PID: ${REDIS_PF_PID})..."
+            kill "${REDIS_PF_PID}" 2>/dev/null || true
+          fi
+
+      - name: Redis Sanity Step Summary
+        if: always() && inputs.check_redis == true
+        run: |
+          EXIT_CODE="${{ steps.redis-sanity.outcome == 'success' && '0' || '1' }}"
+
+          echo "## Redis Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/redis_summary.log ]; then
+            cat .github/scripts/__logs__/redis_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          REDIS_DURATION="${{ steps.redis-sanity.outputs.duration }}"
+          REDIS_DURATION="${REDIS_DURATION:-N/A}"
+          if [ "$EXIT_CODE" == "0" ]; then
+            echo "| Overall result | ✅ PASS | ${REDIS_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | ${REDIS_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
+      # MINIO SANITY CHECK
+      # ------------------------------------------
+      - name: Fetch MinIO credentials from SSM
+        id: minio-credentials
+        if: always() && inputs.check_minio == true
+        run: |
+          set -euo pipefail
+          ENVIRONMENT="${{ inputs.environment }}"
+
+          # Fetch MinIO root user
+          SSM_KEY_USER="/${ENVIRONMENT}/riai/minio/root_user"
+          echo "Fetching MinIO root user from SSM parameter: ${SSM_KEY_USER}"
+          MINIO_ROOT_USER=$(aws ssm get-parameter \
+            --name "${SSM_KEY_USER}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${MINIO_ROOT_USER}" ]; then
+            echo "❌ MinIO root user is empty for SSM parameter: ${SSM_KEY_USER}"
+            exit 1
+          fi
+
+          echo "::add-mask::${MINIO_ROOT_USER}"
+          echo "MINIO_ROOT_USER=${MINIO_ROOT_USER}" >> $GITHUB_ENV
+
+          # Fetch MinIO root password
+          SSM_KEY_PWD="/${ENVIRONMENT}/riai/minio/root_password"
+          echo "Fetching MinIO root password from SSM parameter: ${SSM_KEY_PWD}"
+          MINIO_ROOT_PASSWORD=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PWD}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${MINIO_ROOT_PASSWORD}" ]; then
+            echo "❌ MinIO root password is empty for SSM parameter: ${SSM_KEY_PWD}"
+            exit 1
+          fi
+
+          echo "::add-mask::${MINIO_ROOT_PASSWORD}"
+          echo "MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}" >> $GITHUB_ENV
+
+      - name: Port-forward MinIO services
+        id: minio-port-forward
+        if: always() && inputs.check_minio == true && steps.minio-credentials.outcome == 'success'
+        run: |
+          echo "Starting kubectl port-forwards for MinIO services..."
+
+          # MinIO S3 API (port 9000)
+          kubectl port-forward svc/minio 9000:9000 -n minio &
+          MINIO_PF_API_PID=$!
+          echo "MINIO_PF_API_PID=${MINIO_PF_API_PID}" >> $GITHUB_ENV
+
+          # MinIO Console (port 9001)
+          kubectl port-forward svc/minio-console 9001:9001 -n minio &
+          MINIO_PF_CONSOLE_PID=$!
+          echo "MINIO_PF_CONSOLE_PID=${MINIO_PF_CONSOLE_PID}" >> $GITHUB_ENV
+
+          # Wait for the S3 API port-forward to be ready
+          MINIO_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9000/minio/health/live 2>/dev/null | grep -q "200"; then
+              MINIO_READY=1
+              echo "✅ MinIO port-forwards are ready"
+              break
+            fi
+            echo "Waiting for MinIO port-forward... (${i}/30)"
+            sleep 2
+          done
+
+          if [ "$MINIO_READY" -ne 1 ]; then
+            echo "❌ MinIO port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the MinIO service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run MinIO Sanity Script
+        id: minio-sanity
+        if: always() && inputs.check_minio == true && steps.minio-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MINIO_ENDPOINT: "http://127.0.0.1:9000"
+          MINIO_CONSOLE_ENDPOINT: "http://127.0.0.1:9001"
+          MINIO_ROOT_USER: ${{ env.MINIO_ROOT_USER }}
+          MINIO_ROOT_PASSWORD: ${{ env.MINIO_ROOT_PASSWORD }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running minio_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MINIO_ENDPOINT=$MINIO_ENDPOINT"
+          python .github/scripts/minio/minio_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop MinIO port-forwards
+        if: always() && inputs.check_minio == true
+        run: |
+          for PID_VAR in MINIO_PF_API_PID MINIO_PF_CONSOLE_PID; do
+            PID="${!PID_VAR}"
+            if [ -n "${PID}" ]; then
+              echo "Stopping MinIO port-forward ${PID_VAR} (PID: ${PID})..."
+              kill "${PID}" 2>/dev/null || true
+            fi
+          done
+
+      - name: MinIO Sanity Step Summary
+        if: always() && inputs.check_minio == true
+        run: |
+          EXIT_CODE="${{ steps.minio-sanity.outcome == 'success' && '0' || '1' }}"
+
+          echo "## MinIO Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/minio_summary.log ]; then
+            cat .github/scripts/__logs__/minio_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          MINIO_DURATION="${{ steps.minio-sanity.outputs.duration }}"
+          MINIO_DURATION="${MINIO_DURATION:-N/A}"
+          if [ "$EXIT_CODE" == "0" ]; then
+            echo "| Overall result | ✅ PASS | ${MINIO_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | ${MINIO_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
       # ------------------------------------------
@@ -518,6 +803,12 @@ jobs:
             --name "${SSM_KEY}" \
             --query "Parameter.Value" \
             --output text)
+
+          if [ -z "${AURORA_RDS_HOST}" ]; then
+            echo "❌ Aurora reader endpoint is empty for SSM parameter: ${SSM_KEY}"
+            exit 1
+          fi
+
           echo "aurora_rds_host=${AURORA_RDS_HOST}" >> $GITHUB_OUTPUT
           echo "📋 Aurora RDS endpoint: ${AURORA_RDS_HOST}"
 
@@ -529,8 +820,31 @@ jobs:
             --with-decryption \
             --query "Parameter.Value" \
             --output text)
+
+          if [ -z "${AURORA_USER}" ]; then
+            echo "❌ Aurora master username is empty for SSM parameter: ${SSM_KEY_USER}"
+            exit 1
+          fi
+
           echo "aurora_user=${AURORA_USER}" >> $GITHUB_OUTPUT
           echo "📋 Aurora master username: ${AURORA_USER}"
+
+          # Fetch master password
+          SSM_KEY_PASSWORD="/${ENVIRONMENT}/riai/aurora/master_password"
+          echo "Fetching Aurora master password from SSM parameter: ${SSM_KEY_PASSWORD}"
+          AURORA_PASSWORD=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PASSWORD}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${AURORA_PASSWORD}" ]; then
+            echo "❌ Aurora master password is empty for SSM parameter: ${SSM_KEY_PASSWORD}"
+            exit 1
+          fi
+
+          echo "::add-mask::${AURORA_PASSWORD}"
+          echo "aurora_password=${AURORA_PASSWORD}" >> $GITHUB_OUTPUT
 
       - name: Create Aurora socat tunnel pod
         id: aurora-tunnel
@@ -550,7 +864,7 @@ jobs:
 
       - name: Port-forward Aurora tunnel
         id: aurora-port-forward
-        if: always() && inputs.check_aurora == true
+        if: always() && inputs.check_aurora == true && steps.aurora-tunnel.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Aurora tunnel pod..."
           kubectl port-forward pod/pg-tunnel 5432:5432 &
@@ -583,7 +897,7 @@ jobs:
           AURORA_HOST: "127.0.0.1"
           AURORA_PORT: "5432"
           AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
-          AURORA_PASSWORD: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          AURORA_PASSWORD: ${{ steps.aurora-endpoint.outputs.aurora_password }}
           AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
           AURORA_DB_NAME: "postgres"
         run: |
@@ -597,13 +911,17 @@ jobs:
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
           exit $EXIT_CODE
 
-      - name: Stop Aurora port-forward and cleanup tunnel
+      - name: Stop Aurora port-forward
         if: always() && inputs.check_aurora == true
         run: |
           if [ -n "${AURORA_PF_PID}" ]; then
             echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
             kill "${AURORA_PF_PID}" 2>/dev/null || true
           fi
+
+      - name: Cleanup Aurora tunnel
+        if: always() && inputs.check_aurora == true
+        run: |
           echo "Deleting pg-tunnel pod..."
           kubectl delete pod pg-tunnel --ignore-not-found --wait=false
 
@@ -626,15 +944,135 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Result | Comment |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
+          AURORA_DURATION="${AURORA_DURATION:-N/A}"
           if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${AURORA_DURATION}s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ✅ PASS | ${AURORA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
           else
-            echo "| Overall result | ❌ FAILED | ${AURORA_DURATION}s - Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+            echo "| Overall result | ❌ FAILED | ${AURORA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
+
+      # ------------------------------------------
+      # COMPUTE SANITY RESULTS (single source of truth)
+      # ------------------------------------------
+      # Derives effective status & duration for each component
+      # by inspecting ALL related steps (SSM fetch, port-forward,
+      # sanity script, etc.). Downstream steps consume outputs only.
+      # ------------------------------------------
+      - name: Compute Sanity Results
+        id: results
+        if: always()
+        run: |
+          # derive_status: returns the worst outcome from a list of step outcomes.
+          # Priority: failure > cancelled > skipped > success
+          derive_status() {
+            local effective="success"
+            for outcome in "$@"; do
+              case "$outcome" in
+                failure)   echo "failure"; return ;;
+                cancelled) [ "$effective" != "failure" ] && effective="cancelled" ;;
+                skipped)   [ "$effective" == "success" ] && effective="skipped" ;;
+              esac
+            done
+            echo "$effective"
+          }
+
+          # format_duration: use status + raw duration to produce output value
+          # - skipped  -> "-"
+          # - others   -> raw duration or "N/A" when empty
+          format_duration() {
+            local status="$1"
+            local raw="$2"
+            if [ "$status" == "skipped" ]; then
+              echo "-"
+            else
+              echo "${raw:-N/A}"
+            fi
+          }
+
+          # --- OPA (steps: opa-port-forward, opa-sanity) ---
+          if [ "${{ inputs.check_opa }}" == "true" ]; then
+            OPA_STATUS="$(derive_status \
+              "${{ steps.opa-port-forward.outcome }}" \
+              "${{ steps.opa-sanity.outcome }}")"
+          else
+            OPA_STATUS="skipped"
+          fi
+          echo "opa_status=${OPA_STATUS}" >> $GITHUB_OUTPUT
+          echo "opa_duration=$(format_duration "${OPA_STATUS}" "${{ steps.opa-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Temporal (steps: temporal-port-forward, temporal-sanity) ---
+          if [ "${{ inputs.check_temporal }}" == "true" ]; then
+            TEMPORAL_STATUS="$(derive_status \
+              "${{ steps.temporal-port-forward.outcome }}" \
+              "${{ steps.temporal-sanity.outcome }}")"
+          else
+            TEMPORAL_STATUS="skipped"
+          fi
+          echo "temporal_status=${TEMPORAL_STATUS}" >> $GITHUB_OUTPUT
+          echo "temporal_duration=$(format_duration "${TEMPORAL_STATUS}" "${{ steps.temporal-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Keycloak (steps: keycloak-port-forward, keycloak-sanity) ---
+          if [ "${{ inputs.check_keycloak }}" == "true" ]; then
+            KEYCLOAK_STATUS="$(derive_status \
+              "${{ steps.keycloak-port-forward.outcome }}" \
+              "${{ steps.keycloak-sanity.outcome }}")"
+          else
+            KEYCLOAK_STATUS="skipped"
+          fi
+          echo "keycloak_status=${KEYCLOAK_STATUS}" >> $GITHUB_OUTPUT
+          echo "keycloak_duration=$(format_duration "${KEYCLOAK_STATUS}" "${{ steps.keycloak-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Milvus (steps: milvus-port-forward, milvus-sanity) ---
+          if [ "${{ inputs.check_milvus }}" == "true" ]; then
+            MILVUS_STATUS="$(derive_status \
+              "${{ steps.milvus-port-forward.outcome }}" \
+              "${{ steps.milvus-sanity.outcome }}")"
+          else
+            MILVUS_STATUS="skipped"
+          fi
+          echo "milvus_status=${MILVUS_STATUS}" >> $GITHUB_OUTPUT
+          echo "milvus_duration=$(format_duration "${MILVUS_STATUS}" "${{ steps.milvus-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Redis (steps: redis-password, redis-port-forward, redis-sanity) ---
+          if [ "${{ inputs.check_redis }}" == "true" ]; then
+            REDIS_STATUS="$(derive_status \
+              "${{ steps.redis-password.outcome }}" \
+              "${{ steps.redis-port-forward.outcome }}" \
+              "${{ steps.redis-sanity.outcome }}")"
+          else
+            REDIS_STATUS="skipped"
+          fi
+          echo "redis_status=${REDIS_STATUS}" >> $GITHUB_OUTPUT
+          echo "redis_duration=$(format_duration "${REDIS_STATUS}" "${{ steps.redis-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- MinIO (steps: minio-credentials, minio-port-forward, minio-sanity) ---
+          if [ "${{ inputs.check_minio }}" == "true" ]; then
+            MINIO_STATUS="$(derive_status \
+              "${{ steps.minio-credentials.outcome }}" \
+              "${{ steps.minio-port-forward.outcome }}" \
+              "${{ steps.minio-sanity.outcome }}")"
+          else
+            MINIO_STATUS="skipped"
+          fi
+          echo "minio_status=${MINIO_STATUS}" >> $GITHUB_OUTPUT
+          echo "minio_duration=$(format_duration "${MINIO_STATUS}" "${{ steps.minio-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Aurora (steps: aurora-endpoint, aurora-tunnel, aurora-port-forward, aurora-sanity) ---
+          if [ "${{ inputs.check_aurora }}" == "true" ]; then
+            AURORA_STATUS="$(derive_status \
+              "${{ steps.aurora-endpoint.outcome }}" \
+              "${{ steps.aurora-tunnel.outcome }}" \
+              "${{ steps.aurora-port-forward.outcome }}" \
+              "${{ steps.aurora-sanity.outcome }}")"
+          else
+            AURORA_STATUS="skipped"
+          fi
+          echo "aurora_status=${AURORA_STATUS}" >> $GITHUB_OUTPUT
+          echo "aurora_duration=$(format_duration "${AURORA_STATUS}" "${{ steps.aurora-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
       # ------------------------------------------
       # FINAL SUMMARY TABLE (after all checks)
@@ -643,65 +1081,43 @@ jobs:
         if: always()
         run: |
           echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status | Duration | Notes |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|----------|-------|" >> $GITHUB_STEP_SUMMARY
-          
-          # Helper: map step outcome to display status
+          echo "### Final Summary Table" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          # Helper: map effective status to display status
           outcome_to_status() {
             case "$1" in
               success)   echo "✅ PASS" ;;
-              failure)   echo "❌ FAIL" ;;
+              failure)   echo "❌ FAILED" ;;
               cancelled) echo "🚫 CANCELLED" ;;
               skipped)   echo "⏭️ SKIPPED" ;;
               *)         echo "❓ UNKNOWN ($1)" ;;
             esac
           }
 
-          # OPA
-          if [ "${{ inputs.check_opa }}" == "true" ]; then
-            OPA_RESULT=$(outcome_to_status "${{ steps.opa-sanity.outcome }}")
-            OPA_DURATION="${{ steps.opa-sanity.outputs.duration }}"
-            echo "| OPA | $OPA_RESULT | ${OPA_DURATION:-N/A}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| OPA | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
-          fi
-          
-          # Temporal
-          if [ "${{ inputs.check_temporal }}" == "true" ]; then
-            TEMP_RESULT=$(outcome_to_status "${{ steps.temporal-sanity.outcome }}")
-            TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
-            echo "| Temporal | $TEMP_RESULT | ${TEMP_DURATION:-N/A}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Temporal | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
-          fi
-          
-          # Keycloak
-          if [ "${{ inputs.check_keycloak }}" == "true" ]; then
-            KC_RESULT=$(outcome_to_status "${{ steps.keycloak-sanity.outcome }}")
-            KC_DURATION="${{ steps.keycloak-sanity.outputs.duration }}"
-            echo "| Keycloak | $KC_RESULT | ${KC_DURATION:-N/A}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Keycloak | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
-          fi
-          
-          # Milvus
-          if [ "${{ inputs.check_milvus }}" == "true" ]; then
-            MILVUS_RESULT=$(outcome_to_status "${{ steps.milvus-sanity.outcome }}")
-            MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration }}"
-            echo "| Milvus | $MILVUS_RESULT | ${MILVUS_DURATION:-N/A}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Milvus | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
-          fi
-          
-          # Aurora
-          if [ "${{ inputs.check_aurora }}" == "true" ]; then
-            AURORA_RESULT=$(outcome_to_status "${{ steps.aurora-sanity.outcome }}")
-            AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
-            echo "| Aurora | $AURORA_RESULT | ${AURORA_DURATION:-N/A}s | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Aurora | ⏭️ SKIPPED | - | Not selected |" >> $GITHUB_STEP_SUMMARY
-          fi
+          # Emit one summary row per component
+          emit_row() {
+            local name="$1" status="$2" duration="$3"
+            local display
+            display=$(outcome_to_status "$status")
+            if [ "$status" == "skipped" ]; then
+              echo "| ${name} | ⏭️ SKIPPED | ${duration} | Not selected |" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "| ${name} | ${display} | ${duration} | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+            fi
+          }
+
+          emit_row "OPA"      "${{ steps.results.outputs.opa_status }}"      "${{ steps.results.outputs.opa_duration }}"
+          emit_row "Temporal"  "${{ steps.results.outputs.temporal_status }}"  "${{ steps.results.outputs.temporal_duration }}"
+          emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
+          emit_row "Milvus"    "${{ steps.results.outputs.milvus_status }}"    "${{ steps.results.outputs.milvus_duration }}"
+          emit_row "Redis"     "${{ steps.results.outputs.redis_status }}"     "${{ steps.results.outputs.redis_duration }}"
+          emit_row "MinIO"     "${{ steps.results.outputs.minio_status }}"     "${{ steps.results.outputs.minio_duration }}"
+          emit_row "Aurora"    "${{ steps.results.outputs.aurora_status }}"    "${{ steps.results.outputs.aurora_duration }}"
 
       # ------------------------------------------
       # SHARED CLEANUP (final)
@@ -721,7 +1137,7 @@ jobs:
           mkdir -p sanity-logs-artifact
           
           # Copy and organize by component
-          for component in opa temporal keycloak milvus aurora; do
+          for component in opa temporal keycloak milvus redis minio aurora; do
             mkdir -p "sanity-logs-artifact/$component"
             if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
               cp ".github/scripts/__logs__/${component}_sanity_details.log" "sanity-logs-artifact/$component/details.log"
@@ -731,28 +1147,25 @@ jobs:
             fi
           done
           
-          # Determine component statuses
-          if [ "${{ inputs.check_opa }}" == "true" ]; then OPA_STATUS="${{ steps.opa-sanity.outcome }}"; OPA_DUR="${{ steps.opa-sanity.outputs.duration || '0' }}"; else OPA_STATUS="skipped"; OPA_DUR="0"; fi
-          if [ "${{ inputs.check_temporal }}" == "true" ]; then TEMP_STATUS="${{ steps.temporal-sanity.outcome }}"; TEMP_DUR="${{ steps.temporal-sanity.outputs.duration || '0' }}"; else TEMP_STATUS="skipped"; TEMP_DUR="0"; fi
-          if [ "${{ inputs.check_keycloak }}" == "true" ]; then KC_STATUS="${{ steps.keycloak-sanity.outcome }}"; KC_DUR="${{ steps.keycloak-sanity.outputs.duration || '0' }}"; else KC_STATUS="skipped"; KC_DUR="0"; fi
-          if [ "${{ inputs.check_milvus }}" == "true" ]; then MILVUS_STATUS="${{ steps.milvus-sanity.outcome }}"; MILVUS_DUR="${{ steps.milvus-sanity.outputs.duration || '0' }}"; else MILVUS_STATUS="skipped"; MILVUS_DUR="0"; fi
-          if [ "${{ inputs.check_aurora }}" == "true" ]; then AURORA_STATUS="${{ steps.aurora-sanity.outcome }}"; AURORA_DUR="${{ steps.aurora-sanity.outputs.duration || '0' }}"; else AURORA_STATUS="skipped"; AURORA_DUR="0"; fi
-          
-          # Create summary.json using jq to ensure proper JSON escaping
+          # Create summary.json using pre-computed results from the "results" step
           jq -n \
             --arg environment "${{ inputs.environment }}" \
             --arg region "${{ vars.AWS_REGION }}" \
             --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg opa_status "$OPA_STATUS" \
-            --arg opa_duration "$OPA_DUR" \
-            --arg temp_status "$TEMP_STATUS" \
-            --arg temp_duration "$TEMP_DUR" \
-            --arg kc_status "$KC_STATUS" \
-            --arg kc_duration "$KC_DUR" \
-            --arg milvus_status "$MILVUS_STATUS" \
-            --arg milvus_duration "$MILVUS_DUR" \
-            --arg aurora_status "$AURORA_STATUS" \
-            --arg aurora_duration "$AURORA_DUR" \
+            --arg opa_status "${{ steps.results.outputs.opa_status }}" \
+            --arg opa_duration "${{ steps.results.outputs.opa_duration }}" \
+            --arg temp_status "${{ steps.results.outputs.temporal_status }}" \
+            --arg temp_duration "${{ steps.results.outputs.temporal_duration }}" \
+            --arg kc_status "${{ steps.results.outputs.keycloak_status }}" \
+            --arg kc_duration "${{ steps.results.outputs.keycloak_duration }}" \
+            --arg milvus_status "${{ steps.results.outputs.milvus_status }}" \
+            --arg milvus_duration "${{ steps.results.outputs.milvus_duration }}" \
+            --arg redis_status "${{ steps.results.outputs.redis_status }}" \
+            --arg redis_duration "${{ steps.results.outputs.redis_duration }}" \
+            --arg minio_status "${{ steps.results.outputs.minio_status }}" \
+            --arg minio_duration "${{ steps.results.outputs.minio_duration }}" \
+            --arg aurora_status "${{ steps.results.outputs.aurora_status }}" \
+            --arg aurora_duration "${{ steps.results.outputs.aurora_duration }}" \
             '{
               environment: $environment,
               region: $region,
@@ -773,6 +1186,14 @@ jobs:
                 milvus: {
                   status: $milvus_status,
                   duration: $milvus_duration
+                },
+                redis: {
+                  status: $redis_status,
+                  duration: $redis_duration
+                },
+                minio: {
+                  status: $minio_status,
+                  duration: $minio_duration
                 },
                 aurora: {
                   status: $aurora_status,

@@ -143,7 +143,7 @@ def check_db_connection() -> None:
 
     if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
         logger.info("===> Skipping DB connection check (AURORA_USER / AURORA_PASSWORD not set) <===")
-        results.add_passed(FUNCTION_NAME)
+        results.add_skipped(FUNCTION_NAME, "AURORA_USER / AURORA_PASSWORD not set")
         return
 
     logger.info("===> Checking %s DB connection at %s:%d/%s <===", COMPONENT_NAME_FRIENDLY, AURORA_HOST, AURORA_PORT, AURORA_DB_NAME)
