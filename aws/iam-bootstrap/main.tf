@@ -594,40 +594,6 @@ resource "aws_iam_role_policy" "iam_access" {
 }
 
 # =============================================================================
-# Service-Linked Role Creation Policy
-# =============================================================================
-# Separate policy for service-linked role creation to avoid 10KB limit
-
-data "aws_iam_policy_document" "service_linked_role" {
-  statement {
-    sid    = "ServiceLinkedRoleCreation"
-    effect = "Allow"
-    actions = [
-      "iam:CreateServiceLinkedRole"
-    ]
-    resources = [
-      "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/aws-service-role/*/AWSServiceRole*"
-    ]
-    condition {
-      test     = "StringLike"
-      variable = "iam:AWSServiceName"
-      values   = [
-        "rds.amazonaws.com",
-        "elasticloadbalancing.amazonaws.com",
-        "autoscaling.amazonaws.com",
-        "eks.amazonaws.com"
-      ]
-    }
-  }
-}
-
-resource "aws_iam_role_policy" "service_linked_role" {
-  name   = "service-linked-role-creation"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.service_linked_role.json
-}
-
-# =============================================================================
 # VPC and Network Access Policy
 # =============================================================================
 # Required for network resource management
@@ -995,6 +961,7 @@ resource "aws_iam_role_policy" "elb_access" {
 # Auto Scaling Access Policy
 # =============================================================================
 # Required for ASG and scaling policies
+# Also includes service-linked role creation for AWS services
 
 data "aws_iam_policy_document" "autoscaling_access" {
   count = var.enable_autoscaling_access ? 1 : 0
@@ -1006,6 +973,28 @@ data "aws_iam_policy_document" "autoscaling_access" {
       "autoscaling:*"
     ]
     resources = ["*"]
+  }
+
+  # Service-linked role creation for AWS services (RDS, ELB, Autoscaling, EKS)
+  statement {
+    sid    = "ServiceLinkedRoleCreation"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = [
+      "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/aws-service-role/*/AWSServiceRole*"
+    ]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values   = [
+        "rds.amazonaws.com",
+        "elasticloadbalancing.amazonaws.com",
+        "autoscaling.amazonaws.com",
+        "eks.amazonaws.com"
+      ]
+    }
   }
 }
 
