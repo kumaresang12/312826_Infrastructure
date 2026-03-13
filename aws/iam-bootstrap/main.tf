@@ -1208,7 +1208,9 @@ data "aws_iam_policy_document" "service_linked_role" {
         "rds.amazonaws.com",
         "elasticloadbalancing.amazonaws.com",
         "autoscaling.amazonaws.com",
-        "eks.amazonaws.com"
+        "eks.amazonaws.com",
+        "eks-nodegroup.amazonaws.com",
+        "elasticfilesystem.amazonaws.com"
       ]
     }
   }
