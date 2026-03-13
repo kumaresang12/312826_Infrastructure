@@ -1208,4 +1208,5 @@ jobs:
         with:
           name: sanity-details-logs
           path: sanity-logs-artifact/**
+          if-no-files-found: warn
           retention-days: 30

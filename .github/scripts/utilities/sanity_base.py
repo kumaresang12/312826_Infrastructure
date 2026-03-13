@@ -28,14 +28,14 @@ class SanityBase:
     # Base directory for log files (scripts root = parent of each component dir)
     SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 
-    def __init__(self, component_name: str, endpoint: str) -> None:
+    def __init__(self, component_name: str, endpoint: str, full_log_pattern: str = "%s_sanity_details") -> None:
         self.component_name: str = component_name
         self.component_name_friendly: str = component_name.upper()
         self.endpoint: str = endpoint
 
         # --- Log files ---------------------------------------------------------
         self.log_file: str = log_file(
-            component_name=f"{component_name}_sanity_details",
+            component_name=full_log_pattern % component_name,
             base_dir=self.SCRIPT_DIR,
         )
         self.summary_file: str = log_file(
@@ -49,8 +49,8 @@ class SanityBase:
 
         # Avoid duplicate handlers when the same logger name is reused
         if not self.logger.handlers:
-            file_handler = logging.FileHandler(self.log_file)
-            file_handler.setLevel(logging.DEBUG)
+            full_log_handler = logging.FileHandler(self.log_file)
+            full_log_handler.setLevel(logging.DEBUG)
 
             summary_handler = logging.FileHandler(self.summary_file)
             summary_handler.setLevel(logging.INFO)
@@ -63,11 +63,11 @@ class SanityBase:
                 datefmt="%Y-%m-%d %H:%M:%S",
             )
 
-            file_handler.setFormatter(formatter)
+            full_log_handler.setFormatter(formatter)
             summary_handler.setFormatter(logging.Formatter("%(message)s"))
             console_handler.setFormatter(formatter)
 
-            self.logger.addHandler(file_handler)
+            self.logger.addHandler(full_log_handler)
             self.logger.addHandler(summary_handler)
             self.logger.addHandler(console_handler)
 
