@@ -65,15 +65,3 @@ resource "aws_ssm_parameter" "audit_database_password" {
 
   tags = local.common_tags
 }
-
-# -----------------------------------------------------------------------------
-# Connection String (for convenience)
-# -----------------------------------------------------------------------------
-resource "aws_ssm_parameter" "audit_database_url" {
-  name        = "${local.ssm_prefix}/audit/database_url"
-  type        = "SecureString"
-  value       = "postgresql://${var.audit_db_user}:${local.audit_db_password}@${local.aurora_endpoint}:${var.postgresql_port}/${var.audit_database_name}?sslmode=${var.postgresql_ssl_mode}"
-  description = "Audit database connection URL"
-
-  tags = local.common_tags
-}
