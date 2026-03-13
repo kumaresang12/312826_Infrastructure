@@ -1069,7 +1069,14 @@ jobs:
               --name "$1" \
               --value "$2" \
               --type String \
-              --overwrite
+              --overwrite \
+              --tags \
+                Key=EnvironmentName,Value=${{ inputs.target_environment }} \
+                Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }} \
+                Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }} \
+                Key=Product,Value=${{ needs.load-target-config.outputs.product }} \
+                Key=Owner,Value=${{ needs.load-target-config.outputs.owner }} \
+                Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}
             echo "✓ Written: $1"
           }
           
