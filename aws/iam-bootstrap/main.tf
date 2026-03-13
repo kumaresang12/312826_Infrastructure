@@ -961,7 +961,6 @@ resource "aws_iam_role_policy" "elb_access" {
 # Auto Scaling Access Policy
 # =============================================================================
 # Required for ASG and scaling policies
-# Also includes service-linked role creation for AWS services
 
 data "aws_iam_policy_document" "autoscaling_access" {
   count = var.enable_autoscaling_access ? 1 : 0
@@ -973,28 +972,6 @@ data "aws_iam_policy_document" "autoscaling_access" {
       "autoscaling:*"
     ]
     resources = ["*"]
-  }
-
-  # Service-linked role creation for AWS services (RDS, ELB, Autoscaling, EKS)
-  statement {
-    sid    = "ServiceLinkedRoleCreation"
-    effect = "Allow"
-    actions = [
-      "iam:CreateServiceLinkedRole"
-    ]
-    resources = [
-      "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/aws-service-role/*/AWSServiceRole*"
-    ]
-    condition {
-      test     = "StringLike"
-      variable = "iam:AWSServiceName"
-      values   = [
-        "rds.amazonaws.com",
-        "elasticloadbalancing.amazonaws.com",
-        "autoscaling.amazonaws.com",
-        "eks.amazonaws.com"
-      ]
-    }
   }
 }
 
@@ -1206,4 +1183,48 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 
   role       = aws_iam_role.github_actions.name
   policy_arn = aws_iam_policy.network_access[0].arn
+}
+
+# =============================================================================
+# Service-Linked Role Creation Policy
+# =============================================================================
+# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Required for AWS services to create their service-linked roles (RDS, ELB, etc.)
+
+data "aws_iam_policy_document" "service_linked_role" {
+  statement {
+    sid    = "ServiceLinkedRoleCreation"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = [
+      "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/aws-service-role/*/AWSServiceRole*"
+    ]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values   = [
+        "rds.amazonaws.com",
+        "elasticloadbalancing.amazonaws.com",
+        "autoscaling.amazonaws.com",
+        "eks.amazonaws.com"
+      ]
+    }
+  }
+}
+
+resource "aws_iam_policy" "service_linked_role" {
+  name        = "${var.role_name}-service-linked-role-creation"
+  description = "Allow creation of service-linked roles for AWS services (RDS, ELB, Autoscaling, EKS)"
+  policy      = data.aws_iam_policy_document.service_linked_role.json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-service-linked-role-creation"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "service_linked_role" {
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.service_linked_role.arn
 }
