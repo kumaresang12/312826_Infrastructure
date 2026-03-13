@@ -35,6 +35,17 @@ postgresql_user = "postgres"
 client_alias        = "your-client-alias"
 client_display_name = "Your Client Display Name"
 
+# External OIDC Identity Provider Configuration
+sso_oidc_provider_id                    = "00000000-0000-0000-0000-000000000000"
+oidc_identity_provider_alias            = "accenture-oidc"
+oidc_identity_provider_display_name     = "Accenture ESO"
+oidc_identity_provider_client_id        = "your-oidc-client-id"
+oidc_identity_provider_default_scopes   = "openid profile email"
+oidc_identity_provider_sync_mode        = "IMPORT"
+oidc_identity_provider_client_auth_method = "client_secret_post"
+oidc_identity_provider_mapper_sync_mode = "FORCE"
+# oidc_identity_provider_client_secret should be passed via environment variable TF_VAR_oidc_identity_provider_client_secret or pipeline secret
+
 # SMTP Configuration (optional)
 smtp_host = "smtp.example.com"
 smtp_port = "587"

@@ -1,0 +1,26 @@
+name: Test Kafka Installation
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (default: devops15)'
+        required: true
+        type: string
+        default: 'devops15'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  stub:
+    name: Stub (Hello)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hello
+        run: |
+          echo "Hello from Test Kafka Installation workflow stub"
+          echo "environment=${{ inputs.environment }}"
+          echo "branch/ref=${{ github.ref }}"
+          echo "sha=${{ github.sha }}"
