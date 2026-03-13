@@ -79,6 +79,18 @@ resource "aws_ssm_parameter" "litellm_namespace" {
 # ALB Integration Outputs (optional)
 # =============================================================================
 
+# LiteLLM External URL (when ALB integration is enabled)
+# Pattern: https://{environment_name}.{domain_name}/litellm
+resource "aws_ssm_parameter" "litellm_external_url" {
+  count       = var.enable_alb_integration && var.domain_name != "" ? 1 : 0
+  name        = "${local.ssm_prefix}/litellm/external_url"
+  description = "LiteLLM external URL via ALB"
+  type        = "String"
+  value       = "https://${var.environment_name}.${var.domain_name}${var.litellm_alb_path_pattern}"
+  tags        = local.common_tags
+  overwrite   = true
+}
+
 # LiteLLM Target Group ARN (Direct Mode Only)
 resource "aws_ssm_parameter" "litellm_target_group_arn" {
   count       = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
