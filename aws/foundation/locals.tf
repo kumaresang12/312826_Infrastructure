@@ -20,6 +20,9 @@ locals {
 
   # ALB naming convention: {environment_name}-{client_id}-alb
   alb_name = "${var.environment_name}-${lower(var.client_id)}-alb"
+  
+  # S3 bucket for ALB access logs
+  alb_logs_bucket_name = "${var.environment_name}-${lower(var.client_id)}-alb-logs-s3"
 
   # =============================================================================
   # Dynamic URL Construction

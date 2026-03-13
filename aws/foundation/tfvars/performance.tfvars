@@ -63,6 +63,6 @@ cert_manager_enable_route53  = true
 alb_enable_deletion_protection = true
 
 # Enable access logs for ALB in performance
+# S3 bucket is automatically created: {environment}-{client_id}-alb-logs-s3
 alb_enable_access_logs   = true
-alb_access_logs_bucket   = ""  # TODO: Set the S3 bucket name for ALB access logs
 alb_access_logs_prefix   = "alb-logs"
