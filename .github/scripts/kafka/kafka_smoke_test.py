@@ -73,15 +73,19 @@ _state: dict = {
 # ---------------------------------------------------------------------------
 
 def _log_test_config() -> None:
-
     lines = [
         "=== Used Kafka test configuration ===",
         f"Environment: {ENVIRONMENT_NAME or '(not set)'}",
         f"Region: {REGION_NAME or '(not set)'}",
         f"Namespace: {_state.get('namespace') or '(not resolved)'}",
         f"Bootstrap: {_state.get('bootstrap') or '(not resolved)'}",
+        f"In-pod bootstrap: {_state.get('inpod_bootstrap') or '(not resolved)'}",
         f"Broker pod: {_state.get('broker_pod') or '(not resolved)'}",
+        f"Container: {_state.get('container') or '(default container)'}",
+        f"Shell: {_state.get('shell') or '(not resolved)'}",
+        f"Kafka bin: {_state.get('kafka_bin') or '(not resolved)'}",
         f"Topic: {_state.get('topic') or '(not created)'}",
+        f"Expected message: {_state.get('expected_message') or '(not produced)'}",
     ]
 
     logger.info("\n".join(lines))
@@ -90,9 +94,6 @@ def _log_test_config() -> None:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-
 
 def _exec_in_broker_pod(cmd: str, *, timeout: int = 60, check: bool = True) -> subprocess.CompletedProcess[str]:
     """Execute command inside the selected Kafka broker pod."""
@@ -415,27 +416,60 @@ def check_topic_creation() -> bool:
 
     logger.info("===> Creating topic '%s' (rf=%d, retention=10min) <===", topic, replication_factor)
 
+    create_cmd = (
+        f"{topics_cmd} --bootstrap-server '{bootstrap}' "
+        f"--create --if-not-exists "
+        f"--topic '{topic}' "
+        f"--partitions 1 "
+        f"--replication-factor {replication_factor} "
+        f"--config retention.ms=600000"
+    )
+
+    logger.debug("Topic create command: %s", create_cmd)
+    logger.debug("Topic create context: namespace=%s, pod=%s, container=%s, shell=%s",
+                 _state["namespace"], _state["broker_pod"], _state["container"], _state["shell"])
+
     try:
-        _exec_in_broker_pod(
-            f"{topics_cmd} --bootstrap-server '{bootstrap}' "
-            f"--create --if-not-exists "
-            f"--topic '{topic}' "
-            f"--partitions 1 "
-            f"--replication-factor {replication_factor} "
-            f"--config retention.ms=600000",
+        create_result = _exec_in_broker_pod(
+            create_cmd,
             timeout=30,
+            check=False,
         )
 
+        create_stdout = mask_sensitive_data((create_result.stdout or "").strip())
+        create_stderr = mask_sensitive_data((create_result.stderr or "").strip())
+
+        logger.debug("Topic create return code: %s", create_result.returncode)
+        if create_stdout:
+            logger.debug("Topic create stdout: %s", create_stdout)
+        if create_stderr:
+            logger.debug("Topic create stderr: %s", create_stderr)
+
+        if create_result.returncode != 0:
+            details = create_stderr or create_stdout or f"topic creation returned code {create_result.returncode}"
+            results.add_failed(function_name, details)
+            return False
+
+        describe_cmd = f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'"
+        logger.debug("Topic describe command: %s", describe_cmd)
+
         desc_result = _exec_in_broker_pod(
-            f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'",
+            describe_cmd,
             timeout=15,
             check=False,
         )
-        if desc_result.returncode == 0:
-            logger.debug("Topic description:\n%s", (desc_result.stdout or "").strip())
+
+        desc_stdout = mask_sensitive_data((desc_result.stdout or "").strip())
+        desc_stderr = mask_sensitive_data((desc_result.stderr or "").strip())
+
+        logger.debug("Topic describe return code: %s", desc_result.returncode)
+        if desc_stdout:
+            logger.debug("Topic description:\n%s", desc_stdout)
+        if desc_stderr:
+            logger.debug("Topic describe stderr:\n%s", desc_stderr)
 
         logger.debug("--> %s topic creation passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, f"topic={topic}")
+        results.add_passed(function_name, f"topic={topic}, rf={replication_factor}")
         return True
 
     except subprocess.CalledProcessError as exc:
@@ -458,17 +492,41 @@ def check_produce_message() -> bool:
     message = f"msg-{run_id}-{int(time.time())}"
     _state["expected_message"] = message
 
-    logger.info("===> Producing message to topic '%s' <===", topic)
+    logger.info("===> Producing message '%s' to topic '%s' <===", message, topic)
+
+    exec_cmd = (
+        f"printf '%s\\n' '{message}' | {producer_cmd} "
+        f"--bootstrap-server '{bootstrap}' --topic '{topic}' "
+        f"--producer-property acks=1"
+    )
+
+    logger.debug("Executing produce command in broker pod: %s", exec_cmd)
+    logger.debug("Produce context: namespace=%s, pod=%s, container=%s, bootstrap=%s",
+                 _state["namespace"], _state["broker_pod"], _state["container"], bootstrap)
 
     try:
-        _exec_in_broker_pod(
-            f"printf '%s\\n' '{message}' | {producer_cmd} "
-            f"--bootstrap-server '{bootstrap}' --topic '{topic}' "
-            f"--producer-property acks=1",
+        result = _exec_in_broker_pod(
+            exec_cmd,
             timeout=30,
+            check=False,
         )
 
+        stdout = mask_sensitive_data((result.stdout or "").strip())
+        stderr = mask_sensitive_data((result.stderr or "").strip())
+
+        logger.debug("Produce return code: %s", result.returncode)
+        if stdout:
+            logger.debug("Producer stdout: %s", stdout)
+        if stderr:
+            logger.debug("Producer stderr: %s", stderr)
+
+        if result.returncode != 0:
+            details = stderr or stdout or f"producer returned code {result.returncode}"
+            results.add_failed(function_name, details)
+            return False
+
         logger.debug("Produced message: '%s'", message)
+        logger.debug("Expected message stored in state: '%s'", _state["expected_message"])
         logger.debug("--> %s produce message check passed successfully!", COMPONENT_NAME_FRIENDLY)
         results.add_passed(function_name, f"message={message}")
         return True
@@ -491,25 +549,55 @@ def check_consume_and_verify() -> bool:
     expected = _state["expected_message"]
 
     logger.info("===> Consuming message from topic '%s' (partition=0, offset=0, timeout 30s) <===", topic)
+    logger.debug("Expected message before consume: '%s'", expected)
+
+    exec_cmd = (
+        f"{consumer_cmd} --bootstrap-server '{bootstrap}' "
+        f"--topic '{topic}' --partition 0 --offset 0 "
+        f"--max-messages 1 --timeout-ms 30000"
+    )
+
+    logger.debug("Executing consume command in broker pod: %s", exec_cmd)
+    logger.debug("Consume context: namespace=%s, pod=%s, container=%s, bootstrap=%s",
+                 _state["namespace"], _state["broker_pod"], _state["container"], bootstrap)
 
     try:
         result = _exec_in_broker_pod(
-            f"{consumer_cmd} --bootstrap-server '{bootstrap}' "
-            f"--topic '{topic}' --partition 0 --offset 0 "
-            f"--max-messages 1 --timeout-ms 30000",
+            exec_cmd,
             timeout=45,
+            check=False,
         )
 
-        consumed = (result.stdout or "").strip().replace("\r", "")
-        logger.debug("Consumed: '%s'", consumed)
+        stdout = mask_sensitive_data((result.stdout or "").strip().replace("\r", ""))
+        stderr = mask_sensitive_data((result.stderr or "").strip())
 
-        if consumed != expected:
-            results.add_failed(function_name, f"expected '{expected}', got '{consumed}'")
+        logger.debug("Consume return code: %s", result.returncode)
+        if stdout:
+            logger.debug("Consumer stdout: %s", stdout)
+        if stderr:
+            logger.debug("Consumer stderr: %s", stderr)
+
+        if result.returncode != 0:
+            details = stderr or stdout or f"consumer returned code {result.returncode}"
+            results.add_failed(function_name, details)
             return False
 
-        logger.debug("--> %s consume & verify check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name)
-        return True
+        consumed = stdout
+        logger.debug("Consumed message: '%s'", consumed)
+
+        if consumed == expected:
+            logger.debug("Consumed message matches expected message.")
+            logger.debug("Expected: '%s'", expected)
+            logger.debug("Received: '%s'", consumed)
+            logger.debug("--> %s consume & verify check passed successfully!", COMPONENT_NAME_FRIENDLY)
+            results.add_passed(function_name, f"message matched: {expected}")
+            return True
+
+        logger.debug("Consumed message does NOT match expected message.")
+        logger.debug("Expected: '%s'", expected)
+        logger.debug("Received: '%s'", consumed)
+        results.add_failed(function_name, f"expected '{expected}', got '{consumed}'")
+        return False
 
     except subprocess.CalledProcessError as exc:
         error_msg = mask_sensitive_data(exc.stderr or str(exc))
