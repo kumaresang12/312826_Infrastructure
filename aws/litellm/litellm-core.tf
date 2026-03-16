@@ -364,7 +364,7 @@ resource "helm_release" "litellm" {
 
   # Model configuration via values
   values = var.litellm_config_yaml != "" ? [var.litellm_config_yaml] : [yamlencode({
-    config = {
+    proxy_config = {
       model_list = var.litellm_model_list
       general_settings = {
         master_key = "os.environ/LITELLM_MASTER_KEY"
