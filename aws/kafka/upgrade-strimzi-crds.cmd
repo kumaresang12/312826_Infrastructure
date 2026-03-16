@@ -32,7 +32,7 @@ if %ERRORLEVEL% neq 0 (
     exit /b 1
 )
 
-echo [Vorher] Aktuell servedte KafkaTopic-API-Versionen:
+echo [Before] Currently served KafkaTopic API versions:
 kubectl get crd kafkatopics.kafka.strimzi.io -o jsonpath="{.spec.versions[*].name}" 2>nul
 echo.
 echo.
