@@ -234,7 +234,8 @@ resource "null_resource" "restart_kafka_broker_on_operator_upgrade" {
   }
 
   provisioner "local-exec" {
-    command = <<-EOT
+    interpreter = ["/bin/bash", "-c"]
+    command     = <<-EOT
       echo "Strimzi upgrade detected (${var.strimzi_operator_version}): checking for broker pods..."
       BROKER_COUNT=$(kubectl get pods -n ${var.kafka_namespace} \
         -l strimzi.io/cluster=${var.kafka_cluster_name},strimzi.io/kind=KafkaNodePool \
