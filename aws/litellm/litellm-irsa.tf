@@ -28,12 +28,6 @@ data "aws_ssm_parameter" "eks_oidc_provider_url" {
   name  = "${local.ssm_prefix}/eks/oidc_provider_url"
 }
 
-# OIDC Provider Data Source
-data "aws_iam_openid_connect_provider" "eks" {
-  count = var.enable_irsa ? 1 : 0
-  arn   = local.eks_oidc_provider_arn
-}
-
 # -----------------------------------------------------------------------------
 # IRSA Locals
 # -----------------------------------------------------------------------------
