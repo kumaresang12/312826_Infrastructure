@@ -270,6 +270,11 @@ variable "litellm_ingress_tls_enabled" {
   description = "Enable TLS for ingress"
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.litellm_ingress_tls_enabled || var.litellm_ingress_host != ""
+    error_message = "litellm_ingress_host must be set when litellm_ingress_tls_enabled = true."
+  }
 }
 
 variable "litellm_ingress_tls_secret" {

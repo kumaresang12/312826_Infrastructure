@@ -235,8 +235,9 @@ resource "helm_release" "litellm" {
   }
 
   # TLS configuration
+  # Both blocks require a non-empty host; Kubernetes rejects spec.tls[0].hosts[0]=""
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.tls[0].secretName"
       value = var.litellm_ingress_tls_secret
@@ -244,7 +245,7 @@ resource "helm_release" "litellm" {
   }
 
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.tls[0].hosts[0]"
       value = var.litellm_ingress_host
