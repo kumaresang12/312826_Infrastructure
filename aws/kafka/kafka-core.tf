@@ -235,7 +235,15 @@ resource "null_resource" "restart_kafka_broker_on_operator_upgrade" {
 
   provisioner "local-exec" {
     command = <<-EOT
-      echo "Strimzi upgrade detected (${var.strimzi_operator_version}): restarting broker pods..."
+      echo "Strimzi upgrade detected (${var.strimzi_operator_version}): checking for broker pods..."
+      BROKER_COUNT=$(kubectl get pods -n ${var.kafka_namespace} \
+        -l strimzi.io/cluster=${var.kafka_cluster_name},strimzi.io/kind=KafkaNodePool \
+        --no-headers 2>/dev/null | wc -l | tr -d ' ')
+      if [ "$BROKER_COUNT" -eq "0" ]; then
+        echo "No broker pods found - skipping restart (fresh install or pods not yet scheduled)."
+        exit 0
+      fi
+      echo "Found $BROKER_COUNT broker pod(s) - restarting..."
       kubectl delete pods -n ${var.kafka_namespace} \
         -l strimzi.io/cluster=${var.kafka_cluster_name},strimzi.io/kind=KafkaNodePool \
         --ignore-not-found=true
