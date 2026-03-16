@@ -63,8 +63,8 @@ k8s = KubernetesCommandHelpers(logger)
 SAFE_SMOKE_PREFIXES: Final[tuple[str, ...]] = (
     "cli-topic-",
     "cli-msg-",
-    "topicOperator-topic-",
-    "topicOperator-msg-",
+    "topic-operator-topic-",
+    "topic-operator-msg-",
 )
 
 _state: dict = {
@@ -184,18 +184,31 @@ def _is_safe_smoke_value(value: str) -> bool:
     return bool(value) and value.startswith(SAFE_SMOKE_PREFIXES)
 
 
-def _safe_log_value(value: str) -> str:
-    """Do not mask our own generated smoke topics/messages; mask everything else."""
-    if not value:
-        return value
-    if _is_safe_smoke_value(value):
-        return value
-    return mask_sensitive_data(value)
-
-
 def _safe_log_text(text: str) -> str:
-    """Use raw text for smoke-test outputs that only contain generated test values."""
-    return text or ""
+    """Keep generated smoke topics/messages visible, but still mask everything else."""
+    if not text:
+        return ""
+
+    smoke_pattern = (
+        r"(cli-topic-[A-Za-z0-9_-]+|"
+        r"cli-msg-[A-Za-z0-9_-]+|"
+        r"topic-operator-topic-[A-Za-z0-9_-]+|"
+        r"topic-operator-msg-[A-Za-z0-9_-]+)"
+    )
+
+    parts: list[str] = []
+    last_idx = 0
+
+    for match in re.finditer(smoke_pattern, text):
+        if match.start() > last_idx:
+            parts.append(mask_sensitive_data(text[last_idx:match.start()]))
+        parts.append(match.group(0))
+        last_idx = match.end()
+
+    if last_idx < len(text):
+        parts.append(mask_sensitive_data(text[last_idx:]))
+
+    return "".join(parts)
 
 
 def _topic_exists(topic: str) -> bool:
@@ -414,11 +427,10 @@ def _produce_message(topic: str, message: str, mode: str) -> tuple[bool, str]:
 
     logger.info("===> Producing message '%s' to topic '%s' via %s <===", message, topic, mode)
 
-    # This is correct:
-    # printf '%s\n' '<message>'
-    # -> format string is '%s\n'
-    # -> second argument is the actual message value
-    # -> newline is required so console-producer receives one complete record
+    # printf '%s\n' '<message>' is correct:
+    # - '%s\n' is the format string
+    # - '<message>' is the value to print
+    # - newline is needed so console-producer receives one complete record
     exec_cmd = (
         f"printf '%s\\n' '{message}' | {producer_cmd} "
         f"--bootstrap-server '{bootstrap}' --topic '{topic}' "
@@ -987,7 +999,7 @@ def check_topic_creation_topicoperator() -> bool:
         return True
 
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
-    topic = f"topicOperator-topic-{run_id}-{int(time.time())}"
+    topic = f"topic-operator-topic-{run_id}-{int(time.time())}"
     _state["to_topic"] = topic
 
     ok, note = _create_topicoperator_topic(topic)
@@ -1009,7 +1021,7 @@ def check_produce_message_topicoperator() -> bool:
 
     topic = _state["to_topic"]
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
-    message = f"topicOperator-msg-{run_id}-{int(time.time())}"
+    message = f"topic-operator-msg-{run_id}-{int(time.time())}"
     _state["to_expected_message"] = message
 
     ok, note = _produce_message(topic, message, "TopicOperator")
@@ -1116,8 +1128,12 @@ def kafka_sanity_main() -> None:
                     results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed")
                 return
 
-        for _, step_fn in topicoperator_steps:
-            step_fn()
+        for step_name, step_fn in topicoperator_steps:
+            if not step_fn():
+                remaining = topicoperator_steps[topicoperator_steps.index((step_name, step_fn)) + 1:]
+                for skip_name, _ in remaining:
+                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed")
+                break
 
     finally:
         cleanup_topics()
