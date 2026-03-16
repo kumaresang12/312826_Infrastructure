@@ -92,27 +92,30 @@ resource "helm_release" "litellm" {
     value = var.litellm_service_port
   }
 
-  # Master Key - passed as env var for config.yaml compatibility
-  set_sensitive {
-    name  = "masterKey"
-    value = local.litellm_master_key
-  }
-
-  set_sensitive {
-    name  = "envVars.LITELLM_MASTER_KEY"
-    value = local.litellm_master_key
-  }
-
-  # UI Authentication (https://docs.litellm.ai/docs/proxy/ui)
-  set_sensitive {
-    name  = "envVars.UI_USERNAME"
-    value = local.litellm_ui_username
-  }
-
-  set_sensitive {
-    name  = "envVars.UI_PASSWORD"
-    value = local.litellm_ui_password
-  }
+  # ==========================================================================
+  # Sensitive credentials - passed via values (yamlencode) to avoid Helm's
+  # --set parser misinterpreting special characters such as {, }, (, ), @, ,
+  # ==========================================================================
+  values = [
+    sensitive(yamlencode(merge(
+      {
+        masterKey = local.litellm_master_key
+        envVars = merge(
+          {
+            LITELLM_MASTER_KEY = local.litellm_master_key
+            UI_USERNAME        = local.litellm_ui_username
+            UI_PASSWORD        = local.litellm_ui_password
+          },
+          local.effective_database_mode == "external" && local.database_url != "" ? {
+            DATABASE_URL = local.database_url
+          } : {},
+          var.litellm_use_redis ? {
+            REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
+          } : {}
+        )
+      }
+    )))
+  ]
 
   # ==========================================================================
   # Database Configuration
@@ -132,24 +135,6 @@ resource "helm_release" "litellm" {
   set {
     name  = "postgresql.install"
     value = local.use_embedded_postgresql
-  }
-
-  # External Database URL (only for "external" mode - Aurora)
-  dynamic "set_sensitive" {
-    for_each = local.effective_database_mode == "external" && local.database_url != "" ? [1] : []
-    content {
-      name  = "envVars.DATABASE_URL"
-      value = local.database_url
-    }
-  }
-
-  # Redis URL (if enabled)
-  dynamic "set_sensitive" {
-    for_each = var.litellm_use_redis ? [1] : []
-    content {
-      name  = "envVars.REDIS_URL"
-      value = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
-    }
   }
 
   # Root path for reverse proxy deployments (e.g., /litellm)
