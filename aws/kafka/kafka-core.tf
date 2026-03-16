@@ -224,6 +224,31 @@ resource "kubectl_manifest" "kafka_cluster" {
 }
 
 # -----------------------------------------------------------------------------
+# Broker pod restart after Strimzi operator upgrade
+# Fixes certificate mismatch when the operator regenerates CA secrets.
+# Only triggered when the Strimzi version changes.
+# -----------------------------------------------------------------------------
+resource "null_resource" "restart_kafka_broker_on_operator_upgrade" {
+  triggers = {
+    strimzi_version = var.strimzi_operator_version
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      echo "Strimzi upgrade detected (${var.strimzi_operator_version}): restarting broker pod..."
+      kubectl delete pod kafka-cluster-kafka-brokers-0 -n ${var.kafka_namespace} --ignore-not-found=true
+      kubectl wait pod/kafka-cluster-kafka-brokers-0 -n ${var.kafka_namespace} --for=condition=Ready --timeout=120s
+      echo "Broker pod ready."
+    EOT
+  }
+
+  depends_on = [
+    helm_release.strimzi_operator,
+    kubectl_manifest.kafka_cluster
+  ]
+}
+
+# -----------------------------------------------------------------------------
 # Wait for Kafka cluster to be ready
 # -----------------------------------------------------------------------------
 resource "time_sleep" "wait_for_kafka" {

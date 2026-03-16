@@ -63,6 +63,24 @@ tofu plan -var-file=tfvars/base.tfvars -var-file=tfvars/production.tfvars
 tofu apply -var-file=tfvars/base.tfvars -var-file=tfvars/production.tfvars
 ```
 
+When upgrading Strimzi via Helm, update the CRDs separately as well. `helm upgrade`
+does not upgrade Strimzi CRDs automatically, and an operator/CRD version mismatch
+can prevent the Topic Operator from starting.
+
+```bash
+# Example: apply CRDs from the matching Strimzi release after bumping the chart
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/040-Crd-kafka.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/041-Crd-kafkaconnect.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/042-Crd-strimzipodset.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/043-Crd-kafkatopic.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/044-Crd-kafkauser.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/045-Crd-kafkanodepool.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/046-Crd-kafkabridge.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/047-Crd-kafkaconnector.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/048-Crd-kafkamirrormaker2.yaml
+kubectl apply -f strimzi-0.51.0/install/cluster-operator/049-Crd-kafkarebalance.yaml
+```
+
 ### 3. Verify Deployment
 
 ```bash
@@ -210,7 +228,7 @@ kubectl logs -n kafka kafka-broker-0
 ```bash
 # Create a topic declaratively via Strimzi Topic Operator
 cat <<EOF | kubectl apply -f -
-apiVersion: kafka.strimzi.io/v1beta2
+apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
   name: test-topic
