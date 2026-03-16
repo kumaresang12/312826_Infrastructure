@@ -46,7 +46,7 @@ enable_cert_manager                 = true
 enable_cluster_autoscaler           = true
 
 # Cluster Autoscaler image tag (should match Kubernetes version)
-cluster_autoscaler_image_tag = "v1.32.0"
+cluster_autoscaler_image_tag = "v1.34.0"
 
 # ExternalDNS configuration
 external_dns_domain_filters = []  # Add your domain(s) here
