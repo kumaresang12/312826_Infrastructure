@@ -558,8 +558,13 @@ def check_consume_and_verify() -> bool:
     )
 
     logger.debug("Executing consume command in broker pod: %s", exec_cmd)
-    logger.debug("Consume context: namespace=%s, pod=%s, container=%s, bootstrap=%s",
-                 _state["namespace"], _state["broker_pod"], _state["container"], bootstrap)
+    logger.debug(
+        "Consume context: namespace=%s, pod=%s, container=%s, bootstrap=%s",
+        _state["namespace"],
+        _state["broker_pod"],
+        _state["container"],
+        bootstrap,
+    )
 
     try:
         result = _exec_in_broker_pod(
@@ -568,35 +573,42 @@ def check_consume_and_verify() -> bool:
             check=False,
         )
 
-        stdout = mask_sensitive_data((result.stdout or "").strip().replace("\r", ""))
-        stderr = mask_sensitive_data((result.stderr or "").strip())
+        raw_stdout = (result.stdout or "").strip().replace("\r", "")
+        raw_stderr = (result.stderr or "").strip()
+
+        masked_stdout = mask_sensitive_data(raw_stdout)
+        masked_stderr = mask_sensitive_data(raw_stderr)
+        masked_expected = mask_sensitive_data(expected)
 
         logger.debug("Consume return code: %s", result.returncode)
-        if stdout:
-            logger.debug("Consumer stdout: %s", stdout)
-        if stderr:
-            logger.debug("Consumer stderr: %s", stderr)
+        if masked_stdout:
+            logger.debug("Consumer stdout: %s", masked_stdout)
+        if masked_stderr:
+            logger.debug("Consumer stderr: %s", masked_stderr)
 
         if result.returncode != 0:
-            details = stderr or stdout or f"consumer returned code {result.returncode}"
+            details = masked_stderr or masked_stdout or f"consumer returned code {result.returncode}"
             results.add_failed(function_name, details)
             return False
 
-        consumed = stdout
-        logger.debug("Consumed message: '%s'", consumed)
+        logger.debug("Consumed message: '%s'", masked_stdout)
 
-        if consumed == expected:
+        # IMPORTANT: compare RAW values, not masked ones
+        if raw_stdout == expected:
             logger.debug("Consumed message matches expected message.")
-            logger.debug("Expected: '%s'", expected)
-            logger.debug("Received: '%s'", consumed)
+            logger.debug("Expected: '%s'", masked_expected)
+            logger.debug("Received: '%s'", masked_stdout)
             logger.debug("--> %s consume & verify check passed successfully!", COMPONENT_NAME_FRIENDLY)
-            results.add_passed(function_name, f"message matched: {expected}")
+            results.add_passed(function_name, "message matched")
             return True
 
         logger.debug("Consumed message does NOT match expected message.")
-        logger.debug("Expected: '%s'", expected)
-        logger.debug("Received: '%s'", consumed)
-        results.add_failed(function_name, f"expected '{expected}', got '{consumed}'")
+        logger.debug("Expected: '%s'", masked_expected)
+        logger.debug("Received: '%s'", masked_stdout)
+        results.add_failed(
+            function_name,
+            f"expected '{masked_expected}', got '{masked_stdout}'",
+        )
         return False
 
     except subprocess.CalledProcessError as exc:
