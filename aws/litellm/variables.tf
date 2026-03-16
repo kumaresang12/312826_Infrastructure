@@ -260,6 +260,11 @@ variable "enable_bedrock" {
   description = "Grant LiteLLM pods permission to invoke AWS Bedrock models via IRSA. Requires enable_irsa = true."
   type        = bool
   default     = false
+
+  validation {
+    condition     = (!var.enable_bedrock) || var.enable_irsa
+    error_message = "enable_bedrock = true requires enable_irsa = true so that Bedrock IRSA permissions can be provisioned."
+  }
 }
 
 variable "litellm_model_secrets" {
