@@ -25,7 +25,7 @@ resource "null_resource" "helm_repo_setup" {
 */
 # Wait for cluster to be ready (nodes + access entries)
 resource "time_sleep" "wait_for_cluster" {
-  create_duration = "240s"
+  create_duration = "90s"
   
   #depends_on = [null_resource.helm_repo_setup]
 }
@@ -365,7 +365,7 @@ resource "helm_release" "aws_load_balancer_controller" {
 
   wait             = true
   wait_for_jobs    = true
-  timeout          = 1200
+  timeout          = 600
   atomic           = true
   max_history      = 3
   cleanup_on_fail  = true
@@ -525,7 +525,7 @@ resource "helm_release" "external_dns" {
 
   wait             = true
   wait_for_jobs    = true
-  timeout          = 1200
+  timeout          = 600
   atomic           = true
   max_history      = 3
   cleanup_on_fail  = true
