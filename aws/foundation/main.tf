@@ -121,6 +121,103 @@ module "efs" {
   tags = local.common_tags
 }
 
+# =============================================================================
+# S3 Bucket for ALB Access Logs
+# =============================================================================
+# Use the aws_elb_service_account data source so that the correct ELB account ID
+# is resolved automatically for any region without manual map maintenance.
+# https://docs.aws.amazon.com/elasticloadbalancing/latest/application/enable-access-logging.html
+data "aws_elb_service_account" "main" {}
+
+resource "aws_s3_bucket" "alb_logs" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+  
+  bucket = local.alb_logs_bucket_name
+  
+  tags = merge(local.common_tags, {
+    Name        = local.alb_logs_bucket_name
+    Description = "ALB access logs storage"
+  })
+}
+
+resource "aws_s3_bucket_versioning" "alb_logs" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+  
+  bucket = aws_s3_bucket.alb_logs[0].id
+  
+  versioning_configuration {
+    status = "Disabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+  
+  bucket = aws_s3_bucket.alb_logs[0].id
+  
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "alb_logs" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+  
+  bucket = aws_s3_bucket.alb_logs[0].id
+  
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+  
+  bucket = aws_s3_bucket.alb_logs[0].id
+  
+  rule {
+    id     = "delete-old-logs"
+    status = "Enabled"
+    
+    expiration {
+      days = 90
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "alb_logs" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+  
+  bucket = aws_s3_bucket.alb_logs[0].id
+  
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "AWSLogDeliveryWrite"
+        Effect = "Allow"
+        Principal = {
+          AWS = data.aws_elb_service_account.main.arn
+        }
+        Action   = "s3:PutObject"
+        Resource = "${aws_s3_bucket.alb_logs[0].arn}/*"
+      },
+      {
+        Sid    = "AWSLogDeliveryAclCheck"
+        Effect = "Allow"
+        Principal = {
+          Service = "elasticloadbalancing.amazonaws.com"
+        }
+        Action   = "s3:GetBucketAcl"
+        Resource = aws_s3_bucket.alb_logs[0].arn
+      }
+    ]
+  })
+}
+
 # Application Load Balancer Module
 module "alb" {
   count  = var.alb_enable ? 1 : 0
@@ -149,14 +246,16 @@ module "alb" {
   ssl_policy      = var.alb_ssl_policy
 
   # Access logs configuration
+  # Use dynamically created S3 bucket if access logs are enabled
   enable_access_logs = var.alb_enable_access_logs
-  access_logs_bucket = var.alb_access_logs_bucket
+  access_logs_bucket = var.alb_enable_access_logs ? local.alb_logs_bucket_name : var.alb_access_logs_bucket
   access_logs_prefix = var.alb_access_logs_prefix
 
   tags = local.common_tags
 
   depends_on = [
-    module.eks
+    module.eks,
+    aws_s3_bucket.alb_logs
   ]
 }
 

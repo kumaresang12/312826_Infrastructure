@@ -44,8 +44,8 @@ locals {
   
   environment_patterns = {
     production  = ["prod01"]
-    staging     = ["uat", "demo", "performance"]
-    engineering = ["dev01", "test"]
+    staging     = ["uat", "demo01", "performance"]
+    engineering = ["dev01", "test01"]
     sandbox     = ["devops*"]
   }
 
@@ -256,6 +256,7 @@ resource "aws_iam_role_policy" "terraform_state" {
 # EKS Access Policy
 # =============================================================================
 # Required for EKS cluster management and kubectl access
+# Created as Managed Policy (not inline) to avoid inline policy size limits
 
 data "aws_iam_policy_document" "eks_access" {
   count = var.enable_eks_access ? 1 : 0
@@ -310,12 +311,23 @@ data "aws_iam_policy_document" "eks_access" {
   }
 }
 
-resource "aws_iam_role_policy" "eks_access" {
+resource "aws_iam_policy" "eks_access" {
   count = var.enable_eks_access ? 1 : 0
 
-  name   = "eks-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.eks_access[0].json
+  name        = "${var.role_name}-eks-access"
+  description = "EKS cluster management and kubectl access permissions"
+  policy      = data.aws_iam_policy_document.eks_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-eks-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "eks_access" {
+  count = var.enable_eks_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.eks_access[0].arn
 }
 
 # =============================================================================
@@ -491,6 +503,7 @@ resource "aws_iam_role_policy" "s3_access" {
 # IAM Access Policy
 # =============================================================================
 # Required for creating IAM roles for EKS service accounts (IRSA)
+# Created as Managed Policy (not inline) to avoid inline policy size limits
 
 data "aws_iam_policy_document" "iam_access" {
   count = var.enable_iam_access ? 1 : 0
@@ -585,18 +598,30 @@ data "aws_iam_policy_document" "iam_access" {
   }
 }
 
-resource "aws_iam_role_policy" "iam_access" {
+resource "aws_iam_policy" "iam_access" {
   count = var.enable_iam_access ? 1 : 0
 
-  name   = "iam-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.iam_access[0].json
+  name        = "${var.role_name}-iam-access"
+  description = "IAM role and policy management for EKS service accounts (IRSA)"
+  policy      = data.aws_iam_policy_document.iam_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-iam-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "iam_access" {
+  count = var.enable_iam_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.iam_access[0].arn
 }
 
 # =============================================================================
 # VPC and Network Access Policy
 # =============================================================================
 # Required for network resource management
+# Created as Managed Policy (not inline) to avoid inline policy size limits
 
 data "aws_iam_policy_document" "vpc_access" {
   count = var.enable_vpc_access ? 1 : 0
@@ -618,8 +643,10 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:DescribeAvailabilityZones",
       "ec2:DescribeTags",
       "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeNetworkInterfaceAttribute",
       "ec2:DescribeVpcAttribute",
-      "ec2:DescribePrefixLists"
+      "ec2:DescribePrefixLists",
+      "ec2:DescribeAccountAttributes"
     ]
     resources = ["*"]
   }
@@ -639,20 +666,44 @@ data "aws_iam_policy_document" "vpc_access" {
     ]
     resources = ["*"]
   }
+
+  # Network interface management (required for EFS mount targets)
+  statement {
+    sid    = "NetworkInterfaceManagement"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateNetworkInterface",
+      "ec2:DeleteNetworkInterface",
+      "ec2:ModifyNetworkInterfaceAttribute"
+    ]
+    resources = ["*"]
+  }
 }
 
-resource "aws_iam_role_policy" "vpc_access" {
+resource "aws_iam_policy" "vpc_access" {
   count = var.enable_vpc_access ? 1 : 0
 
-  name   = "vpc-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.vpc_access[0].json
+  name        = "${var.role_name}-vpc-access"
+  description = "VPC and network resource management permissions"
+  policy      = data.aws_iam_policy_document.vpc_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-vpc-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "vpc_access" {
+  count = var.enable_vpc_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.vpc_access[0].arn
 }
 
 # =============================================================================
 # RDS/Aurora Access Policy
 # =============================================================================
 # Required for database management
+# Created as Managed Policy (not inline) to avoid inline policy size limits
 
 data "aws_iam_policy_document" "rds_access" {
   count = var.enable_rds_access ? 1 : 0
@@ -692,12 +743,23 @@ data "aws_iam_policy_document" "rds_access" {
   }
 }
 
-resource "aws_iam_role_policy" "rds_access" {
+resource "aws_iam_policy" "rds_access" {
   count = var.enable_rds_access ? 1 : 0
 
-  name   = "rds-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.rds_access[0].json
+  name        = "${var.role_name}-rds-access"
+  description = "RDS/Aurora database management permissions"
+  policy      = data.aws_iam_policy_document.rds_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-rds-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "rds_access" {
+  count = var.enable_rds_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.rds_access[0].arn
 }
 
 # =============================================================================
@@ -935,6 +997,7 @@ resource "aws_iam_role_policy" "acm_access" {
 # Elastic Load Balancing Access Policy
 # =============================================================================
 # Required for ALB/NLB management
+# Created as Managed Policy (not inline) to avoid inline policy size limits
 
 data "aws_iam_policy_document" "elb_access" {
   count = var.enable_elb_access ? 1 : 0
@@ -949,18 +1012,30 @@ data "aws_iam_policy_document" "elb_access" {
   }
 }
 
-resource "aws_iam_role_policy" "elb_access" {
+resource "aws_iam_policy" "elb_access" {
   count = var.enable_elb_access ? 1 : 0
 
-  name   = "elb-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.elb_access[0].json
+  name        = "${var.role_name}-elb-access"
+  description = "Elastic Load Balancing (ALB/NLB) management permissions"
+  policy      = data.aws_iam_policy_document.elb_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-elb-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "elb_access" {
+  count = var.enable_elb_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.elb_access[0].arn
 }
 
 # =============================================================================
 # Auto Scaling Access Policy
 # =============================================================================
 # Required for ASG and scaling policies
+# Created as Managed Policy (not inline) to avoid inline policy size limits
 
 data "aws_iam_policy_document" "autoscaling_access" {
   count = var.enable_autoscaling_access ? 1 : 0
@@ -975,12 +1050,23 @@ data "aws_iam_policy_document" "autoscaling_access" {
   }
 }
 
-resource "aws_iam_role_policy" "autoscaling_access" {
+resource "aws_iam_policy" "autoscaling_access" {
   count = var.enable_autoscaling_access ? 1 : 0
 
-  name   = "autoscaling-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.autoscaling_access[0].json
+  name        = "${var.role_name}-autoscaling-access"
+  description = "Auto Scaling and scaling policies management permissions"
+  policy      = data.aws_iam_policy_document.autoscaling_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-autoscaling-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "autoscaling_access" {
+  count = var.enable_autoscaling_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.autoscaling_access[0].arn
 }
 
 # =============================================================================
@@ -1183,4 +1269,51 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 
   role       = aws_iam_role.github_actions.name
   policy_arn = aws_iam_policy.network_access[0].arn
+}
+
+# =============================================================================
+# Service-Linked Role Creation Policy
+# =============================================================================
+# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Required for AWS services to create their service-linked roles (RDS, ELB, etc.)
+
+data "aws_iam_policy_document" "service_linked_role" {
+  statement {
+    sid    = "ServiceLinkedRoleCreation"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    # iam:CreateServiceLinkedRole does not support resource-level permissions.
+    # AWS requires Resource = "*" for this action; scoping is done via the
+    # iam:AWSServiceName condition below instead.
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values   = [
+        "rds.amazonaws.com",
+        "elasticloadbalancing.amazonaws.com",
+        "autoscaling.amazonaws.com",
+        "eks.amazonaws.com",
+        "eks-nodegroup.amazonaws.com",
+        "elasticfilesystem.amazonaws.com"
+      ]
+    }
+  }
+}
+
+resource "aws_iam_policy" "service_linked_role" {
+  name        = "${var.role_name}-service-linked-role-creation"
+  description = "Allow creation of service-linked roles for AWS services (RDS, ELB, Autoscaling, EKS)"
+  policy      = data.aws_iam_policy_document.service_linked_role.json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-service-linked-role-creation"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "service_linked_role" {
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.service_linked_role.arn
 }
