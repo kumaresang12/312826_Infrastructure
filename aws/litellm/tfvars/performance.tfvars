@@ -89,14 +89,14 @@ litellm_model_list = [
   {
     model_name = "bedrock-claude-sonnet"
     litellm_params = {
-      model           = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"
+      model           = "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"
       aws_region_name = "us-east-1"
     }
   },
   {
     model_name = "bedrock-claude-haiku"
     litellm_params = {
-      model           = "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0"
+      model           = "bedrock/us.anthropic.claude-3-5-haiku-20241022-v1:0"
       aws_region_name = "us-east-1"
     }
   }

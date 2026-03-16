@@ -64,7 +64,7 @@ litellm_model_list = [
   {
     model_name = "bedrock-claude-haiku"
     litellm_params = {
-      model           = "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0"
+      model           = "bedrock/us.anthropic.claude-3-5-haiku-20241022-v1:0"
       aws_region_name = "us-east-1"
     }
   }

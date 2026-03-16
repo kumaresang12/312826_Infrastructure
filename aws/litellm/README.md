@@ -182,7 +182,7 @@ litellm_model_list = [
     # Bedrock models: no api_key needed, IRSA handles authentication
     model_name = "bedrock-claude-sonnet"
     litellm_params = {
-      model           = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"
+      model           = "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"
       aws_region_name = "us-east-1"
     }
   }

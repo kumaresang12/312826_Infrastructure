@@ -52,7 +52,7 @@ litellm_replicas     = 1
 #   {
 #     model_name = "bedrock-claude"
 #     litellm_params = {
-#       model      = "bedrock/anthropic.claude-3-sonnet-20240229-v1:0"
+#       model      = "bedrock/us.anthropic.claude-3-sonnet-20240229-v1:0"
 #       aws_region = "eu-central-1"
 #     }
 #   }
@@ -115,14 +115,14 @@ litellm_replicas     = 1
 #     # Bedrock models need NO API key — IRSA provides credentials
 #     model_name = "bedrock-claude-sonnet"
 #     litellm_params = {
-#       model           = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"
+#       model           = "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"
 #       aws_region_name = "us-east-1"
 #     }
 #   },
 #   {
 #     model_name = "bedrock-claude-haiku"
 #     litellm_params = {
-#       model           = "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0"
+#       model           = "bedrock/us.anthropic.claude-3-5-haiku-20241022-v1:0"
 #       aws_region_name = "us-east-1"
 #     }
 #   }
