@@ -1,6 +1,6 @@
 # Kafka Deployment Module
 
-This module deploys Apache Kafka on Amazon EKS using the [Bitnami Kafka Helm Chart](https://artifacthub.io/packages/helm/bitnami/kafka).
+This module deploys Apache Kafka on Amazon EKS using the Strimzi Kafka Operator.
 
 ## Overview
 
@@ -9,6 +9,7 @@ Deploys Kafka in **KRaft mode** (no Zookeeper required) with separate controller
 ## Features
 
 - **KRaft Mode**: No Zookeeper dependency
+- **Topic Operator**: `KafkaTopic` resources are reconciled by Strimzi
 - **High Availability**: Separate controller and broker nodes
 - **Configurable Resources**: CPU, memory, and heap settings per environment
 - **Persistent Storage**: gp3-encrypted EBS volumes
@@ -67,6 +68,9 @@ tofu apply -var-file=tfvars/base.tfvars -var-file=tfvars/production.tfvars
 ```bash
 # Check Kafka pods
 kubectl get pods -n kafka
+
+# Check Topic Operator
+kubectl get pods -n kafka -l strimzi.io/name=kafka-cluster-entity-operator
 
 # Check Kafka service
 kubectl get svc -n kafka
@@ -204,6 +208,20 @@ kubectl logs -n kafka kafka-broker-0
 ### Testing Connection
 
 ```bash
+# Create a topic declaratively via Strimzi Topic Operator
+cat <<EOF | kubectl apply -f -
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: test-topic
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: kafka-cluster
+spec:
+  partitions: 3
+  replicas: 3
+EOF
+
 # Create test topic
 kubectl exec -it -n kafka kafka-broker-0 -- kafka-topics.sh \
   --bootstrap-server localhost:9092 \
