@@ -67,18 +67,17 @@ When upgrading Strimzi via Helm, update the CRDs separately as well. `helm upgra
 does not upgrade Strimzi CRDs automatically, and an operator/CRD version mismatch
 can prevent the Topic Operator from starting.
 
+Use the provided script (set `STRIMZI_VERSION` to match `strimzi_operator_version` in `variables.tf`):
+
 ```bash
-# Example: apply CRDs from the matching Strimzi release after bumping the chart
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/040-Crd-kafka.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/041-Crd-kafkaconnect.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/042-Crd-strimzipodset.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/043-Crd-kafkatopic.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/044-Crd-kafkauser.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/045-Crd-kafkanodepool.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/046-Crd-kafkabridge.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/047-Crd-kafkaconnector.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/048-Crd-kafkamirrormaker2.yaml
-kubectl apply -f strimzi-0.51.0/install/cluster-operator/049-Crd-kafkarebalance.yaml
+# Windows
+upgrade-strimzi-crds.cmd
+
+# Linux/macOS – adjust STRIMZI_VERSION to match variables.tf
+STRIMZI_VERSION=0.51.0
+curl -sL "https://github.com/strimzi/strimzi-kafka-operator/releases/download/${STRIMZI_VERSION}/strimzi-${STRIMZI_VERSION}.tar.gz" \
+  | tar -xz --strip-components=3 -C /tmp strimzi-${STRIMZI_VERSION}/install/cluster-operator
+kubectl apply -f /tmp/04*-Crd-*.yaml
 ```
 
 ### 3. Verify Deployment
