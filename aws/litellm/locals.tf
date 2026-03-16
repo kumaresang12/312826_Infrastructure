@@ -36,8 +36,19 @@ locals {
   )
 
   # Database URL - only relevant for "external" mode (Aurora)
+  # Assembled from individual Aurora SSM parameters to avoid coupling the Aurora
+  # module to LiteLLM-specific naming.
+  _aurora_url_from_ssm = local.needs_aurora ? format(
+    "postgresql://%s:%s@%s:%s/%s",
+    data.aws_ssm_parameter.aurora_master_username[0].value,
+    data.aws_ssm_parameter.aurora_master_password[0].value,
+    data.aws_ssm_parameter.aurora_endpoint[0].value,
+    data.aws_ssm_parameter.aurora_port[0].value,
+    data.aws_ssm_parameter.aurora_database_name[0].value
+  ) : ""
+
   database_url = local.effective_database_mode == "external" ? (
-    var.litellm_database_url != "" ? var.litellm_database_url : try(data.aws_ssm_parameter.aurora_url[0].value, "")
+    var.litellm_database_url != "" ? var.litellm_database_url : local._aurora_url_from_ssm
   ) : ""
 
   # Embedded PostgreSQL - enabled only for "embedded" mode

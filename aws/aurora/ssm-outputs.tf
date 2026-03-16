@@ -112,3 +112,4 @@ resource "aws_ssm_parameter" "aurora_security_group_id" {
   
   tags = local.common_tags
 }
+
