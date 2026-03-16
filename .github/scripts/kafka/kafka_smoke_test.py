@@ -92,6 +92,7 @@ def _log_test_config() -> None:
         f"Container: {_state.get('container') or '(default container)'}",
         f"Shell: {_state.get('shell') or '(not resolved)'}",
         f"Kafka bin: {_state.get('kafka_bin') or '(not resolved)'}",
+        f"Strimzi cluster: {_state.get('strimzi_cluster') or '(not resolved)'}",
         f"Topic: {_state.get('topic') or '(not created)'}",
         f"KafkaTopic resource: {_state.get('topic_resource_name') or '(not created)'}",
         f"Topic creation mode: {_state.get('topic_creation_mode') or '(not set)'}",
@@ -141,6 +142,7 @@ def _looks_like_expected_delete_failure(text: str) -> bool:
         "not found",
         "marked for deletion",
         "this server does not host this topic-partition",
+        "does not exist as expected",
     ]
     return any(pattern in lowered for pattern in expected_patterns)
 
@@ -188,7 +190,14 @@ def check_prerequisites() -> bool:
 
         host = bootstrap.split(":")[0]
         svc = host.split(".")[0]
-        cluster = re.sub(r"-bootstrap$", "", svc)
+
+        if svc.endswith("-kafka-bootstrap"):
+            cluster = svc[: -len("-kafka-bootstrap")]
+        elif svc.endswith("-bootstrap"):
+            cluster = svc[: -len("-bootstrap")]
+        else:
+            cluster = svc
+
         _state["strimzi_cluster"] = cluster
 
         logger.debug("Environment: %s", ENVIRONMENT_NAME)
@@ -464,7 +473,7 @@ def check_kafkatopic_operator_path() -> bool:
         _state["topic_resource_name"] = resource_name
         _state["topic_creation_mode"] = "KafkaTopic manifest"
 
-        manifest = f"""apiVersion: kafka.strimzi.io/v1beta2
+        manifest = f"""apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
   name: {resource_name}
