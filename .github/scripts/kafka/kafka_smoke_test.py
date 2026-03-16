@@ -60,6 +60,13 @@ results = _base.results
 
 k8s = KubernetesCommandHelpers(logger)
 
+SAFE_SMOKE_PREFIXES: Final[tuple[str, ...]] = (
+    "cli-topic-",
+    "cli-msg-",
+    "topicOperator-topic-",
+    "topicOperator-msg-",
+)
+
 _state: dict = {
     "namespace": "",
     "bootstrap": "",
@@ -173,6 +180,43 @@ def _derive_cluster_name(bootstrap: str) -> str:
     return svc
 
 
+def _is_safe_smoke_value(value: str) -> bool:
+    return bool(value) and value.startswith(SAFE_SMOKE_PREFIXES)
+
+
+def _safe_log_value(value: str) -> str:
+    """Do not mask our own generated smoke topics/messages; mask everything else."""
+    if not value:
+        return value
+    if _is_safe_smoke_value(value):
+        return value
+    return mask_sensitive_data(value)
+
+
+def _safe_log_text(text: str) -> str:
+    """Use raw text for smoke-test outputs that only contain generated test values."""
+    return text or ""
+
+
+def _topic_exists(topic: str) -> bool:
+    """Check whether a topic currently exists from inside the broker pod."""
+    topics_cmd = _state.get("topics_cmd")
+    bootstrap = _state.get("inpod_bootstrap")
+
+    if not topics_cmd or not bootstrap or not topic:
+        return False
+
+    try:
+        result = _exec_in_broker_pod(
+            f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'",
+            timeout=20,
+            check=False,
+        )
+        return result.returncode == 0 and bool((result.stdout or "").strip())
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        return False
+
+
 def _create_cli_topic(topic: str) -> tuple[bool, str]:
     topics_cmd = _state["topics_cmd"]
     bootstrap = _state["inpod_bootstrap"]
@@ -203,14 +247,14 @@ def _create_cli_topic(topic: str) -> tuple[bool, str]:
     try:
         create_result = _exec_in_broker_pod(create_cmd, timeout=30, check=False)
 
-        create_stdout = mask_sensitive_data((create_result.stdout or "").strip())
-        create_stderr = mask_sensitive_data((create_result.stderr or "").strip())
+        create_stdout = (create_result.stdout or "").strip()
+        create_stderr = (create_result.stderr or "").strip()
 
         logger.debug("CLI topic create return code: %s", create_result.returncode)
         if create_stdout:
-            logger.debug("CLI topic create stdout: %s", create_stdout)
+            logger.debug("CLI topic create stdout: %s", _safe_log_text(create_stdout))
         if create_stderr:
-            logger.debug("CLI topic create stderr: %s", create_stderr)
+            logger.debug("CLI topic create stderr: %s", _safe_log_text(create_stderr))
 
         if create_result.returncode != 0:
             details = create_stderr or create_stdout or f"topic creation returned code {create_result.returncode}"
@@ -221,19 +265,19 @@ def _create_cli_topic(topic: str) -> tuple[bool, str]:
 
         desc_result = _exec_in_broker_pod(describe_cmd, timeout=15, check=False)
 
-        desc_stdout = mask_sensitive_data((desc_result.stdout or "").strip())
-        desc_stderr = mask_sensitive_data((desc_result.stderr or "").strip())
+        desc_stdout = (desc_result.stdout or "").strip()
+        desc_stderr = (desc_result.stderr or "").strip()
 
         logger.debug("CLI topic describe return code: %s", desc_result.returncode)
         if desc_stdout:
-            logger.debug("CLI topic description:\n%s", desc_stdout)
+            logger.debug("CLI topic description:\n%s", _safe_log_text(desc_stdout))
         if desc_stderr:
-            logger.debug("CLI topic describe stderr:\n%s", desc_stderr)
+            logger.debug("CLI topic describe stderr:\n%s", _safe_log_text(desc_stderr))
 
         return True, f"topic={topic}, rf={replication_factor}"
 
     except subprocess.CalledProcessError as exc:
-        return False, f"topic creation failed: {mask_sensitive_data(exc.stderr or str(exc))}"
+        return False, f"topic creation failed: {exc.stderr or str(exc)}"
     except (subprocess.TimeoutExpired, OSError) as exc:
         return False, f"{type(exc).__name__}: {exc}"
 
@@ -263,7 +307,7 @@ spec:
 """
 
     logger.info("===> Creating topic '%s' via TopicOperator <===", topic)
-    logger.debug("KafkaTopic manifest to apply:\n%s", mask_sensitive_data(manifest))
+    logger.debug("KafkaTopic manifest to apply:\n%s", manifest)
 
     apply_cmd = f"""cat <<'EOF' | kubectl apply -f -
 {manifest}
@@ -272,14 +316,14 @@ EOF"""
     try:
         apply_result = k8s.run(["bash", "-lc", apply_cmd], timeout=60, check=False)
 
-        apply_stdout = mask_sensitive_data((apply_result.stdout or "").strip())
-        apply_stderr = mask_sensitive_data((apply_result.stderr or "").strip())
+        apply_stdout = (apply_result.stdout or "").strip()
+        apply_stderr = (apply_result.stderr or "").strip()
 
         logger.debug("KafkaTopic apply return code: %s", apply_result.returncode)
         if apply_stdout:
-            logger.debug("KafkaTopic apply stdout: %s", apply_stdout)
+            logger.debug("KafkaTopic apply stdout: %s", _safe_log_text(apply_stdout))
         if apply_stderr:
-            logger.debug("KafkaTopic apply stderr: %s", apply_stderr)
+            logger.debug("KafkaTopic apply stderr: %s", _safe_log_text(apply_stderr))
 
         if apply_result.returncode != 0:
             details = apply_stderr or apply_stdout or f"kubectl apply returned code {apply_result.returncode}"
@@ -310,8 +354,8 @@ EOF"""
                 check=False,
             )
 
-            resource_stdout = mask_sensitive_data((resource_result.stdout or "").strip())
-            resource_stderr = mask_sensitive_data((resource_result.stderr or "").strip())
+            resource_stdout = (resource_result.stdout or "").strip()
+            resource_stderr = (resource_result.stderr or "").strip()
 
             if resource_stdout:
                 last_resource_stdout = resource_stdout
@@ -327,39 +371,39 @@ EOF"""
             describe_stdout_raw = (describe_result.stdout or "").strip()
             describe_stderr_raw = (describe_result.stderr or "").strip()
 
-            describe_stdout = mask_sensitive_data(describe_stdout_raw)
-            describe_stderr = mask_sensitive_data(describe_stderr_raw)
-
-            if describe_stdout:
-                last_describe_stdout = describe_stdout
-            if describe_stderr:
-                last_describe_stderr = describe_stderr
+            if describe_stdout_raw:
+                last_describe_stdout = describe_stdout_raw
+            if describe_stderr_raw:
+                last_describe_stderr = describe_stderr_raw
 
             logger.debug("TopicOperator describe return code (attempt %d): %s", attempt, describe_result.returncode)
 
             if describe_result.returncode == 0 and describe_stdout_raw:
-                if last_resource_stdout:
-                    logger.debug("KafkaTopic resource after apply:\n%s", last_resource_stdout)
-                if last_resource_stderr:
-                    logger.debug("KafkaTopic resource stderr after apply:\n%s", last_resource_stderr)
-                logger.debug("Runtime topic config after reconciliation:\n%s", describe_stdout)
+                ready = "type: Ready" in last_resource_stdout and ('status: "True"' in last_resource_stdout or "status: True" in last_resource_stdout)
+                logger.debug(
+                    "KafkaTopic reconciled successfully: resource=%s, topicName=%s, ready=%s",
+                    resource_name,
+                    topic,
+                    ready,
+                )
+                logger.debug("Runtime topic config after reconciliation:\n%s", _safe_log_text(describe_stdout_raw))
                 return True, f"topic={topic}, resource={resource_name}"
 
             time.sleep(10)
 
         if last_resource_stdout:
-            logger.debug("Last KafkaTopic resource state before failure:\n%s", last_resource_stdout)
+            logger.debug("Last KafkaTopic resource state before failure:\n%s", _safe_log_text(last_resource_stdout))
         if last_resource_stderr:
-            logger.debug("Last KafkaTopic resource stderr before failure:\n%s", last_resource_stderr)
+            logger.debug("Last KafkaTopic resource stderr before failure:\n%s", _safe_log_text(last_resource_stderr))
         if last_describe_stdout:
-            logger.debug("Last topic describe output before failure:\n%s", last_describe_stdout)
+            logger.debug("Last topic describe output before failure:\n%s", _safe_log_text(last_describe_stdout))
         if last_describe_stderr:
-            logger.debug("Last topic describe stderr before failure:\n%s", last_describe_stderr)
+            logger.debug("Last topic describe stderr before failure:\n%s", _safe_log_text(last_describe_stderr))
 
         return False, f"topic '{topic}' was not reconciled via KafkaTopic within timeout"
 
     except subprocess.CalledProcessError as exc:
-        return False, f"KafkaTopic validation failed: {mask_sensitive_data(exc.stderr or str(exc))}"
+        return False, f"KafkaTopic validation failed: {exc.stderr or str(exc)}"
     except (subprocess.TimeoutExpired, OSError) as exc:
         return False, f"{type(exc).__name__}: {exc}"
 
@@ -370,6 +414,11 @@ def _produce_message(topic: str, message: str, mode: str) -> tuple[bool, str]:
 
     logger.info("===> Producing message '%s' to topic '%s' via %s <===", message, topic, mode)
 
+    # This is correct:
+    # printf '%s\n' '<message>'
+    # -> format string is '%s\n'
+    # -> second argument is the actual message value
+    # -> newline is required so console-producer receives one complete record
     exec_cmd = (
         f"printf '%s\\n' '{message}' | {producer_cmd} "
         f"--bootstrap-server '{bootstrap}' --topic '{topic}' "
@@ -389,14 +438,14 @@ def _produce_message(topic: str, message: str, mode: str) -> tuple[bool, str]:
     try:
         result = _exec_in_broker_pod(exec_cmd, timeout=30, check=False)
 
-        stdout = mask_sensitive_data((result.stdout or "").strip())
-        stderr = mask_sensitive_data((result.stderr or "").strip())
+        stdout = (result.stdout or "").strip()
+        stderr = (result.stderr or "").strip()
 
         logger.debug("%s produce return code: %s", mode, result.returncode)
         if stdout:
-            logger.debug("%s producer stdout: %s", mode, stdout)
+            logger.debug("%s producer stdout: %s", mode, _safe_log_text(stdout))
         if stderr:
-            logger.debug("%s producer stderr: %s", mode, stderr)
+            logger.debug("%s producer stderr: %s", mode, _safe_log_text(stderr))
 
         if result.returncode != 0:
             details = stderr or stdout or f"producer returned code {result.returncode}"
@@ -406,7 +455,7 @@ def _produce_message(topic: str, message: str, mode: str) -> tuple[bool, str]:
         return True, f"message={message}"
 
     except subprocess.CalledProcessError as exc:
-        return False, f"producer failed: {mask_sensitive_data(exc.stderr or str(exc))}"
+        return False, f"producer failed: {exc.stderr or str(exc)}"
     except (subprocess.TimeoutExpired, OSError) as exc:
         return False, f"{type(exc).__name__}: {exc}"
 
@@ -440,40 +489,36 @@ def _consume_and_verify(topic: str, expected: str, mode: str) -> tuple[bool, str
         raw_stdout = (result.stdout or "").strip().replace("\r", "")
         raw_stderr = (result.stderr or "").strip()
 
-        masked_stdout = mask_sensitive_data(raw_stdout)
-        masked_stderr = mask_sensitive_data(raw_stderr)
-        masked_expected = mask_sensitive_data(expected)
-
         logger.debug("%s consume return code: %s", mode, result.returncode)
-        if masked_stdout:
-            logger.debug("%s consumer stdout: %s", mode, masked_stdout)
-        if masked_stderr:
-            logger.debug("%s consumer stderr: %s", mode, masked_stderr)
+        if raw_stdout:
+            logger.debug("%s consumer stdout: %s", mode, _safe_log_text(raw_stdout))
+        if raw_stderr:
+            logger.debug("%s consumer stderr: %s", mode, _safe_log_text(raw_stderr))
 
         if result.returncode != 0:
-            details = masked_stderr or masked_stdout or f"consumer returned code {result.returncode}"
+            details = raw_stderr or raw_stdout or f"consumer returned code {result.returncode}"
             return False, details
 
-        logger.debug("%s consumed message: '%s'", mode, masked_stdout)
+        logger.debug("%s consumed message: '%s'", mode, raw_stdout)
 
         if raw_stdout == expected:
             logger.debug("%s consumed message matches expected message.", mode)
-            logger.debug("%s expected: '%s'", mode, masked_expected)
-            logger.debug("%s received: '%s'", mode, masked_stdout)
+            logger.debug("%s expected: '%s'", mode, expected)
+            logger.debug("%s received: '%s'", mode, raw_stdout)
             return True, "message matched"
 
         logger.debug("%s consumed message does NOT match expected message.", mode)
-        logger.debug("%s expected: '%s'", mode, masked_expected)
-        logger.debug("%s received: '%s'", mode, masked_stdout)
-        return False, f"expected '{masked_expected}', got '{masked_stdout}'"
+        logger.debug("%s expected: '%s'", mode, expected)
+        logger.debug("%s received: '%s'", mode, raw_stdout)
+        return False, f"expected '{expected}', got '{raw_stdout}'"
 
     except subprocess.CalledProcessError as exc:
-        return False, f"consumer failed: {mask_sensitive_data(exc.stderr or str(exc))}"
+        return False, f"consumer failed: {exc.stderr or str(exc)}"
     except (subprocess.TimeoutExpired, OSError) as exc:
         return False, f"{type(exc).__name__}: {exc}"
 
 
-def _delete_cli_topic(topic: str) -> bool:
+def _delete_cli_topic(topic: str, *, log_label: str = "CLI topic") -> bool:
     if not topic:
         return True
 
@@ -482,7 +527,7 @@ def _delete_cli_topic(topic: str) -> bool:
     if not bootstrap or not topics_cmd:
         return True
 
-    logger.debug("Deleting CLI topic '%s' via broker CLI...", topic)
+    logger.debug("Deleting %s '%s' via broker CLI...", log_label, topic)
 
     try:
         result = _exec_in_broker_pod(
@@ -494,14 +539,11 @@ def _delete_cli_topic(topic: str) -> bool:
         stdout_raw = (result.stdout or "").strip()
         stderr_raw = (result.stderr or "").strip()
 
-        stdout = mask_sensitive_data(stdout_raw)
-        stderr = mask_sensitive_data(stderr_raw)
-
-        logger.debug("CLI topic delete return code: %s", result.returncode)
-        if stdout:
-            logger.debug("CLI topic delete stdout: %s", stdout)
-        if stderr:
-            logger.debug("CLI topic delete stderr: %s", stderr)
+        logger.debug("%s delete return code: %s", log_label, result.returncode)
+        if stdout_raw:
+            logger.debug("%s delete stdout: %s", log_label, _safe_log_text(stdout_raw))
+        if stderr_raw:
+            logger.debug("%s delete stderr: %s", log_label, _safe_log_text(stderr_raw))
 
         text = f"{stdout_raw}\n{stderr_raw}".strip()
         return result.returncode == 0 or _looks_like_expected_delete_failure(text)
@@ -536,20 +578,43 @@ def _delete_topicoperator_resources() -> bool:
                 check=False,
             )
 
-            stdout = mask_sensitive_data((result.stdout or "").strip())
-            stderr = mask_sensitive_data((result.stderr or "").strip())
+            stdout = (result.stdout or "").strip()
+            stderr = (result.stderr or "").strip()
 
             logger.debug("KafkaTopic delete return code: %s", result.returncode)
             if stdout:
-                logger.debug("KafkaTopic delete stdout: %s", stdout)
+                logger.debug("KafkaTopic delete stdout: %s", _safe_log_text(stdout))
             if stderr:
-                logger.debug("KafkaTopic delete stderr: %s", stderr)
+                logger.debug("KafkaTopic delete stderr: %s", _safe_log_text(stderr))
 
             if result.returncode != 0:
                 ok = False
 
         if topic:
-            ok = _delete_cli_topic(topic) and ok
+            logger.debug(
+                "Waiting for TopicOperator to remove topic '%s' after KafkaTopic deletion...",
+                topic,
+            )
+
+            deadline = time.time() + 30
+            removed_by_operator = False
+
+            while time.time() < deadline:
+                if not _topic_exists(topic):
+                    removed_by_operator = True
+                    logger.debug(
+                        "TopicOperator-managed topic '%s' is already gone after KafkaTopic deletion.",
+                        topic,
+                    )
+                    break
+                time.sleep(5)
+
+            if not removed_by_operator:
+                logger.debug(
+                    "TopicOperator-managed topic '%s' still exists after wait; performing CLI fallback delete...",
+                    topic,
+                )
+                ok = _delete_cli_topic(topic, log_label="TopicOperator fallback topic") and ok
 
         return ok
 
@@ -869,7 +934,7 @@ def check_topicoperator_availability() -> bool:
 def check_topic_creation_cli() -> bool:
     function_name: Final[str] = "Topic Creation (CLI)"
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
-    topic = f"smoke-cli-{run_id}-{int(time.time())}"
+    topic = f"cli-topic-{run_id}-{int(time.time())}"
     _state["cli_topic"] = topic
 
     ok, note = _create_cli_topic(topic)
@@ -886,7 +951,7 @@ def check_produce_message_cli() -> bool:
     function_name: Final[str] = "Produce Message (CLI)"
     topic = _state["cli_topic"]
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
-    message = f"msg-cli-{run_id}-{int(time.time())}"
+    message = f"cli-msg-{run_id}-{int(time.time())}"
     _state["cli_expected_message"] = message
 
     ok, note = _produce_message(topic, message, "CLI")
@@ -922,7 +987,7 @@ def check_topic_creation_topicoperator() -> bool:
         return True
 
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
-    topic = f"smoke-to-{run_id}-{int(time.time())}"
+    topic = f"topicOperator-topic-{run_id}-{int(time.time())}"
     _state["to_topic"] = topic
 
     ok, note = _create_topicoperator_topic(topic)
@@ -944,7 +1009,7 @@ def check_produce_message_topicoperator() -> bool:
 
     topic = _state["to_topic"]
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
-    message = f"msg-to-{run_id}-{int(time.time())}"
+    message = f"topicOperator-msg-{run_id}-{int(time.time())}"
     _state["to_expected_message"] = message
 
     ok, note = _produce_message(topic, message, "TopicOperator")
@@ -987,7 +1052,7 @@ def cleanup_topics() -> bool:
 
     cli_topic = _state.get("cli_topic")
     if cli_topic:
-        if _delete_cli_topic(cli_topic):
+        if _delete_cli_topic(cli_topic, log_label="CLI topic"):
             cleanup_notes.append(f"cli_topic={cli_topic}")
         else:
             ok = False
