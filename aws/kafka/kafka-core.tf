@@ -235,10 +235,14 @@ resource "null_resource" "restart_kafka_broker_on_operator_upgrade" {
 
   provisioner "local-exec" {
     command = <<-EOT
-      echo "Strimzi upgrade detected (${var.strimzi_operator_version}): restarting broker pod..."
-      kubectl delete pod kafka-cluster-kafka-brokers-0 -n ${var.kafka_namespace} --ignore-not-found=true
-      kubectl wait pod/kafka-cluster-kafka-brokers-0 -n ${var.kafka_namespace} --for=condition=Ready --timeout=120s
-      echo "Broker pod ready."
+      echo "Strimzi upgrade detected (${var.strimzi_operator_version}): restarting broker pods..."
+      kubectl delete pods -n ${var.kafka_namespace} \
+        -l strimzi.io/cluster=${var.kafka_cluster_name},strimzi.io/kind=KafkaNodePool \
+        --ignore-not-found=true
+      kubectl wait pods -n ${var.kafka_namespace} \
+        -l strimzi.io/cluster=${var.kafka_cluster_name},strimzi.io/kind=KafkaNodePool \
+        --for=condition=Ready --timeout=180s
+      echo "Broker pods ready."
     EOT
   }
 
