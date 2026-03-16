@@ -1284,9 +1284,10 @@ data "aws_iam_policy_document" "service_linked_role" {
     actions = [
       "iam:CreateServiceLinkedRole"
     ]
-    resources = [
-      "arn:${local.aws_partition}:iam::${local.aws_account_id}:role/aws-service-role/*/AWSServiceRole*"
-    ]
+    # iam:CreateServiceLinkedRole does not support resource-level permissions.
+    # AWS requires Resource = "*" for this action; scoping is done via the
+    # iam:AWSServiceName condition below instead.
+    resources = ["*"]
     condition {
       test     = "StringLike"
       variable = "iam:AWSServiceName"
