@@ -93,8 +93,9 @@ resource "helm_release" "litellm" {
   }
 
   # ==========================================================================
-  # Sensitive credentials - passed via values (yamlencode) to avoid Helm's
-  # --set parser misinterpreting special characters such as {, }, (, ), @, ,
+  # Values - credentials + model/config
+  # Credentials are passed via yamlencode (not --set) to avoid Helm's parser
+  # misinterpreting special characters such as {, }, (, ), @, ,
   # ==========================================================================
   values = [
     sensitive(yamlencode(merge(
@@ -113,8 +114,17 @@ resource "helm_release" "litellm" {
             REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
           } : {}
         )
-      }
-    )))
+      },
+      var.litellm_config_yaml == "" ? {
+        config = {
+          model_list = var.litellm_model_list
+          general_settings = {
+            master_key = "os.environ/LITELLM_MASTER_KEY"
+          }
+        }
+      } : {}
+    ))),
+    var.litellm_config_yaml != "" ? var.litellm_config_yaml : ""
   ]
 
   # ==========================================================================
@@ -328,16 +338,6 @@ resource "helm_release" "litellm" {
       value = set.value.effect
     }
   }
-
-  # Model configuration via values
-  values = var.litellm_config_yaml != "" ? [var.litellm_config_yaml] : [yamlencode({
-    config = {
-      model_list = var.litellm_model_list
-      general_settings = {
-        master_key = "os.environ/LITELLM_MASTER_KEY"
-      }
-    }
-  })]
 
   depends_on = [kubernetes_namespace.litellm]
 }
