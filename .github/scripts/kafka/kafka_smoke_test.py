@@ -63,8 +63,8 @@ k8s = KubernetesCommandHelpers(logger)
 SAFE_SMOKE_PREFIXES: Final[tuple[str, ...]] = (
     "cli-topic-",
     "cli-msg-",
-    "topic-operator-topic-",
-    "topic-operator-msg-",
+    "topicoperator-topic-",
+    "topicoperator-msg-",
 )
 
 _state: dict = {
@@ -180,10 +180,6 @@ def _derive_cluster_name(bootstrap: str) -> str:
     return svc
 
 
-def _is_safe_smoke_value(value: str) -> bool:
-    return bool(value) and value.startswith(SAFE_SMOKE_PREFIXES)
-
-
 def _safe_log_text(text: str) -> str:
     """Keep generated smoke topics/messages visible, but still mask everything else."""
     if not text:
@@ -192,8 +188,8 @@ def _safe_log_text(text: str) -> str:
     smoke_pattern = (
         r"(cli-topic-[A-Za-z0-9_-]+|"
         r"cli-msg-[A-Za-z0-9_-]+|"
-        r"topic-operator-topic-[A-Za-z0-9_-]+|"
-        r"topic-operator-msg-[A-Za-z0-9_-]+)"
+        r"topicoperator-topic-[A-Za-z0-9_-]+|"
+        r"topicoperator-msg-[A-Za-z0-9_-]+)"
     )
 
     parts: list[str] = []
@@ -427,10 +423,6 @@ def _produce_message(topic: str, message: str, mode: str) -> tuple[bool, str]:
 
     logger.info("===> Producing message '%s' to topic '%s' via %s <===", message, topic, mode)
 
-    # printf '%s\n' '<message>' is correct:
-    # - '%s\n' is the format string
-    # - '<message>' is the value to print
-    # - newline is needed so console-producer receives one complete record
     exec_cmd = (
         f"printf '%s\\n' '{message}' | {producer_cmd} "
         f"--bootstrap-server '{bootstrap}' --topic '{topic}' "
@@ -999,7 +991,7 @@ def check_topic_creation_topicoperator() -> bool:
         return True
 
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
-    topic = f"topic-operator-topic-{run_id}-{int(time.time())}"
+    topic = f"topicoperator-topic-{run_id}-{int(time.time())}"
     _state["to_topic"] = topic
 
     ok, note = _create_topicoperator_topic(topic)
@@ -1021,7 +1013,7 @@ def check_produce_message_topicoperator() -> bool:
 
     topic = _state["to_topic"]
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
-    message = f"topic-operator-msg-{run_id}-{int(time.time())}"
+    message = f"topicoperator-msg-{run_id}-{int(time.time())}"
     _state["to_expected_message"] = message
 
     ok, note = _produce_message(topic, message, "TopicOperator")
