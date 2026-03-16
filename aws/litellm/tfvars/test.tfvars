@@ -38,8 +38,69 @@ litellm_hpa_target_cpu    = 75
 litellm_hpa_target_memory = 80
 
 # PDB - Enabled for HA testing
-litellm_pdb_enabled     = true
+litellm_pdb_enabled       = true
 litellm_pdb_min_available = 1
+
+# =============================================================================
+# Model Secrets from AWS Secrets Manager
+# =============================================================================
+litellm_model_secrets = {
+  AZURE_OPENAI_API_KEY  = { secret_name = "riai/test/azure-openai", secret_key = "api_key" }
+  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/test/azure-openai", secret_key = "endpoint" }
+  ANTHROPIC_API_KEY     = { secret_name = "riai/test/anthropic-api-key" }
+}
+
+# =============================================================================
+# Model Configuration - Mirrors production models for realistic testing
+# =============================================================================
+litellm_model_list = [
+  {
+    model_name = "gpt-4o-mini"
+    litellm_params = {
+      model       = "azure/gpt-4o-mini"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-10-21"
+    }
+  },
+  {
+    model_name = "gpt-4o"
+    litellm_params = {
+      model       = "azure/gpt-4o"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-10-21"
+    }
+  },
+  {
+    model_name = "claude-3-5-sonnet"
+    litellm_params = {
+      model   = "anthropic/claude-3-5-sonnet-20241022"
+      api_key = "os.environ/ANTHROPIC_API_KEY"
+    }
+  },
+  {
+    model_name = "claude-3-5-haiku"
+    litellm_params = {
+      model   = "anthropic/claude-3-5-haiku-20241022"
+      api_key = "os.environ/ANTHROPIC_API_KEY"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet"
+    litellm_params = {
+      model           = "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-haiku"
+    litellm_params = {
+      model           = "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  }
+]
 
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true

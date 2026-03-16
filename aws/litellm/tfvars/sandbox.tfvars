@@ -40,6 +40,36 @@ litellm_hpa_enabled = false
 # PDB - Disabled for sandbox
 litellm_pdb_enabled = false
 
+# =============================================================================
+# Model Secrets from AWS Secrets Manager
+# =============================================================================
+litellm_model_secrets = {
+  AZURE_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-openai", secret_key = "api_key" }
+  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-openai", secret_key = "endpoint" }
+}
+
+# =============================================================================
+# Model Configuration - Minimal set for sandbox
+# =============================================================================
+litellm_model_list = [
+  {
+    model_name = "gpt-4o-mini"
+    litellm_params = {
+      model       = "azure/gpt-4o-mini"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-10-21"
+    }
+  },
+  {
+    model_name = "bedrock-claude-haiku"
+    litellm_params = {
+      model           = "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  }
+]
+
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true
 litellm_ingress_class   = "alb"
