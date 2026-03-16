@@ -227,6 +227,8 @@ kubectl logs -n kafka kafka-broker-0
 
 ```bash
 # Create a topic declaratively via Strimzi Topic Operator
+# NOTE: replicas must be <= the number of brokers in the cluster.
+# Adjust replicas to match your environment (e.g. 1 for single-broker dev clusters).
 cat <<EOF | kubectl apply -f -
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
@@ -237,7 +239,7 @@ metadata:
     strimzi.io/cluster: kafka-cluster
 spec:
   partitions: 3
-  replicas: 3
+  replicas: 3  # Set to 1 if running fewer than 3 brokers
 EOF
 
 # Create test topic
