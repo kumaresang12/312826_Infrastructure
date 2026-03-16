@@ -260,6 +260,11 @@ variable "enable_bedrock" {
   description = "Grant LiteLLM pods permission to invoke AWS Bedrock models via IRSA. Requires enable_irsa = true."
   type        = bool
   default     = false
+
+  validation {
+    condition     = (!var.enable_bedrock) || var.enable_irsa
+    error_message = "enable_bedrock = true requires enable_irsa = true so that Bedrock IRSA permissions can be provisioned."
+  }
 }
 
 variable "litellm_model_secrets" {
@@ -268,11 +273,24 @@ variable "litellm_model_secrets" {
     These secrets are read at Terraform apply time and injected as env vars
     into the LiteLLM pods. Models in litellm_model_list can then reference
     them via os.environ/VAR_NAME.
-    
+
+    SECURITY WARNING:
+    - The resolved secret values will typically be stored in Terraform state and may
+      also appear in rendered Helm/Kubernetes manifests, even when set via
+      set_sensitive or other "sensitive" mechanisms.
+    - Do NOT use this variable if you must avoid secret values being persisted in
+      Terraform state or in Helm release history.
+
+    When you need to keep secrets out of Terraform state, prefer runtime secret
+    mechanisms such as:
+    - Kubernetes External Secrets operators (e.g., external-secrets)
+    - CSI secret store drivers
+    - Kubernetes Secret resources managed outside this Terraform module
+
     Supports two formats:
     - Plain text secrets: { OPENAI_API_KEY = { secret_name = "riai/openai-api-key" } }
     - JSON secrets: { AZURE_API_KEY = { secret_name = "riai/azure-creds", secret_key = "api_key" } }
-    
+
     Example:
     litellm_model_secrets = {
       OPENAI_API_KEY    = { secret_name = "riai/dev/openai-api-key" }
