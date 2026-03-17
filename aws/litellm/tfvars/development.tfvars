@@ -45,12 +45,23 @@ litellm_pdb_enabled = false
 # Model Secrets from AWS Secrets Manager
 # =============================================================================
 litellm_model_secrets = {
+  ANTHROPIC_API_KEY  = { secret_name = "riai/dev/azure-anthropic", secret_key = "api_key" }
+  ANTHROPIC_ENDPOINT = { secret_name = "riai/dev/azure-anthropic", secret_key = "endpoint" }
 }
 
 # =============================================================================
 # Model Configuration - Development set
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "claude.opus-4.6"
+    litellm_params = {
+      model       = "azure/claude-opus-4-6-sbx"
+      api_key     = "os.environ/ANTHROPIC_API_KEY"
+      api_base    = "os.environ/ANTHROPIC_ENDPOINT"
+      api_version = "2024-10-21"
+    }
+  },
   {
     model_name = "bedrock-claude-sonnet-4-5"
     litellm_params = {
