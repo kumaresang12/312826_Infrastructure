@@ -284,6 +284,19 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
+      - name: Delete immutable Milvus StatefulSets before upgrade
+        run: |
+          NAMESPACE="${{ vars.MILVUS_NAMESPACE || 'milvus' }}"
+          echo "=> Deleting Milvus StatefulSets with immutable field changes (pods kept running via --cascade=orphan)..."
+          for sts in milvus-etcd milvus-pulsar milvus-minio; do
+            if kubectl get statefulset "$sts" -n "$NAMESPACE" > /dev/null 2>&1; then
+              kubectl delete statefulset "$sts" -n "$NAMESPACE" --cascade=orphan
+              echo "✅ Deleted StatefulSet: $sts"
+            else
+              echo "ℹ️ StatefulSet not found: $sts — skipping"
+            fi
+          done
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
