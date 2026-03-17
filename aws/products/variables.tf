@@ -177,7 +177,7 @@ variable "enterprise_memory_path" {
 variable "integration_hub_path" {
   description = "URL path for Integration Hub (e.g., /integration-hub)"
   type        = string
-  default     = "/integration-hub"
+  default     = "/riai/integration-hub"
 }
 
 # -----------------------------------------------------------------------------
