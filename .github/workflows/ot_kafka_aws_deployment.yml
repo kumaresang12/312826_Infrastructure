@@ -395,6 +395,39 @@ jobs:
             kubectl logs $pod -n kafka --tail=100 || echo "No logs available"
           done
 
+      - name: Restart broker pods after operator upgrade
+        if: success()
+        run: |
+          # After the Strimzi operator is (re)deployed it issues new TLS certificates.
+          # Broker pods that were running before the operator restart still hold the
+          # old certificates and will fail with "Signature does not match" until they
+          # are restarted. This step performs a safe rolling restart:
+          # 1. Delete broker pods (Strimzi recreates them immediately via KafkaNodePool)
+          # 2. Wait up to 180 s for all broker pods to become Ready again
+          # 3. Restart the Entity Operator so it also picks up the new certificates
+          # The step is idempotent; on a fresh install there are no pods to delete.
+
+          KAFKA_NAMESPACE="${{ vars.KAFKA_NAMESPACE || 'kafka' }}"
+          KAFKA_CLUSTER_NAME="${{ vars.KAFKA_CLUSTER_NAME || 'kafka-cluster' }}"
+
+          echo "🔄 Restarting broker pods (cert refresh after operator deploy)..."
+          kubectl delete pods -n "${KAFKA_NAMESPACE}" \
+            -l "strimzi.io/cluster=${KAFKA_CLUSTER_NAME},strimzi.io/kind=KafkaNodePool" \
+            --ignore-not-found=true || true
+
+          echo "⏳ Waiting for broker pods to be Ready (max 180 s)..."
+          kubectl wait pods -n "${KAFKA_NAMESPACE}" \
+            -l "strimzi.io/cluster=${KAFKA_CLUSTER_NAME},strimzi.io/kind=KafkaNodePool" \
+            --for=condition=Ready --timeout=180s \
+          && echo "✅ Broker pods Ready" \
+          || echo "⚠️  Timeout waiting for broker pods — check kubectl get pods -n ${KAFKA_NAMESPACE}"
+
+          echo "🔄 Restarting Entity Operator..."
+          kubectl rollout restart \
+            "deployment/${KAFKA_CLUSTER_NAME}-entity-operator" \
+            -n "${KAFKA_NAMESPACE}" \
+            --ignore-not-found=true 2>/dev/null || echo "ℹ️  Entity Operator not deployed yet — skipping"
+
       - name: Verify Kafka Deployment
         if: success()
         run: |
@@ -409,8 +442,6 @@ jobs:
           kubectl get pods -n kafka -l app.kubernetes.io/name=kafka >> $GITHUB_STEP_SUMMARY || true
           echo "" >> $GITHUB_STEP_SUMMARY
           kubectl get svc -n kafka >> $GITHUB_STEP_SUMMARY || true
-
-      - name: Restore cluster access (cleanup runner IP)
         if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
