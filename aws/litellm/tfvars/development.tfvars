@@ -55,41 +55,23 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
-    model_name = "gpt-4o-mini"
+    model_name = "bedrock-claude-sonnet-4-5"
     litellm_params = {
-      model       = "azure/gpt-4o-mini"
-      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
-      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2024-10-21"
-    }
-  },
-  {
-    model_name = "gpt-4o"
-    litellm_params = {
-      model       = "azure/gpt-4o"
-      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
-      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2024-10-21"
-    }
-  },
-  {
-    model_name = "claude-3-5-haiku"
-    litellm_params = {
-      model   = "anthropic/claude-3-5-haiku-20241022"
-      api_key = "os.environ/ANTHROPIC_API_KEY"
-    }
-  },
-  {
-    model_name = "bedrock-claude-haiku"
-    litellm_params = {
-      model           = "bedrock/us.anthropic.claude-3-5-haiku-20241022-v1:0"
+      model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
       aws_region_name = "us-east-1"
     }
   },
   {
-    model_name = "bedrock-claude-sonnet"
+    model_name = "qwen.qwen3-next-80b-a3b"
     litellm_params = {
-      model           = "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"
+      model           = "bedrock/qwen.qwen3-next-80b-a3b"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "cohere.embed-multilingual-v3"
+    litellm_params = {
+      model           = "bedrock/cohere.embed-multilingual-v3"
       aws_region_name = "us-east-1"
     }
   }
