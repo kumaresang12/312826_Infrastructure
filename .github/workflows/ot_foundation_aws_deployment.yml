@@ -26,6 +26,7 @@ on:
         options:
           - plan
           - apply
+          - import
           - destroy
         default: 'plan'
       ot_command_arguments:
@@ -87,6 +88,121 @@ jobs:
             /${{ inputs.environment }}/riai/network/eks_subnet_ids
             /${{ inputs.environment }}/riai/network/sql_subnet_ids
             /${{ inputs.environment }}/riai/network/gateway_subnet_ids
+
+  # ============================================
+  # JOB: OPENTOFU IMPORT (state drift recovery)
+  # ============================================
+  opentofu-import:
+    name: OpenTofu Import - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    if: inputs.stage == 'import'
+    environment:
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Generate Resource Names
+        id: generate-names
+        run: |
+          CLIENT_ID="${{ vars.CLIENT_ID }}"
+          EKS_CLUSTER_NAME="${{ inputs.environment }}-${CLIENT_ID}-eks"
+          echo "eks_cluster_name=$EKS_CLUSTER_NAME" >> $GITHUB_OUTPUT
+          echo "✅ EKS Cluster Name: $EKS_CLUSTER_NAME"
+
+      - name: Add Runner IP to EKS Public Access
+        id: whitelist-add
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Import EKS Node Group into State
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          EKS_CLUSTER="${{ steps.generate-names.outputs.eks_cluster_name }}"
+          NODE_GROUP="${EKS_CLUSTER}-nodes"
+
+          echo "=> Checking for EKS node group state drift"
+          echo "   Cluster:    $EKS_CLUSTER"
+          echo "   Node Group: $NODE_GROUP"
+
+          if tofu state show module.eks.aws_eks_node_group.main > /dev/null 2>&1; then
+            echo "✅ Node group already in Tofu state — no import needed"
+            echo "### ✅ No Import Required" >> $GITHUB_STEP_SUMMARY
+            echo "Node group \`${NODE_GROUP}\` is already tracked in Tofu state." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "=> Node group not in Tofu state, checking AWS..."
+            if aws eks describe-nodegroup \
+                --cluster-name "$EKS_CLUSTER" \
+                --nodegroup-name "$NODE_GROUP" \
+                --region "${{ vars.AWS_REGION }}" > /dev/null 2>&1; then
+              echo "🔄 Importing node group into Tofu state..."
+              tofu import module.eks.aws_eks_node_group.main "${EKS_CLUSTER}:${NODE_GROUP}"
+              echo "✅ Successfully imported node group into Tofu state"
+              echo "### ✅ Import Successful" >> $GITHUB_STEP_SUMMARY
+              echo "Imported \`module.eks.aws_eks_node_group.main\`" >> $GITHUB_STEP_SUMMARY
+              echo "- **Cluster**: \`${EKS_CLUSTER}\`" >> $GITHUB_STEP_SUMMARY
+              echo "- **Node Group**: \`${NODE_GROUP}\`" >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+              echo "➡️ Re-run the workflow with **stage: apply** to continue the deployment." >> $GITHUB_STEP_SUMMARY
+            else
+              echo "❌ Node group '$NODE_GROUP' not found in AWS cluster '$EKS_CLUSTER'"
+              echo "### ℹ️ Nothing to Import" >> $GITHUB_STEP_SUMMARY
+              echo "Node group \`${NODE_GROUP}\` was not found in AWS — no import needed." >> $GITHUB_STEP_SUMMARY
+            fi
+          fi
+
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: always() && steps.whitelist-add.outcome == 'success'
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
   # JOB 1: OPENTOFU PLAN
@@ -160,6 +276,33 @@ jobs:
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Import Existing EKS Resources into State
+        if: inputs.stage == 'apply'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          EKS_CLUSTER="${{ steps.generate-names.outputs.eks_cluster_name }}"
+          NODE_GROUP="${EKS_CLUSTER}-nodes"
+
+          echo "=> Checking for EKS node group state drift before plan"
+          echo "   Cluster:    $EKS_CLUSTER"
+          echo "   Node Group: $NODE_GROUP"
+
+          if tofu state show module.eks.aws_eks_node_group.main > /dev/null 2>&1; then
+            echo "✅ Node group already in Tofu state — no import needed"
+          else
+            echo "=> Node group not in Tofu state, checking AWS..."
+            if aws eks describe-nodegroup \
+                --cluster-name "$EKS_CLUSTER" \
+                --nodegroup-name "$NODE_GROUP" \
+                --region "${{ vars.AWS_REGION }}" > /dev/null 2>&1; then
+              echo "=> Node group exists in AWS but not in state — importing before plan..."
+              tofu import module.eks.aws_eks_node_group.main "${EKS_CLUSTER}:${NODE_GROUP}"
+              echo "✅ Successfully imported node group into Tofu state"
+            else
+              echo "ℹ️ Node group does not yet exist in AWS — will be created by apply"
+            fi
+          fi
 
       - name: Build Additional Variables
         id: vars
@@ -337,49 +480,6 @@ jobs:
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
-
-      - name: Import Existing EKS Resources (state drift recovery)
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        run: |
-          # Fix provider permissions lost during artifact download
-          if [ -d ".terraform/providers" ]; then
-            find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
-          fi
-
-          # Initialise backend so state can be queried
-          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}"
-          BACKEND_REGION="${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}"
-          STATE_KEY="${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate"
-
-          tofu init \
-            -backend-config="bucket=${BACKEND_BUCKET}" \
-            -backend-config="key=${STATE_KEY}" \
-            -backend-config="region=${BACKEND_REGION}" \
-            -backend-config="encrypt=true" \
-            -reconfigure
-
-          EKS_CLUSTER="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
-          NODE_GROUP="${EKS_CLUSTER}-nodes"
-
-          echo "=> Checking for EKS node group state drift"
-          echo "   Cluster:    $EKS_CLUSTER"
-          echo "   Node Group: $NODE_GROUP"
-
-          if tofu state show module.eks.aws_eks_node_group.main > /dev/null 2>&1; then
-            echo "✅ Node group already in Tofu state — no import needed"
-          else
-            echo "=> Node group not in Tofu state, checking AWS..."
-            if aws eks describe-nodegroup \
-                --cluster-name "$EKS_CLUSTER" \
-                --nodegroup-name "$NODE_GROUP" \
-                --region "${{ vars.AWS_REGION }}" > /dev/null 2>&1; then
-              echo "=> Node group exists in AWS but not in state — importing..."
-              tofu import module.eks.aws_eks_node_group.main "${EKS_CLUSTER}:${NODE_GROUP}"
-              echo "✅ Successfully imported node group into Tofu state"
-            else
-              echo "ℹ️ Node group does not yet exist in AWS — will be created by apply"
-            fi
-          fi
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
