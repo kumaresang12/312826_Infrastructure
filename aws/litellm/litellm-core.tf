@@ -216,7 +216,7 @@ resource "helm_release" "litellm" {
   }
 
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.hosts[0].host"
       value = var.litellm_ingress_host

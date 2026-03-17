@@ -255,7 +255,7 @@ variable "litellm_ingress_class" {
 }
 
 variable "litellm_ingress_host" {
-  description = "Ingress hostname"
+  description = "Ingress hostname. Optional for ALB path-based routing (catch-all); required when litellm_ingress_tls_enabled = true."
   type        = string
   default     = ""
 }
