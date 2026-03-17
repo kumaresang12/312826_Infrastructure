@@ -58,3 +58,17 @@ litellm_ingress_annotations = {
   "alb.ingress.kubernetes.io/listen-ports"    = "[{\"HTTPS\": 443}]"
   "alb.ingress.kubernetes.io/healthcheck-path" = "/health"
 }
+
+# =============================================================================
+# Model Secrets - Override production paths for the staging account
+# =============================================================================
+# production.tfvars references riai/prod/* secrets which do not exist here.
+# Option A: Use staging-account secrets (set the correct paths below).
+# Option B: Use Bedrock (IAM-based, no API keys needed) - see model list below.
+# ToDo: Confirm which secrets exist in the staging account and update paths.
+# =============================================================================
+litellm_model_secrets = {
+  AZURE_OPENAI_API_KEY  = { secret_name = "riai/staging/azure-openai", secret_key = "api_key" }
+  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/staging/azure-openai", secret_key = "endpoint" }
+  ANTHROPIC_API_KEY     = { secret_name = "riai/staging/anthropic-api-key" }
+}
