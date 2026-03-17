@@ -442,6 +442,8 @@ jobs:
           kubectl get pods -n kafka -l app.kubernetes.io/name=kafka >> $GITHUB_STEP_SUMMARY || true
           echo "" >> $GITHUB_STEP_SUMMARY
           kubectl get svc -n kafka >> $GITHUB_STEP_SUMMARY || true
+
+      - name: Restore cluster access (cleanup runner IP)
         if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
