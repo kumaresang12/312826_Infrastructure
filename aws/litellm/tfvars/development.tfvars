@@ -56,10 +56,9 @@ litellm_model_list = [
   {
     model_name = "claude.opus-4.6"
     litellm_params = {
-      model       = "azure/claude-opus-4-6-sbx"
+      model       = "azure_ai/claude-opus-4-6-sbx"
       api_key     = "os.environ/ANTHROPIC_API_KEY"
       api_base    = "os.environ/ANTHROPIC_ENDPOINT"
-      api_version = "2024-10-21"
     }
   },
   {
