@@ -960,7 +960,6 @@ jobs:
             echo "| Overall result | ❌ FAILED | ${AURORA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
-
       # ------------------------------------------
       # KAFKA SMOKE TEST
       # ------------------------------------------
@@ -995,8 +994,6 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/kafka_summary.log ]; then
             cat .github/scripts/__logs__/kafka_summary.log >> $GITHUB_STEP_SUMMARY
-          elif [ -f .github/scripts/__logs__/kafka_smoke_test_summary.log ]; then
-            cat .github/scripts/__logs__/kafka_smoke_test_summary.log >> $GITHUB_STEP_SUMMARY
           else
             echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
           fi
@@ -1180,7 +1177,7 @@ jobs:
             fi
           }
 
-          emit_row "OPA"      "${{ steps.results.outputs.opa_status }}"      "${{ steps.results.outputs.opa_duration }}"
+          emit_row "OPA"       "${{ steps.results.outputs.opa_status }}"       "${{ steps.results.outputs.opa_duration }}"
           emit_row "Temporal"  "${{ steps.results.outputs.temporal_status }}"  "${{ steps.results.outputs.temporal_duration }}"
           emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
           emit_row "Kafka"     "${{ steps.results.outputs.kafka_status }}"     "${{ steps.results.outputs.kafka_duration }}"
@@ -1205,41 +1202,22 @@ jobs:
         run: |
           # Create structured artifact directory
           mkdir -p sanity-logs-artifact
-          
+
           # Copy and organize by component
-          for component in opa temporal keycloak milvus redis minio aurora; do
+          for component in opa temporal keycloak kafka milvus redis minio aurora; do
             mkdir -p "sanity-logs-artifact/$component"
+
             if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
               cp ".github/scripts/__logs__/${component}_sanity_details.log" "sanity-logs-artifact/$component/details.log"
+            elif [ -f ".github/scripts/__logs__/${component}_smoke_test.log" ]; then
+              cp ".github/scripts/__logs__/${component}_smoke_test.log" "sanity-logs-artifact/$component/details.log"
             fi
+
             if [ -f ".github/scripts/__logs__/${component}_summary.log" ]; then
               cp ".github/scripts/__logs__/${component}_summary.log" "sanity-logs-artifact/$component/summary.log"
             fi
           done
 
-          # Kafka logs (dedicated smoke-test naming)
-          mkdir -p "sanity-logs-artifact/kafka"
-
-          for candidate in \
-            ".github/scripts/__logs__/kafka_smoke_test.log" \
-            ".github/scripts/__logs__/kafka_smoke_test_details.log" \
-            ".github/scripts/__logs__/kafka_sanity_details.log"; do
-            if [ -f "$candidate" ]; then
-              cp "$candidate" "sanity-logs-artifact/kafka/details.log"
-              break
-            fi
-          done
-
-          for candidate in \
-            ".github/scripts/__logs__/kafka_summary.log" \
-            ".github/scripts/__logs__/kafka_smoke_test_summary.log"; do
-            if [ -f "$candidate" ]; then
-              cp "$candidate" "sanity-logs-artifact/kafka/summary.log"
-              break
-            fi
-          done
-
-          
           # Create summary.json using pre-computed results from the "results" step
           jq -n \
             --arg environment "${{ inputs.environment }}" \
