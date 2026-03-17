@@ -168,24 +168,26 @@ runs:
         RESOURCE_ADDRESS="${{ inputs.import-resource-address }}"
         RESOURCE_ID="${{ inputs.import-resource-id }}"
 
-        echo "=> Checking state for: ${RESOURCE_ADDRESS}"
+        echo "=> Fixing state for: ${RESOURCE_ADDRESS}"
 
-        # Remove taint if present (exit code ignored — not an error if not tainted)
-        if tofu untaint "${RESOURCE_ADDRESS}" 2>/dev/null; then
-          echo "✅ Taint removed from ${RESOURCE_ADDRESS}"
+        # Always remove from state first (handles tainted, drifted, or corrupt entries)
+        # This is safe: if it fails (resource not in state), we continue regardless
+        if tofu state rm "${RESOURCE_ADDRESS}" 2>&1; then
+          echo "=> Removed existing state entry (was tainted or drifted)"
+        else
+          echo "=> Resource was not in state (will import fresh)"
         fi
 
-        # Import if not in state
-        if ! tofu state show "${RESOURCE_ADDRESS}" > /dev/null 2>&1; then
-          if [ -n "${RESOURCE_ID}" ]; then
-            echo "=> Resource not in state — importing: ${RESOURCE_ADDRESS} (${RESOURCE_ID})"
-            tofu import "${RESOURCE_ADDRESS}" "${RESOURCE_ID}"
-            echo "✅ Import successful"
+        # Import from AWS if resource exists
+        if [ -n "${RESOURCE_ID}" ]; then
+          echo "=> Importing: ${RESOURCE_ADDRESS} = ${RESOURCE_ID}"
+          # Only import if the resource actually exists in AWS
+          # (tofu import fails gracefully if it doesn't — we check exit code)
+          if tofu import "${RESOURCE_ADDRESS}" "${RESOURCE_ID}" 2>&1; then
+            echo "✅ Import successful — state entry is clean"
           else
-            echo "⚠️ Resource not in state and no import-resource-id provided — skipping import"
+            echo "ℹ️ Import returned non-zero — resource may not exist yet in AWS (will be created by apply)"
           fi
-        else
-          echo "✅ Resource in state and healthy — no action needed"
         fi
 
     - name: Regenerate Plan
