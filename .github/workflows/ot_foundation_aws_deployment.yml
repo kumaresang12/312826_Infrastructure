@@ -551,6 +551,8 @@ jobs:
           stage: apply
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+          import-resource-address: module.eks.aws_eks_node_group.main
+          import-resource-id: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}:${{ needs.opentofu-plan.outputs.eks_cluster_name }}-nodes
 
       - name: Verify EKS Cluster
         run: |

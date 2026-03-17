@@ -97,6 +97,16 @@ inputs:
     required: false
     default: 'true'
 
+  import-resource-address:
+    description: 'Optional: resource address to untaint/import before plan regeneration (e.g. module.eks.aws_eks_node_group.main)'
+    required: false
+    default: ''
+
+  import-resource-id:
+    description: 'Optional: resource import ID (e.g. cluster-name:nodegroup-name). Only used when import-resource-address is set.'
+    required: false
+    default: ''
+
 outputs:
   applied:
     description: 'Whether apply was successful'
@@ -149,6 +159,34 @@ runs:
           -reconfigure
         
         echo "✅ OpenTofu initialized"
+
+    - name: Fix Resource State (untaint + import)
+      if: inputs.import-resource-address != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        RESOURCE_ADDRESS="${{ inputs.import-resource-address }}"
+        RESOURCE_ID="${{ inputs.import-resource-id }}"
+
+        echo "=> Checking state for: ${RESOURCE_ADDRESS}"
+
+        # Remove taint if present (exit code ignored — not an error if not tainted)
+        if tofu untaint "${RESOURCE_ADDRESS}" 2>/dev/null; then
+          echo "✅ Taint removed from ${RESOURCE_ADDRESS}"
+        fi
+
+        # Import if not in state
+        if ! tofu state show "${RESOURCE_ADDRESS}" > /dev/null 2>&1; then
+          if [ -n "${RESOURCE_ID}" ]; then
+            echo "=> Resource not in state — importing: ${RESOURCE_ADDRESS} (${RESOURCE_ID})"
+            tofu import "${RESOURCE_ADDRESS}" "${RESOURCE_ID}"
+            echo "✅ Import successful"
+          else
+            echo "⚠️ Resource not in state and no import-resource-id provided — skipping import"
+          fi
+        else
+          echo "✅ Resource in state and healthy — no action needed"
+        fi
 
     - name: Regenerate Plan
       id: plan
