@@ -445,6 +445,8 @@ jobs:
           stage: apply
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+          import-resource-address: keycloak_realm.riai
+          import-resource-id: riai-sec
 
       - name: Verify Keycloak Deployment
         run: |
