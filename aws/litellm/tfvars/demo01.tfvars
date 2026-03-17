@@ -45,8 +45,8 @@ litellm_pdb_min_available = 2
 
 # Ingress - Enabled with ALB
 #demo01: true -> false / the hostname is missing - ToDo: What ingess are we using here?
-litellm_ingress_enabled     = true
-#litellm_ingress_enabled     = false
+#litellm_ingress_enabled     = true
+litellm_ingress_enabled     = false
 litellm_ingress_class       = "alb"
 #demo01: true -> false / the hostname is missing - ToDo: What ingess are we using here?
 #litellm_ingress_tls_enabled = true
