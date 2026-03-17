@@ -121,7 +121,7 @@ resource "helm_release" "litellm" {
         )
       },
       var.litellm_config_yaml == "" ? {
-        config = {
+        proxy_config = {
           model_list = var.litellm_model_list
           general_settings = {
             master_key = "os.environ/LITELLM_MASTER_KEY"
