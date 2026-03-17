@@ -27,11 +27,134 @@ locals {
 
   # Integration Hub external URL
   integration_hub_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.integration_hub_path}" : ""
+  # Integration Hub Keycloak role/group names
+  integration_hub_admin_role     = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_admin"
+  integration_hub_admin_group    = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_admin"
+  integration_hub_executor_role  = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
+  integration_hub_executor_group = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "integration_hub"
   })
+}
+
+resource "keycloak_role" "integration_hub_admin" {
+  realm_id    = var.keycloak_realm_name
+  name        = local.integration_hub_admin_role
+  description = "Realm role for Integration Hub admins"
+}
+
+resource "keycloak_group" "integration_hub_admin" {
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_admin_group
+}
+
+resource "keycloak_group_roles" "integration_hub_admin" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_admin.id
+  role_ids = [
+    keycloak_role.integration_hub_admin.id
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_admin" {
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.integration_hub_admin_role}-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = local.integration_hub_admin_role
+  claim_name              = "roles"
+  claim_value             = local.integration_hub_admin_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.integration_hub_admin
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "integration_hub_admin" {
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.integration_hub_admin_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.integration_hub_admin_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.integration_hub_admin_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.integration_hub_admin
+  ]
+}
+
+resource "keycloak_role" "integration_hub_executor" {
+  realm_id    = var.keycloak_realm_name
+  name        = local.integration_hub_executor_role
+  description = "Realm role for Integration Hub executors"
+}
+
+resource "keycloak_group" "integration_hub_executor" {
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_executor_group
+}
+
+resource "keycloak_group_roles" "integration_hub_executor" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_executor.id
+  role_ids = [
+    keycloak_role.integration_hub_executor.id
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_executor" {
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.integration_hub_executor_role}-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = local.integration_hub_executor_role
+  claim_name              = "roles"
+  claim_value             = local.integration_hub_executor_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.integration_hub_executor
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "integration_hub_executor" {
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.integration_hub_executor_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.integration_hub_executor_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.integration_hub_executor_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.integration_hub_executor
+  ]
 }
 
 # =============================================================================
@@ -225,7 +348,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "integration_hub_regi
 
   claim_name       = "region"
 
-  # TODO This is just a pleceholder, we will need a variable(s) for it
+  # TODO This is just a placeholder, we will need a variable(s) for it
   claim_value      = var.aws_region
   
   claim_value_type = "String"
@@ -242,7 +365,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "integration_hub_back
 
   claim_name       = "region"
   
-  # TODO This is just a pleceholder, we will need a variable(s) for it
+  # TODO This is just a placeholder, we will need a variable(s) for it
   claim_value      = var.aws_region
   
   claim_value_type = "String"

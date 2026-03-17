@@ -62,7 +62,7 @@ variable "enable_external_dns" {
 variable "external_dns_chart_version" {
   description = "Version of the ExternalDNS Helm chart"
   type        = string
-  default     = "1.14.3"
+  default     = "8.5.1"
 }
 
 variable "external_dns_domain_filters" {

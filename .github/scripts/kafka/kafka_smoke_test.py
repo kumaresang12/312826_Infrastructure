@@ -49,6 +49,18 @@ SSM_NAMESPACE: Final[str] = f"{SSM_PREFIX}/namespace"
 
 COMPONENT_NAME: Final[str] = "kafka"
 
+DEFAULT_TIMEOUT_SECONDS: Final[int] = 30
+SHORT_TIMEOUT_SECONDS: Final[int] = 10
+EXEC_IN_BROKER_POD_TIMEOUT_SECONDS: Final[int] = 60
+TOPIC_OPERATOR_APPLY_TIMEOUT_SECONDS: Final[int] = 60
+TOPIC_OPERATOR_RECONCILIATION_TIMEOUT_SECONDS: Final[int] = 4 * DEFAULT_TIMEOUT_SECONDS
+TOPIC_OPERATOR_DELETION_WAIT_TIMEOUT_SECONDS: Final[int] = DEFAULT_TIMEOUT_SECONDS
+CONSUMER_TIMEOUT_MS: Final[int] = 30_000
+CONSUMER_EXEC_TIMEOUT_SECONDS: Final[int] = 45
+TOPIC_RETENTION_MS: Final[int] = 600_000
+TOPIC_RETENTION_LOG: Final[str] = "10min"
+SAFE_SMOKE_TOKEN_SUFFIX: Final[str] = r"[A-Za-z0-9_-]+"
+
 _base: SanityBase = SanityBase(
     COMPONENT_NAME,
     KAFKA_BOOTSTRAP_SERVERS or "(from SSM)",
@@ -65,6 +77,12 @@ SAFE_SMOKE_PREFIXES: Final[tuple[str, ...]] = (
     "cli-msg-",
     "topicoperator-topic-",
     "topicoperator-msg-",
+)
+SAFE_SMOKE_PATTERN: Final[re.Pattern[str]] = re.compile(
+    "|".join(
+        rf"{re.escape(prefix)}{SAFE_SMOKE_TOKEN_SUFFIX}"
+        for prefix in SAFE_SMOKE_PREFIXES
+    )
 )
 
 _state: dict = {
@@ -107,13 +125,17 @@ def _log_test_config() -> None:
         f"Shell: {_state.get('shell') or '(not resolved)'}",
         f"Kafka bin: {_state.get('kafka_bin') or '(not resolved)'}",
         f"Strimzi cluster: {_state.get('strimzi_cluster') or '(not resolved)'}",
-        f"TopicOperator available: {_state.get('topicoperator_available')}",
-        f"TopicOperator reason: {_state.get('topicoperator_reason') or '(n/a)'}",
-        f"CLI topic: {_state.get('cli_topic') or '(not created)'}",
-        f"CLI expected message: {_state.get('cli_expected_message') or '(not produced)'}",
-        f"TopicOperator topic: {_state.get('to_topic') or '(not created)'}",
-        f"KafkaTopic resource: {_state.get('to_topic_resource_name') or '(not created)'}",
-        f"TopicOperator expected message: {_state.get('to_expected_message') or '(not produced)'}",
+        "",
+        "CLI path:",
+        f"  topic: {_state.get('cli_topic') or '(not created)'}",
+        f"  expected message: {_state.get('cli_expected_message') or '(not produced)'}",
+        "",
+        "TopicOperator path:",
+        f"  available: {_state.get('topicoperator_available')}",
+        f"  reason: {_state.get('topicoperator_reason') or '(n/a)'}",
+        f"  topic: {_state.get('to_topic') or '(not created)'}",
+        f"  KafkaTopic resource: {_state.get('to_topic_resource_name') or '(not created)'}",
+        f"  expected message: {_state.get('to_expected_message') or '(not produced)'}",
     ]
 
     logger.info("\n".join(lines))
@@ -123,7 +145,12 @@ def _log_test_config() -> None:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _exec_in_broker_pod(cmd: str, *, timeout: int = 60, check: bool = True) -> subprocess.CompletedProcess[str]:
+def _exec_in_broker_pod(
+    cmd: str,
+    *,
+    timeout: int = EXEC_IN_BROKER_POD_TIMEOUT_SECONDS,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
     """Execute command inside the selected Kafka broker pod."""
     return k8s.exec_in_pod(
         namespace=_state["namespace"],
@@ -185,17 +212,10 @@ def _safe_log_text(text: str) -> str:
     if not text:
         return ""
 
-    smoke_pattern = (
-        r"(cli-topic-[A-Za-z0-9_-]+|"
-        r"cli-msg-[A-Za-z0-9_-]+|"
-        r"topicoperator-topic-[A-Za-z0-9_-]+|"
-        r"topicoperator-msg-[A-Za-z0-9_-]+)"
-    )
-
     parts: list[str] = []
     last_idx = 0
 
-    for match in re.finditer(smoke_pattern, text):
+    for match in SAFE_SMOKE_PATTERN.finditer(text):
         if match.start() > last_idx:
             parts.append(mask_sensitive_data(text[last_idx:match.start()]))
         parts.append(match.group(0))
@@ -218,7 +238,7 @@ def _topic_exists(topic: str) -> bool:
     try:
         result = _exec_in_broker_pod(
             f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'",
-            timeout=20,
+            timeout=DEFAULT_TIMEOUT_SECONDS,
             check=False,
         )
         return result.returncode == 0 and bool((result.stdout or "").strip())
@@ -233,7 +253,12 @@ def _create_cli_topic(topic: str) -> tuple[bool, str]:
     broker_count = _state.get("broker_count", 1)
     replication_factor = max(1, min(broker_count, 3))
 
-    logger.info("===> Creating topic '%s' via CLI (rf=%d, retention=10min) <===", topic, replication_factor)
+    logger.info(
+        "===> Creating topic '%s' via CLI (rf=%d, retention=%s) <===",
+        topic,
+        replication_factor,
+        TOPIC_RETENTION_LOG,
+    )
 
     create_cmd = (
         f"{topics_cmd} --bootstrap-server '{bootstrap}' "
@@ -241,7 +266,7 @@ def _create_cli_topic(topic: str) -> tuple[bool, str]:
         f"--topic '{topic}' "
         f"--partitions 1 "
         f"--replication-factor {replication_factor} "
-        f"--config retention.ms=600000"
+        f"--config retention.ms={TOPIC_RETENTION_MS}"
     )
 
     logger.debug("CLI topic create command: %s", create_cmd)
@@ -254,7 +279,7 @@ def _create_cli_topic(topic: str) -> tuple[bool, str]:
     )
 
     try:
-        create_result = _exec_in_broker_pod(create_cmd, timeout=30, check=False)
+        create_result = _exec_in_broker_pod(create_cmd, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
 
         create_stdout = (create_result.stdout or "").strip()
         create_stderr = (create_result.stderr or "").strip()
@@ -272,7 +297,7 @@ def _create_cli_topic(topic: str) -> tuple[bool, str]:
         describe_cmd = f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'"
         logger.debug("CLI topic describe command: %s", describe_cmd)
 
-        desc_result = _exec_in_broker_pod(describe_cmd, timeout=15, check=False)
+        desc_result = _exec_in_broker_pod(describe_cmd, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
 
         desc_stdout = (desc_result.stdout or "").strip()
         desc_stderr = (desc_result.stderr or "").strip()
@@ -312,7 +337,7 @@ spec:
   partitions: 1
   replicas: 1
   config:
-    retention.ms: 600000
+    retention.ms: {TOPIC_RETENTION_MS}
 """
 
     logger.info("===> Creating topic '%s' via TopicOperator <===", topic)
@@ -323,7 +348,7 @@ spec:
 EOF"""
 
     try:
-        apply_result = k8s.run(["bash", "-lc", apply_cmd], timeout=60, check=False)
+        apply_result = k8s.run(["bash", "-lc", apply_cmd], timeout=TOPIC_OPERATOR_APPLY_TIMEOUT_SECONDS, check=False)
 
         apply_stdout = (apply_result.stdout or "").strip()
         apply_stderr = (apply_result.stderr or "").strip()
@@ -340,7 +365,7 @@ EOF"""
 
         logger.info("Waiting for TopicOperator reconciliation for topic '%s'...", topic)
 
-        deadline = time.time() + 120
+        deadline = time.time() + TOPIC_OPERATOR_RECONCILIATION_TIMEOUT_SECONDS
         last_resource_stdout = ""
         last_resource_stderr = ""
         last_describe_stdout = ""
@@ -359,7 +384,7 @@ EOF"""
                 resource_name,
                 "-o",
                 "yaml",
-                timeout=30,
+                timeout=DEFAULT_TIMEOUT_SECONDS,
                 check=False,
             )
 
@@ -373,7 +398,7 @@ EOF"""
 
             describe_result = _exec_in_broker_pod(
                 f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'",
-                timeout=20,
+                timeout=DEFAULT_TIMEOUT_SECONDS,
                 check=False,
             )
 
@@ -398,7 +423,7 @@ EOF"""
                 logger.debug("Runtime topic config after reconciliation:\n%s", _safe_log_text(describe_stdout_raw))
                 return True, f"topic={topic}, resource={resource_name}"
 
-            time.sleep(10)
+            time.sleep(SHORT_TIMEOUT_SECONDS)
 
         if last_resource_stdout:
             logger.debug("Last KafkaTopic resource state before failure:\n%s", _safe_log_text(last_resource_stdout))
@@ -440,7 +465,7 @@ def _produce_message(topic: str, message: str, mode: str) -> tuple[bool, str]:
     )
 
     try:
-        result = _exec_in_broker_pod(exec_cmd, timeout=30, check=False)
+        result = _exec_in_broker_pod(exec_cmd, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
 
         stdout = (result.stdout or "").strip()
         stderr = (result.stderr or "").strip()
@@ -468,13 +493,18 @@ def _consume_and_verify(topic: str, expected: str, mode: str) -> tuple[bool, str
     consumer_cmd = _state["consumer_cmd"]
     bootstrap = _state["inpod_bootstrap"]
 
-    logger.info("===> Consuming message from topic '%s' via %s (partition=0, offset=0, timeout 30s) <===", topic, mode)
+    logger.info(
+        "===> Consuming message from topic '%s' via %s (partition=0, offset=0, timeout %ss) <===",
+        topic,
+        mode,
+        CONSUMER_TIMEOUT_MS // 1000,
+    )
     logger.debug("%s expected message before consume: '%s'", mode, expected)
 
     exec_cmd = (
         f"{consumer_cmd} --bootstrap-server '{bootstrap}' "
         f"--topic '{topic}' --partition 0 --offset 0 "
-        f"--max-messages 1 --timeout-ms 30000"
+        f"--max-messages 1 --timeout-ms {CONSUMER_TIMEOUT_MS}"
     )
 
     logger.debug("Executing %s consume command in broker pod: %s", mode, exec_cmd)
@@ -488,7 +518,7 @@ def _consume_and_verify(topic: str, expected: str, mode: str) -> tuple[bool, str
     )
 
     try:
-        result = _exec_in_broker_pod(exec_cmd, timeout=45, check=False)
+        result = _exec_in_broker_pod(exec_cmd, timeout=CONSUMER_EXEC_TIMEOUT_SECONDS, check=False)
 
         raw_stdout = (result.stdout or "").strip().replace("\r", "")
         raw_stderr = (result.stderr or "").strip()
@@ -536,7 +566,7 @@ def _delete_cli_topic(topic: str, *, log_label: str = "CLI topic") -> bool:
     try:
         result = _exec_in_broker_pod(
             f"{topics_cmd} --bootstrap-server '{bootstrap}' --delete --topic '{topic}'",
-            timeout=30,
+            timeout=DEFAULT_TIMEOUT_SECONDS,
             check=False,
         )
 
@@ -578,7 +608,7 @@ def _delete_topicoperator_resources() -> bool:
                 namespace,
                 topic_resource_name,
                 "--ignore-not-found=true",
-                timeout=30,
+                timeout=DEFAULT_TIMEOUT_SECONDS,
                 check=False,
             )
 
@@ -600,7 +630,7 @@ def _delete_topicoperator_resources() -> bool:
                 topic,
             )
 
-            deadline = time.time() + 30
+            deadline = time.time() + TOPIC_OPERATOR_DELETION_WAIT_TIMEOUT_SECONDS
             removed_by_operator = False
 
             while time.time() < deadline:
@@ -807,7 +837,7 @@ def check_kafka_cli() -> bool:
     )
 
     try:
-        result = _exec_in_broker_pod(detect_script, timeout=30, check=False)
+        result = _exec_in_broker_pod(detect_script, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
         kafka_bin = (result.stdout or "").strip()
 
         if result.returncode != 0 or not kafka_bin:
@@ -829,7 +859,7 @@ def check_kafka_cli() -> bool:
             bare_path = f"{kafka_bin}/{name}"
             check_result = _exec_in_broker_pod(
                 f"[ -x '{sh_path}' ] && echo sh || echo bare",
-                timeout=10,
+                timeout=SHORT_TIMEOUT_SECONDS,
                 check=False,
             )
             _state[key] = sh_path if "sh" in (check_result.stdout or "") else bare_path
@@ -860,7 +890,7 @@ def check_bootstrap_connectivity() -> bool:
     candidates: list[str] = ["localhost:9092", "127.0.0.1:9092"]
 
     try:
-        ip_result = _exec_in_broker_pod("hostname -i | awk '{print $1}'", timeout=10, check=False)
+        ip_result = _exec_in_broker_pod("hostname -i | awk '{print $1}'", timeout=SHORT_TIMEOUT_SECONDS, check=False)
         pod_ip = (ip_result.stdout or "").strip().replace("\r", "")
         if pod_ip:
             candidates.append(f"{pod_ip}:9092")
@@ -874,7 +904,7 @@ def check_bootstrap_connectivity() -> bool:
         try:
             result = _exec_in_broker_pod(
                 f"{topics_cmd} --bootstrap-server '{candidate}' --list >/dev/null 2>&1",
-                timeout=30,
+                timeout=DEFAULT_TIMEOUT_SECONDS,
                 check=False,
             )
             if result.returncode == 0:
@@ -905,7 +935,7 @@ def check_topicoperator_availability() -> bool:
             "get",
             "crd",
             "kafkatopics.kafka.strimzi.io",
-            timeout=30,
+            timeout=DEFAULT_TIMEOUT_SECONDS,
             check=False,
         )
 
