@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_kafka:
+        description: 'Check Kafka availability'
+        required: false
+        type: boolean
+        default: true
       check_milvus:
         description: 'Check Milvus availability'
         required: false
@@ -956,6 +961,57 @@ jobs:
           fi
 
       # ------------------------------------------
+      # KAFKA SMOKE TEST
+      # ------------------------------------------
+      - name: Run Kafka Smoke Test
+        id: kafka-sanity
+        if: always() && inputs.check_kafka == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          KAFKA_BROKER_READY_TIMEOUT: "900"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running kafka_smoke_test.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          python .github/scripts/kafka/kafka_smoke_test.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Kafka Smoke Test Step Summary
+        if: always() && inputs.check_kafka == true
+        run: |
+          EXIT_CODE="${{ steps.kafka-sanity.outcome == 'success' && '0' || '1' }}"
+
+          echo "## Kafka Smoke Test" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/kafka_summary.log ]; then
+            cat .github/scripts/__logs__/kafka_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          KAFKA_DURATION="${{ steps.kafka-sanity.outputs.duration }}"
+          KAFKA_DURATION="${KAFKA_DURATION:-N/A}"
+          if [ "$EXIT_CODE" == "0" ]; then
+            echo "| Overall result | ✅ PASS | ${KAFKA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | ${KAFKA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
       # COMPUTE SANITY RESULTS (single source of truth)
       # ------------------------------------------
       # Derives effective status & duration for each component
@@ -1025,6 +1081,16 @@ jobs:
           fi
           echo "keycloak_status=${KEYCLOAK_STATUS}" >> $GITHUB_OUTPUT
           echo "keycloak_duration=$(format_duration "${KEYCLOAK_STATUS}" "${{ steps.keycloak-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Kafka (steps: kafka-sanity) ---
+          if [ "${{ inputs.check_kafka }}" == "true" ]; then
+            KAFKA_STATUS="$(derive_status \
+              "${{ steps.kafka-sanity.outcome }}")"
+          else
+            KAFKA_STATUS="skipped"
+          fi
+          echo "kafka_status=${KAFKA_STATUS}" >> $GITHUB_OUTPUT
+          echo "kafka_duration=$(format_duration "${KAFKA_STATUS}" "${{ steps.kafka-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
           # --- Milvus (steps: milvus-port-forward, milvus-sanity) ---
           if [ "${{ inputs.check_milvus }}" == "true" ]; then
@@ -1111,9 +1177,10 @@ jobs:
             fi
           }
 
-          emit_row "OPA"      "${{ steps.results.outputs.opa_status }}"      "${{ steps.results.outputs.opa_duration }}"
+          emit_row "OPA"       "${{ steps.results.outputs.opa_status }}"       "${{ steps.results.outputs.opa_duration }}"
           emit_row "Temporal"  "${{ steps.results.outputs.temporal_status }}"  "${{ steps.results.outputs.temporal_duration }}"
           emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
+          emit_row "Kafka"     "${{ steps.results.outputs.kafka_status }}"     "${{ steps.results.outputs.kafka_duration }}"
           emit_row "Milvus"    "${{ steps.results.outputs.milvus_status }}"    "${{ steps.results.outputs.milvus_duration }}"
           emit_row "Redis"     "${{ steps.results.outputs.redis_status }}"     "${{ steps.results.outputs.redis_duration }}"
           emit_row "MinIO"     "${{ steps.results.outputs.minio_status }}"     "${{ steps.results.outputs.minio_duration }}"
@@ -1135,18 +1202,22 @@ jobs:
         run: |
           # Create structured artifact directory
           mkdir -p sanity-logs-artifact
-          
+
           # Copy and organize by component
-          for component in opa temporal keycloak milvus redis minio aurora; do
+          for component in opa temporal keycloak kafka milvus redis minio aurora; do
             mkdir -p "sanity-logs-artifact/$component"
+
             if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
               cp ".github/scripts/__logs__/${component}_sanity_details.log" "sanity-logs-artifact/$component/details.log"
+            elif [ -f ".github/scripts/__logs__/${component}_smoke_test.log" ]; then
+              cp ".github/scripts/__logs__/${component}_smoke_test.log" "sanity-logs-artifact/$component/details.log"
             fi
+
             if [ -f ".github/scripts/__logs__/${component}_summary.log" ]; then
               cp ".github/scripts/__logs__/${component}_summary.log" "sanity-logs-artifact/$component/summary.log"
             fi
           done
-          
+
           # Create summary.json using pre-computed results from the "results" step
           jq -n \
             --arg environment "${{ inputs.environment }}" \
@@ -1158,6 +1229,8 @@ jobs:
             --arg temp_duration "${{ steps.results.outputs.temporal_duration }}" \
             --arg kc_status "${{ steps.results.outputs.keycloak_status }}" \
             --arg kc_duration "${{ steps.results.outputs.keycloak_duration }}" \
+            --arg kafka_status "${{ steps.results.outputs.kafka_status }}" \
+            --arg kafka_duration "${{ steps.results.outputs.kafka_duration }}" \
             --arg milvus_status "${{ steps.results.outputs.milvus_status }}" \
             --arg milvus_duration "${{ steps.results.outputs.milvus_duration }}" \
             --arg redis_status "${{ steps.results.outputs.redis_status }}" \
@@ -1182,6 +1255,10 @@ jobs:
                 keycloak: {
                   status: $kc_status,
                   duration: $kc_duration
+                },
+                kafka: {
+                  status: $kafka_status,
+                  duration: $kafka_duration
                 },
                 milvus: {
                   status: $milvus_status,
