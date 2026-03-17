@@ -31,6 +31,31 @@ variable "keycloak_external_url" {
   type        = string
 }
 
+variable "keycloak_name_prefix" {
+  description = "Prefix used for Canvas Keycloak role/group naming"
+  type        = string
+  default     = "312826-RIAI"
+}
+
+variable "keycloak_name_env_code" {
+  description = "Environment code segment used in Canvas Keycloak role/group names"
+  # Default "N" represents the neutral/non-production environment code when no specific code is provided.
+  type        = string
+  default     = "N"
+}
+
+variable "oidc_identity_provider_alias" {
+  description = "Alias of external OIDC identity provider configured in Keycloak"
+  type        = string
+  default     = "accenture-oidc"
+}
+
+variable "oidc_identity_provider_mapper_sync_mode" {
+  description = "Sync mode applied by Canvas identity provider mappers"
+  type        = string
+  default     = "FORCE"
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Canvas"
   type        = string

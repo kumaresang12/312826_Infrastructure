@@ -156,6 +156,6 @@ resource "aws_lb_listener_rule" "litellm_nginx" {
   }
 
   tags = merge(local.common_tags, {
-    Name = "litellm-nginx-${var.environment_name}-rule"
+    Name = "${var.environment_name}-litellm-nginx-rule"
   })
 }

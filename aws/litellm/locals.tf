@@ -75,4 +75,9 @@ locals {
   # Health check path - only used in direct mode
   # In nginx mode, nginx-ingress handles health checks
   effective_health_check_path = var.litellm_root_path != "" ? "${trimsuffix(var.litellm_root_path, "/")}${var.litellm_health_check_path}" : var.litellm_health_check_path
+
+  # Service Account configuration
+  # When IRSA is enabled, Terraform creates the SA (Helm should not)
+  # When IRSA is disabled, Helm creates the SA as usual
+  litellm_helm_sa_create = !var.enable_irsa
 }

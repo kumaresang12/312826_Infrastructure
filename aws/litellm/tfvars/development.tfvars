@@ -41,6 +41,39 @@ litellm_hpa_target_memory = 80
 # PDB - Disabled for development (not critical)
 litellm_pdb_enabled = false
 
+# =============================================================================
+# Model Secrets from AWS Secrets Manager
+# =============================================================================
+litellm_model_secrets = {
+}
+
+# =============================================================================
+# Model Configuration - Development set
+# =============================================================================
+litellm_model_list = [
+  {
+    model_name = "bedrock-claude-sonnet-4-5"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "qwen.qwen3-next-80b-a3b"
+    litellm_params = {
+      model           = "bedrock/qwen.qwen3-next-80b-a3b"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "cohere.embed-multilingual-v3"
+    litellm_params = {
+      model           = "bedrock/cohere.embed-multilingual-v3"
+      aws_region_name = "us-east-1"
+    }
+  }
+]
+
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true
 litellm_ingress_class   = "alb"

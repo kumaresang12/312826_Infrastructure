@@ -90,3 +90,17 @@ output "litellm_alb_mode" {
   description = "ALB integration mode: 'nginx' or 'direct'"
   value       = var.enable_alb_integration ? (var.use_nginx_ingress ? "nginx" : "direct") : null
 }
+
+# =============================================================================
+# IRSA Outputs
+# =============================================================================
+
+output "litellm_irsa_role_arn" {
+  description = "ARN of the IAM role for LiteLLM pods (IRSA)"
+  value       = try(aws_iam_role.litellm[0].arn, null)
+}
+
+output "litellm_service_account_name" {
+  description = "Kubernetes ServiceAccount name for LiteLLM"
+  value       = local.litellm_sa_name != "" ? local.litellm_sa_name : null
+}

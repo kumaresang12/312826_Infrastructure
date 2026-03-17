@@ -27,11 +27,78 @@ locals {
 
   # Canvas external URL
   canvas_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.canvas_path}" : ""
-
+  # Canvas Keycloak role/group names
+  canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
+  canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owners"
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "canvas"
   })
+}
+
+
+# =============================================================================
+# Canvas Realm Role, Group, and External OIDC Mappers
+# =============================================================================
+
+resource "keycloak_role" "canvas_project_owner" {
+  realm_id    = var.keycloak_realm_name
+  name        = local.canvas_project_owner_role
+  description = "Role for Canvas project ownership and management"
+}
+
+
+resource "keycloak_group" "canvas_project_owners" {
+  realm_id = var.keycloak_realm_name
+  name     = local.canvas_project_owners_grp
+}
+
+resource "keycloak_group_roles" "canvas_project_owners_roles" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.canvas_project_owners.id
+  role_ids = [
+    keycloak_role.canvas_project_owner.id
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_oidc_realm_role" {
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.canvas_project_owner_role}-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = local.canvas_project_owner_role
+  claim_name              = "roles"
+  claim_value             = local.canvas_project_owner_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.canvas_project_owner
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "canvas_external_oidc_group" {
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.canvas_project_owners_grp}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.canvas_project_owners_grp}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.canvas_project_owners_grp
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.canvas_project_owners
+  ]
 }
 
 # =============================================================================
@@ -50,7 +117,7 @@ resource "keycloak_openid_client" "canvas" {
   access_type                  = "PUBLIC"
   standard_flow_enabled        = true
   implicit_flow_enabled        = false
-  direct_access_grants_enabled = false
+  direct_access_grants_enabled = true
   service_accounts_enabled     = false
 
   # Disable full scope, roles are assigned via keycloak_generic_role_mapper
@@ -150,7 +217,7 @@ resource "keycloak_openid_client" "canvas_backend" {
 
   # Confidential client - has client secret
   access_type                  = "CONFIDENTIAL"
-  standard_flow_enabled        = false
+  standard_flow_enabled        = true
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
@@ -225,7 +292,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_region" {
 
   claim_name       = "region"
 
-  # TODO This is just a pleceholder, we will need a variable(s) for it
+  # TODO This is just a placeholder, we will need a variable(s) for it
   claim_value      = var.aws_region
   
   claim_value_type = "String"
@@ -242,7 +309,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_backend_regio
 
   claim_name       = "region"
   
-  # TODO This is just a pleceholder, we will need a variable(s) for it
+  # TODO This is just a placeholder, we will need a variable(s) for it
   claim_value      = var.aws_region
   
   claim_value_type = "String"
