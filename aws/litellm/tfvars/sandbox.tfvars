@@ -53,6 +53,42 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
+    model_name = "gpt-4o"
+    litellm_params = {
+      model       = "azure/gpt-4o"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-11-20"
+    }
+  },
+  {
+    model_name = "gpt-4o-mini"
+    litellm_params = {
+      model       = "azure/gpt-4o-mini"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-07-18"
+    }
+  },
+  {
+    model_name = "gpt-5-mini"
+    litellm_params = {
+      model       = "azure/gpt-5-mini"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-08-07"
+    }
+  },
+  {
+    model_name = "gpt-5.1-chat"
+    litellm_params = {
+      model       = "azure/gpt-5.1-chat"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-11-13"
+    }
+  },
+  {
     model_name = "bedrock-claude-sonnet-4-5"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
