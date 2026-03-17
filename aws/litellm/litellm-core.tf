@@ -53,6 +53,11 @@ resource "helm_release" "litellm" {
 
   create_namespace = !var.create_namespace
 
+  # Clean up failed releases automatically so a subsequent apply can succeed
+  # without manual helm delete intervention.
+  cleanup_on_fail = true
+  force_update    = false
+
   # Wait for deployment to complete
   # Set litellm_wait_for_deployment=false for troubleshooting only
   wait    = var.litellm_wait_for_deployment
@@ -92,27 +97,40 @@ resource "helm_release" "litellm" {
     value = var.litellm_service_port
   }
 
-  # Master Key - passed as env var for config.yaml compatibility
-  set_sensitive {
-    name  = "masterKey"
-    value = local.litellm_master_key
-  }
-
-  set_sensitive {
-    name  = "envVars.LITELLM_MASTER_KEY"
-    value = local.litellm_master_key
-  }
-
-  # UI Authentication (https://docs.litellm.ai/docs/proxy/ui)
-  set_sensitive {
-    name  = "envVars.UI_USERNAME"
-    value = local.litellm_ui_username
-  }
-
-  set_sensitive {
-    name  = "envVars.UI_PASSWORD"
-    value = local.litellm_ui_password
-  }
+  # ==========================================================================
+  # Values - credentials + model/config
+  # Credentials are passed via yamlencode (not --set) to avoid Helm's parser
+  # misinterpreting special characters such as {, }, (, ), @, ,
+  # ==========================================================================
+  values = [
+    sensitive(yamlencode(merge(
+      {
+        masterKey = local.litellm_master_key
+        envVars = merge(
+          {
+            LITELLM_MASTER_KEY = local.litellm_master_key
+            UI_USERNAME        = local.litellm_ui_username
+            UI_PASSWORD        = local.litellm_ui_password
+          },
+          local.effective_database_mode == "external" && local.database_url != "" ? {
+            DATABASE_URL = local.database_url
+          } : {},
+          var.litellm_use_redis ? {
+            REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
+          } : {}
+        )
+      },
+      var.litellm_config_yaml == "" ? {
+        config = {
+          model_list = var.litellm_model_list
+          general_settings = {
+            master_key = "os.environ/LITELLM_MASTER_KEY"
+          }
+        }
+      } : {}
+    ))),
+    var.litellm_config_yaml != "" ? var.litellm_config_yaml : ""
+  ]
 
   # ==========================================================================
   # Database Configuration
@@ -132,24 +150,6 @@ resource "helm_release" "litellm" {
   set {
     name  = "postgresql.install"
     value = local.use_embedded_postgresql
-  }
-
-  # External Database URL (only for "external" mode - Aurora)
-  dynamic "set_sensitive" {
-    for_each = local.effective_database_mode == "external" && local.database_url != "" ? [1] : []
-    content {
-      name  = "envVars.DATABASE_URL"
-      value = local.database_url
-    }
-  }
-
-  # Redis URL (if enabled)
-  dynamic "set_sensitive" {
-    for_each = var.litellm_use_redis ? [1] : []
-    content {
-      name  = "envVars.REDIS_URL"
-      value = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
-    }
   }
 
   # Root path for reverse proxy deployments (e.g., /litellm)
@@ -234,7 +234,7 @@ resource "helm_release" "litellm" {
   }
 
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.hosts[0].host"
       value = var.litellm_ingress_host
@@ -258,8 +258,9 @@ resource "helm_release" "litellm" {
   }
 
   # TLS configuration
+  # Both blocks require a non-empty host; Kubernetes rejects spec.tls[0].hosts[0]=""
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.tls[0].secretName"
       value = var.litellm_ingress_tls_secret
@@ -267,7 +268,7 @@ resource "helm_release" "litellm" {
   }
 
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.tls[0].hosts[0]"
       value = var.litellm_ingress_host
@@ -361,16 +362,6 @@ resource "helm_release" "litellm" {
       value = set.value.effect
     }
   }
-
-  # Model configuration via values
-  values = var.litellm_config_yaml != "" ? [var.litellm_config_yaml] : [yamlencode({
-    proxy_config = {
-      model_list = var.litellm_model_list
-      general_settings = {
-        master_key = "os.environ/LITELLM_MASTER_KEY"
-      }
-    }
-  })]
 
   depends_on = [kubernetes_namespace.litellm, kubernetes_service_account.litellm]
 }

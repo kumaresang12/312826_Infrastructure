@@ -4,6 +4,13 @@
 
 # Single broker for cost optimization
 kafka_broker_replicas = 1
+
+# Single-broker: internal topics cannot be replicated
+kafka_default_replication_factor                  = 1
+kafka_min_insync_replicas                         = 1
+kafka_offsets_topic_replication_factor            = 1
+kafka_transaction_state_log_replication_factor    = 1
+kafka_transaction_state_log_min_isr               = 1
 kafka_broker_resources = {
   requests = {
     cpu    = "500m"
@@ -27,7 +34,6 @@ kafka_log_retention_hours = 24
 
 # Single partition/replica for testing
 kafka_num_partitions             = 1
-kafka_default_replication_factor = 1
 
 # Don't wait for deployment to speed up testing
 kafka_wait_for_deployment = false

@@ -111,6 +111,8 @@ runs:
         ENV_TYPE="${{ inputs.environment-type }}"
         STAGE="${{ inputs.stage }}"
         PLAN_FILE="${{ inputs.plan-output-file }}"
+        RAW_ENVIRONMENT="${{ inputs.environment }}"
+        SAFE_ENVIRONMENT="$(basename -- "$RAW_ENVIRONMENT")"
         
         # Determine which tfvars file to use based on environment type
         case "$ENV_TYPE" in
@@ -141,10 +143,23 @@ runs:
         echo "   TFVars File: ${TF_VARS_FILE}"
         echo "   Stage: ${STAGE}"
         
+        # Environment-specific override (optional, loaded after type-specific tfvars)
+        # Allows per-environment customisation without modifying shared tfvars files.
+        # Example: tfvars/demo01.tfvars overrides values from tfvars/production.tfvars
+        ENV_SPECIFIC_FILE="tfvars/${SAFE_ENVIRONMENT}.tfvars"
+        if [ -f "${ENV_SPECIFIC_FILE}" ]; then
+          echo "   Environment Override: ${ENV_SPECIFIC_FILE}"
+        fi
+
         # Build plan arguments array
         PLAN_ARGS=(
           -var-file="tfvars/base.tfvars"
           -var-file="${TF_VARS_FILE}"
+        )
+        if [ -f "${ENV_SPECIFIC_FILE}" ]; then
+          PLAN_ARGS+=(-var-file="${ENV_SPECIFIC_FILE}")
+        fi
+        PLAN_ARGS+=(
           -var="environment_name=${{ inputs.environment }}"
           -var="aws_region=${{ inputs.aws-region }}"
           -var="client_id=${{ inputs.client-id }}"

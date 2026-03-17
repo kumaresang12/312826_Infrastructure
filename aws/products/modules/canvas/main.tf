@@ -117,7 +117,7 @@ resource "keycloak_openid_client" "canvas" {
   access_type                  = "PUBLIC"
   standard_flow_enabled        = true
   implicit_flow_enabled        = false
-  direct_access_grants_enabled = false
+  direct_access_grants_enabled = true
   service_accounts_enabled     = false
 
   # Disable full scope, roles are assigned via keycloak_generic_role_mapper
@@ -217,7 +217,7 @@ resource "keycloak_openid_client" "canvas_backend" {
 
   # Confidential client - has client secret
   access_type                  = "CONFIDENTIAL"
-  standard_flow_enabled        = false
+  standard_flow_enabled        = true
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
