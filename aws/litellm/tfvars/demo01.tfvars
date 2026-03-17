@@ -62,13 +62,34 @@ litellm_ingress_annotations = {
 # =============================================================================
 # Model Secrets - Override production paths for the staging account
 # =============================================================================
-# production.tfvars references riai/prod/* secrets which do not exist here.
-# Option A: Use staging-account secrets (set the correct paths below).
-# Option B: Use Bedrock (IAM-based, no API keys needed) - see model list below.
-# ToDo: Confirm which secrets exist in the staging account and update paths.
+# The staging account does not have Azure/Anthropic secrets.
+# Using Bedrock instead (IAM-based, no API keys required).
 # =============================================================================
-litellm_model_secrets = {
-  AZURE_OPENAI_API_KEY  = { secret_name = "riai/staging/azure-openai", secret_key = "api_key" }
-  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/staging/azure-openai", secret_key = "endpoint" }
-  ANTHROPIC_API_KEY     = { secret_name = "riai/staging/anthropic-api-key" }
-}
+litellm_model_secrets = {}
+
+# =============================================================================
+# Model Configuration - Bedrock models for staging/demo01
+# =============================================================================
+litellm_model_list = [
+  {
+    model_name = "bedrock-claude-sonnet-4-5"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "qwen.qwen3-next-80b-a3b"
+    litellm_params = {
+      model           = "bedrock/qwen.qwen3-next-80b-a3b"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "cohere.embed-multilingual-v3"
+    litellm_params = {
+      model           = "bedrock/cohere.embed-multilingual-v3"
+      aws_region_name = "us-east-1"
+    }
+  }
+]
