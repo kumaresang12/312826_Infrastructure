@@ -338,6 +338,49 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
+      - name: Import Existing EKS Resources (state drift recovery)
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          # Fix provider permissions lost during artifact download
+          if [ -d ".terraform/providers" ]; then
+            find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          fi
+
+          # Initialise backend so state can be queried
+          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}"
+          BACKEND_REGION="${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}"
+          STATE_KEY="${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate"
+
+          tofu init \
+            -backend-config="bucket=${BACKEND_BUCKET}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${BACKEND_REGION}" \
+            -backend-config="encrypt=true" \
+            -reconfigure
+
+          EKS_CLUSTER="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
+          NODE_GROUP="${EKS_CLUSTER}-nodes"
+
+          echo "=> Checking for EKS node group state drift"
+          echo "   Cluster:    $EKS_CLUSTER"
+          echo "   Node Group: $NODE_GROUP"
+
+          if tofu state show module.eks.aws_eks_node_group.main > /dev/null 2>&1; then
+            echo "✅ Node group already in Tofu state — no import needed"
+          else
+            echo "=> Node group not in Tofu state, checking AWS..."
+            if aws eks describe-nodegroup \
+                --cluster-name "$EKS_CLUSTER" \
+                --nodegroup-name "$NODE_GROUP" \
+                --region "${{ vars.AWS_REGION }}" > /dev/null 2>&1; then
+              echo "=> Node group exists in AWS but not in state — importing..."
+              tofu import module.eks.aws_eks_node_group.main "${EKS_CLUSTER}:${NODE_GROUP}"
+              echo "✅ Successfully imported node group into Tofu state"
+            else
+              echo "ℹ️ Node group does not yet exist in AWS — will be created by apply"
+            fi
+          fi
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
