@@ -45,9 +45,6 @@ litellm_pdb_enabled = false
 # Model Secrets from AWS Secrets Manager
 # =============================================================================
 litellm_model_secrets = {
-  AZURE_OPENAI_API_KEY  = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
-  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
-  ANTHROPIC_API_KEY     = { secret_name = "riai/dev/anthropic-api-key" }
 }
 
 # =============================================================================

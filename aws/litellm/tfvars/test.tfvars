@@ -45,9 +45,6 @@ litellm_pdb_min_available = 1
 # Model Secrets from AWS Secrets Manager
 # =============================================================================
 litellm_model_secrets = {
-  AZURE_OPENAI_API_KEY  = { secret_name = "riai/test/azure-openai", secret_key = "api_key" }
-  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/test/azure-openai", secret_key = "endpoint" }
-  ANTHROPIC_API_KEY     = { secret_name = "riai/test/anthropic-api-key" }
 }
 
 # =============================================================================
