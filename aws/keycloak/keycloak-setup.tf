@@ -112,6 +112,12 @@ locals {
 # Keycloak Realm
 # =============================================================================
 
+# Auto-import existing realm if not in state (prevents 409 Conflict on apply)
+import {
+  to = keycloak_realm.riai
+  id = var.keycloak_realm_name
+}
+
 resource "keycloak_realm" "riai" {
   realm        = var.keycloak_realm_name
   enabled      = true
