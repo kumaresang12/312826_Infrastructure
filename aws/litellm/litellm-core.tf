@@ -171,6 +171,17 @@ resource "helm_release" "litellm" {
     }
   }
 
+  # Model API keys from AWS Secrets Manager
+  # Secrets are read at Terraform apply time and injected as env vars.
+  # Models in config reference them via os.environ/VAR_NAME.
+  dynamic "set_sensitive" {
+    for_each = local.resolved_model_secrets
+    content {
+      name  = "envVars.${set_sensitive.key}"
+      value = set_sensitive.value
+    }
+  }
+
   # Resource limits and requests
   set {
     name  = "resources.requests.cpu"
@@ -193,11 +204,18 @@ resource "helm_release" "litellm" {
   }
 
   # Service Account
+  # When IRSA is enabled, Terraform creates the SA externally (litellm-irsa.tf)
+  # so the Helm chart must NOT create its own
+  set {
+    name  = "serviceAccount.create"
+    value = local.litellm_helm_sa_create
+  }
+
   dynamic "set" {
-    for_each = var.litellm_service_account_name != "" ? [1] : []
+    for_each = local.litellm_sa_name != "" ? [1] : []
     content {
       name  = "serviceAccount.name"
-      value = var.litellm_service_account_name
+      value = local.litellm_sa_name
     }
   }
 
@@ -346,7 +364,7 @@ resource "helm_release" "litellm" {
 
   # Model configuration via values
   values = var.litellm_config_yaml != "" ? [var.litellm_config_yaml] : [yamlencode({
-    config = {
+    proxy_config = {
       model_list = var.litellm_model_list
       general_settings = {
         master_key = "os.environ/LITELLM_MASTER_KEY"
@@ -354,7 +372,7 @@ resource "helm_release" "litellm" {
     }
   })]
 
-  depends_on = [kubernetes_namespace.litellm]
+  depends_on = [kubernetes_namespace.litellm, kubernetes_service_account.litellm]
 }
 
 # =============================================================================
@@ -384,7 +402,7 @@ data "kubernetes_service" "litellm" {
 resource "aws_lb_target_group" "litellm" {
   count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
 
-  name     = "litellm-${var.environment_name}-tg"
+  name     = "${var.environment_name}-litellm-tg"
   port     = data.kubernetes_service.litellm[0].spec[0].port[0].node_port
   protocol = "HTTP"
   vpc_id   = local.vpc_id
@@ -404,7 +422,7 @@ resource "aws_lb_target_group" "litellm" {
   }
 
   tags = merge(local.common_tags, {
-    Name = "litellm-${var.environment_name}-tg"
+    Name = "${var.environment_name}-litellm-tg"
   })
 
   lifecycle {
@@ -434,7 +452,7 @@ resource "aws_lb_listener_rule" "litellm" {
   }
 
   tags = merge(local.common_tags, {
-    Name = "litellm-${var.environment_name}-rule"
+    Name = "${var.environment_name}-litellm-rule"
   })
 }
 
