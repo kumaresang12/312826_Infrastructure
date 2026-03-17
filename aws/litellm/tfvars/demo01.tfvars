@@ -8,8 +8,6 @@
 # Environment Type
 environment_type = "production"
 
-															
-								   
 
 # Replicas - Multiple for HA
 litellm_replicas = 3
