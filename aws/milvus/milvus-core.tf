@@ -44,6 +44,9 @@ resource "helm_release" "milvus" {
   namespace  = kubernetes_namespace.milvus.metadata[0].name
   timeout    = 900 # 15 minutes
 
+  force_update      = true  # delete + recreate resources with immutable fields (e.g. StatefulSet volumeClaimTemplates)
+  cleanup_on_fail   = true  # clean up failed resources on upgrade failure
+
   # Cluster mode
   set {
     name  = "cluster.enabled"
