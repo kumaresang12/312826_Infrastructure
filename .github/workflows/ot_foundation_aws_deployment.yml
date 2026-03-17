@@ -288,18 +288,13 @@ jobs:
           echo "   Cluster:    $EKS_CLUSTER"
           echo "   Node Group: $NODE_GROUP"
 
-          STATE_OUTPUT=$(tofu state show module.eks.aws_eks_node_group.main 2>/dev/null || true)
+          # Always attempt untaint — exit code is non-zero if not tainted (safe to ignore)
+          if tofu untaint module.eks.aws_eks_node_group.main 2>/dev/null; then
+            echo "✅ Taint removed from node group"
+          fi
 
-          if [ -n "$STATE_OUTPUT" ]; then
-            # Resource is in state — check if tainted
-            if echo "$STATE_OUTPUT" | grep -q "# module.eks.aws_eks_node_group.main (tainted)"; then
-              echo "⚠️ Node group is tainted — removing taint..."
-              tofu untaint module.eks.aws_eks_node_group.main
-              echo "✅ Taint removed"
-            else
-              echo "✅ Node group in state and not tainted — no action needed"
-            fi
-          else
+          # Check if resource is tracked in state
+          if ! tofu state show module.eks.aws_eks_node_group.main > /dev/null 2>&1; then
             echo "=> Node group not in Tofu state, checking AWS..."
             if aws eks describe-nodegroup \
                 --cluster-name "$EKS_CLUSTER" \
@@ -311,6 +306,8 @@ jobs:
             else
               echo "ℹ️ Node group does not yet exist in AWS — will be created by apply"
             fi
+          else
+            echo "✅ Node group in state and healthy — no action needed"
           fi
 
       - name: Build Additional Variables
@@ -489,6 +486,54 @@ jobs:
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
+
+      - name: Fix EKS Node Group State before Apply (untaint + import)
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}"
+          BACKEND_REGION="${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}"
+          STATE_KEY="${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate"
+          EKS_CLUSTER="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
+          NODE_GROUP="${EKS_CLUSTER}-nodes"
+
+          # Fix provider permissions lost during artifact download
+          if [ -d ".terraform/providers" ]; then
+            find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          fi
+
+          # Always re-init with reconfigure to guarantee fresh S3 state connection
+          tofu init \
+            -backend-config="bucket=${BACKEND_BUCKET}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${BACKEND_REGION}" \
+            -backend-config="encrypt=true" \
+            -reconfigure
+
+          echo "=> Checking EKS node group state before apply"
+          echo "   Cluster:    $EKS_CLUSTER"
+          echo "   Node Group: $NODE_GROUP"
+
+          # Always attempt untaint — non-zero exit if not tainted (safe to ignore)
+          if tofu untaint module.eks.aws_eks_node_group.main 2>/dev/null; then
+            echo "✅ Taint removed from node group"
+          fi
+
+          # Check if resource is tracked in state
+          if ! tofu state show module.eks.aws_eks_node_group.main > /dev/null 2>&1; then
+            echo "=> Node group not in Tofu state, checking AWS..."
+            if aws eks describe-nodegroup \
+                --cluster-name "$EKS_CLUSTER" \
+                --nodegroup-name "$NODE_GROUP" \
+                --region "${{ vars.AWS_REGION }}" > /dev/null 2>&1; then
+              echo "=> Node group exists in AWS but not in state — importing..."
+              tofu import module.eks.aws_eks_node_group.main "${EKS_CLUSTER}:${NODE_GROUP}"
+              echo "✅ Successfully imported node group"
+            else
+              echo "ℹ️ Node group does not yet exist in AWS — will be created by apply"
+            fi
+          else
+            echo "✅ Node group in state and healthy — no action needed"
+          fi
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply

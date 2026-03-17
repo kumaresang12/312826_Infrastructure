@@ -145,7 +145,8 @@ runs:
           -backend-config="bucket=${BACKEND_BUCKET}" \
           -backend-config="key=${STATE_KEY}" \
           -backend-config="region=${BACKEND_REGION}" \
-          -backend-config="encrypt=true"
+          -backend-config="encrypt=true" \
+          -reconfigure
         
         echo "✅ OpenTofu initialized"
 
