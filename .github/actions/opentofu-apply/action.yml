@@ -190,7 +190,13 @@ runs:
         # Environment-specific override (optional, loaded after type-specific tfvars)
         # Allows per-environment customisation without modifying shared tfvars files.
         # Example: tfvars/demo01.tfvars overrides values from tfvars/production.tfvars
-        ENV_SPECIFIC_FILE="tfvars/${{ inputs.environment }}.tfvars"
+        # Sanitize environment name to prevent directory traversal in tfvars path
+        ENV_NAME='${{ inputs.environment }}'
+        # Strip any leading path components (basename-like behavior)
+        SAFE_ENV_NAME="${ENV_NAME##*/}"
+        # Allow only safe characters (letters, digits, dot, underscore, dash)
+        SAFE_ENV_NAME="${SAFE_ENV_NAME//[^A-Za-z0-9._-]/}"
+        ENV_SPECIFIC_FILE="tfvars/${SAFE_ENV_NAME}.tfvars"
         if [ -f "${ENV_SPECIFIC_FILE}" ]; then
           echo "   Environment Override: ${ENV_SPECIFIC_FILE}"
         fi
