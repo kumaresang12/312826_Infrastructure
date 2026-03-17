@@ -284,6 +284,15 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
+      - name: Cleanup stuck Helm release (if any)
+        # Removes a release that exists in the cluster but not in Tofu state.
+        # This happens when a previous apply failed after Helm created the release.
+        # helm uninstall with --ignore-not-found is a no-op when the release is clean.
+        run: |
+          RELEASE_NAME="${{ vars.LITELLM_RELEASE_NAME || 'litellm' }}"
+          NAMESPACE="${{ vars.LITELLM_NAMESPACE || 'litellm' }}"
+          helm uninstall "${RELEASE_NAME}" --namespace "${NAMESPACE}" --ignore-not-found || true
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:

@@ -53,6 +53,11 @@ resource "helm_release" "litellm" {
 
   create_namespace = !var.create_namespace
 
+  # Clean up failed releases automatically so a subsequent apply can succeed
+  # without manual helm delete intervention.
+  cleanup_on_fail = true
+  force_update    = false
+
   # Wait for deployment to complete
   # Set litellm_wait_for_deployment=false for troubleshooting only
   wait    = var.litellm_wait_for_deployment
