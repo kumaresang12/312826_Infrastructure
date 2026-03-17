@@ -62,6 +62,18 @@ variable "enable_integration_hub" {
   default     = false
 }
 
+variable "enable_tools" {
+  description = "Enable Tools component Keycloak role/group/mappers deployment"
+  type        = bool
+  default     = false
+}
+
+variable "enable_connectors" {
+  description = "Enable Connectors component Keycloak role/group/mappers deployment"
+  type        = bool
+  default     = false
+}
+
 # -----------------------------------------------------------------------------
 # URL Configuration
 # -----------------------------------------------------------------------------
@@ -92,6 +104,30 @@ variable "keycloak_admin_password" {
   description = "Keycloak admin password for provider authentication. Passed from pipeline environment secrets."
   type        = string
   sensitive   = true
+}
+
+variable "keycloak_name_prefix" {
+  description = "Prefix used for app-specific Keycloak role/group naming"
+  type        = string
+  default     = "312826-RIAI"
+}
+
+variable "keycloak_name_env_code" {
+  description = "Environment code segment used in app-specific Keycloak role/group names"
+  type        = string
+  default     = "N"
+}
+
+variable "oidc_identity_provider_alias" {
+  description = "Alias for external OIDC identity provider in Keycloak"
+  type        = string
+  default     = "accenture-oidc"
+}
+
+variable "oidc_identity_provider_mapper_sync_mode" {
+  description = "Sync mode applied by identity provider mappers"
+  type        = string
+  default     = "FORCE"
 }
 
 # -----------------------------------------------------------------------------

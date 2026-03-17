@@ -31,6 +31,30 @@ variable "keycloak_external_url" {
   type        = string
 }
 
+variable "keycloak_name_prefix" {
+  description = "Prefix used for Marketplace Keycloak role/group naming"
+  type        = string
+  default     = "312826-RIAI"
+}
+
+variable "keycloak_name_env_code" {
+  description = "Environment code segment used in Marketplace Keycloak role/group names"
+  type        = string
+  default     = "N"
+}
+
+variable "oidc_identity_provider_alias" {
+  description = "Alias of external OIDC identity provider configured in Keycloak"
+  type        = string
+  default     = "accenture-oidc"
+}
+
+variable "oidc_identity_provider_mapper_sync_mode" {
+  description = "Sync mode applied by Marketplace identity provider mappers"
+  type        = string
+  default     = "FORCE"
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Marketplace"
   type        = string

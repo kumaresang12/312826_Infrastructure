@@ -224,15 +224,6 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
           fi
 
-          # Optional Keycloak naming variables (only pass when explicitly set)
-          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
-          fi
-
-          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
-          fi
-          
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -433,15 +424,6 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
           fi
 
-          # Optional Keycloak naming variables (only pass when explicitly set)
-          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
-          fi
-
-          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
-          fi
-          
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -666,15 +648,6 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
           fi
 
-          # Optional Keycloak naming variables (only pass when explicitly set)
-          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
-          fi
-
-          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
-          fi
-          
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
