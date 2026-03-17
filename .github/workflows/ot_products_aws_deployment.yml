@@ -55,6 +55,16 @@ on:
         required: true
         type: boolean
         default: false
+      enable_tools:
+        description: '🔧 Enable Tools'
+        required: true
+        type: boolean
+        default: false
+      enable_connectors:
+        description: '🔌 Enable Connectors'
+        required: true
+        type: boolean
+        default: false
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
@@ -93,6 +103,16 @@ on:
         default: false
       enable_integration_hub:
         description: 'Enable Integration Hub'
+        required: false
+        type: boolean
+        default: false
+      enable_tools:
+        description: 'Enable Tools'
+        required: false
+        type: boolean
+        default: false
+      enable_connectors:
+        description: 'Enable Connectors'
         required: false
         type: boolean
         default: false
@@ -181,6 +201,20 @@ jobs:
             ENABLED_PRODUCTS="${ENABLED_PRODUCTS}integration-hub,"
           else
             echo "  ❌ Integration Hub: DISABLED"
+          fi
+          
+          if [ "${{ inputs.enable_tools }}" == "true" ]; then
+            echo "  ✅ Tools: ENABLED"
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}tools,"
+          else
+            echo "  ❌ Tools: DISABLED"
+          fi
+          
+          if [ "${{ inputs.enable_connectors }}" == "true" ]; then
+            echo "  ✅ Connectors: ENABLED"
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}connectors,"
+          else
+            echo "  ❌ Connectors: DISABLED"
           fi
           
           echo ""
@@ -285,11 +319,40 @@ jobs:
             ENABLED_PRODUCTS="${ENABLED_PRODUCTS}integration-hub,"
           fi
           
+          # Tools
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ inputs.enable_tools }}"$'\n'
+          if [ "${{ inputs.enable_tools }}" == "true" ]; then
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}tools,"
+          fi
+          
+          # Connectors
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
+          if [ "${{ inputs.enable_connectors }}" == "true" ]; then
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}connectors,"
+          fi
+          
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
           
+          # Optional Keycloak naming and mapper variables
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_alias=${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
           # Remove trailing comma from enabled products
           ENABLED_PRODUCTS="${ENABLED_PRODUCTS%,}"
           
@@ -391,11 +454,34 @@ jobs:
           # Integration Hub
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ inputs.enable_integration_hub }}"$'\n'
           
+          # Tools
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ inputs.enable_tools }}"$'\n'
+          
+          # Connectors
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
+          
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
-          
+
+          # Optional Keycloak naming and mapper variables
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_alias=${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
@@ -508,11 +594,34 @@ jobs:
           # Integration Hub
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ inputs.enable_integration_hub }}"$'\n'
           
+          # Tools
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ inputs.enable_tools }}"$'\n'
+          
+          # Connectors
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
+          
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
           
+          # Optional Keycloak naming and mapper variables
+          if [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_alias=${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}"$'\n'
+          fi
+
+          if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV

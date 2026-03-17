@@ -100,15 +100,6 @@ locals {
   keycloak_realm_name         = var.keycloak_realm_name
   keycloak_realm_display_name = var.keycloak_realm_display_name
 
-  keycloak_names = {
-    canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owner"
-    canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project-owners"
-    connectors_admin_role     = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-conn-admin"
-    connectors_admins_grp     = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-conn-admins"
-    connectors_executor_role  = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-executor"
-    connectors_executors_grp  = "${var.keycloak_name_prefix}-connectors-${var.keycloak_name_env_code}-executors"
-  }
-
   # OIDC endpoint URLs for the realm
   keycloak_issuer_url = local.resolved_domain_name != "" ? "${local.keycloak_external_url}/realms/${local.keycloak_realm_name}" : ""
   keycloak_auth_url   = local.keycloak_issuer_url != "" ? "${local.keycloak_issuer_url}/protocol/openid-connect/auth" : ""
@@ -235,103 +226,25 @@ resource "keycloak_realm" "riai" {
 # =============================================================================
 
 resource "keycloak_oidc_identity_provider" "external_oidc" {
-  realm              = keycloak_realm.riai.id
-  alias              = var.oidc_identity_provider_alias
-  display_name       = var.oidc_identity_provider_display_name
-  authorization_url  = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/authorize"
-  token_url          = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/token"
-  logout_url         = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/logout"
-  user_info_url      = "https://graph.microsoft.com/oidc/userinfo"
-  jwks_url           = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/discovery/v2.0/keys"
-  client_id          = var.oidc_identity_provider_client_id
-  client_secret      = var.oidc_identity_provider_client_secret
-  validate_signature = true
-  default_scopes     = var.oidc_identity_provider_default_scopes
-  sync_mode          = var.oidc_identity_provider_sync_mode
+  realm                 = keycloak_realm.riai.id
+  alias                 = var.oidc_identity_provider_alias
+  display_name          = var.oidc_identity_provider_display_name
+  authorization_url     = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/authorize"
+  token_url             = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/token"
+  logout_url            = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/oauth2/v2.0/logout"
+  user_info_url         = "https://graph.microsoft.com/oidc/userinfo"
+  jwks_url              = "https://login.microsoftonline.com/${var.sso_oidc_provider_id}/discovery/v2.0/keys"
+  client_id             = var.oidc_identity_provider_client_id
+  client_secret         = var.oidc_identity_provider_client_secret
+  validate_signature    = true
+  store_token           = false
+  backchannel_supported = false
+  sync_mode             = var.oidc_identity_provider_sync_mode
   extra_config = {
-    clientAuthMethod = var.oidc_identity_provider_client_auth_method
+    clientAuthMethod    = var.oidc_identity_provider_client_auth_method
   }
 
   depends_on = [keycloak_realm.riai]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "external_oidc_realm_roles" {
-  for_each = {
-    canvas_project_owner = {
-      role_name   = local.keycloak_names.canvas_project_owner_role
-      claim_value = local.keycloak_names.canvas_project_owner_role
-    }
-    connectors_admin = {
-      role_name   = local.keycloak_names.connectors_admin_role
-      claim_value = local.keycloak_names.connectors_admin_role
-    }
-    connectors_executor = {
-      role_name   = local.keycloak_names.connectors_executor_role
-      claim_value = local.keycloak_names.connectors_executor_role
-    }
-  }
-
-  realm                   = keycloak_realm.riai.id
-  name                    = "external-oidc-${each.key}-role-mapper"
-  identity_provider_alias = keycloak_oidc_identity_provider.external_oidc.alias
-  role                    = each.value.role_name
-  claim_name              = "roles"
-  claim_value             = each.value.claim_value
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_oidc_identity_provider.external_oidc,
-    keycloak_role.canvas_project_owner,
-    keycloak_role.connectors_admin,
-    keycloak_role.connectors_executor
-  ]
-}
-
-resource "keycloak_custom_identity_provider_mapper" "external_oidc_groups" {
-  for_each = {
-    canvas_project_owners = {
-      mapper_name = "external-oidc-canvas-project-owners-group-mapper"
-      group_path  = "/${local.keycloak_names.canvas_project_owners_grp}"
-      claim_value = local.keycloak_names.canvas_project_owners_grp
-    }
-    connectors_admins = {
-      mapper_name = "external-oidc-connectors-admins-group-mapper"
-      group_path  = "/${local.keycloak_names.connectors_admins_grp}"
-      claim_value = local.keycloak_names.connectors_admins_grp
-    }
-    connectors_executors = {
-      mapper_name = "external-oidc-connectors-executors-group-mapper"
-      group_path  = "/${local.keycloak_names.connectors_executors_grp}"
-      claim_value = local.keycloak_names.connectors_executors_grp
-    }
-  }
-
-  realm                    = keycloak_realm.riai.id
-  name                     = each.value.mapper_name
-  identity_provider_alias  = keycloak_oidc_identity_provider.external_oidc.alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = each.value.group_path
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = each.value.claim_value
-      }
-    ])
-  }
-
-  depends_on = [
-    keycloak_oidc_identity_provider.external_oidc,
-    keycloak_group.canvas_project_owners,
-    keycloak_group.connectors_admins,
-    keycloak_group.connectors_executors
-  ]
 }
 
 # =============================================================================
@@ -354,24 +267,6 @@ resource "keycloak_role" "viewer" {
   realm_id    = keycloak_realm.riai.id
   name        = "viewer"
   description = "Read-only access to resources"
-}
-
-resource "keycloak_role" "canvas_project_owner" {
-  realm_id    = keycloak_realm.riai.id
-  name        = local.keycloak_names.canvas_project_owner_role
-  description = "Role for Canvas project ownership and management"
-}
-
-resource "keycloak_role" "connectors_admin" {
-  realm_id    = keycloak_realm.riai.id
-  name        = local.keycloak_names.connectors_admin_role
-  description = "Role for Connectors administration and management"
-}
-
-resource "keycloak_role" "connectors_executor" {
-  realm_id    = keycloak_realm.riai.id
-  name        = local.keycloak_names.connectors_executor_role
-  description = "Role for Connectors execution and management"
 }
 # =============================================================================
 # Groups with Role Assignments
@@ -413,45 +308,6 @@ resource "keycloak_group_roles" "viewers_roles" {
   group_id = keycloak_group.viewers.id
   role_ids = [
     keycloak_role.viewer.id
-  ]
-}
-
-resource "keycloak_group" "canvas_project_owners" {
-  realm_id = keycloak_realm.riai.id
-  name     = local.keycloak_names.canvas_project_owners_grp
-}
-
-resource "keycloak_group_roles" "canvas_project_owners_roles" {
-  realm_id = keycloak_realm.riai.id
-  group_id = keycloak_group.canvas_project_owners.id
-  role_ids = [
-    keycloak_role.canvas_project_owner.id
-  ]
-}
-
-resource "keycloak_group" "connectors_admins" {
-  realm_id = keycloak_realm.riai.id
-  name     = local.keycloak_names.connectors_admins_grp
-}
-
-resource "keycloak_group_roles" "connectors_admins_roles" {
-  realm_id = keycloak_realm.riai.id
-  group_id = keycloak_group.connectors_admins.id
-  role_ids = [
-    keycloak_role.connectors_admin.id
-  ]
-}
-
-resource "keycloak_group" "connectors_executors" {
-  realm_id = keycloak_realm.riai.id
-  name     = local.keycloak_names.connectors_executors_grp
-}
-
-resource "keycloak_group_roles" "connectors_executors_roles" {
-  realm_id = keycloak_realm.riai.id
-  group_id = keycloak_group.connectors_executors.id
-  role_ids = [
-    keycloak_role.connectors_executor.id
   ]
 }
 # =============================================================================
