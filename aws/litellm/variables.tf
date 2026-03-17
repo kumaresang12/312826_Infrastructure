@@ -340,8 +340,8 @@ variable "litellm_ingress_tls_enabled" {
   default     = false
 
   validation {
-    condition     = !var.litellm_ingress_enabled || var.litellm_ingress_host != ""
-    error_message = "litellm_ingress_host must be set when litellm_ingress_enabled = true."
+    condition     = !var.litellm_ingress_tls_enabled || var.litellm_ingress_host != ""
+    error_message = "litellm_ingress_host must be set when litellm_ingress_tls_enabled = true."
   }
 }
 
