@@ -284,6 +284,36 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
+      - name: Cleanup stuck Helm release (if any)
+        # Removes a release that exists in the cluster but not in Tofu state.
+        # This happens when a previous apply failed after Helm created the release.
+        # Only uninstall when the release is in a FAILED or PENDING state to avoid
+        # deleting a healthy deployment and causing downtime.
+        run: |
+          RELEASE_NAME="${{ vars.LITELLM_RELEASE_NAME || 'litellm' }}"
+          NAMESPACE="${{ vars.LITELLM_NAMESPACE || 'litellm' }}"
+
+          # Check if the release exists
+          if ! helm status "${RELEASE_NAME}" --namespace "${NAMESPACE}" >/dev/null 2>&1; then
+            echo "Helm release '${RELEASE_NAME}' in namespace '${NAMESPACE}' not found; nothing to clean up."
+            exit 0
+          fi
+
+          # Get the current status of the release from the STATUS line
+          RELEASE_STATUS="$(helm status "${RELEASE_NAME}" --namespace "${NAMESPACE}" | awk '/^STATUS:/{print tolower($2)}')"
+
+          echo "Helm release '${RELEASE_NAME}' status: ${RELEASE_STATUS}"
+
+          case "${RELEASE_STATUS}" in
+            failed|pending* )
+              echo "Release is in a failed or pending state; uninstalling stuck Helm release."
+              helm uninstall "${RELEASE_NAME}" --namespace "${NAMESPACE}" --ignore-not-found || true
+              ;;
+            * )
+              echo "Release is healthy (status: ${RELEASE_STATUS}); skipping uninstall."
+              ;;
+          esac
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:

@@ -26,8 +26,12 @@ kafka_broker_storage_size = "200Gi"
 kafka_log_retention_hours = 336
 
 # High-throughput partition/replica settings
-kafka_num_partitions             = 12
-kafka_default_replication_factor = 3
+kafka_num_partitions                              = 12
+kafka_default_replication_factor                  = 3
+kafka_min_insync_replicas                         = 2
+kafka_offsets_topic_replication_factor            = 3
+kafka_transaction_state_log_replication_factor    = 3
+kafka_transaction_state_log_min_isr               = 2
 
 # Wait for deployment
 kafka_wait_for_deployment = true
