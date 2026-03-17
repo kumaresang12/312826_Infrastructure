@@ -273,7 +273,7 @@ resource "keycloak_openid_client" "enterprise_memory_backend" {
 
   # Confidential client - has client secret
   access_type                  = "CONFIDENTIAL"
-  standard_flow_enabled        = false
+  standard_flow_enabled        = true
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
