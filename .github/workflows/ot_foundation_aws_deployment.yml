@@ -277,26 +277,35 @@ jobs:
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Import Existing EKS Resources into State
+      - name: Fix EKS Node Group State (untaint + import)
         if: inputs.stage == 'apply'
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           EKS_CLUSTER="${{ steps.generate-names.outputs.eks_cluster_name }}"
           NODE_GROUP="${EKS_CLUSTER}-nodes"
 
-          echo "=> Checking for EKS node group state drift before plan"
+          echo "=> Checking EKS node group state before plan"
           echo "   Cluster:    $EKS_CLUSTER"
           echo "   Node Group: $NODE_GROUP"
 
-          if tofu state show module.eks.aws_eks_node_group.main > /dev/null 2>&1; then
-            echo "✅ Node group already in Tofu state — no import needed"
+          STATE_OUTPUT=$(tofu state show module.eks.aws_eks_node_group.main 2>/dev/null || true)
+
+          if [ -n "$STATE_OUTPUT" ]; then
+            # Resource is in state — check if tainted
+            if echo "$STATE_OUTPUT" | grep -q "# module.eks.aws_eks_node_group.main (tainted)"; then
+              echo "⚠️ Node group is tainted — removing taint..."
+              tofu untaint module.eks.aws_eks_node_group.main
+              echo "✅ Taint removed"
+            else
+              echo "✅ Node group in state and not tainted — no action needed"
+            fi
           else
             echo "=> Node group not in Tofu state, checking AWS..."
             if aws eks describe-nodegroup \
                 --cluster-name "$EKS_CLUSTER" \
                 --nodegroup-name "$NODE_GROUP" \
                 --region "${{ vars.AWS_REGION }}" > /dev/null 2>&1; then
-              echo "=> Node group exists in AWS but not in state — importing before plan..."
+              echo "=> Node group exists in AWS but not in state — importing..."
               tofu import module.eks.aws_eks_node_group.main "${EKS_CLUSTER}:${NODE_GROUP}"
               echo "✅ Successfully imported node group into Tofu state"
             else
