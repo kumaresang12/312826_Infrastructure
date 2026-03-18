@@ -58,7 +58,7 @@ litellm_model_list = [
       model       = "azure/gpt-4o"
       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2024-11-20"
+      api_version = "2025-01-01-preview"
     }
   },
   {
@@ -67,7 +67,7 @@ litellm_model_list = [
       model       = "azure/gpt-4o-mini"
       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2024-07-18"
+      api_version = "2025-01-01-preview"
     }
   },
   {
@@ -76,7 +76,7 @@ litellm_model_list = [
       model       = "azure/gpt5_series/gpt-5-mini"
       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2025-08-07"
+      api_version = "2025-04-01-preview"
     }
   },
   {
@@ -85,7 +85,7 @@ litellm_model_list = [
       model       = "azure/gpt5_series/gpt-5.1-chat"
       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2025-11-13"
+      api_version = "2025-04-01-preview"
     }
   },
   {
