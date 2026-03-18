@@ -14,16 +14,19 @@ output "namespace" {
 output "audit_database_name" {
   description = "Audit database name"
   value       = var.audit_database_name
+  sensitive   = true
 }
 
 output "audit_database_host" {
   description = "Audit database host (Aurora endpoint)"
   value       = local.aurora_endpoint
+  sensitive   = true
 }
 
 output "audit_database_port" {
   description = "Audit database port"
   value       = var.postgresql_port
+  sensitive   = true
 }
 
 output "audit_database_user" {
