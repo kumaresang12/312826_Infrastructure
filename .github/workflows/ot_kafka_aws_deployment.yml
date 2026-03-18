@@ -392,8 +392,7 @@ jobs:
 
             echo ""
             echo "⏳ Waiting for broker pods to become Ready (max 180s)..."
-            kubectl wait pods -n "$NAMESPACE" \
-              -l "strimzi.io/cluster=${CLUSTER}" \
+            kubectl wait pods -n "$NAMESPACE" $BROKER_PODS \
               --for=condition=Ready \
               --timeout=180s || echo "⚠️  Timeout waiting for broker pods - continuing anyway"
 
