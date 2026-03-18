@@ -59,6 +59,7 @@ resource "keycloak_group_roles" "enterprise_memory_admin" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memory_admin" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.enterprise_memory_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -76,6 +77,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
 }
 
 resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_admin" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.enterprise_memory_admin_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -118,6 +120,7 @@ resource "keycloak_group_roles" "enterprise_memory_executor" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memory_executor" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.enterprise_memory_executor_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -135,6 +138,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
 }
 
 resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.enterprise_memory_executor_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias

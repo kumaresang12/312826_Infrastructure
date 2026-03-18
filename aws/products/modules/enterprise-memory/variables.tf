@@ -55,6 +55,12 @@ variable "oidc_identity_provider_mapper_sync_mode" {
   default     = "FORCE"
 }
 
+variable "enable_oidc_role_mappers" {
+  description = "Whether to create Enterprise Memory identity provider mappers"
+  type        = bool
+  default     = true
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Enterprise Memory"
   type        = string

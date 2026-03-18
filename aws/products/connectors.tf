@@ -32,7 +32,7 @@ resource "keycloak_group_roles" "connector_admin" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "connector_admin" {
-  count                   = var.enable_connectors ? 1 : 0
+  count                   = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
   realm                   = local.keycloak_realm_name
   name                    = "${local.connector_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -50,7 +50,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "connector_admin"
 }
 
 resource "keycloak_custom_identity_provider_mapper" "connector_admin" {
-  count                    = var.enable_connectors ? 1 : 0
+  count                    = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
   realm                    = local.keycloak_realm_name
   name                     = "${local.connector_admin_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -96,7 +96,7 @@ resource "keycloak_group_roles" "connector_executor" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "connector_executor" {
-  count                   = var.enable_connectors ? 1 : 0
+  count                   = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
   realm                   = local.keycloak_realm_name
   name                    = "${local.connector_executor_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -114,7 +114,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "connector_execut
 }
 
 resource "keycloak_custom_identity_provider_mapper" "connector_executor" {
-  count                    = var.enable_connectors ? 1 : 0
+  count                    = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
   realm                    = local.keycloak_realm_name
   name                     = "${local.connector_executor_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias

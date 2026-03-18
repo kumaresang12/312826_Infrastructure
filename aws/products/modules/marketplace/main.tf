@@ -63,6 +63,7 @@ resource "keycloak_group_roles" "marketplace_admin" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_admin" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.marketplace_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -80,6 +81,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_admi
 }
 
 resource "keycloak_custom_identity_provider_mapper" "marketplace_admin" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.marketplace_admin_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -122,6 +124,7 @@ resource "keycloak_group_roles" "marketplace_contributor" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_contributor" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.marketplace_contributor_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -139,6 +142,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_cont
 }
 
 resource "keycloak_custom_identity_provider_mapper" "marketplace_contributor" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.marketplace_contributor_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -181,6 +185,7 @@ resource "keycloak_group_roles" "marketplace_reviewer" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_reviewer" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.marketplace_reviewer_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -198,6 +203,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_revi
 }
 
 resource "keycloak_custom_identity_provider_mapper" "marketplace_reviewer" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.marketplace_reviewer_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -240,6 +246,7 @@ resource "keycloak_group_roles" "marketplace_user" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.marketplace_user_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -257,6 +264,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user
 }
 
 resource "keycloak_custom_identity_provider_mapper" "marketplace_user" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.marketplace_user_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias

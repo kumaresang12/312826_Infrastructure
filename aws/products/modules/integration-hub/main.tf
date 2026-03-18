@@ -59,6 +59,7 @@ resource "keycloak_group_roles" "integration_hub_admin" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_admin" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.integration_hub_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -76,6 +77,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
 }
 
 resource "keycloak_custom_identity_provider_mapper" "integration_hub_admin" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.integration_hub_admin_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -118,6 +120,7 @@ resource "keycloak_group_roles" "integration_hub_executor" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_executor" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.integration_hub_executor_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -135,6 +138,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
 }
 
 resource "keycloak_custom_identity_provider_mapper" "integration_hub_executor" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.integration_hub_executor_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -434,4 +438,3 @@ resource "aws_ssm_parameter" "integration_hub_external_url" {
 
   tags = local.module_tags
 }
-
