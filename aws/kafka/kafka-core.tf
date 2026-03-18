@@ -218,24 +218,10 @@ resource "kubectl_manifest" "kafka_cluster" {
               name: kafka-metrics
               key: kafka-metrics-config.yml
       
-      # Entity Operator: manages KafkaTopic and KafkaUser CRs declaratively
-      entityOperator:
-        topicOperator:
-          resources:
-            requests:
-              memory: "128Mi"
-              cpu: "100m"
-            limits:
-              memory: "256Mi"
-              cpu: "500m"
-        userOperator:
-          resources:
-            requests:
-              memory: "128Mi"
-              cpu: "100m"
-            limits:
-              memory: "256Mi"
-              cpu: "500m"
+      # Entity Operator disabled: Topic Operator internally calls kafka.strimzi.io/v1
+      # but Strimzi 0.51.0 CRDs only provide v1beta2/v1beta1/v1alpha1 - not v1.
+      # This causes a CrashLoopBackOff on the entity-operator pod.
+      # Topics must be managed via auto.create.topics.enable=true or kafka-topics.sh.
   YAML
 
   depends_on = [
