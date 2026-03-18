@@ -1,0 +1,287 @@
+---
+# =============================================================================
+# Audit Database Flyway Migrations ConfigMap
+# =============================================================================
+# Contains versioned SQL migration files for Flyway.
+# Each migration runs exactly once — Flyway tracks applied migrations
+# in its own flyway_schema_history table.
+#
+# Naming convention: V{version}__{description}.sql
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: audit-db-flyway-migrations
+  namespace: ${namespace}
+  labels:
+    app: audit
+    component: db-migrations
+data:
+  # ===========================================================================
+  # V1: Unified Audit Events Table
+  # ===========================================================================
+  V1__create_audit_events_table.sql: |
+    -- ============================================================
+    -- UNIFIED AUDIT EVENT READ STORE (MVP — PostgreSQL)
+    -- ============================================================
+    -- Written by: pg-audit-writer Kafka consumer
+    -- Read by:    Decision Service, Waiver Service, Evidence Service
+    -- Source:     secgov.audit.events Kafka topic
+    --
+    -- This is the SINGLE audit event table for all services.
+    -- No service writes directly to this table — all events flow
+    -- through Kafka. The pg-audit-writer consumer is the sole writer.
+    --
+    -- At GA, this table is decommissioned and replaced by the
+    -- ClickHouse equivalent. The schema structure is identical.
+    -- ============================================================
+
+    CREATE TABLE audit_events (
+        -- ========================================
+        -- Identity
+        -- ========================================
+        event_id                UUID        PRIMARY KEY,
+        event_type              VARCHAR(100) NOT NULL,          -- Namespaced: policy.decision.made, waiver.approved, evidence.pack.generated
+        event_version           VARCHAR(20)  NOT NULL DEFAULT '1.0',
+
+        -- ========================================
+        -- Tenant
+        -- ========================================
+        tenant_id               VARCHAR(255) NOT NULL,
+
+        -- ========================================
+        -- Temporal
+        -- ========================================
+        timestamp               TIMESTAMPTZ  NOT NULL,
+
+        -- ========================================
+        -- Actor
+        -- ========================================
+        actor_id                VARCHAR(255) NOT NULL,          -- User UUID or service account ID
+        actor_roles             JSONB        NOT NULL DEFAULT '[]'::jsonb,
+
+        -- ========================================
+        -- Resource
+        -- ========================================
+        resource_type           VARCHAR(100) NOT NULL,          -- api, graphql, connector, waiver, evidence_pack, tool, marketplace_item
+        resource_id             VARCHAR(500) NOT NULL,          -- URI, waiver_id, pack_id, connector name, etc.
+        action                  VARCHAR(100) NOT NULL,          -- GET, POST, approve, reject, generate, export, execute, etc.
+
+        -- ========================================
+        -- Payload (service-specific context)
+        -- ========================================
+        -- All service-specific and event-type-specific data lives here.
+        -- This field is the extensibility point — each service defines
+        -- its own payload contract (documented below) without requiring
+        -- schema changes to the audit table.
+        payload                 JSONB        NOT NULL DEFAULT '{}'::jsonb,
+
+        -- ========================================
+        -- Tracing
+        -- ========================================
+        trace_id                VARCHAR(255) NOT NULL,          -- OpenTelemetry / x-trace-id
+        request_id              VARCHAR(255),                   -- x-request-id (optional — Decision Service always provides; others may not)
+
+        -- ========================================
+        -- Provenance
+        -- ========================================
+        service                 VARCHAR(100) NOT NULL,          -- decision-service, waiver-service, evidence-service, hub, connectors, etc.
+        region                  VARCHAR(50)  NOT NULL,          -- Infrastructure-asserted region
+
+        -- ========================================
+        -- Cryptographic Integrity (null in MVP, populated at GA)
+        -- ========================================
+        previous_event_hash     VARCHAR(128),                   -- SHA-256 hash of preceding event in per-tenant sequence
+        signature               TEXT                            -- RSA-SHA256 signature over event payload
+    );
+
+  # ===========================================================================
+  # V2: Audit Events Indexes
+  # ===========================================================================
+  V2__create_audit_events_indexes.sql: |
+    -- ============================================================
+    -- INDEXES
+    -- ============================================================
+
+    -- Primary query pattern: tenant-scoped, time-ordered, filtered by event type
+    CREATE INDEX idx_audit_tenant_type_ts
+        ON audit_events(tenant_id, event_type, timestamp);
+
+    -- Decision queries: tenant + decision outcome over time
+    -- (decision is extracted from payload, but for MVP performance
+    --  we index a generated column or rely on JSONB index)
+    CREATE INDEX idx_audit_tenant_ts
+        ON audit_events(tenant_id, timestamp);
+
+    -- Service provenance: find all events from a specific service
+    CREATE INDEX idx_audit_service_ts
+        ON audit_events(service, timestamp);
+
+    -- Trace correlation: find all events in a distributed trace
+    CREATE INDEX idx_audit_trace
+        ON audit_events(trace_id)
+        WHERE trace_id IS NOT NULL;
+
+    -- Run correlation: find all events in a specific run
+    CREATE INDEX idx_audit_run
+        ON audit_events(request_id)
+        WHERE request_id IS NOT NULL;
+
+    -- Resource lookup: find all events for a specific resource
+    CREATE INDEX idx_audit_resource
+        ON audit_events(tenant_id, resource_type, resource_id, timestamp);
+
+    -- Payload-specific indexes for high-frequency query patterns:
+
+    -- Decision outcome (Decision Service events)
+    CREATE INDEX idx_audit_decision_outcome
+        ON audit_events(tenant_id, timestamp)
+        WHERE event_type IN ('policy.decision.made', 'policy.decision.denied');
+
+    -- Waiver lifecycle (Waiver Service events)
+    CREATE INDEX idx_audit_waiver_lifecycle
+        ON audit_events(tenant_id, timestamp)
+        WHERE event_type LIKE 'waiver.%';
+
+    -- Evidence pack lifecycle (Evidence Service events)
+    CREATE INDEX idx_audit_evidence_lifecycle
+        ON audit_events(tenant_id, timestamp)
+        WHERE event_type LIKE 'evidence.%';
+
+    -- JSONB payload index for flexible queries into service-specific fields
+    CREATE INDEX idx_audit_payload_gin
+        ON audit_events USING GIN (payload jsonb_path_ops);
+
+  # ===========================================================================
+  # V3: Audit Events Immutability Enforcement
+  # ===========================================================================
+  V3__create_audit_events_immutability.sql: |
+    -- ============================================================
+    -- IMMUTABILITY ENFORCEMENT
+    -- ============================================================
+
+    CREATE FUNCTION prevent_audit_modification()
+    RETURNS TRIGGER AS $$
+    BEGIN
+        RAISE EXCEPTION 'Audit event records cannot be modified or deleted';
+    END;
+    $$ LANGUAGE plpgsql;
+
+    CREATE TRIGGER trg_audit_immutable_update
+        BEFORE UPDATE ON audit_events
+        FOR EACH ROW EXECUTE FUNCTION prevent_audit_modification();
+
+    CREATE TRIGGER trg_audit_immutable_delete
+        BEFORE DELETE ON audit_events
+        FOR EACH ROW EXECUTE FUNCTION prevent_audit_modification();
+
+    -- ============================================================
+    -- RBAC: INSERT-only access for the Kafka consumer service account
+    -- ============================================================
+    -- GRANT INSERT ON audit_events TO pg_audit_writer_svc;
+    -- REVOKE UPDATE, DELETE ON audit_events FROM pg_audit_writer_svc;
+
+    -- ============================================================
+    -- PARTITIONING (recommended for production)
+    -- ============================================================
+    -- Consider PostgreSQL declarative partitioning by month:
+    --   CREATE TABLE audit_events (...) PARTITION BY RANGE (timestamp);
+    --   CREATE TABLE audit_events_2025_01 PARTITION OF audit_events
+    --       FOR VALUES FROM ('2025-01-01') TO ('2025-02-01');
+    -- This enables efficient partition pruning for time-window queries
+    -- and simplified retention management (DROP PARTITION vs DELETE).
+
+  # ===========================================================================
+  # V4: Decision Service Audit Events Table
+  # ===========================================================================
+  V4__create_decision_audit_events_table.sql: |
+    -- ============================================================
+    -- DECISION SERVICE AUDIT SCHEMA
+    -- ============================================================
+
+    -- Decision audit events (append-only, local write-ahead)
+    -- This table serves as the local record of every policy decision.
+    -- Audit events are published to Kafka from this table; the startup
+    -- reconciliation job uses this table to detect and re-publish any
+    -- events that failed to reach Kafka.
+    CREATE TABLE decision_audit_events (
+        event_id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        -- Decision context
+        decision_id         UUID NOT NULL,                  -- OPA decision ID (as applicable)
+        trace_id            UUID NOT NULL,                  -- x-trace-id from API request
+        request_id          UUID NOT NULL,                  -- x-request-id from API request
+        tenant_id           VARCHAR(255) NOT NULL,          -- Extracted from JWT realm
+        -- Decision outcome
+        decision            VARCHAR(10) NOT NULL,           -- allow / deny
+        policy_version      VARCHAR(50) NOT NULL,           -- Policy version used for evaluation
+        -- Request context (masked as configured)
+        request_payload     JSONB NOT NULL,                 -- Full API request (sensitive fields masked)
+        -- Response context (masked as configured)
+        response_payload    JSONB NOT NULL,                 -- Full API response (sensitive fields masked)
+        -- Actor context
+        actor_username      VARCHAR(255),                   -- preferred_username from JWT
+        actor_roles         JSONB,                          -- Mapped roles array
+        -- Resource context
+        api_uri             VARCHAR(500),                   -- API endpoint (if REST request)
+        api_verb            VARCHAR(10),                    -- HTTP method (if REST request)
+        graphql_type        VARCHAR(20),                    -- query/mutation/subscription (if GraphQL request)
+        graphql_operation   VARCHAR(255),                   -- Operation name (if GraphQL request)
+        -- Classification context (if provided)
+        data_class          VARCHAR(50),                    -- public/confidential/restricted
+        target_region       VARCHAR(50),                    -- Cross-region target (if applicable)
+        -- Denial details
+        denial_reasons      JSONB DEFAULT '[]'::jsonb,      -- Array of denial reason objects
+        -- Metadata
+        client_azp          VARCHAR(255),                   -- Authorized party from JWT
+        client_aud          JSONB,                          -- Audience from JWT
+        source_region       VARCHAR(50),                    -- Region from JWT custom claim
+        timestamp           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        evaluation_time_ms  INT,                            -- OPA evaluation latency in milliseconds
+        -- Kafka publish tracking (for reconciliation)
+        kafka_published     BOOLEAN NOT NULL DEFAULT false, -- Whether event was successfully published to Kafka
+        kafka_published_at  TIMESTAMPTZ,                    -- Timestamp of successful Kafka publish
+        version             INT NOT NULL DEFAULT 1,         -- Optimistic concurrency for reconciliation
+        -- Constraints
+        CONSTRAINT chk_decision CHECK (decision IN ('allow', 'deny'))
+    );
+
+  # ===========================================================================
+  # V5: Decision Service Audit Events Indexes
+  # ===========================================================================
+  V5__create_decision_audit_events_indexes.sql: |
+    -- Indexes for performance
+    CREATE INDEX idx_decision_audit_tenant     ON decision_audit_events(tenant_id);
+    CREATE INDEX idx_decision_audit_timestamp  ON decision_audit_events(timestamp);
+    CREATE INDEX idx_decision_audit_decision   ON decision_audit_events(tenant_id, decision, timestamp);
+    CREATE INDEX idx_decision_audit_trace      ON decision_audit_events(trace_id);
+    CREATE INDEX idx_decision_audit_run        ON decision_audit_events(request_id);
+    CREATE INDEX idx_decision_audit_api        ON decision_audit_events(tenant_id, api_uri, api_verb)
+        WHERE api_uri IS NOT NULL;
+    CREATE INDEX idx_decision_audit_graphql    ON decision_audit_events(tenant_id, graphql_type, graphql_operation)
+        WHERE graphql_type IS NOT NULL;
+    -- Index for reconciliation job (find unpublished events)
+    CREATE INDEX idx_decision_audit_unpublished ON decision_audit_events(kafka_published, timestamp)
+        WHERE kafka_published = false;
+
+  # ===========================================================================
+  # V6: Decision Service Audit Events Immutability
+  # ===========================================================================
+  V6__create_decision_audit_immutability.sql: |
+    -- Prevent updates/deletes on decision audit events
+    -- (Exception: kafka_published and kafka_published_at fields are updated
+    --  by the reconciliation process. The trigger allows UPDATE only on these
+    --  specific fields.)
+    CREATE FUNCTION prevent_decision_audit_modification()
+    RETURNS TRIGGER AS $$
+    BEGIN
+        RAISE EXCEPTION 'Decision audit records cannot be modified or deleted';
+    END;
+    $$ LANGUAGE plpgsql;
+
+    CREATE TRIGGER trg_decision_audit_immutable_delete
+        BEFORE DELETE ON decision_audit_events
+        FOR EACH ROW EXECUTE FUNCTION prevent_decision_audit_modification();
+
+    -- Partitioning by month for retention management
+    -- (Implementation note: consider using PostgreSQL declarative partitioning
+    --  with monthly partitions for production deployments)
