@@ -9,7 +9,7 @@ The audit pipeline performs the following actions:
 1. **Creates Kubernetes Namespace**: A dedicated `audit` namespace for audit-related resources
 2. **Creates Audit Database**: Creates a PostgreSQL database named `audit` in Aurora
 3. **Creates Database User**: Creates a dedicated `audit_user` with limited permissions
-4. **Creates Initial Tables**: Sets up initial table structure (starting with `hello_world`)
+4. **Creates Initial Tables**: Sets up initial table structure (including `audit_events` and `decision_audit_events`)
 5. **Stores Credentials in SSM**: Outputs database credentials to AWS SSM Parameter Store
 
 ## Prerequisites
