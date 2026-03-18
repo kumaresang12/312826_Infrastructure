@@ -225,7 +225,9 @@ resource "keycloak_openid_client" "canvas_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
-  valid_redirect_uris = []
+  valid_redirect_uris = [
+    "http://localhost:3000/auth/callback"
+  ]
   web_origins         = []
 }
 
