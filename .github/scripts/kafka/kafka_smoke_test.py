@@ -941,8 +941,8 @@ def check_topicoperator_availability() -> bool:
 
         if crd_result.returncode != 0:
             _set_topicoperator_available(False, "KafkaTopic CRD not found")
-            results.add_skipped(function_name, "KafkaTopic CRD not found")
-            return True
+            results.add_failed(function_name, "KafkaTopic CRD not found")
+            return False
 
         pods = k8s.list_pods_jsonpath(namespace)
         logger.debug("Pods in namespace '%s': %s", namespace, pods)
@@ -952,12 +952,17 @@ def check_topicoperator_availability() -> bool:
 
         if not has_operator_pod:
             _set_topicoperator_available(False, "TopicOperator / EntityOperator pod not found")
-            results.add_skipped(function_name, "TopicOperator / EntityOperator pod not found")
-            return True
+            results.add_failed(function_name, "TopicOperator / EntityOperator pod not found")
+            return False
 
         _set_topicoperator_available(True, "TopicOperator / EntityOperator pod detected")
         results.add_passed(function_name, _state["topicoperator_reason"])
         return True
+
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        _set_topicoperator_available(False, f"{type(exc).__name__}: {exc}")
+        results.add_failed(function_name, _state["topicoperator_reason"])
+        return False
 
     except (subprocess.TimeoutExpired, OSError) as exc:
         _set_topicoperator_available(False, f"{type(exc).__name__}: {exc}")
