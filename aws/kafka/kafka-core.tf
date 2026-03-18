@@ -217,16 +217,53 @@ resource "kubectl_manifest" "kafka_cluster" {
             configMapKeyRef:
               name: kafka-metrics
               key: kafka-metrics-config.yml
-      
-      # Entity Operator omitted (disabled due to CRD API v1 incompatibility)
-      # Strimzi 0.51.0 Helm chart only provides v1beta2 CRDs
-      # Topics and users can be managed directly via Kafka APIs
+
+      entityOperator:
+        topicOperator: {}
   YAML
 
   depends_on = [
     helm_release.strimzi_operator,
     kubernetes_config_map.kafka_metrics,
     kubectl_manifest.kafka_nodepool
+  ]
+}
+
+# -----------------------------------------------------------------------------
+# Broker pod restart after Strimzi operator upgrade
+# Fixes certificate mismatch when the operator regenerates CA secrets.
+# Only triggered when the Strimzi version changes.
+# -----------------------------------------------------------------------------
+resource "null_resource" "restart_kafka_broker_on_operator_upgrade" {
+  triggers = {
+    strimzi_version = var.strimzi_operator_version
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command     = <<-EOT
+      echo "Strimzi upgrade detected (${var.strimzi_operator_version}): checking for broker pods..."
+      BROKER_COUNT=$(kubectl get pods -n ${var.kafka_namespace} \
+        -l strimzi.io/cluster=${var.kafka_cluster_name},strimzi.io/kind=KafkaNodePool \
+        --no-headers 2>/dev/null | wc -l | tr -d ' ')
+      if [ "$BROKER_COUNT" -eq "0" ]; then
+        echo "No broker pods found - skipping restart (fresh install or pods not yet scheduled)."
+        exit 0
+      fi
+      echo "Found $BROKER_COUNT broker pod(s) - restarting..."
+      kubectl delete pods -n ${var.kafka_namespace} \
+        -l strimzi.io/cluster=${var.kafka_cluster_name},strimzi.io/kind=KafkaNodePool \
+        --ignore-not-found=true
+      kubectl wait pods -n ${var.kafka_namespace} \
+        -l strimzi.io/cluster=${var.kafka_cluster_name},strimzi.io/kind=KafkaNodePool \
+        --for=condition=Ready --timeout=180s
+      echo "Broker pods ready."
+    EOT
+  }
+
+  depends_on = [
+    helm_release.strimzi_operator,
+    kubectl_manifest.kafka_cluster
   ]
 }
 
