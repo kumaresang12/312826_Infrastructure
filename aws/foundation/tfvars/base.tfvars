@@ -86,8 +86,9 @@ alb_enable = true
 # AWS Load Balancer Controller
 aws_load_balancer_controller_chart_version = "1.7.0"
 
-# ExternalDNS
-external_dns_chart_version = "1.14.3"
+# ExternalDNS - Using latest stable version
+# Previous version 1.14.3 is no longer available in Bitnami repository (updated to 8.5.1)
+external_dns_chart_version = "8.5.1"
 external_dns_source        = ["ingress", "service"]
 
 # cert-manager

@@ -198,7 +198,8 @@ jobs:
         with:
           name: keycloak-auth-validation-logs-${{ inputs.environment }}-${{ github.run_number }}
           path: .github/scripts/__logs__/**
-          retention-days: 14
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Keycloak Auth Validation Summary
         if: always()

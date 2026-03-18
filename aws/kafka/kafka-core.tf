@@ -187,6 +187,12 @@ resource "kubectl_manifest" "kafka_cluster" {
           default.replication.factor: ${var.kafka_default_replication_factor}
           min.insync.replicas: ${var.kafka_min_insync_replicas}
           
+          # Internal topic replication (must be <= number of brokers)
+          # Set to 1 for single-broker dev/demo environments
+          offsets.topic.replication.factor: ${var.kafka_offsets_topic_replication_factor}
+          transaction.state.log.replication.factor: ${var.kafka_transaction_state_log_replication_factor}
+          transaction.state.log.min.isr: ${var.kafka_transaction_state_log_min_isr}
+          
           # Topic management
           auto.create.topics.enable: ${var.kafka_auto_create_topics_enable}
           delete.topic.enable: ${var.kafka_delete_topic_enable}

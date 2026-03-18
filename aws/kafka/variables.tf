@@ -170,6 +170,24 @@ variable "kafka_min_insync_replicas" {
   default     = 2
 }
 
+variable "kafka_offsets_topic_replication_factor" {
+  description = "Replication factor for the internal __consumer_offsets topic. Must be <= number of brokers. Set to 1 for single-broker deployments."
+  type        = number
+  default     = 1
+}
+
+variable "kafka_transaction_state_log_replication_factor" {
+  description = "Replication factor for the internal transaction state log. Must be <= number of brokers. Set to 1 for single-broker deployments."
+  type        = number
+  default     = 1
+}
+
+variable "kafka_transaction_state_log_min_isr" {
+  description = "Minimum in-sync replicas for the transaction state log. Must be <= kafka_transaction_state_log_replication_factor. Set to 1 for single-broker deployments."
+  type        = number
+  default     = 1
+}
+
 variable "kafka_auto_create_topics_enable" {
   description = "Enable auto-creation of topics"
   type        = bool

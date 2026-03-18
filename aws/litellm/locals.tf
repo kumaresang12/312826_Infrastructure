@@ -36,8 +36,19 @@ locals {
   )
 
   # Database URL - only relevant for "external" mode (Aurora)
+  # Assembled from individual Aurora SSM parameters to avoid coupling the Aurora
+  # module to LiteLLM-specific naming.
+  _aurora_url_from_ssm = local.needs_aurora ? format(
+    "postgresql://%s:%s@%s:%s/%s",
+    data.aws_ssm_parameter.aurora_master_username[0].value,
+    data.aws_ssm_parameter.aurora_master_password[0].value,
+    data.aws_ssm_parameter.aurora_endpoint[0].value,
+    data.aws_ssm_parameter.aurora_port[0].value,
+    data.aws_ssm_parameter.aurora_database_name[0].value
+  ) : ""
+
   database_url = local.effective_database_mode == "external" ? (
-    var.litellm_database_url != "" ? var.litellm_database_url : try(data.aws_ssm_parameter.aurora_url[0].value, "")
+    var.litellm_database_url != "" ? var.litellm_database_url : local._aurora_url_from_ssm
   ) : ""
 
   # Embedded PostgreSQL - enabled only for "embedded" mode
@@ -64,4 +75,9 @@ locals {
   # Health check path - only used in direct mode
   # In nginx mode, nginx-ingress handles health checks
   effective_health_check_path = var.litellm_root_path != "" ? "${trimsuffix(var.litellm_root_path, "/")}${var.litellm_health_check_path}" : var.litellm_health_check_path
+
+  # Service Account configuration
+  # When IRSA is enabled, Terraform creates the SA (Helm should not)
+  # When IRSA is disabled, Helm creates the SA as usual
+  litellm_helm_sa_create = !var.enable_irsa
 }

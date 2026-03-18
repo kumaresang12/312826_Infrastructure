@@ -99,27 +99,11 @@ resource "aws_ssm_parameter" "eks_kubernetes_version" {
 }
 
 # -----------------------------------------------------------------------------
-# Subnet Configuration Outputs (for downstream services)
+# Network Subnet Configuration
+# NOTE: eks_subnet_ids and gateway_subnet_ids are managed by the Network module
+# and read as data sources in ssm-inputs.tf. They are NOT written here to avoid
+# circular dependency and deletion during 'tofu destroy'.
 # -----------------------------------------------------------------------------
-resource "aws_ssm_parameter" "eks_subnet_ids" {
-  name        = "${local.ssm_prefix}/network/eks_subnet_ids"
-  type        = "String"
-  value       = join(",", local.resolved_eks_subnet_ids)
-  description = "EKS worker node subnet IDs (comma-separated)"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "gateway_subnet_ids" {
-  name        = "${local.ssm_prefix}/network/gateway_subnet_ids"
-  type        = "String"
-  value       = join(",", local.resolved_gateway_subnet_ids)
-  description = "Public/Gateway subnet IDs (comma-separated)"
-  overwrite   = true
-  
-  tags = local.common_tags
-}
 
 # -----------------------------------------------------------------------------
 # EFS Configuration Outputs (conditional)

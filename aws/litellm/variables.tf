@@ -233,9 +233,77 @@ variable "litellm_service_annotations" {
 }
 
 variable "litellm_service_account_name" {
-  description = "Service account name for LiteLLM pods (empty = default)"
+  description = "Service account name for LiteLLM pods (empty = default, or 'litellm' when IRSA is enabled)"
   type        = string
   default     = ""
+}
+
+# =============================================================================
+# IRSA and Model Secrets Configuration
+# =============================================================================
+
+variable "enable_irsa" {
+  description = <<-EOT
+    Enable IRSA (IAM Roles for Service Accounts) for LiteLLM pods.
+    When enabled, creates an IAM role and Kubernetes ServiceAccount that allows
+    the pod to assume AWS credentials. Required for:
+    - AWS Bedrock models (no API keys needed, just IAM permissions)
+    - AWS Secrets Manager access (optional, for runtime secret retrieval)
+    
+    Prerequisites: EKS OIDC provider must be configured (Foundation pipeline).
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "enable_bedrock" {
+  description = "Grant LiteLLM pods permission to invoke AWS Bedrock models via IRSA. Requires enable_irsa = true."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = (!var.enable_bedrock) || var.enable_irsa
+    error_message = "enable_bedrock = true requires enable_irsa = true so that Bedrock IRSA permissions can be provisioned."
+  }
+}
+
+variable "litellm_model_secrets" {
+  description = <<-EOT
+    Map of environment variable names to AWS Secrets Manager secret references.
+    These secrets are read at Terraform apply time and injected as env vars
+    into the LiteLLM pods. Models in litellm_model_list can then reference
+    them via os.environ/VAR_NAME.
+
+    SECURITY WARNING:
+    - The resolved secret values will typically be stored in Terraform state and may
+      also appear in rendered Helm/Kubernetes manifests, even when set via
+      set_sensitive or other "sensitive" mechanisms.
+    - Do NOT use this variable if you must avoid secret values being persisted in
+      Terraform state or in Helm release history.
+
+    When you need to keep secrets out of Terraform state, prefer runtime secret
+    mechanisms such as:
+    - Kubernetes External Secrets operators (e.g., external-secrets)
+    - CSI secret store drivers
+    - Kubernetes Secret resources managed outside this Terraform module
+
+    Supports two formats:
+    - Plain text secrets: { OPENAI_API_KEY = { secret_name = "riai/openai-api-key" } }
+    - JSON secrets: { AZURE_API_KEY = { secret_name = "riai/azure-creds", secret_key = "api_key" } }
+
+    Example:
+    litellm_model_secrets = {
+      OPENAI_API_KEY    = { secret_name = "riai/dev/openai-api-key" }
+      ANTHROPIC_API_KEY = { secret_name = "riai/dev/anthropic-api-key" }
+      AZURE_API_KEY     = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
+      AZURE_API_BASE    = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+    }
+  EOT
+  type = map(object({
+    secret_name = string
+    secret_key  = optional(string, "")
+  }))
+  default = {}
 }
 
 # =============================================================================
@@ -255,7 +323,7 @@ variable "litellm_ingress_class" {
 }
 
 variable "litellm_ingress_host" {
-  description = "Ingress hostname"
+  description = "Ingress hostname. Optional for ALB path-based routing (catch-all); required when litellm_ingress_tls_enabled = true."
   type        = string
   default     = ""
 }
@@ -270,6 +338,11 @@ variable "litellm_ingress_tls_enabled" {
   description = "Enable TLS for ingress"
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.litellm_ingress_tls_enabled || var.litellm_ingress_host != ""
+    error_message = "litellm_ingress_host must be set when litellm_ingress_tls_enabled = true."
+  }
 }
 
 variable "litellm_ingress_tls_secret" {

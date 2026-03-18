@@ -1,0 +1,1167 @@
+"""Kafka smoke test.
+
+This version covers two paths in one run:
+1. CLI path:
+   - create topic via kafka-topics CLI inside broker pod
+   - produce via CLI
+   - consume via CLI
+2. TopicOperator path:
+   - create topic via KafkaTopic manifest
+   - produce via CLI
+   - consume via CLI
+
+If TopicOperator is not available yet, the TopicOperator-specific steps are
+marked as SKIPPED instead of failing the whole smoke test.
+"""
+
+# ---------------------------------------------------------------------------
+# sys.path setup — must happen before importing local packages (utilities.*)
+# ---------------------------------------------------------------------------
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# Standard-library imports
+import os                           # noqa: E402  # pylint: disable=wrong-import-position
+import re                           # noqa: E402  # pylint: disable=wrong-import-position
+import subprocess                   # noqa: E402  # pylint: disable=wrong-import-position
+import time                         # noqa: E402  # pylint: disable=wrong-import-position
+from typing import Final            # noqa: E402  # pylint: disable=wrong-import-position
+
+from utilities.utility import mask_sensitive_data                           # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.sanity_base import SanityBase                                # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.kubernetes_command_helpers import KubernetesCommandHelpers   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "")
+REGION_NAME: Final[str] = os.getenv("REGION_NAME", "")
+
+KAFKA_BOOTSTRAP_SERVERS: Final[str] = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "")
+KAFKA_NAMESPACE: Final[str] = os.getenv("KAFKA_NAMESPACE", "")
+KAFKA_BROKER_READY_TIMEOUT: Final[int] = int(os.getenv("KAFKA_BROKER_READY_TIMEOUT", "900"))
+
+SSM_PREFIX: Final[str] = f"/{ENVIRONMENT_NAME}/riai/kafka"
+SSM_BOOTSTRAP: Final[str] = f"{SSM_PREFIX}/bootstrap_servers"
+SSM_NAMESPACE: Final[str] = f"{SSM_PREFIX}/namespace"
+
+COMPONENT_NAME: Final[str] = "kafka"
+
+DEFAULT_TIMEOUT_SECONDS: Final[int] = 30
+SHORT_TIMEOUT_SECONDS: Final[int] = 10
+EXEC_IN_BROKER_POD_TIMEOUT_SECONDS: Final[int] = 60
+TOPIC_OPERATOR_APPLY_TIMEOUT_SECONDS: Final[int] = 60
+TOPIC_OPERATOR_RECONCILIATION_TIMEOUT_SECONDS: Final[int] = 4 * DEFAULT_TIMEOUT_SECONDS
+TOPIC_OPERATOR_DELETION_WAIT_TIMEOUT_SECONDS: Final[int] = DEFAULT_TIMEOUT_SECONDS
+CONSUMER_TIMEOUT_MS: Final[int] = 30_000
+CONSUMER_EXEC_TIMEOUT_SECONDS: Final[int] = 45
+TOPIC_RETENTION_MS: Final[int] = 600_000
+TOPIC_RETENTION_LOG: Final[str] = f"{TOPIC_RETENTION_MS // 60_000}min"
+SAFE_SMOKE_TOKEN_SUFFIX: Final[str] = r"[A-Za-z0-9_-]+"
+
+_base: SanityBase = SanityBase(
+    COMPONENT_NAME,
+    KAFKA_BOOTSTRAP_SERVERS or "(from SSM)",
+    full_log_pattern="%s_smoke_test",
+)
+COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
+logger = _base.logger
+results = _base.results
+
+k8s = KubernetesCommandHelpers(logger)
+
+SAFE_SMOKE_PREFIXES: Final[tuple[str, ...]] = (
+    "cli-topic-",
+    "cli-msg-",
+    "topicoperator-topic-",
+    "topicoperator-msg-",
+)
+SAFE_SMOKE_PATTERN: Final[re.Pattern[str]] = re.compile(
+    "|".join(
+        rf"{re.escape(prefix)}{SAFE_SMOKE_TOKEN_SUFFIX}"
+        for prefix in SAFE_SMOKE_PREFIXES
+    )
+)
+
+_state: dict = {
+    "namespace": "",
+    "bootstrap": "",
+    "broker_pod": "",
+    "container": None,
+    "kafka_bin": "",
+    "topics_cmd": "",
+    "producer_cmd": "",
+    "consumer_cmd": "",
+    "inpod_bootstrap": "",
+    "shell": "bash",
+    "strimzi_cluster": "",
+    "broker_count": 1,
+    "topicoperator_available": False,
+    "topicoperator_reason": "",
+    "cli_topic": "",
+    "cli_expected_message": "",
+    "to_topic": "",
+    "to_topic_resource_name": "",
+    "to_expected_message": "",
+}
+
+
+# ---------------------------------------------------------------------------
+# Log test config helper
+# ---------------------------------------------------------------------------
+
+def _log_test_config() -> None:
+    lines = [
+        "=== Used Kafka test configuration ===",
+        f"Environment: {ENVIRONMENT_NAME or '(not set)'}",
+        f"Region: {REGION_NAME or '(not set)'}",
+        f"Namespace: {_state.get('namespace') or '(not resolved)'}",
+        f"Bootstrap: {_state.get('bootstrap') or '(not resolved)'}",
+        f"In-pod bootstrap: {_state.get('inpod_bootstrap') or '(not resolved)'}",
+        f"Broker pod: {_state.get('broker_pod') or '(not resolved)'}",
+        f"Container: {_state.get('container') or '(default container)'}",
+        f"Shell: {_state.get('shell') or '(not resolved)'}",
+        f"Kafka bin: {_state.get('kafka_bin') or '(not resolved)'}",
+        f"Strimzi cluster: {_state.get('strimzi_cluster') or '(not resolved)'}",
+        "",
+        "CLI path:",
+        f"  topic: {_state.get('cli_topic') or '(not created)'}",
+        f"  expected message: {_state.get('cli_expected_message') or '(not produced)'}",
+        "",
+        "TopicOperator path:",
+        f"  available: {_state.get('topicoperator_available')}",
+        f"  reason: {_state.get('topicoperator_reason') or '(n/a)'}",
+        f"  topic: {_state.get('to_topic') or '(not created)'}",
+        f"  KafkaTopic resource: {_state.get('to_topic_resource_name') or '(not created)'}",
+        f"  expected message: {_state.get('to_expected_message') or '(not produced)'}",
+    ]
+
+    logger.info("\n".join(lines))
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _exec_in_broker_pod(
+    cmd: str,
+    *,
+    timeout: int = EXEC_IN_BROKER_POD_TIMEOUT_SECONDS,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    """Execute command inside the selected Kafka broker pod."""
+    return k8s.exec_in_pod(
+        namespace=_state["namespace"],
+        pod=_state["broker_pod"],
+        container=_state["container"],
+        shell=_state["shell"],
+        command=cmd,
+        timeout=timeout,
+        check=check,
+    )
+
+
+def _dump_diagnostics(namespace: str) -> None:
+    """Dump Kubernetes diagnostics similar to the old shell trap."""
+    logger.info("Collecting diagnostics for namespace '%s'...", namespace)
+    diagnostics = k8s.collect_basic_diagnostics(namespace)
+
+    for section, payload in diagnostics.items():
+        logger.info("=== %s ===", section.upper())
+        logger.info("Return code: %s", payload.get("returncode"))
+        if payload.get("stdout"):
+            logger.info("%s", payload["stdout"])
+        if payload.get("stderr"):
+            logger.info("stderr: %s", payload["stderr"])
+
+
+def _looks_like_expected_delete_failure(text: str) -> bool:
+    """Return True if the delete output indicates the topic is already gone or being removed."""
+    lowered = text.lower()
+    expected_patterns = [
+        "unknown topic or partition",
+        "does not exist",
+        "not found",
+        "marked for deletion",
+        "this server does not host this topic-partition",
+        "does not exist as expected",
+    ]
+    return any(pattern in lowered for pattern in expected_patterns)
+
+
+def _set_topicoperator_available(is_available: bool, reason: str = "") -> None:
+    _state["topicoperator_available"] = is_available
+    _state["topicoperator_reason"] = reason
+
+
+def _derive_cluster_name(bootstrap: str) -> str:
+    host = bootstrap.split(":")[0]
+    svc = host.split(".")[0]
+
+    if svc.endswith("-kafka-bootstrap"):
+        return svc[: -len("-kafka-bootstrap")]
+    if svc.endswith("-bootstrap"):
+        return svc[: -len("-bootstrap")]
+    return svc
+
+
+def _safe_log_text(text: str) -> str:
+    """Keep generated smoke topics/messages visible, but still mask everything else."""
+    if not text:
+        return ""
+
+    parts: list[str] = []
+    last_idx = 0
+
+    for match in SAFE_SMOKE_PATTERN.finditer(text):
+        if match.start() > last_idx:
+            parts.append(mask_sensitive_data(text[last_idx:match.start()]))
+        parts.append(match.group(0))
+        last_idx = match.end()
+
+    if last_idx < len(text):
+        parts.append(mask_sensitive_data(text[last_idx:]))
+
+    return "".join(parts)
+
+
+def _topic_exists(topic: str) -> bool:
+    """Check whether a topic currently exists from inside the broker pod."""
+    topics_cmd = _state.get("topics_cmd")
+    bootstrap = _state.get("inpod_bootstrap")
+
+    if not topics_cmd or not bootstrap or not topic:
+        return False
+
+    try:
+        result = _exec_in_broker_pod(
+            f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'",
+            timeout=DEFAULT_TIMEOUT_SECONDS,
+            check=False,
+        )
+        return result.returncode == 0 and bool((result.stdout or "").strip())
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        return False
+
+
+def _create_cli_topic(topic: str) -> tuple[bool, str]:
+    topics_cmd = _state["topics_cmd"]
+    bootstrap = _state["inpod_bootstrap"]
+
+    broker_count = _state.get("broker_count", 1)
+    replication_factor = max(1, min(broker_count, 3))
+
+    logger.info(
+        "===> Creating topic '%s' via CLI (rf=%d, retention=%s) <===",
+        topic,
+        replication_factor,
+        TOPIC_RETENTION_LOG,
+    )
+
+    create_cmd = (
+        f"{topics_cmd} --bootstrap-server '{bootstrap}' "
+        f"--create --if-not-exists "
+        f"--topic '{topic}' "
+        f"--partitions 1 "
+        f"--replication-factor {replication_factor} "
+        f"--config retention.ms={TOPIC_RETENTION_MS}"
+    )
+
+    logger.debug("CLI topic create command: %s", create_cmd)
+    logger.debug(
+        "CLI topic create context: namespace=%s, pod=%s, container=%s, shell=%s",
+        _state["namespace"],
+        _state["broker_pod"],
+        _state["container"],
+        _state["shell"],
+    )
+
+    try:
+        create_result = _exec_in_broker_pod(create_cmd, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
+
+        create_stdout = (create_result.stdout or "").strip()
+        create_stderr = (create_result.stderr or "").strip()
+
+        logger.debug("CLI topic create return code: %s", create_result.returncode)
+        if create_stdout:
+            logger.debug("CLI topic create stdout: %s", _safe_log_text(create_stdout))
+        if create_stderr:
+            logger.debug("CLI topic create stderr: %s", _safe_log_text(create_stderr))
+
+        if create_result.returncode != 0:
+            details = create_stderr or create_stdout or f"topic creation returned code {create_result.returncode}"
+            return False, details
+
+        describe_cmd = f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'"
+        logger.debug("CLI topic describe command: %s", describe_cmd)
+
+        desc_result = _exec_in_broker_pod(describe_cmd, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
+
+        desc_stdout = (desc_result.stdout or "").strip()
+        desc_stderr = (desc_result.stderr or "").strip()
+
+        logger.debug("CLI topic describe return code: %s", desc_result.returncode)
+        if desc_stdout:
+            logger.debug("CLI topic description:\n%s", _safe_log_text(desc_stdout))
+        if desc_stderr:
+            logger.debug("CLI topic describe stderr:\n%s", _safe_log_text(desc_stderr))
+
+        return True, f"topic={topic}, rf={replication_factor}"
+
+    except subprocess.CalledProcessError as exc:
+        return False, f"topic creation failed: {exc.stderr or str(exc)}"
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _create_topicoperator_topic(topic: str) -> tuple[bool, str]:
+    namespace = _state["namespace"]
+    cluster = _state["strimzi_cluster"]
+    bootstrap = _state["inpod_bootstrap"]
+    topics_cmd = _state["topics_cmd"]
+
+    resource_name = topic
+    _state["to_topic_resource_name"] = resource_name
+
+    manifest = f"""apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {resource_name}
+  namespace: {namespace}
+  labels:
+    strimzi.io/cluster: {cluster}
+spec:
+  topicName: {topic}
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: {TOPIC_RETENTION_MS}
+"""
+
+    logger.info("===> Creating topic '%s' via TopicOperator <===", topic)
+    logger.debug("KafkaTopic manifest to apply:\n%s", manifest)
+
+    apply_cmd = f"""cat <<'EOF' | kubectl apply -f -
+{manifest}
+EOF"""
+
+    try:
+        apply_result = k8s.run(["bash", "-lc", apply_cmd], timeout=TOPIC_OPERATOR_APPLY_TIMEOUT_SECONDS, check=False)
+
+        apply_stdout = (apply_result.stdout or "").strip()
+        apply_stderr = (apply_result.stderr or "").strip()
+
+        logger.debug("KafkaTopic apply return code: %s", apply_result.returncode)
+        if apply_stdout:
+            logger.debug("KafkaTopic apply stdout: %s", _safe_log_text(apply_stdout))
+        if apply_stderr:
+            logger.debug("KafkaTopic apply stderr: %s", _safe_log_text(apply_stderr))
+
+        if apply_result.returncode != 0:
+            details = apply_stderr or apply_stdout or f"kubectl apply returned code {apply_result.returncode}"
+            return False, details
+
+        logger.info("Waiting for TopicOperator reconciliation for topic '%s'...", topic)
+
+        deadline = time.time() + TOPIC_OPERATOR_RECONCILIATION_TIMEOUT_SECONDS
+        last_resource_stdout = ""
+        last_resource_stderr = ""
+        last_describe_stdout = ""
+        last_describe_stderr = ""
+
+        attempt = 0
+        while time.time() < deadline:
+            attempt += 1
+            logger.debug("TopicOperator reconciliation attempt %d...", attempt)
+
+            resource_result = k8s.kubectl(
+                "get",
+                "kafkatopic",
+                "-n",
+                namespace,
+                resource_name,
+                "-o",
+                "yaml",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                check=False,
+            )
+
+            resource_stdout = (resource_result.stdout or "").strip()
+            resource_stderr = (resource_result.stderr or "").strip()
+
+            if resource_stdout:
+                last_resource_stdout = resource_stdout
+            if resource_stderr:
+                last_resource_stderr = resource_stderr
+
+            describe_result = _exec_in_broker_pod(
+                f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                check=False,
+            )
+
+            describe_stdout_raw = (describe_result.stdout or "").strip()
+            describe_stderr_raw = (describe_result.stderr or "").strip()
+
+            if describe_stdout_raw:
+                last_describe_stdout = describe_stdout_raw
+            if describe_stderr_raw:
+                last_describe_stderr = describe_stderr_raw
+
+            logger.debug("TopicOperator describe return code (attempt %d): %s", attempt, describe_result.returncode)
+
+            if describe_result.returncode == 0 and describe_stdout_raw:
+                ready = "type: Ready" in last_resource_stdout and ('status: "True"' in last_resource_stdout or "status: True" in last_resource_stdout)
+                logger.debug(
+                    "KafkaTopic reconciled successfully: resource=%s, topicName=%s, ready=%s",
+                    resource_name,
+                    topic,
+                    ready,
+                )
+                logger.debug("Runtime topic config after reconciliation:\n%s", _safe_log_text(describe_stdout_raw))
+                return True, f"topic={topic}, resource={resource_name}"
+
+            time.sleep(SHORT_TIMEOUT_SECONDS)
+
+        if last_resource_stdout:
+            logger.debug("Last KafkaTopic resource state before failure:\n%s", _safe_log_text(last_resource_stdout))
+        if last_resource_stderr:
+            logger.debug("Last KafkaTopic resource stderr before failure:\n%s", _safe_log_text(last_resource_stderr))
+        if last_describe_stdout:
+            logger.debug("Last topic describe output before failure:\n%s", _safe_log_text(last_describe_stdout))
+        if last_describe_stderr:
+            logger.debug("Last topic describe stderr before failure:\n%s", _safe_log_text(last_describe_stderr))
+
+        return False, f"topic '{topic}' was not reconciled via KafkaTopic within timeout"
+
+    except subprocess.CalledProcessError as exc:
+        return False, f"KafkaTopic validation failed: {exc.stderr or str(exc)}"
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _produce_message(topic: str, message: str, mode: str) -> tuple[bool, str]:
+    producer_cmd = _state["producer_cmd"]
+    bootstrap = _state["inpod_bootstrap"]
+
+    logger.info("===> Producing message '%s' to topic '%s' via %s <===", message, topic, mode)
+
+    exec_cmd = (
+        f"printf '%s\\n' '{message}' | {producer_cmd} "
+        f"--bootstrap-server '{bootstrap}' --topic '{topic}' "
+        f"--command-property acks=1"
+    )
+
+    logger.debug("Executing %s produce command in broker pod: %s", mode, exec_cmd)
+    logger.debug(
+        "%s produce context: namespace=%s, pod=%s, container=%s, bootstrap=%s",
+        mode,
+        _state["namespace"],
+        _state["broker_pod"],
+        _state["container"],
+        bootstrap,
+    )
+
+    try:
+        result = _exec_in_broker_pod(exec_cmd, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
+
+        stdout = (result.stdout or "").strip()
+        stderr = (result.stderr or "").strip()
+
+        logger.debug("%s produce return code: %s", mode, result.returncode)
+        if stdout:
+            logger.debug("%s producer stdout: %s", mode, _safe_log_text(stdout))
+        if stderr:
+            logger.debug("%s producer stderr: %s", mode, _safe_log_text(stderr))
+
+        if result.returncode != 0:
+            details = stderr or stdout or f"producer returned code {result.returncode}"
+            return False, details
+
+        logger.debug("%s produced message: '%s'", mode, message)
+        return True, f"message={message}"
+
+    except subprocess.CalledProcessError as exc:
+        return False, f"producer failed: {exc.stderr or str(exc)}"
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _consume_and_verify(topic: str, expected: str, mode: str) -> tuple[bool, str]:
+    consumer_cmd = _state["consumer_cmd"]
+    bootstrap = _state["inpod_bootstrap"]
+
+    logger.info(
+        "===> Consuming message from topic '%s' via %s (partition=0, offset=0, timeout %ss) <===",
+        topic,
+        mode,
+        CONSUMER_TIMEOUT_MS // 1000,
+    )
+    logger.debug("%s expected message before consume: '%s'", mode, expected)
+
+    exec_cmd = (
+        f"{consumer_cmd} --bootstrap-server '{bootstrap}' "
+        f"--topic '{topic}' --partition 0 --offset 0 "
+        f"--max-messages 1 --timeout-ms {CONSUMER_TIMEOUT_MS}"
+    )
+
+    logger.debug("Executing %s consume command in broker pod: %s", mode, exec_cmd)
+    logger.debug(
+        "%s consume context: namespace=%s, pod=%s, container=%s, bootstrap=%s",
+        mode,
+        _state["namespace"],
+        _state["broker_pod"],
+        _state["container"],
+        bootstrap,
+    )
+
+    try:
+        result = _exec_in_broker_pod(exec_cmd, timeout=CONSUMER_EXEC_TIMEOUT_SECONDS, check=False)
+
+        raw_stdout = (result.stdout or "").strip().replace("\r", "")
+        raw_stderr = (result.stderr or "").strip()
+
+        logger.debug("%s consume return code: %s", mode, result.returncode)
+        if raw_stdout:
+            logger.debug("%s consumer stdout: %s", mode, _safe_log_text(raw_stdout))
+        if raw_stderr:
+            logger.debug("%s consumer stderr: %s", mode, _safe_log_text(raw_stderr))
+
+        if result.returncode != 0:
+            details = raw_stderr or raw_stdout or f"consumer returned code {result.returncode}"
+            return False, details
+
+        logger.debug("%s consumed message: '%s'", mode, raw_stdout)
+
+        if raw_stdout == expected:
+            logger.debug("%s consumed message matches expected message.", mode)
+            logger.debug("%s expected: '%s'", mode, expected)
+            logger.debug("%s received: '%s'", mode, raw_stdout)
+            return True, "message matched"
+
+        logger.debug("%s consumed message does NOT match expected message.", mode)
+        logger.debug("%s expected: '%s'", mode, expected)
+        logger.debug("%s received: '%s'", mode, raw_stdout)
+        return False, f"expected '{expected}', got '{raw_stdout}'"
+
+    except subprocess.CalledProcessError as exc:
+        return False, f"consumer failed: {exc.stderr or str(exc)}"
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _delete_cli_topic(topic: str, *, log_label: str = "CLI topic") -> bool:
+    if not topic:
+        return True
+
+    bootstrap = _state.get("inpod_bootstrap")
+    topics_cmd = _state.get("topics_cmd")
+    if not bootstrap or not topics_cmd:
+        return True
+
+    logger.debug("Deleting %s '%s' via broker CLI...", log_label, topic)
+
+    try:
+        result = _exec_in_broker_pod(
+            f"{topics_cmd} --bootstrap-server '{bootstrap}' --delete --topic '{topic}'",
+            timeout=DEFAULT_TIMEOUT_SECONDS,
+            check=False,
+        )
+
+        stdout_raw = (result.stdout or "").strip()
+        stderr_raw = (result.stderr or "").strip()
+
+        logger.debug("%s delete return code: %s", log_label, result.returncode)
+        if stdout_raw:
+            logger.debug("%s delete stdout: %s", log_label, _safe_log_text(stdout_raw))
+        if stderr_raw:
+            logger.debug("%s delete stderr: %s", log_label, _safe_log_text(stderr_raw))
+
+        text = f"{stdout_raw}\n{stderr_raw}".strip()
+        return result.returncode == 0 or _looks_like_expected_delete_failure(text)
+
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        return False
+
+
+def _delete_topicoperator_resources() -> bool:
+    namespace = _state.get("namespace")
+    topic = _state.get("to_topic")
+    topic_resource_name = _state.get("to_topic_resource_name")
+
+    ok = True
+
+    try:
+        if topic_resource_name and namespace:
+            logger.debug(
+                "Deleting KafkaTopic resource '%s' from namespace '%s'...",
+                topic_resource_name,
+                namespace,
+            )
+
+            result = k8s.kubectl(
+                "delete",
+                "kafkatopic",
+                "-n",
+                namespace,
+                topic_resource_name,
+                "--ignore-not-found=true",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                check=False,
+            )
+
+            stdout = (result.stdout or "").strip()
+            stderr = (result.stderr or "").strip()
+
+            logger.debug("KafkaTopic delete return code: %s", result.returncode)
+            if stdout:
+                logger.debug("KafkaTopic delete stdout: %s", _safe_log_text(stdout))
+            if stderr:
+                logger.debug("KafkaTopic delete stderr: %s", _safe_log_text(stderr))
+
+            if result.returncode != 0:
+                ok = False
+
+        if topic:
+            logger.debug(
+                "Waiting for TopicOperator to remove topic '%s' after KafkaTopic deletion...",
+                topic,
+            )
+
+            deadline = time.time() + TOPIC_OPERATOR_DELETION_WAIT_TIMEOUT_SECONDS
+            removed_by_operator = False
+
+            while time.time() < deadline:
+                if not _topic_exists(topic):
+                    removed_by_operator = True
+                    logger.debug(
+                        "TopicOperator-managed topic '%s' is already gone after KafkaTopic deletion.",
+                        topic,
+                    )
+                    break
+                time.sleep(5)
+
+            if not removed_by_operator:
+                logger.debug(
+                    "TopicOperator-managed topic '%s' still exists after wait; performing CLI fallback delete...",
+                    topic,
+                )
+                ok = _delete_cli_topic(topic, log_label="TopicOperator fallback topic") and ok
+
+        return ok
+
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        return False
+
+
+# ==========================================================================
+# Check functions
+# ==========================================================================
+
+def check_prerequisites() -> bool:
+    """Check that required variables are set and read missing Kafka config from SSM if needed."""
+    function_name: Final[str] = "Prerequisites"
+
+    logger.info("===> Checking %s prerequisites <===", COMPONENT_NAME_FRIENDLY)
+
+    if not ENVIRONMENT_NAME:
+        results.add_failed(function_name, "ENVIRONMENT_NAME is required but not set")
+        return False
+
+    if not REGION_NAME:
+        results.add_failed(function_name, "REGION_NAME is required but not set")
+        return False
+
+    try:
+        bootstrap = KAFKA_BOOTSTRAP_SERVERS
+        namespace = KAFKA_NAMESPACE
+
+        if not bootstrap:
+            logger.info("Reading bootstrap servers from SSM: %s", SSM_BOOTSTRAP)
+            bootstrap = k8s.read_aws_ssm_parameter(SSM_BOOTSTRAP, REGION_NAME)
+
+        if not namespace:
+            logger.info("Reading namespace from SSM: %s", SSM_NAMESPACE)
+            namespace = k8s.read_aws_ssm_parameter(SSM_NAMESPACE, REGION_NAME)
+
+        if not bootstrap:
+            results.add_failed(function_name, "KAFKA_BOOTSTRAP_SERVERS is empty (env and SSM)")
+            return False
+
+        if not namespace:
+            results.add_failed(function_name, "KAFKA_NAMESPACE is empty (env and SSM)")
+            return False
+
+        _state["namespace"] = namespace
+        _state["bootstrap"] = bootstrap
+        _state["strimzi_cluster"] = _derive_cluster_name(bootstrap)
+
+        logger.debug("Environment: %s", ENVIRONMENT_NAME)
+        logger.debug("Kafka namespace: %s", namespace)
+        logger.debug("Kafka bootstrap: %s", bootstrap)
+        logger.debug("Derived Strimzi cluster: %s", _state["strimzi_cluster"])
+
+        logger.debug("--> %s prerequisites check passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, f"namespace={namespace}, cluster={_state['strimzi_cluster']}")
+        return True
+
+    except subprocess.CalledProcessError as exc:
+        error_msg = mask_sensitive_data(exc.stderr or str(exc))
+        results.add_failed(function_name, f"SSM lookup failed: {error_msg}")
+        return False
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def check_namespace() -> bool:
+    function_name: Final[str] = "Namespace Check"
+    namespace = _state["namespace"]
+
+    logger.info("===> Checking namespace '%s' exists <===", namespace)
+
+    try:
+        if not k8s.namespace_exists(namespace):
+            results.add_failed(function_name, f"namespace '{namespace}' not found")
+            _dump_diagnostics(namespace)
+            return False
+
+        services_text = k8s.list_services_text(namespace)
+        if services_text:
+            logger.debug("Services in namespace '%s':\n%s", namespace, services_text)
+
+        logger.debug("--> %s namespace check passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name)
+        return True
+
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        _dump_diagnostics(namespace)
+        return False
+
+
+def check_broker_discovery() -> bool:
+    function_name: Final[str] = "Broker Discovery"
+    namespace = _state["namespace"]
+    cluster = _state["strimzi_cluster"]
+
+    logger.info("===> Discovering %s broker pods in namespace '%s' <===", COMPONENT_NAME_FRIENDLY, namespace)
+
+    try:
+        all_pods = k8s.list_pods_jsonpath(namespace)
+
+        broker_patterns = [rf"^{re.escape(cluster)}-(brokers|kafka-brokers|kafka)-"]
+        broker_pods = [pod for pod in all_pods if any(re.search(pattern, pod) for pattern in broker_patterns)]
+
+        if not broker_pods:
+            logger.debug("No pods matched broker patterns; falling back to generic 'kafka' search")
+            broker_pods = [pod for pod in all_pods if "kafka" in pod.lower() and "operator" not in pod.lower()]
+
+        if not broker_pods:
+            results.add_failed(function_name, f"no Kafka pods found in namespace '{namespace}'")
+            _dump_diagnostics(namespace)
+            return False
+
+        logger.debug("Found broker pods: %s", broker_pods)
+
+        preferred_candidates = [
+            f"{cluster}-brokers-0",
+            f"{cluster}-kafka-brokers-0",
+            f"{cluster}-kafka-0",
+        ]
+
+        selected = next((candidate for candidate in preferred_candidates if candidate in broker_pods), broker_pods[0])
+
+        _state["broker_pod"] = selected
+        _state["broker_count"] = len(broker_pods)
+
+        logger.debug("Using broker pod: %s", selected)
+        logger.debug("--> %s broker discovery passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, f"selected broker pod={selected}")
+        return True
+
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        _dump_diagnostics(namespace)
+        return False
+
+
+def check_broker_readiness() -> bool:
+    function_name: Final[str] = "Broker Readiness"
+    namespace = _state["namespace"]
+    pod = _state["broker_pod"]
+
+    logger.info("===> Waiting for broker pod '%s' to be Ready <===", pod)
+
+    try:
+        if not k8s.wait_for_pod_ready(namespace, pod, timeout_seconds=KAFKA_BROKER_READY_TIMEOUT):
+            results.add_failed(function_name, f"pod '{pod}' not ready within {KAFKA_BROKER_READY_TIMEOUT}s")
+            _dump_diagnostics(namespace)
+            return False
+
+        containers = k8s.get_pod_containers(namespace, pod)
+        if "kafka" in containers:
+            _state["container"] = "kafka"
+            logger.debug("Using container 'kafka' inside pod")
+        else:
+            logger.debug("Available containers: %s (using default container)", containers)
+
+        _state["shell"] = k8s.detect_available_shell(
+            namespace=namespace,
+            pod=pod,
+            container=_state["container"],
+        )
+
+        logger.debug("Using shell inside pod: %s", _state["shell"])
+        logger.debug("--> %s broker readiness check passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, f"shell={_state['shell']}")
+        return True
+
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        _dump_diagnostics(namespace)
+        return False
+
+
+def check_kafka_cli() -> bool:
+    function_name: Final[str] = "Kafka CLI Detection"
+
+    logger.info("===> Detecting Kafka CLI path inside broker pod <===")
+
+    detect_script = (
+        "for d in /opt/kafka/bin /opt/bitnami/kafka/bin /usr/bin /bin; do "
+        "if [ -x \"$d/kafka-topics.sh\" ] || [ -x \"$d/kafka-topics\" ]; then "
+        "echo \"$d\"; exit 0; fi; done; exit 1"
+    )
+
+    try:
+        result = _exec_in_broker_pod(detect_script, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
+        kafka_bin = (result.stdout or "").strip()
+
+        if result.returncode != 0 or not kafka_bin:
+            results.add_failed(function_name, "could not find Kafka CLI inside broker pod")
+            _dump_diagnostics(_state["namespace"])
+            return False
+
+        _state["kafka_bin"] = kafka_bin
+        logger.debug("Kafka CLI directory: %s", kafka_bin)
+
+        commands = [
+            ("topics_cmd", "kafka-topics"),
+            ("producer_cmd", "kafka-console-producer"),
+            ("consumer_cmd", "kafka-console-consumer"),
+        ]
+
+        for key, name in commands:
+            sh_path = f"{kafka_bin}/{name}.sh"
+            bare_path = f"{kafka_bin}/{name}"
+            check_result = _exec_in_broker_pod(
+                f"[ -x '{sh_path}' ] && echo sh || echo bare",
+                timeout=SHORT_TIMEOUT_SECONDS,
+                check=False,
+            )
+            _state[key] = sh_path if "sh" in (check_result.stdout or "") else bare_path
+            logger.debug("%s -> %s", key, _state[key])
+
+        logger.debug("--> %s Kafka CLI detection passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, f"cli directory={kafka_bin}")
+        return True
+
+    except subprocess.CalledProcessError as exc:
+        error_msg = mask_sensitive_data(exc.stderr or str(exc))
+        results.add_failed(function_name, f"CLI detection failed: {error_msg}")
+        _dump_diagnostics(_state["namespace"])
+        return False
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        _dump_diagnostics(_state["namespace"])
+        return False
+
+
+def check_bootstrap_connectivity() -> bool:
+    function_name: Final[str] = "Bootstrap Connectivity"
+    topics_cmd = _state["topics_cmd"]
+    bootstrap_hp = _state["bootstrap"]
+
+    logger.info("===> Selecting a working bootstrap server <===")
+
+    candidates: list[str] = ["localhost:9092", "127.0.0.1:9092"]
+
+    try:
+        ip_result = _exec_in_broker_pod("hostname -i | awk '{print $1}'", timeout=SHORT_TIMEOUT_SECONDS, check=False)
+        pod_ip = (ip_result.stdout or "").strip().replace("\r", "")
+        if pod_ip:
+            candidates.append(f"{pod_ip}:9092")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        pass
+
+    candidates.append(bootstrap_hp)
+
+    for candidate in candidates:
+        logger.debug("Trying bootstrap candidate: %s", candidate)
+        try:
+            result = _exec_in_broker_pod(
+                f"{topics_cmd} --bootstrap-server '{candidate}' --list >/dev/null 2>&1",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                check=False,
+            )
+            if result.returncode == 0:
+                _state["inpod_bootstrap"] = candidate
+                logger.debug("Using in-pod bootstrap: %s", candidate)
+                logger.debug("--> %s bootstrap connectivity check passed successfully!", COMPONENT_NAME_FRIENDLY)
+                results.add_passed(function_name, f"working bootstrap={candidate}")
+                return True
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+
+    results.add_failed(
+        function_name,
+        f"could not connect with any bootstrap candidate: {candidates}. "
+        "This may indicate TLS/SASL-only listeners.",
+    )
+    return False
+
+
+def check_topicoperator_availability() -> bool:
+    function_name: Final[str] = "TopicOperator Availability"
+    namespace = _state["namespace"]
+
+    logger.info("===> Checking TopicOperator availability <===")
+
+    try:
+        crd_result = k8s.kubectl(
+            "get",
+            "crd",
+            "kafkatopics.kafka.strimzi.io",
+            timeout=DEFAULT_TIMEOUT_SECONDS,
+            check=False,
+        )
+
+        if crd_result.returncode != 0:
+            _set_topicoperator_available(False, "KafkaTopic CRD not found")
+            results.add_skipped(function_name, "KafkaTopic CRD not found")
+            return True
+
+        pods = k8s.list_pods_jsonpath(namespace)
+        logger.debug("Pods in namespace '%s': %s", namespace, pods)
+
+        topicoperator_markers = ["entity-operator", "topic-operator"]
+        has_operator_pod = any(any(marker in pod for marker in topicoperator_markers) for pod in pods)
+
+        if not has_operator_pod:
+            _set_topicoperator_available(False, "TopicOperator / EntityOperator pod not found")
+            results.add_skipped(function_name, "TopicOperator / EntityOperator pod not found")
+            return True
+
+        _set_topicoperator_available(True, "TopicOperator / EntityOperator pod detected")
+        results.add_passed(function_name, _state["topicoperator_reason"])
+        return True
+
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        _set_topicoperator_available(False, f"{type(exc).__name__}: {exc}")
+        results.add_skipped(function_name, _state["topicoperator_reason"])
+        return True
+
+
+def check_topic_creation_cli() -> bool:
+    function_name: Final[str] = "Topic Creation (CLI)"
+    run_id = os.getenv("GITHUB_RUN_ID", "manual")
+    topic = f"cli-topic-{run_id}-{int(time.time())}"
+    _state["cli_topic"] = topic
+
+    ok, note = _create_cli_topic(topic)
+    if ok:
+        logger.debug("--> %s CLI topic creation passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, note)
+        return True
+
+    results.add_failed(function_name, note)
+    return False
+
+
+def check_produce_message_cli() -> bool:
+    function_name: Final[str] = "Produce Message (CLI)"
+    topic = _state["cli_topic"]
+    run_id = os.getenv("GITHUB_RUN_ID", "manual")
+    message = f"cli-msg-{run_id}-{int(time.time())}"
+    _state["cli_expected_message"] = message
+
+    ok, note = _produce_message(topic, message, "CLI")
+    if ok:
+        logger.debug("--> %s CLI produce message check passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, note)
+        return True
+
+    results.add_failed(function_name, note)
+    return False
+
+
+def check_consume_and_verify_cli() -> bool:
+    function_name: Final[str] = "Consume & Verify (CLI)"
+    topic = _state["cli_topic"]
+    expected = _state["cli_expected_message"]
+
+    ok, note = _consume_and_verify(topic, expected, "CLI")
+    if ok:
+        logger.debug("--> %s CLI consume & verify check passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, note)
+        return True
+
+    results.add_failed(function_name, note)
+    return False
+
+
+def check_topic_creation_topicoperator() -> bool:
+    function_name: Final[str] = "Topic Creation (TopicOperator)"
+
+    if not _state["topicoperator_available"]:
+        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available")
+        return True
+
+    run_id = os.getenv("GITHUB_RUN_ID", "manual")
+    topic = f"topicoperator-topic-{run_id}-{int(time.time())}"
+    _state["to_topic"] = topic
+
+    ok, note = _create_topicoperator_topic(topic)
+    if ok:
+        logger.debug("--> %s TopicOperator topic creation passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, note)
+        return True
+
+    results.add_failed(function_name, note)
+    return False
+
+
+def check_produce_message_topicoperator() -> bool:
+    function_name: Final[str] = "Produce Message (TopicOperator)"
+
+    if not _state["topicoperator_available"]:
+        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available")
+        return True
+
+    topic = _state["to_topic"]
+    run_id = os.getenv("GITHUB_RUN_ID", "manual")
+    message = f"topicoperator-msg-{run_id}-{int(time.time())}"
+    _state["to_expected_message"] = message
+
+    ok, note = _produce_message(topic, message, "TopicOperator")
+    if ok:
+        logger.debug("--> %s TopicOperator produce message check passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, note)
+        return True
+
+    results.add_failed(function_name, note)
+    return False
+
+
+def check_consume_and_verify_topicoperator() -> bool:
+    function_name: Final[str] = "Consume & Verify (TopicOperator)"
+
+    if not _state["topicoperator_available"]:
+        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available")
+        return True
+
+    topic = _state["to_topic"]
+    expected = _state["to_expected_message"]
+
+    ok, note = _consume_and_verify(topic, expected, "TopicOperator")
+    if ok:
+        logger.debug("--> %s TopicOperator consume & verify check passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, note)
+        return True
+
+    results.add_failed(function_name, note)
+    return False
+
+
+def cleanup_topics() -> bool:
+    function_name: Final[str] = "Topic Cleanup"
+
+    logger.info("===> Cleaning up Kafka topic resources <===")
+
+    cleanup_notes: list[str] = []
+    ok = True
+
+    cli_topic = _state.get("cli_topic")
+    if cli_topic:
+        if _delete_cli_topic(cli_topic, log_label="CLI topic"):
+            cleanup_notes.append(f"cli_topic={cli_topic}")
+        else:
+            ok = False
+
+    if _state.get("to_topic") or _state.get("to_topic_resource_name"):
+        if _delete_topicoperator_resources():
+            if _state.get("to_topic_resource_name"):
+                cleanup_notes.append(f"kafkatopic={_state['to_topic_resource_name']}")
+            if _state.get("to_topic"):
+                cleanup_notes.append(f"to_topic={_state['to_topic']}")
+        else:
+            ok = False
+
+    if not cleanup_notes:
+        results.add_skipped(function_name, "no temporary Kafka topic resources were created")
+        return True
+
+    if ok:
+        logger.debug("--> %s topic cleanup passed successfully!", COMPONENT_NAME_FRIENDLY)
+        results.add_passed(function_name, ", ".join(cleanup_notes))
+        return True
+
+    results.add_failed(function_name, "one or more cleanup operations failed")
+    return False
+
+
+# ==========================================================================
+# Main entry point
+# ==========================================================================
+
+def kafka_sanity_main() -> None:
+    """Main function for Kafka smoke test."""
+    _base.context_info()
+
+    mandatory_steps = [
+        ("Prerequisites", check_prerequisites),
+        ("Namespace Check", check_namespace),
+        ("Broker Discovery", check_broker_discovery),
+        ("Broker Readiness", check_broker_readiness),
+        ("Kafka CLI Detection", check_kafka_cli),
+        ("Bootstrap Connectivity", check_bootstrap_connectivity),
+        ("Topic Creation (CLI)", check_topic_creation_cli),
+        ("Produce Message (CLI)", check_produce_message_cli),
+        ("Consume & Verify (CLI)", check_consume_and_verify_cli),
+        ("TopicOperator Availability", check_topicoperator_availability),
+    ]
+
+    topicoperator_steps = [
+        ("Topic Creation (TopicOperator)", check_topic_creation_topicoperator),
+        ("Produce Message (TopicOperator)", check_produce_message_topicoperator),
+        ("Consume & Verify (TopicOperator)", check_consume_and_verify_topicoperator),
+    ]
+
+    try:
+        for step_name, step_fn in mandatory_steps:
+            if not step_fn():
+                remaining = mandatory_steps[mandatory_steps.index((step_name, step_fn)) + 1:]
+                for skip_name, _ in remaining:
+                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed")
+                for skip_name, _ in topicoperator_steps:
+                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed")
+                return
+
+        for step_name, step_fn in topicoperator_steps:
+            if not step_fn():
+                remaining = topicoperator_steps[topicoperator_steps.index((step_name, step_fn)) + 1:]
+                for skip_name, _ in remaining:
+                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed")
+                break
+
+    finally:
+        cleanup_topics()
+        _log_test_config()
+        results.print_results()
+
+
+if __name__ == "__main__":
+    sys.exit(_base.execute(kafka_sanity_main))

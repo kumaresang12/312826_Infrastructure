@@ -1,4 +1,5 @@
-# Ignore all .tfvars except the standard ones
+# Ignore all tfvars files to prevent accidental commit of sensitive values.
+# Explicitly whitelist the standard environment files.
 *.tfvars
 !base.tfvars
 !sandbox.tfvars

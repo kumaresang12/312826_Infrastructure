@@ -20,30 +20,28 @@ class TestResult:
 
     # --- Public convenience methods -------------------------------------------
 
-    def add_passed(self, check_name: str) -> None:
-        self.add_result(check_name, TestStatus.PASSED)
+    def add_passed(self, check_name: str, details: str = "") -> None:
+        self.add_result(check_name, TestStatus.PASSED, details)
 
-    def add_failed(self, check_name: str, error_reason: str) -> None:
-        self.add_result(check_name, TestStatus.FAILED, error_reason)
+    def add_failed(self, check_name: str, details: str) -> None:
+        self.add_result(check_name, TestStatus.FAILED, details)
 
-    def add_skipped(self, check_name: str, reason: str = "") -> None:
+    def add_skipped(self, check_name: str, details: str) -> None:
         """Record a check as intentionally skipped (e.g. missing credentials)."""
-        self.add_result(check_name, TestStatus.SKIPPED, reason or None)
+        self.add_result(check_name, TestStatus.SKIPPED, details or None)
 
     # --- Core recording -------------------------------------------------------
 
-    def add_result(self, check_name: str, status: TestStatus, reason: str | None = None) -> None:
+    def add_result(self, check_name: str, status: TestStatus, details: str | None = None) -> None:
         self.__results[check_name] = {
             "status": status,
-            "reason": reason,
+            "details": details,
         }
 
-        if status == TestStatus.PASSED:
-            display = "PASSED"
-        elif status == TestStatus.SKIPPED:
-            display = f"SKIPPED ({reason})" if reason else " - "
-        else:
-            display = f"FAILED ({reason})"
+        if details:
+           display = f"{status.value} [{details}]"
+        else:           
+            display = status.value
 
         self.__logger.debug("Recorded result for check '%s': %s", check_name, display)
 
@@ -53,18 +51,18 @@ class TestResult:
 
         self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^20}", f"{'=' * 20}")
 
-        for check, details in self.__results.items():
-            status: TestStatus = details["status"]  # type: ignore[assignment]
+        for check, result in self.__results.items():
+           
+            status: TestStatus = result["status"]  # type: ignore[assignment]
+
             if status == TestStatus.PASSED:
-                self.__logger.info("| %s -> PASSED", f"{check:<30}")
-            elif status == TestStatus.SKIPPED:
-                reason = details["reason"]
-                if reason:
-                    self.__logger.info("| %s -> SKIPPED: %s", f"{check:<30}", reason)
+                details = result["details"]
+                if details:
+                    self.__logger.info("| %s -> %s [%s]", f"{check:<30}", status.value, details)
                 else:
-                    self.__logger.info("| %s -> SKIPPED", f"{check:<30}")
+                    self.__logger.info("| %s -> %s", f"{check:<30}", status.value)
             else:
-                self.__logger.info("| %s -> FAILED: %s", f"{check:<30}", details["reason"])
+                self.__logger.info("| %s -> %s [%s]", f"{check:<30}", status.value, result["details"])
 
         overall = self.__derive_overall_status()
         self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name_friendly, overall.value)

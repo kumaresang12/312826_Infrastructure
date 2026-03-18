@@ -187,10 +187,29 @@ runs:
         echo "   TFVars File: ${TF_VARS_FILE}"
         echo "   Stage: ${STAGE}"
         
+        # Environment-specific override (optional, loaded after type-specific tfvars)
+        # Allows per-environment customisation without modifying shared tfvars files.
+        # Example: tfvars/demo01.tfvars overrides values from tfvars/production.tfvars
+        # Sanitize environment name to prevent directory traversal in tfvars path
+        ENV_NAME='${{ inputs.environment }}'
+        # Strip any leading path components (basename-like behavior)
+        SAFE_ENV_NAME="${ENV_NAME##*/}"
+        # Allow only safe characters (letters, digits, dot, underscore, dash)
+        SAFE_ENV_NAME="${SAFE_ENV_NAME//[^A-Za-z0-9._-]/}"
+        ENV_SPECIFIC_FILE="tfvars/${SAFE_ENV_NAME}.tfvars"
+        if [ -f "${ENV_SPECIFIC_FILE}" ]; then
+          echo "   Environment Override: ${ENV_SPECIFIC_FILE}"
+        fi
+
         # Build plan arguments array
         PLAN_ARGS=(
           -var-file="tfvars/base.tfvars"
           -var-file="${TF_VARS_FILE}"
+        )
+        if [ -f "${ENV_SPECIFIC_FILE}" ]; then
+          PLAN_ARGS+=(-var-file="${ENV_SPECIFIC_FILE}")
+        fi
+        PLAN_ARGS+=(
           -var="environment_name=${{ inputs.environment }}"
           -var="aws_region=${{ inputs.aws-region }}"
           -var="client_id=${{ inputs.client-id }}"
