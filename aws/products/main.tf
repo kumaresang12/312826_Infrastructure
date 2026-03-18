@@ -56,6 +56,7 @@ module "marketplace" {
   keycloak_name_env_code                  = var.keycloak_name_env_code
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
 
   # URL configuration
   domain_name            = var.domain_name
@@ -86,6 +87,8 @@ module "canvas" {
   keycloak_name_env_code                  = var.keycloak_name_env_code
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  pkce_code_challenge_method              = local.keycloak_pkce_enabled_for_apps ? "S256" : ""
 
   # URL configuration
   domain_name          = var.domain_name
@@ -116,6 +119,7 @@ module "control_tower" {
   keycloak_name_env_code                  = var.keycloak_name_env_code
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
 
   # URL configuration
   domain_name          = var.domain_name
@@ -146,6 +150,7 @@ module "enterprise_memory" {
   keycloak_name_env_code                  = var.keycloak_name_env_code
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
 
   # URL configuration
   domain_name            = var.domain_name
@@ -176,6 +181,7 @@ module "integration_hub" {
   keycloak_name_env_code                  = var.keycloak_name_env_code
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
 
   # URL configuration
   domain_name          = var.domain_name

@@ -28,6 +28,14 @@ data "aws_ssm_parameter" "keycloak_realm_name" {
   name = "${local.ssm_prefix}/keycloak/realm_name"
 }
 
+data "aws_ssm_parameter" "keycloak_oidc_provider" {
+  name = "${local.ssm_prefix}/keycloak/oidc_provider"
+}
+
+data "aws_ssm_parameter" "keycloak_pkce_enabled" {
+  name = "${local.ssm_prefix}/keycloak/pkce_enabled"
+}
+
 # -----------------------------------------------------------------------------
 # Dynamic URL Configuration (from Foundation pipeline)
 # -----------------------------------------------------------------------------
@@ -49,8 +57,11 @@ data "aws_ssm_parameter" "environment_base_url" {
 locals {
   # Keycloak Configuration
   # NOTE: keycloak_admin_password comes from variable (pipeline secrets)
-  keycloak_external_url   = data.aws_ssm_parameter.keycloak_external_url.value
-  keycloak_admin_user     = data.aws_ssm_parameter.keycloak_admin_user.value
-  keycloak_admin_password = var.keycloak_admin_password
-  keycloak_realm_name     = data.aws_ssm_parameter.keycloak_realm_name.value
+  keycloak_external_url          = data.aws_ssm_parameter.keycloak_external_url.value
+  keycloak_admin_user            = data.aws_ssm_parameter.keycloak_admin_user.value
+  keycloak_admin_password        = var.keycloak_admin_password
+  keycloak_realm_name            = data.aws_ssm_parameter.keycloak_realm_name.value
+  keycloak_oidc_provider         = trimspace(data.aws_ssm_parameter.keycloak_oidc_provider.value)
+  keycloak_enable_oidc_mappers   = local.keycloak_oidc_provider != ""
+  keycloak_pkce_enabled_for_apps = lower(trimspace(data.aws_ssm_parameter.keycloak_pkce_enabled.value)) == "true"
 }

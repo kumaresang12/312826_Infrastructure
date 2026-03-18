@@ -56,6 +56,18 @@ variable "oidc_identity_provider_mapper_sync_mode" {
   default     = "FORCE"
 }
 
+variable "enable_oidc_role_mappers" {
+  description = "Whether to create Canvas identity provider mappers"
+  type        = bool
+  default     = true
+}
+
+variable "pkce_code_challenge_method" {
+  description = "PKCE code challenge method for canvas-web client (empty or S256)"
+  type        = string
+  default     = ""
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Canvas"
   type        = string

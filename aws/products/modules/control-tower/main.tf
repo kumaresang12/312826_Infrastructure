@@ -59,6 +59,7 @@ resource "keycloak_group_roles" "control_tower_admin" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_admin" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.control_tower_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -76,6 +77,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_ad
 }
 
 resource "keycloak_custom_identity_provider_mapper" "control_tower_admin" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.control_tower_admin_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -118,6 +120,7 @@ resource "keycloak_group_roles" "control_tower_executor" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_executor" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.control_tower_executor_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -135,6 +138,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_ex
 }
 
 resource "keycloak_custom_identity_provider_mapper" "control_tower_executor" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.control_tower_executor_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias

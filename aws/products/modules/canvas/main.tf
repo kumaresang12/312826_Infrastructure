@@ -62,6 +62,7 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
 }
 
 resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_oidc_realm_role" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
   realm                   = var.keycloak_realm_name
   name                    = "${local.canvas_project_owner_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
@@ -79,6 +80,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_
 }
 
 resource "keycloak_custom_identity_provider_mapper" "canvas_external_oidc_group" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
   realm                    = var.keycloak_realm_name
   name                     = "${local.canvas_project_owners_grp}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -124,7 +126,7 @@ resource "keycloak_openid_client" "canvas" {
   full_scope_allowed = false
 
   # PKCE is required for public clients
-  pkce_code_challenge_method = ""
+  pkce_code_challenge_method = var.pkce_code_challenge_method
 
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback",
