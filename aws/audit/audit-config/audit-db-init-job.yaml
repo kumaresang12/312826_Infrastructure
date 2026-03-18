@@ -53,6 +53,8 @@ spec:
                   key: PGPORT
             - name: PGSSLMODE
               value: "${postgresql_ssl_mode}"
+            - name: AUDIT_DB_NAME
+              value: "${database_name}"
           volumeMounts:
             - name: init-script
               mountPath: /scripts
@@ -90,17 +92,17 @@ spec:
 
               # Create the audit database if it doesn't exist
               echo ""
-              echo "Creating audit database if it doesn't exist..."
+              echo "Creating database '$AUDIT_DB_NAME' if it doesn't exist..."
               psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -tc \
-                "SELECT 1 FROM pg_database WHERE datname = 'audit'" | grep -q 1 || \
-                psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -c "CREATE DATABASE audit"
+                "SELECT 1 FROM pg_database WHERE datname = '$AUDIT_DB_NAME'" | grep -q 1 || \
+                psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -c "CREATE DATABASE $AUDIT_DB_NAME"
 
-              echo "Database 'audit' is ready."
+              echo "Database '$AUDIT_DB_NAME' is ready."
 
               # Run the user/grants init script
               echo ""
               echo "Running user setup script..."
-              psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d audit -f /scripts/init.sql
+              psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$AUDIT_DB_NAME" -f /scripts/init.sql
 
               echo ""
               echo "=========================================="
@@ -135,6 +137,8 @@ spec:
                   key: PGPORT
             - name: PGSSLMODE
               value: "${postgresql_ssl_mode}"
+            - name: AUDIT_DB_NAME
+              value: "${database_name}"
           volumeMounts:
             - name: flyway-migrations
               mountPath: /flyway/sql
@@ -148,7 +152,7 @@ spec:
               echo "=========================================="
 
               flyway \
-                -url="jdbc:postgresql://$PGHOST:$PGPORT/audit?sslmode=$PGSSLMODE" \
+                -url="jdbc:postgresql://$PGHOST:$PGPORT/$AUDIT_DB_NAME?sslmode=$PGSSLMODE" \
                 -user="$PGUSER" \
                 -password="$PGPASSWORD" \
                 -locations="filesystem:/flyway/sql" \
@@ -160,7 +164,7 @@ spec:
               echo "Applying migrations..."
 
               flyway \
-                -url="jdbc:postgresql://$PGHOST:$PGPORT/audit?sslmode=$PGSSLMODE" \
+                -url="jdbc:postgresql://$PGHOST:$PGPORT/$AUDIT_DB_NAME?sslmode=$PGSSLMODE" \
                 -user="$PGUSER" \
                 -password="$PGPASSWORD" \
                 -locations="filesystem:/flyway/sql" \
