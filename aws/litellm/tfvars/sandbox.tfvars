@@ -57,7 +57,7 @@ litellm_model_list = [
   {
     model_name = "claude-opus-4-6"
     litellm_params = {
-      model       = "azure_ai/claude-opus-4-6"
+      model       = "azure_ai/claude-opus-4-6-sbx"
       api_key     = "os.environ/AZURE_CLAUDEOPUS46_API_KEY"
       api_base    = "os.environ/AZURE_CLAUDEOPUS46_ENDPOINT"
     }
