@@ -362,6 +362,49 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
+      - name: Restart Kafka Broker Pods (fix SSL cert mismatch after operator upgrade)
+        run: |
+          echo "🔄 Restarting Kafka broker pods to fix certificate mismatch..."
+          echo "   (Strimzi regenerates CA secrets on operator restart/upgrade;"
+          echo "    existing broker pods hold stale certs and must be cycled.)"
+          echo ""
+
+          NAMESPACE="kafka"
+          CLUSTER="${{ vars.KAFKA_CLUSTER_NAME || 'kafka-cluster' }}"
+
+          # Collect broker pod names
+          BROKER_PODS=$(kubectl get pods -n "$NAMESPACE" \
+            -l "strimzi.io/cluster=${CLUSTER},strimzi.io/kind=KafkaNodePool" \
+            -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
+
+          if [ -z "$BROKER_PODS" ]; then
+            echo "⚠️  No broker pods found via NodePool label, trying component label..."
+            BROKER_PODS=$(kubectl get pods -n "$NAMESPACE" \
+              -l "strimzi.io/component-type=kafka,strimzi.io/cluster=${CLUSTER}" \
+              -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
+          fi
+
+          if [ -z "$BROKER_PODS" ]; then
+            echo "⚠️  No broker pods found - skipping restart (fresh install)."
+          else
+            echo "📋 Broker pods to restart: $BROKER_PODS"
+            kubectl delete pods -n "$NAMESPACE" --ignore-not-found=true $BROKER_PODS
+
+            echo ""
+            echo "⏳ Waiting for broker pods to become Ready (max 180s)..."
+            kubectl wait pods -n "$NAMESPACE" $BROKER_PODS \
+              --for=condition=Ready \
+              --timeout=180s
+            WAIT_EXIT_CODE=$?
+
+            echo ""
+            if [ "$WAIT_EXIT_CODE" -ne 0 ]; then
+              echo "⚠️  Timeout waiting for broker pods - they may not be Ready; continuing anyway."
+            else
+              echo "✅ Broker pods restarted."
+            fi
+          fi
+
       - name: Debug Strimzi Operator Status
         if: always()
         run: |
