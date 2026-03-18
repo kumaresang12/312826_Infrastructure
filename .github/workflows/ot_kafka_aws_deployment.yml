@@ -388,7 +388,7 @@ jobs:
             echo "⚠️  No broker pods found - skipping restart (fresh install)."
           else
             echo "📋 Broker pods to restart: $BROKER_PODS"
-            kubectl delete pods -n "$NAMESPACE" $BROKER_PODS
+            kubectl delete pods -n "$NAMESPACE" --ignore-not-found=true $BROKER_PODS
 
             echo ""
             echo "⏳ Waiting for broker pods to become Ready (max 180s)..."
