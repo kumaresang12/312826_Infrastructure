@@ -46,12 +46,22 @@ litellm_pdb_enabled = false
 litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-openai", secret_key = "endpoint" }
+  AZURE_CLAUDEOPUS46_API_KEY = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "api_key" }
+  AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
 }
 
 # =============================================================================
 # Model Configuration - Minimal set for sandbox
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "claude-opus-4-6"
+    litellm_params = {
+      model       = "azure_ai/claude-opus-4-6"
+      api_key     = "os.environ/AZURE_CLAUDEOPUS46_API_KEY"
+      api_base    = "os.environ/AZURE_CLAUDEOPUS46_ENDPOINT"
+    }
+  },
   {
     model_name = "gpt-4o"
     litellm_params = {
