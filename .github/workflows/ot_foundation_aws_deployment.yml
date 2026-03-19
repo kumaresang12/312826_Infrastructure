@@ -107,6 +107,7 @@ jobs:
       TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
       TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
       TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
@@ -266,6 +267,7 @@ jobs:
       TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
       TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
       TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
     
     steps:
       - name: Checkout Repository

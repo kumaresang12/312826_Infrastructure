@@ -83,9 +83,10 @@ variable "defender_cluster_id" {
 }
 
 variable "install_bundle" {
-  description = "Installation bundle for Defender (base64 encoded JSON)"
+  description = "Installation bundle for Defender (base64 encoded JSON from Prisma Cloud Console)"
   type        = string
-  default     = "eyJzZWNyZXRzIjp7fSwiZ2xvYmFsUHJveHlPcHQiOnsiaHR0cFByb3h5IjoiIiwibm9Qcm94eSI6IiIsImNhIjoiIiwidXNlciI6IiIsInBhc3N3b3JkIjp7ImVuY3J5cHRlZCI6IiJ9fSwiY3VzdG9tZXJJRCI6InVzLTQtMTYxMDU2MzcyIiwiYXBpS2V5IjoiOXEzdFgzYUxFb0RYM01WeFlqczJUWGZPTjJGeis4ajIrMENNM0RVZFhrdHJubnFUc3BqdlBvL2NpM2pONytUR0tHWUZCK2NCVTFSdTNWT2l4eEFJcHc9PSIsIm1pY3Jvc2VnQ29tcGF0aWJsZSI6ZmFsc2V9"
+  default     = ""
+  sensitive   = true
 }
 
 # =============================================================================

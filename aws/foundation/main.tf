@@ -373,6 +373,7 @@ module "prisma" {
   defender_client_key_pem  = var.prisma_defender_client_key_pem
   admission_cert_pem       = var.prisma_defender_admission_cert_pem
   admission_key_pem        = var.prisma_defender_admission_key_pem
+  install_bundle           = var.prisma_defender_install_bundle
 
   depends_on = [module.eks]
 }

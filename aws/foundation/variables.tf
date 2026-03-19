@@ -581,3 +581,10 @@ variable "prisma_defender_admission_key_pem" {
   default     = ""
   sensitive   = true
 }
+
+variable "prisma_defender_install_bundle" {
+  description = "Installation bundle for Defender (base64 encoded JSON from Prisma Cloud Console)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
