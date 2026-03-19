@@ -28,13 +28,28 @@ variable "service_parameter" {
   description = "Prisma Cloud service parameter (base64 encoded)"
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = var.service_parameter != ""
+    error_message = "service_parameter must not be empty. Provide Prisma Cloud service parameter from GitHub Secret or environment variable TF_VAR_prisma_defender_service_parameter."
+  }
 }
 
 variable "defender_ca_pem" {
   description = "Defender CA certificate (base64 encoded)"
   type        = string
   sensitive   = true
+
+  validation {
+    condition     = var.defender_ca_pem != ""
+    error_message = "defender_ca_pem must not be empty. Provide Defender CA certificate from GitHub Secret or environment variable TF_VAR_prisma_defender_ca_pem."
+  }
 }
+
+  validation {
+    condition     = var.defender_client_cert_pem != ""
+    error_message = "defender_client_cert_pem must not be empty. Provide Defender client certificate from GitHub Secret or environment variable TF_VAR_prisma_defender_client_cert_pem."
+  }
 
 variable "defender_client_cert_pem" {
   description = "Defender client certificate (base64 encoded)"
@@ -42,12 +57,27 @@ variable "defender_client_cert_pem" {
   sensitive   = true
 }
 
+  validation {
+    condition     = var.defender_client_key_pem != ""
+    error_message = "defender_client_key_pem must not be empty. Provide Defender client key from GitHub Secret or environment variable TF_VAR_prisma_defender_client_key_pem."
+  }
+
+
+  validation {
+    condition     = var.admission_cert_pem != ""
+    error_message = "admission_cert_pem must not be empty. Provide admission controller certificate from GitHub Secret or environment variable TF_VAR_prisma_defender_admission_cert_pem."
+  }
 variable "defender_client_key_pem" {
   description = "Defender client key (base64 encoded, encrypted)"
   type        = string
   sensitive   = true
 }
 
+
+  validation {
+    condition     = var.admission_key_pem != ""
+    error_message = "admission_key_pem must not be empty. Provide admission controller key from GitHub Secret or environment variable TF_VAR_prisma_defender_admission_key_pem."
+  }
 variable "admission_cert_pem" {
   description = "Admission controller certificate (base64 encoded)"
   type        = string
@@ -72,6 +102,11 @@ variable "defender_image" {
 
 variable "ws_address" {
   description = "WebSocket address for Prisma Cloud console"
+
+  validation {
+    condition     = var.install_bundle != ""
+    error_message = "install_bundle must not be empty. Provide installation bundle from GitHub Secret or environment variable TF_VAR_prisma_defender_install_bundle."
+  }
   type        = string
   default     = "wss://us-west1.cloud.twistlock.com:443"
 }
