@@ -5,6 +5,7 @@ Centralises the common setup shared across sanity scripts:
   - Log file creation (detail + summary)
   - Logger configuration (file, summary, console handlers)
   - TestResult instance
+  - Shared Kubernetes helper instance
 
 Subclasses only need to supply a *component_name* and optionally
 override ``run_checks()`` to implement their specific sanity logic.
@@ -14,18 +15,17 @@ import os
 from pathlib import Path
 from typing import Callable, Final
 
-from utilities.utility import log_file          # noqa: E402  # pylint: disable=import-error
-from utilities.test_result import TestResult    # noqa: E402  # pylint: disable=import-error
+from utilities.utility import log_file                              # noqa: E402  # pylint: disable=import-error
+from utilities.test_result import TestResult                        # noqa: E402  # pylint: disable=import-error
+from utilities.k8s_command_helpers import KubernetesCommandHelpers  # noqa: E402  # pylint: disable=import-error
 
 
 class SanityBase:
     """Reusable foundation for every component sanity script."""
 
-    # Shared environment context ------------------------------------------------
     REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
     ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
 
-    # Base directory for log files (scripts root = parent of each component dir)
     SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 
     def __init__(self, component_name: str, endpoint: str, full_log_pattern: str = "%s_sanity_details") -> None:
@@ -47,7 +47,6 @@ class SanityBase:
         self.logger: logging.Logger = logging.getLogger(component_name)
         self.logger.setLevel(logging.DEBUG)
 
-        # Avoid duplicate handlers when the same logger name is reused
         if not self.logger.handlers:
             full_log_handler = logging.FileHandler(self.log_file)
             full_log_handler.setLevel(logging.DEBUG)
@@ -71,14 +70,14 @@ class SanityBase:
             self.logger.addHandler(summary_handler)
             self.logger.addHandler(console_handler)
 
+        # --- Shared helpers ----------------------------------------------------
+        self.k8s: KubernetesCommandHelpers = KubernetesCommandHelpers(self.logger)
+
         # --- Test results ------------------------------------------------------
         self.results: TestResult = TestResult(self.component_name, self.component_name_friendly)
 
     def context_info(self) -> None:
-        """Logs contextual information about the sanity check (environment, region, component, endpoint).
-
-        This is called at the start of each sanity script's main function to provide consistent context in logs.
-        """
+        """Log contextual information about the sanity check."""
         self.logger.info("=" * 60)
         self.logger.info("Environment: %s | Region: %s", self.ENVIRONMENT_NAME, self.REGION_NAME)
         self.logger.info("Component: %s | Endpoint: %s", self.component_name_friendly, self.endpoint)
@@ -87,11 +86,7 @@ class SanityBase:
         self.logger.debug("Logs will be written to: %s", self.log_file)
 
     def execute(self, sanity_main: Callable[[], None]) -> int:
-        """Run the component's sanity_main function, log completion and exit.
-
-        Args:
-            sanity_main: The component-specific main function that performs all checks.
-        """
+        """Run the component's sanity_main function, log completion and exit."""
         sanity_main()
         return_code: int = self.results.get_return_code()
 

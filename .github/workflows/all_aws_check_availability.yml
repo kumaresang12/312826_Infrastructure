@@ -157,15 +157,35 @@ jobs:
       # ------------------------------------------
       # OPA SANITY CHECK
       # ------------------------------------------
+      - name: Check OPA Kubernetes prerequisites
+        id: opa-prereq
+        if: inputs.check_opa == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          OPA_NAMESPACE: "opa"
+          OPA_SERVICE_NAME: "opa"
+          OPA_SERVICE_PORT: "8181"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running opa_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, OPA_NAMESPACE=$OPA_NAMESPACE, OPA_SERVICE_NAME=$OPA_SERVICE_NAME, OPA_SERVICE_PORT=$OPA_SERVICE_PORT"
+          python .github/scripts/opa/opa_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Port-forward OPA service
         id: opa-port-forward
-        if: inputs.check_opa == true
+        if: inputs.check_opa == true && steps.opa-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to OPA service..."
           kubectl port-forward svc/opa 8181:8181 -n opa &
           OPA_PF_PID=$!
           echo "OPA_PF_PID=${OPA_PF_PID}" >> $GITHUB_ENV
-          # Wait for the port-forward to be ready
+
           OPA_READY=0
           for i in $(seq 1 30); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8181/health | grep -q "200"; then
@@ -176,6 +196,7 @@ jobs:
             echo "Waiting for port-forward... (${i}/30)"
             sleep 2
           done
+
           if [ "$OPA_READY" -ne 1 ]; then
             echo "❌ OPA port-forward did not become ready within the expected time (60 seconds)"
             echo "Please check the OPA service and port-forward configuration."
@@ -184,7 +205,7 @@ jobs:
 
       - name: Run OPA Sanity Script
         id: opa-sanity
-        if: inputs.check_opa == true && steps.opa-port-forward.outcome == 'success'
+        if: inputs.check_opa == true && steps.opa-prereq.outcome == 'success' && steps.opa-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -203,7 +224,7 @@ jobs:
       - name: Stop OPA port-forward
         if: always() && inputs.check_opa == true
         run: |
-          if [ -n "${OPA_PF_PID}" ]; then
+          if [ -n "${OPA_PF_PID:-}" ]; then
             echo "Stopping OPA port-forward (PID: ${OPA_PF_PID})..."
             kill "${OPA_PF_PID}" 2>/dev/null || true
           fi
@@ -211,12 +232,33 @@ jobs:
       - name: OPA Sanity Step Summary
         if: always() && inputs.check_opa == true
         run: |
-          EXIT_CODE="${{ steps.opa-sanity.outcome == 'success' && '0' || '1' }}"
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          OPA_STATUS="$(derive_status \
+            "${{ steps.opa-prereq.outcome }}" \
+            "${{ steps.opa-port-forward.outcome }}" \
+            "${{ steps.opa-sanity.outcome }}")"
+
+          OPA_DURATION="${{ steps.opa-sanity.outputs.duration }}"
+          if [ -z "$OPA_DURATION" ] || [ "$OPA_DURATION" = "null" ]; then
+            OPA_DURATION="${{ steps.opa-prereq.outputs.duration }}"
+          fi
+          OPA_DURATION="${OPA_DURATION:-N/A}"
 
           echo "## OPA Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.opa-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.opa-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.opa-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/opa_summary.log ]; then
@@ -230,13 +272,20 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          OPA_DURATION="${{ steps.opa-sanity.outputs.duration }}"
-          OPA_DURATION="${OPA_DURATION:-N/A}"
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${OPA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Overall result | ❌ FAILED | ${OPA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
-          fi
+          case "$OPA_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${OPA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${OPA_DURATION} | OPA checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${OPA_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${OPA_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
 
       # ------------------------------------------
       # TEMPORAL SANITY CHECK
@@ -1022,43 +1071,25 @@ jobs:
         id: results
         if: always()
         run: |
-          # derive_status: returns the worst outcome from a list of step outcomes.
-          # Priority: failure > cancelled > skipped > success
-          derive_status() {
-            local effective="success"
-            for outcome in "$@"; do
-              case "$outcome" in
-                failure)   echo "failure"; return ;;
-                cancelled) [ "$effective" != "failure" ] && effective="cancelled" ;;
-                skipped)   [ "$effective" == "success" ] && effective="skipped" ;;
-              esac
-            done
-            echo "$effective"
-          }
+          source .github/scripts/utilities/workflow_summary_helpers.sh
 
-          # format_duration: use status + raw duration to produce output value
-          # - skipped  -> "-"
-          # - others   -> raw duration or "N/A" when empty
-          format_duration() {
-            local status="$1"
-            local raw="$2"
-            if [ "$status" == "skipped" ]; then
-              echo "-"
-            else
-              echo "${raw:-N/A}"
-            fi
-          }
-
-          # --- OPA (steps: opa-port-forward, opa-sanity) ---
+          # --- OPA (steps: opa-prereq, opa-port-forward, opa-sanity) ---
           if [ "${{ inputs.check_opa }}" == "true" ]; then
             OPA_STATUS="$(derive_status \
+              "${{ steps.opa-prereq.outcome }}" \
               "${{ steps.opa-port-forward.outcome }}" \
               "${{ steps.opa-sanity.outcome }}")"
           else
             OPA_STATUS="skipped"
           fi
+
+          OPA_DURATION_RAW="${{ steps.opa-sanity.outputs.duration }}"
+          if [ -z "$OPA_DURATION_RAW" ] || [ "$OPA_DURATION_RAW" = "null" ]; then
+            OPA_DURATION_RAW="${{ steps.opa-prereq.outputs.duration }}"
+          fi
+
           echo "opa_status=${OPA_STATUS}" >> $GITHUB_OUTPUT
-          echo "opa_duration=$(format_duration "${OPA_STATUS}" "${{ steps.opa-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+          echo "opa_duration=$(format_duration "${OPA_STATUS}" "${OPA_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
           # --- Temporal (steps: temporal-port-forward, temporal-sanity) ---
           if [ "${{ inputs.check_temporal }}" == "true" ]; then
