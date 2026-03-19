@@ -564,50 +564,40 @@ variable "prisma_defender_ca_pem" {
   }
 }
 
-
-  validation {
-    condition     = !var.enable_prisma_defender || var.prisma_defender_client_cert_pem != ""
-    error_message = "prisma_defender_client_cert_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_client_cert_pem."
-  }
 variable "prisma_defender_client_cert_pem" {
   description = "Defender client certificate (base64 encoded)"
   type        = string
   default     = ""
   sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_client_cert_pem != ""
+    error_message = "prisma_defender_client_cert_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_client_cert_pem."
+  }
 }
 
+variable "prisma_defender_client_key_pem" {
+  description = "Defender client key (base64 encoded, encrypted)"
+  type        = string
+  default     = ""
+  sensitive   = true
 
   validation {
     condition     = !var.enable_prisma_defender || var.prisma_defender_client_key_pem != ""
     error_message = "prisma_defender_client_key_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_client_key_pem."
   }
-variable "prisma_defender_client_key_pem" {
-  description = "Defender client key (base64 encoded, encrypted)"
+}
+
+variable "prisma_defender_admission_cert_pem" {
+  description = "Admission controller certificate (base64 encoded)"
+  type        = string
+  default     = ""
+  sensitive   = true
 
   validation {
     condition     = !var.enable_prisma_defender || var.prisma_defender_admission_cert_pem != ""
     error_message = "prisma_defender_admission_cert_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_admission_cert_pem."
   }
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "prisma_defender_admission_cert_pem" {
-  description = "Admission controller certificate (base64 encoded)"
-
-  validation {
-    condition     = !var.enable_prisma_defender || var.prisma_defender_admission_key_pem != ""
-    error_message = "prisma_defender_admission_key_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_admission_key_pem."
-  }
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = !var.enable_prisma_defender || var.prisma_defender_install_bundle != ""
-    error_message = "prisma_defender_install_bundle must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_install_bundle."
-  }
-  sensitive   = true
 }
 
 variable "prisma_defender_admission_key_pem" {
@@ -615,6 +605,11 @@ variable "prisma_defender_admission_key_pem" {
   type        = string
   default     = ""
   sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_admission_key_pem != ""
+    error_message = "prisma_defender_admission_key_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_admission_key_pem."
+  }
 }
 
 variable "prisma_defender_install_bundle" {
@@ -622,4 +617,9 @@ variable "prisma_defender_install_bundle" {
   type        = string
   default     = ""
   sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_install_bundle != ""
+    error_message = "prisma_defender_install_bundle must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_install_bundle."
+  }
 }
