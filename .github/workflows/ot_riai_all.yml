@@ -18,7 +18,7 @@
 # =============================================================================
 
 name: Reinvention.AI - Component Deployment
-run-name: "Reinvention.AI - Component Deployment  [${{ inputs.environment }}]"
+run-name: "Reinvention.AI - Component Deployment  [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:
