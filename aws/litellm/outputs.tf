@@ -104,3 +104,15 @@ output "litellm_service_account_name" {
   description = "Kubernetes ServiceAccount name for LiteLLM"
   value       = local.litellm_sa_name != "" ? local.litellm_sa_name : null
 }
+
+# =============================================================================
+# Teams & Keys Outputs
+# =============================================================================
+
+output "litellm_api_key_ssm_paths" {
+  description = "SSM Parameter Store paths for LiteLLM API keys (keyed by alias)"
+  value = {
+    for k in var.litellm_keys :
+    k.key_alias => "${local.ssm_prefix}/litellm/keys/${k.key_alias}"
+  }
+}
