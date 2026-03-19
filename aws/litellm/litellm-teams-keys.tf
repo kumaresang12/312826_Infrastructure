@@ -177,7 +177,7 @@ resource "kubernetes_job" "litellm_provision" {
 # Each key is stored as SecureString. Downstream consumers read from:
 #   /{environment}/riai/litellm/keys/{key_alias}
 resource "aws_ssm_parameter" "litellm_api_key" {
-  for_each = local.litellm_api_keys
+  for_each = var.store_credentials_in_ssm ? local.litellm_api_keys : {}
 
   name        = "${local.ssm_prefix}/litellm/keys/${each.key}"
   description = "LiteLLM API key: ${each.key}"
