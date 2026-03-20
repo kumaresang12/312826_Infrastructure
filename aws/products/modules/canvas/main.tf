@@ -29,7 +29,7 @@ locals {
   canvas_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.canvas_path}" : ""
   # Canvas Keycloak role/group names
   canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
-  canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owners"
+  canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "canvas"
