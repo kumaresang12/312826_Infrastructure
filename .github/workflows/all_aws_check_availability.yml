@@ -287,18 +287,38 @@ jobs:
               ;;
           esac
 
-      # ------------------------------------------
+            # ------------------------------------------
       # TEMPORAL SANITY CHECK
       # ------------------------------------------
+      - name: Check Temporal Kubernetes prerequisites
+        id: temporal-prereq
+        if: inputs.check_temporal == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          TEMPORAL_NAMESPACE: "temporal"
+          TEMPORAL_SERVICE_NAME: "temporal-frontend"
+          TEMPORAL_SERVICE_PORT: "7243"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running temporal_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_NAMESPACE=$TEMPORAL_NAMESPACE, TEMPORAL_SERVICE_NAME=$TEMPORAL_SERVICE_NAME, TEMPORAL_SERVICE_PORT=$TEMPORAL_SERVICE_PORT"
+          python .github/scripts/temporal/temporal_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Port-forward Temporal service
         id: temporal-port-forward
-        if: always() && inputs.check_temporal == true
+        if: inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Temporal service..."
           kubectl port-forward svc/temporal-frontend 7243:7243 -n temporal &
           TEMPORAL_PF_PID=$!
           echo "TEMPORAL_PF_PID=${TEMPORAL_PF_PID}" >> $GITHUB_ENV
-          # Wait for the port-forward to be ready
+
           TEMPORAL_READY=0
           for i in $(seq 1 30); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7243/api/v1/system-info | grep -q "200"; then
@@ -309,6 +329,7 @@ jobs:
             echo "Waiting for port-forward... (${i}/30)"
             sleep 2
           done
+
           if [ "$TEMPORAL_READY" -ne 1 ]; then
             echo "❌ Temporal port-forward did not become ready within the expected time (60 seconds)"
             echo "Please check the Temporal service and port-forward configuration."
@@ -317,7 +338,7 @@ jobs:
 
       - name: Run Temporal Sanity Script
         id: temporal-sanity
-        if: always() && inputs.check_temporal == true && steps.temporal-port-forward.outcome == 'success'
+        if: inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success' && steps.temporal-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -336,7 +357,7 @@ jobs:
       - name: Stop Temporal port-forward
         if: always() && inputs.check_temporal == true
         run: |
-          if [ -n "${TEMPORAL_PF_PID}" ]; then
+          if [ -n "${TEMPORAL_PF_PID:-}" ]; then
             echo "Stopping Temporal port-forward (PID: ${TEMPORAL_PF_PID})..."
             kill "${TEMPORAL_PF_PID}" 2>/dev/null || true
           fi
@@ -344,12 +365,33 @@ jobs:
       - name: Temporal Sanity Step Summary
         if: always() && inputs.check_temporal == true
         run: |
-          EXIT_CODE="${{ steps.temporal-sanity.outcome == 'success' && '0' || '1' }}"
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          TEMPORAL_STATUS="$(derive_status \
+            "${{ steps.temporal-prereq.outcome }}" \
+            "${{ steps.temporal-port-forward.outcome }}" \
+            "${{ steps.temporal-sanity.outcome }}")"
+
+          TEMPORAL_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
+          if [ -z "$TEMPORAL_DURATION" ] || [ "$TEMPORAL_DURATION" = "null" ]; then
+            TEMPORAL_DURATION="${{ steps.temporal-prereq.outputs.duration }}"
+          fi
+          TEMPORAL_DURATION="${TEMPORAL_DURATION:-N/A}"
 
           echo "## Temporal Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.temporal-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.temporal-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.temporal-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/temporal_summary.log ]; then
@@ -363,13 +405,20 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          TEMP_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
-          TEMP_DURATION="${TEMP_DURATION:-N/A}"
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${TEMP_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Overall result | ❌ FAILED | ${TEMP_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
-          fi
+          case "$TEMPORAL_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${TEMPORAL_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${TEMPORAL_DURATION} | Temporal checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${TEMPORAL_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${TEMPORAL_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
 
       # ------------------------------------------
       # KEYCLOAK SANITY CHECK
@@ -1091,16 +1140,23 @@ jobs:
           echo "opa_status=${OPA_STATUS}" >> $GITHUB_OUTPUT
           echo "opa_duration=$(format_duration "${OPA_STATUS}" "${OPA_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
-          # --- Temporal (steps: temporal-port-forward, temporal-sanity) ---
+          # --- Temporal (steps: temporal-prereq, temporal-port-forward, temporal-sanity) ---
           if [ "${{ inputs.check_temporal }}" == "true" ]; then
             TEMPORAL_STATUS="$(derive_status \
+              "${{ steps.temporal-prereq.outcome }}" \
               "${{ steps.temporal-port-forward.outcome }}" \
               "${{ steps.temporal-sanity.outcome }}")"
           else
             TEMPORAL_STATUS="skipped"
           fi
+
+          TEMPORAL_DURATION_RAW="${{ steps.temporal-sanity.outputs.duration }}"
+          if [ -z "$TEMPORAL_DURATION_RAW" ] || [ "$TEMPORAL_DURATION_RAW" = "null" ]; then
+            TEMPORAL_DURATION_RAW="${{ steps.temporal-prereq.outputs.duration }}"
+          fi
+
           echo "temporal_status=${TEMPORAL_STATUS}" >> $GITHUB_OUTPUT
-          echo "temporal_duration=$(format_duration "${TEMPORAL_STATUS}" "${{ steps.temporal-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+          echo "temporal_duration=$(format_duration "${TEMPORAL_STATUS}" "${TEMPORAL_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
           # --- Keycloak (steps: keycloak-port-forward, keycloak-sanity) ---
           if [ "${{ inputs.check_keycloak }}" == "true" ]; then
