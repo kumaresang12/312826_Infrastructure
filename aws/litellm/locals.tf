@@ -58,7 +58,9 @@ locals {
   litellm_image_repository = "ghcr.io/berriai/litellm"
 
   # Authentication credentials (use provided or auto-generated)
-  litellm_master_key  = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
+  # Master key must start with "sk-" – LiteLLM enforces this prefix for
+  # authentication on admin endpoints (/key/*, /team/*, /model/*, etc.).
+  litellm_master_key  = var.litellm_master_key != "" ? var.litellm_master_key : "sk-${random_password.litellm_master_key[0].result}"
   litellm_ui_username = var.litellm_ui_username != "" ? var.litellm_ui_username : random_password.litellm_ui_username[0].result
   litellm_ui_password = var.litellm_ui_password != "" ? var.litellm_ui_password : random_password.litellm_ui_password[0].result
 
