@@ -545,3 +545,56 @@ variable "managed_by" {
   type        = string
   default     = "opentofu"
 }
+
+# =============================================================================
+# LiteLLM Teams & API Keys
+# =============================================================================
+
+variable "litellm_teams" {
+  description = <<-EOT
+    LiteLLM teams to provision via the Admin API after deployment.
+    Teams group API keys and enforce shared budgets and model access.
+
+    Example:
+    litellm_teams = [
+      {
+        team_id    = "engineering"
+        team_alias = "eng-team"
+        models     = ["gpt-4", "gpt-3.5-turbo"]
+        budget     = 100
+      }
+    ]
+  EOT
+  type = list(object({
+    team_id    = string
+    team_alias = optional(string, "")
+    models     = optional(list(string), [])
+    budget     = optional(number, null)
+  }))
+  default = []
+}
+
+variable "litellm_keys" {
+  description = <<-EOT
+    LiteLLM API keys to provision via the Admin API after deployment.
+    Key values are auto-generated (sk-<random>) and stored in SSM at:
+      /{environment}/riai/litellm/keys/{key_alias}
+
+    Example:
+    litellm_keys = [
+      {
+        key_alias = "eng-key-1"
+        team_id   = "engineering"
+        models    = ["gpt-4"]
+        budget    = 50
+      }
+    ]
+  EOT
+  type = list(object({
+    key_alias = string
+    team_id   = optional(string, "")
+    models    = optional(list(string), [])
+    budget    = optional(number, null)
+  }))
+  default = []
+}

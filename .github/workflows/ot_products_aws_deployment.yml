@@ -44,27 +44,27 @@ on:
         description: '🗼 Enable Control Tower'
         required: true
         type: boolean
-        default: false
+        default: true
       enable_enterprise_memory:
         description: '🧠 Enable Enterprise Memory'
         required: true
         type: boolean
-        default: false
+        default: true
       enable_integration_hub:
         description: '🔗 Enable Integration Hub'
         required: true
         type: boolean
-        default: false
+        default: true
       enable_tools:
         description: '🔧 Enable Tools'
         required: true
         type: boolean
-        default: false
+        default: true
       enable_connectors:
         description: '🔌 Enable Connectors'
         required: true
         type: boolean
-        default: false
+        default: true
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
