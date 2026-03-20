@@ -60,3 +60,9 @@ alb_enable_deletion_protection = false
 
 # Disable access logs for ALB in development
 alb_enable_access_logs = false
+
+# =============================================================================
+# Prisma Cloud Defender Configuration
+# =============================================================================
+
+enable_prisma_defender = true

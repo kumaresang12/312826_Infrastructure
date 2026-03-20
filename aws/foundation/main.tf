@@ -350,3 +350,30 @@ module "nginx_ingress" {
     module.helm_addons
   ]
 }
+
+# =============================================================================
+# Prisma Cloud Defender Module
+# =============================================================================
+# Deploys Prisma Cloud Defender (Twistlock) as a DaemonSet for runtime security,
+# vulnerability scanning, and compliance monitoring.
+# Credentials are provided via GitHub Secrets (PRISMA_DEFENDER_*).
+# =============================================================================
+module "prisma" {
+  count  = var.enable_prisma_defender ? 1 : 0
+  source = "./modules/prisma"
+
+  enable_prisma_defender = var.enable_prisma_defender
+  namespace              = "twistlock"
+  create_namespace       = true
+
+  # Credentials from GitHub Secrets (via TF_VAR_ environment variables)
+  service_parameter        = var.prisma_defender_service_parameter
+  defender_ca_pem          = var.prisma_defender_ca_pem
+  defender_client_cert_pem = var.prisma_defender_client_cert_pem
+  defender_client_key_pem  = var.prisma_defender_client_key_pem
+  admission_cert_pem       = var.prisma_defender_admission_cert_pem
+  admission_key_pem        = var.prisma_defender_admission_key_pem
+  install_bundle           = var.prisma_defender_install_bundle
+
+  depends_on = [module.eks]
+}
