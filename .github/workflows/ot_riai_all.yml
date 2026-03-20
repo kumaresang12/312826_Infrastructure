@@ -17,7 +17,8 @@
 # See .github/docs/workflow-dependency-map.md for dependency analysis.
 # =============================================================================
 
-name: Reinvention.AI - Full Infrastructure Deployment
+name: Reinvention.AI - Component Deployment
+run-name: "Reinvention.AI - Component Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:
