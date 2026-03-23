@@ -198,9 +198,10 @@ def check_models_endpoint() -> list[str]:
 def check_chat_completions(available_models: list[str]) -> None:
     """Send a minimal /v1/chat/completions request to verify end-to-end LLM routing.
 
-    Uses max_tokens=1 to keep cost and latency near zero.  The first model from
-    *available_models* (returned by check_models_endpoint) is used.  Only the
-    HTTP status and the presence of a choice in the response are validated.
+    Uses max_tokens=1 to keep cost and latency near zero. Each model from
+    *available_models* (returned by check_models_endpoint) is tested in a loop.
+    For each model, only the HTTP status and the presence of a choice in the
+    response are validated.
 
     Args:
         available_models: Model IDs discovered by check_models_endpoint().
@@ -209,76 +210,78 @@ def check_chat_completions(available_models: list[str]) -> None:
     Security note: Uses the API key if provided (LITELLM_API_KEY).
     Sends a single-token completion request; no user data is transmitted.
     """
-    FUNCTION_NAME: Final[str] = "Chat Completions"
+    BASE_FUNCTION_NAME: Final[str] = "Chat Completions"
 
     if not LITELLM_API_KEY:
         logger.info("===> Skipping chat completions check (LITELLM_API_KEY not set) <===")
-        results.add_skipped(FUNCTION_NAME, "LITELLM_API_KEY not set")
+        results.add_skipped(BASE_FUNCTION_NAME, "LITELLM_API_KEY not set")
         return
 
     if not available_models:
         logger.info("===> Skipping chat completions check (no models available) <===")
-        results.add_skipped(FUNCTION_NAME, "no models available from /v1/models")
+        results.add_skipped(BASE_FUNCTION_NAME, "no models available from /v1/models")
         return
 
-    model_name: str = available_models[0]
     chat_url: str = f"{LITELLM_ENDPOINT}/v1/chat/completions"
 
-    logger.info("===> Checking %s chat completions at %s (model=%s) <===", COMPONENT_NAME_FRIENDLY, chat_url, model_name)
+    for model_name in available_models:
+        function_name: str = f"Chat Completions ['{model_name}']"
 
-    payload: bytes = json.dumps({
-        "model": model_name,
-        "messages": [{"role": "user", "content": "ping"}],
-        "max_tokens": 1,
-    }).encode("utf-8")
+        logger.info("===> Checking %s chat completions at %s (model=%s) <===", COMPONENT_NAME_FRIENDLY, chat_url, model_name)
 
-    try:
-        headers: dict[str, str] = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {LITELLM_API_KEY}"
-        }
+        payload: bytes = json.dumps({
+            "model": model_name,
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": 1,
+        }).encode("utf-8")
 
-        req = Request(chat_url, data=payload, headers=headers, method="POST")
-        with urlopen(req, timeout=LITELLM_CONNECTION_TIMEOUT) as response:
-            status_code: int = response.status
-            body: str = response.read().decode("utf-8")
+        try:
+            headers: dict[str, str] = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {LITELLM_API_KEY}"
+            }
 
-            if status_code != 200:
-                logger.error("--> %s /v1/chat/completions returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"/v1/chat/completions returned HTTP {status_code}")
-                return
+            req = Request(chat_url, data=payload, headers=headers, method="POST")
+            with urlopen(req, timeout=LITELLM_CONNECTION_TIMEOUT) as response:
+                status_code: int = response.status
+                body: str = response.read().decode("utf-8")
 
-            data: dict = json.loads(body)
-            choices: list = data.get("choices", [])
-            used_model: str = data.get("model", "unknown")
-            usage: dict = data.get("usage", {})
-            logger.debug("%s /v1/chat/completions responded — http status=%d, model=%s, choices=%d, usage=%s",
-                         COMPONENT_NAME_FRIENDLY, status_code, used_model, len(choices), usage)
+                if status_code != 200:
+                    logger.error("--> %s /v1/chat/completions returned non-200 status for model '%s': %d", COMPONENT_NAME_FRIENDLY, model_name, status_code)
+                    results.add_failed(function_name, f"/v1/chat/completions returned HTTP {status_code}")
+                    continue
 
-            if not choices:
-                results.add_failed(FUNCTION_NAME, "response contained no choices")
-                return
+                data: dict = json.loads(body)
+                choices: list = data.get("choices", [])
+                used_model: str = data.get("model", "unknown")
+                usage: dict = data.get("usage", {})
+                logger.debug("%s /v1/chat/completions responded — requested model=%s, http status=%d, returned model=%s, choices=%d, usage=%s",
+                             COMPONENT_NAME_FRIENDLY, model_name, status_code, used_model, len(choices), usage)
 
-        logger.debug("--> %s chat completions check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME, f"/v1/chat/completions returned model={used_model}, choices={len(choices)}")
+                if not choices:
+                    results.add_failed(function_name, "response contained no choices")
+                    continue
 
-    except HTTPError as e:
-        logger.error("--> %s chat completions check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
-        response_body = e.read().decode("utf-8") if e.fp else "No response body"
-        masked_body = mask_sensitive_data(response_body)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+            logger.debug("--> %s chat completions check passed for model '%s'!", COMPONENT_NAME_FRIENDLY, model_name)
+            results.add_passed(function_name, f"/v1/chat/completions returned model={used_model}, choices={len(choices)}")
 
-    except URLError as e:
-        logger.error("--> %s chat completions check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        except HTTPError as e:
+            logger.error("--> %s chat completions check failed for model '%s' with HTTPError: %s", COMPONENT_NAME_FRIENDLY, model_name, e)
+            response_body = e.read().decode("utf-8") if e.fp else "No response body"
+            masked_body = mask_sensitive_data(response_body)
+            logger.debug("Response details: %s", masked_body)
+            logger.debug("Traceback details:", exc_info=True)
+            results.add_failed(function_name, f"HTTPError: {e}")
 
-    except (OSError, ValueError, json.JSONDecodeError) as e:
-        logger.error("--> %s chat completions check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        except URLError as e:
+            logger.error("--> %s chat completions check failed for model '%s': %s", COMPONENT_NAME_FRIENDLY, model_name, e.reason)
+            logger.debug("Traceback details:", exc_info=True)
+            results.add_failed(function_name, f"URLError: {e.reason}")
+
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            logger.error("--> %s chat completions check failed for model '%s' with %s: %s", COMPONENT_NAME_FRIENDLY, model_name, type(e).__name__, e)
+            logger.debug("Traceback details:", exc_info=True)
+            results.add_failed(function_name, f"{type(e).__name__}: {e}")
 
 
 # ==========================================================================
