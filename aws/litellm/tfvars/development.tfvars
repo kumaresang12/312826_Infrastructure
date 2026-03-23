@@ -6,7 +6,7 @@
 # =============================================================================
 
 # Environment Type
-environment_type = "production"
+environment_type = "development"
 
 # Replicas - 2 for basic HA
 litellm_replicas = 2
