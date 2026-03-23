@@ -7,10 +7,20 @@ Milvus and other technical availability checks.
 from __future__ import annotations
 
 import subprocess
+from enum import Enum
 from typing import Any, Final
 
 KUBECTL_DEFAULT_TIMEOUT: Final[int] = 60
 KUBECTL_TIMEOUT_SHORT: Final[int] = 30
+
+
+class CloudProvider(Enum):
+    """Supported cloud providers for Kubernetes cluster detection."""
+    AWS = "AWS"
+    AZURE = "AZURE"
+    GCP = "GCP"
+    UNKNOWN = "UNKNOWN"
+
 
 class KubernetesCommandHelpers:
     """Wrapper around kubectl / kubectl exec operations with structured logging."""
@@ -18,6 +28,10 @@ class KubernetesCommandHelpers:
     def __init__(self, logger) -> None:
         """Initialize the helper with a logger instance."""
         self.logger = logger
+        
+        # Cache detected cloud provider for potential future use in env var reading or other logic.
+        # Detection is intentionally lazy to avoid forcing kubectl availability for non-K8s checks.
+        self.__cloud_provider: CloudProvider | None = None
 
     def run(
         self,
@@ -168,8 +182,113 @@ class KubernetesCommandHelpers:
             }
 
         return diagnostics
+
+    def get_cloud_provider(self, detect_if_missing: bool = True) -> CloudProvider:
+        """Return cloud provider from cache, optionally triggering lazy detection when missing."""
+        if self.__cloud_provider is not None:
+            return self.__cloud_provider
+
+        if not detect_if_missing:
+            return CloudProvider.UNKNOWN
+
+        return self.detect_cloud_provider()
     
-    def read_aws_ssm_parameter(self, name: str, region: str,) -> str:
+    def detect_cloud_provider(self) -> CloudProvider:
+        """Detect the cloud provider by inspecting well-known labels on the first cluster node.
+
+        Uses ``kubectl get nodes`` with a JSONPath query to read the labels of the first
+        available node, then matches against provider-specific label prefixes:
+
+        - AWS EKS:   ``eks.amazonaws.com/nodegroup`` or ``k8s.io/cloud-provider-aws``
+        - Azure AKS: ``kubernetes.azure.com/agentpool``
+        - GCP GKE:   ``cloud.google.com/gke-nodepool``
+
+        Returns:
+            A :class:`CloudProvider` enum member: ``AWS``, ``AZURE``, ``GCP``, or ``UNKNOWN``.
+        """
+        if self.__cloud_provider is not None:
+            self.logger.debug("detect_cloud_provider(): returning cached provider: %s", self.__cloud_provider)
+            return self.__cloud_provider
+
+        try:
+            result = self.kubectl(
+                "get", "nodes",
+                "-o", r"jsonpath={.items[0].metadata.labels}",
+                timeout=KUBECTL_TIMEOUT_SHORT,
+                check=False,
+            )
+        except (FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
+            self.__cloud_provider = CloudProvider.UNKNOWN
+            self.logger.warning(
+                "detect_cloud_provider(): Unable to execute kubectl (%s: %s); returning UNKNOWN as cloud provider",
+                type(exc).__name__,
+                exc,
+            )
+            return self.__cloud_provider
+
+        if result.returncode != 0 or not result.stdout:
+            self.__cloud_provider = CloudProvider.UNKNOWN
+            self.logger.warning("detect_cloud_provider(): kubectl call failed or returned no output")
+            return self.__cloud_provider
+
+        labels_raw = result.stdout
+
+        cloud_label_map: list[tuple[str, CloudProvider]] = [
+            ("eks.amazonaws.com/",        CloudProvider.AWS),
+            ("k8s.io/cloud-provider-aws", CloudProvider.AWS),
+            ("kubernetes.azure.com/",     CloudProvider.AZURE),
+            ("cloud.google.com/gke-",     CloudProvider.GCP),
+        ]
+
+        for label_prefix, provider in cloud_label_map:
+            if label_prefix in labels_raw:
+                self.__cloud_provider = provider
+                self.logger.debug("detect_cloud_provider(): matched label '%s' -> %s", label_prefix, self.__cloud_provider)
+                return self.__cloud_provider
+
+        self.__cloud_provider = CloudProvider.UNKNOWN
+        self.logger.warning("detect_cloud_provider(): no known cloud labels found in: %s", labels_raw)
+
+        return self.__cloud_provider
+
+    def read_env_parameter(self, name: str, region: str) -> str:
+        """Read a configuration parameter from the cloud provider's native parameter store.
+
+        Ensures the cloud provider is detected before dispatching to the
+        provider-specific implementation:
+
+        - **AWS**:     delegates to :meth:`__read_aws_ssm_parameter` (AWS SSM Parameter Store)
+        - **Azure**:   raises :exc:`NotImplementedError` (not yet implemented)
+        - **GCP**:     raises :exc:`NotImplementedError` (not yet implemented)
+        - **UNKNOWN**: raises :exc:`RuntimeError` — cloud provider detection failed
+
+        Args:
+            name:   Parameter name / path (e.g. ``/devops15/riai/kafka/namespace``).
+            region: Cloud region (used by AWS SSM; reserved for future providers).
+
+        Returns:
+            The parameter value as a plain string.
+        """
+        cloud_provider: CloudProvider = self.get_cloud_provider(detect_if_missing=True)
+
+        match cloud_provider:
+            case CloudProvider.AWS:
+                return self.__read_aws_ssm_parameter(name, region)
+            case CloudProvider.AZURE:
+                raise NotImplementedError(
+                    f"read_env_parameter: Azure parameter store is not yet implemented (parameter: '{name}')"
+                )
+            case CloudProvider.GCP:
+                raise NotImplementedError(
+                    f"read_env_parameter: GCP Secret Manager is not yet implemented (parameter: '{name}')"
+                )
+            case CloudProvider.UNKNOWN:
+                raise RuntimeError(
+                    f"read_env_parameter: cannot retrieve parameter '{name}' — "
+                    "cloud provider detection failed (UNKNOWN)"
+                )
+
+    def __read_aws_ssm_parameter(self, name: str, region: str,) -> str:
         """Read one SSM parameter value via AWS CLI."""
         result = self.run(
             [
@@ -188,3 +307,28 @@ class KubernetesCommandHelpers:
             timeout=KUBECTL_TIMEOUT_SHORT,
         )
         return result.stdout.strip()
+
+
+if __name__ == "__main__":
+    # Basic smoke test to verify that the helpers work (requires kubectl access to a cluster)
+    import logging
+
+    logger = logging.getLogger("KubernetesCommandHelpersTest")
+    logger.setLevel(logging.DEBUG)
+    logger.addHandler(logging.StreamHandler())
+
+    k8s_helpers = KubernetesCommandHelpers(logger)
+
+    logger.info("Detecting cloud provider...")
+    provider: CloudProvider = k8s_helpers.detect_cloud_provider()
+    logger.info("Detected cloud provider: %s", provider)
+
+    test_param_name: Final[str] = "/devops15/riai/environment/name"
+    region: Final[str] = "eu-west-1"
+
+    logger.info("Reading test parameter '%s' from environment-specific parameter store...", test_param_name)
+    try:
+        test_param_value = k8s_helpers.read_env_parameter(test_param_name, region)
+        logger.info("Retrieved '%s' value: %s", test_param_name, test_param_value)
+    except Exception as e:
+        logger.error("Error reading '%s': %s", test_param_name, e)
