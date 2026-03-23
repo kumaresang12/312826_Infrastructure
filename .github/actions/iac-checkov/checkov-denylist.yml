@@ -4,46 +4,7 @@
 skip-check:
 
   # --------------------------------------------------
-  # AWS SSM Parameter not encrypted
+  # If AWS SSM Parameter not encrypted
   # --------------------------------------------------
-  - id: CKV_AWS_337
-    comment: "SSM parameter encryption handled externally via KMS policy (accepted risk)"
-
-  # --------------------------------------------------
-  # Public S3 bucket (intentional for static website)
-  # --------------------------------------------------
-  - id: CKV_AWS_20
-    comment: "Public access required for static website hosting"
-
-  - id: CKV_AWS_21
-    comment: "Bucket policy allows public read for CDN use case"
-
-  # --------------------------------------------------
-  # Security Group wide open (temporary exception)
-  # --------------------------------------------------
-  - id: CKV_AWS_23
-    comment: "Temporary open access for testing; will be restricted later"
-
-  # --------------------------------------------------
-  # RDS storage encryption disabled
-  # --------------------------------------------------
-  - id: CKV_AWS_16
-    comment: "Legacy DB - encryption not supported in current migration phase"
-
-  # --------------------------------------------------
-  # Logging not enabled (CloudTrail / S3 logging)
-  # --------------------------------------------------
-  - id: CKV_AWS_18
-    comment: "Logging handled via centralized logging account"
-
-  # --------------------------------------------------
-  # Kubernetes example (if multi-framework scanning)
-  # --------------------------------------------------
-  - id: CKV_K8S_20
-    comment: "Privileged container required for system-level operations"
-
-  # --------------------------------------------------
-  # Dockerfile example
-  # --------------------------------------------------
-  - id: CKV_DOCKER_2
-    comment: "Using root user due to legacy app constraints"
+  - id: CKV2_AWS_34
+    comment: "AWS SSM Parameter should be Encrypted"
