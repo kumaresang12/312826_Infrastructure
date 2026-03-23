@@ -1,4 +1,5 @@
 name: All AWS Check Availability Workflow
+run-name: "All AWS Check Availability Workflow —> [${{ inputs.environment }}]"
 
 on:
   workflow_dispatch:
@@ -40,6 +41,11 @@ on:
         default: true
       check_redis:
         description: 'Check Redis availability'
+        required: false
+        type: boolean
+        default: true
+      check_litellm:
+        description: 'Check LiteLLM availability'
         required: false
         type: boolean
         default: true
@@ -662,7 +668,7 @@ jobs:
           echo "## Milvus Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/milvus_summary.log ]; then
@@ -682,6 +688,154 @@ jobs:
             echo "| Overall result | ✅ PASS | ${MILVUS_DURATION} | |" >> $GITHUB_STEP_SUMMARY
           else
             echo "| Overall result | ❌ FAILED | ${MILVUS_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
+      # LITELLM SANITY CHECK
+      # ------------------------------------------
+      - name: Fetch LiteLLM master key from SSM
+        id: litellm-api-key
+        if: always() && inputs.check_litellm == true
+        run: |
+          set -euo pipefail
+          ENVIRONMENT="${{ inputs.environment }}"
+          SSM_KEY="/${ENVIRONMENT}/riai/litellm/master_key"
+
+          echo "Fetching LiteLLM master key from SSM parameter: ${SSM_KEY}"
+          LITELLM_API_KEY=$(aws ssm get-parameter \
+            --name "${SSM_KEY}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${LITELLM_API_KEY}" ]; then
+            echo "❌ LiteLLM master key is empty for SSM parameter: ${SSM_KEY}"
+            exit 1
+          fi
+
+          echo "::add-mask::${LITELLM_API_KEY}"
+          echo "LITELLM_API_KEY=${LITELLM_API_KEY}" >> $GITHUB_ENV
+
+      - name: Port-forward LiteLLM service
+        id: litellm-port-forward
+        if: always() && inputs.check_litellm == true
+        run: |
+          echo "Starting kubectl port-forwards for LiteLLM services..."
+
+          # LiteLLM HTTP proxy (port 4000)
+          kubectl port-forward svc/litellm 4000:4000 -n litellm &
+          LITELLM_PF_API_PID=$!
+          echo "LITELLM_PF_API_PID=${LITELLM_PF_API_PID}" >> $GITHUB_ENV
+
+          # LiteLLM PostgreSQL backend (port 5432)
+          kubectl port-forward svc/litellm-postgresql 5432:5432 -n litellm &
+          LITELLM_PF_DB_PID=$!
+          echo "LITELLM_PF_DB_PID=${LITELLM_PF_DB_PID}" >> $GITHUB_ENV
+
+          # Wait for the HTTP proxy port-forward to be ready
+          LITELLM_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4000/health/liveliness | grep -q "200"; then
+              LITELLM_READY=1
+              echo "✅ LiteLLM port-forwards are ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+          if [ "$LITELLM_READY" -ne 1 ]; then
+            echo "❌ LiteLLM port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the LiteLLM service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run LiteLLM Sanity Script
+        id: litellm-sanity
+        if: always() && inputs.check_litellm == true && steps.litellm-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          LITELLM_ENDPOINT: "http://127.0.0.1:4000"
+          LITELLM_API_KEY: ${{ env.LITELLM_API_KEY }}
+          LITELLM_DB_HOST: "127.0.0.1"
+          LITELLM_DB_PORT: "5432"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running litellm_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, LITELLM_ENDPOINT=$LITELLM_ENDPOINT"
+          python .github/scripts/litellm/litellm_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop LiteLLM port-forwards
+        if: always() && inputs.check_litellm == true
+        run: |
+          for PID_VAR in LITELLM_PF_API_PID LITELLM_PF_DB_PID; do
+            PID="${!PID_VAR}"
+            if [ -n "${PID}" ]; then
+              echo "Stopping LiteLLM port-forward ${PID_VAR} (PID: ${PID})..."
+              kill "${PID}" 2>/dev/null || true
+            fi
+          done
+
+      - name: LiteLLM Sanity Step Summary
+        if: always() && inputs.check_litellm == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          LITELLM_STATUS="$(derive_status \
+            "${{ steps.litellm-api-key.outcome }}" \
+            "${{ steps.litellm-port-forward.outcome }}" \
+            "${{ steps.litellm-sanity.outcome }}")"
+
+          echo "## LiteLLM Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ steps.litellm-api-key.outcome }}" != "success" ]; then
+            echo "⚠️ LiteLLM master key is expected but was not retrieved from SSM. Sanity script was still executed (if port-forward succeeded), but overall result is marked as FAILED." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Master key fetch from SSM | $(status_badge "${{ steps.litellm-api-key.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.litellm-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.litellm-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/litellm_summary.log ]; then
+            cat .github/scripts/__logs__/litellm_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          LITELLM_DURATION="${{ steps.litellm-sanity.outputs.duration }}"
+          LITELLM_DURATION="${LITELLM_DURATION:-N/A}"
+          if [ "$LITELLM_STATUS" == "success" ]; then
+            echo "| Overall result | ✅ PASS | ${LITELLM_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+          elif [ "$LITELLM_STATUS" == "skipped" ]; then
+            echo "| Overall result | ⏭️ SKIPPED | ${LITELLM_DURATION} | LiteLLM checks were skipped |" >> $GITHUB_STEP_SUMMARY
+          elif [ "$LITELLM_STATUS" == "cancelled" ]; then
+            echo "| Overall result | ⚪ CANCELLED | ${LITELLM_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+          else
+            if [ "${{ steps.litellm-api-key.outcome }}" != "success" ]; then
+              echo "| Overall result | ❌ FAILED | ${LITELLM_DURATION} | LiteLLM master key missing/failed to fetch from SSM (expected to exist) |" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "| Overall result | ❌ FAILED | ${LITELLM_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+            fi
           fi
 
       # ------------------------------------------
@@ -773,7 +927,7 @@ jobs:
           echo "## Redis Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/redis_summary.log ]; then
@@ -913,7 +1067,7 @@ jobs:
           echo "## MinIO Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/minio_summary.log ]; then
@@ -1085,7 +1239,7 @@ jobs:
           echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/aurora_summary.log ]; then
@@ -1136,7 +1290,7 @@ jobs:
           echo "## Kafka Smoke Test" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/kafka_summary.log ]; then
@@ -1246,6 +1400,18 @@ jobs:
           echo "milvus_status=${MILVUS_STATUS}" >> $GITHUB_OUTPUT
           echo "milvus_duration=$(format_duration "${MILVUS_STATUS}" "${{ steps.milvus-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
+          # --- LiteLLM (steps: litellm-api-key, litellm-port-forward, litellm-sanity) ---
+          if [ "${{ inputs.check_litellm }}" == "true" ]; then
+            LITELLM_STATUS="$(derive_status \
+              "${{ steps.litellm-api-key.outcome }}" \
+              "${{ steps.litellm-port-forward.outcome }}" \
+              "${{ steps.litellm-sanity.outcome }}")"
+          else
+            LITELLM_STATUS="skipped"
+          fi
+          echo "litellm_status=${LITELLM_STATUS}" >> $GITHUB_OUTPUT
+          echo "litellm_duration=$(format_duration "${LITELLM_STATUS}" "${{ steps.litellm-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
           # --- Redis (steps: redis-password, redis-port-forward, redis-sanity) ---
           if [ "${{ inputs.check_redis }}" == "true" ]; then
             REDIS_STATUS="$(derive_status \
@@ -1325,6 +1491,7 @@ jobs:
           emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
           emit_row "Kafka"     "${{ steps.results.outputs.kafka_status }}"     "${{ steps.results.outputs.kafka_duration }}"
           emit_row "Milvus"    "${{ steps.results.outputs.milvus_status }}"    "${{ steps.results.outputs.milvus_duration }}"
+          emit_row "LiteLLM"   "${{ steps.results.outputs.litellm_status }}"   "${{ steps.results.outputs.litellm_duration }}"
           emit_row "Redis"     "${{ steps.results.outputs.redis_status }}"     "${{ steps.results.outputs.redis_duration }}"
           emit_row "MinIO"     "${{ steps.results.outputs.minio_status }}"     "${{ steps.results.outputs.minio_duration }}"
           emit_row "Aurora"    "${{ steps.results.outputs.aurora_status }}"    "${{ steps.results.outputs.aurora_duration }}"
@@ -1347,7 +1514,7 @@ jobs:
           mkdir -p sanity-logs-artifact
 
           # Copy and organize by component
-          for component in opa temporal keycloak kafka milvus redis minio aurora; do
+          for component in opa temporal keycloak kafka milvus litellm redis minio aurora; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
@@ -1376,6 +1543,8 @@ jobs:
             --arg kafka_duration "${{ steps.results.outputs.kafka_duration }}" \
             --arg milvus_status "${{ steps.results.outputs.milvus_status }}" \
             --arg milvus_duration "${{ steps.results.outputs.milvus_duration }}" \
+            --arg litellm_status "${{ steps.results.outputs.litellm_status }}" \
+            --arg litellm_duration "${{ steps.results.outputs.litellm_duration }}" \
             --arg redis_status "${{ steps.results.outputs.redis_status }}" \
             --arg redis_duration "${{ steps.results.outputs.redis_duration }}" \
             --arg minio_status "${{ steps.results.outputs.minio_status }}" \
@@ -1406,6 +1575,10 @@ jobs:
                 milvus: {
                   status: $milvus_status,
                   duration: $milvus_duration
+                },
+                litellm: {
+                  status: $litellm_status,
+                  duration: $litellm_duration
                 },
                 redis: {
                   status: $redis_status,

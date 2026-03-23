@@ -15,9 +15,9 @@ import os
 from pathlib import Path
 from typing import Callable, Final
 
-from utilities.utility import log_file                              # noqa: E402  # pylint: disable=import-error
-from utilities.test_result import TestResult                        # noqa: E402  # pylint: disable=import-error
-from utilities.k8s_command_helpers import KubernetesCommandHelpers  # noqa: E402  # pylint: disable=import-error
+from utilities.utility import log_file                                              # noqa: E402  # pylint: disable=import-error
+from utilities.test_result import TestResult                                        # noqa: E402  # pylint: disable=import-error
+from utilities.k8s_command_helpers import KubernetesCommandHelpers, CloudProvider   # noqa: E402  # pylint: disable=import-error
 
 
 class SanityBase:
@@ -70,16 +70,21 @@ class SanityBase:
             self.logger.addHandler(summary_handler)
             self.logger.addHandler(console_handler)
 
-        # --- Shared helpers ----------------------------------------------------
-        self.k8s: KubernetesCommandHelpers = KubernetesCommandHelpers(self.logger)
-
         # --- Test results ------------------------------------------------------
         self.results: TestResult = TestResult(self.component_name, self.component_name_friendly)
 
+        # --- Kubernetes / cloud provider helpers ------------------------------
+        self.k8s: KubernetesCommandHelpers = KubernetesCommandHelpers(self.logger)
+
     def context_info(self) -> None:
-        """Log contextual information about the sanity check."""
+        """Logs contextual information about the sanity check (environment, region, component, endpoint).
+
+        This is called at the start of each sanity script's main function to provide consistent context in logs.
+        """
+        cloud_provider: CloudProvider = self.k8s.get_cloud_provider()
+
         self.logger.info("=" * 60)
-        self.logger.info("Environment: %s | Region: %s", self.ENVIRONMENT_NAME, self.REGION_NAME)
+        self.logger.info("Environment: %s | Cloud: %s | Region: %s", self.ENVIRONMENT_NAME, cloud_provider.value, self.REGION_NAME)
         self.logger.info("Component: %s | Endpoint: %s", self.component_name_friendly, self.endpoint)
         self.logger.info("=" * 60)
         self.logger.info("Running sanity script for '%s' ...", self.component_name_friendly)

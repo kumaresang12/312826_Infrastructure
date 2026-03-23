@@ -10,8 +10,10 @@ This version covers two paths in one run:
    - produce via CLI
    - consume via CLI
 
-If TopicOperator is not available yet, the TopicOperator-specific steps are
-marked as SKIPPED instead of failing the whole smoke test.
+TopicOperator availability is a required precondition for the TopicOperator path.
+If TopicOperator is missing or unreachable, the "TopicOperator Availability"
+check is marked as FAILED, and dependent TopicOperator steps are marked as
+SKIPPED because their prerequisite failed.
 """
 
 # ---------------------------------------------------------------------------
@@ -29,9 +31,8 @@ import subprocess                   # noqa: E402  # pylint: disable=wrong-import
 import time                         # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final            # noqa: E402  # pylint: disable=wrong-import-position
 
-from utilities.utility import mask_sensitive_data                    # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
-from utilities.sanity_base import SanityBase                         # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
-from utilities.k8s_command_helpers import KubernetesCommandHelpers   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -69,8 +70,8 @@ _base: SanityBase = SanityBase(
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
+k8s = _base.k8s
 
-k8s = KubernetesCommandHelpers(logger)
 
 SAFE_SMOKE_PREFIXES: Final[tuple[str, ...]] = (
     "cli-topic-",
@@ -680,11 +681,11 @@ def check_prerequisites() -> bool:
 
         if not bootstrap:
             logger.info("Reading bootstrap servers from SSM: %s", SSM_BOOTSTRAP)
-            bootstrap = k8s.read_aws_ssm_parameter(SSM_BOOTSTRAP, REGION_NAME)
+            bootstrap = k8s.read_env_parameter(SSM_BOOTSTRAP, REGION_NAME)
 
         if not namespace:
             logger.info("Reading namespace from SSM: %s", SSM_NAMESPACE)
-            namespace = k8s.read_aws_ssm_parameter(SSM_NAMESPACE, REGION_NAME)
+            namespace = k8s.read_env_parameter(SSM_NAMESPACE, REGION_NAME)
 
         if not bootstrap:
             results.add_failed(function_name, "KAFKA_BOOTSTRAP_SERVERS is empty (env and SSM)")
@@ -925,6 +926,15 @@ def check_bootstrap_connectivity() -> bool:
 
 
 def check_topicoperator_availability() -> bool:
+    """Verify TopicOperator prerequisite state.
+
+    This is a mandatory gate for the TopicOperator path:
+    - If KafkaTopic CRD or TopicOperator/EntityOperator pod is missing: FAILED.
+    - If kubectl/API access errors occur (e.g., TimeoutExpired/OSError): FAILED.
+
+    On failure, this function returns False so downstream TopicOperator checks are
+    skipped as dependent steps.
+    """
     function_name: Final[str] = "TopicOperator Availability"
     namespace = _state["namespace"]
 
@@ -963,11 +973,6 @@ def check_topicoperator_availability() -> bool:
         _set_topicoperator_available(False, f"{type(exc).__name__}: {exc}")
         results.add_failed(function_name, _state["topicoperator_reason"])
         return False
-
-    except (subprocess.TimeoutExpired, OSError) as exc:
-        _set_topicoperator_available(False, f"{type(exc).__name__}: {exc}")
-        results.add_skipped(function_name, _state["topicoperator_reason"])
-        return True
 
 
 def check_topic_creation_cli() -> bool:
@@ -1126,6 +1131,8 @@ def kafka_sanity_main() -> None:
     """Main function for Kafka smoke test."""
     _base.context_info()
 
+    # Mandatory smoke-test gates. "TopicOperator Availability" is required and
+    # contributes a failure when missing/unreachable.
     mandatory_steps = [
         ("Prerequisites", check_prerequisites),
         ("Namespace Check", check_namespace),
@@ -1139,6 +1146,8 @@ def kafka_sanity_main() -> None:
         ("TopicOperator Availability", check_topicoperator_availability),
     ]
 
+    # Dependent TopicOperator path. These are skipped when the mandatory
+    # "TopicOperator Availability" gate fails.
     topicoperator_steps = [
         ("Topic Creation (TopicOperator)", check_topic_creation_topicoperator),
         ("Produce Message (TopicOperator)", check_produce_message_topicoperator),
