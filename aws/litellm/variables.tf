@@ -111,7 +111,7 @@ variable "litellm_database_url" {
 variable "litellm_model_list" {
   description = "List of LLM models to configure"
   type = list(object({
-    model_name    = string
+    model_name = string
     litellm_params = object({
       model    = string
       api_base = optional(string)
@@ -165,7 +165,9 @@ variable "litellm_resources" {
       cpu    = "500m"
     }
   }
-}service_annotations" {
+}
+
+variable "litellm_service_annotations" {
   description = "Annotations for the LiteLLM service"
   type        = map(string)
   default     = {}
