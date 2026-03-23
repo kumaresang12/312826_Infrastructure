@@ -69,8 +69,7 @@ runs:
         ARGS=( -d "${{ inputs.directory }}" --framework "${{ inputs.framework }}" )
 
         if [ -n "${{ inputs.skip-check }}" ]; then
-          # ARGS+=( --skip-check "${{ inputs.skip-check }}" )
-          ARGS+=( --config-file .github/actions/iac-checkov/checkov-denylist.yml )
+          ARGS+=( --config-file checkov-denylist.yml )
         fi
 
         if [ "${{ inputs.output-format }}" = "sarif" ]; then
@@ -79,7 +78,7 @@ runs:
           ARGS+=( -o "${{ inputs.output-format }}" )
         fi
 
-        echo "Running Checkov..."
+        echo "Running Checkov... with arguments: ${ARGS[*]}"
         checkov "${ARGS[@]}"
 
         EXIT_CODE=$?
