@@ -65,11 +65,12 @@ runs:
       shell: bash
       run: |
         set +e
-
+        pwd
         ARGS=( -d "${{ inputs.directory }}" --framework "${{ inputs.framework }}" )
 
         if [ -n "${{ inputs.skip-check }}" ]; then
-          ARGS+=( --config-file checkov-denylist.yml )
+          # ARGS+=( --skip-check "${{ inputs.skip-check }}" )
+          ARGS+=( --config-file .github/actions/iac-checkov/checkov-denylist.yml )
         fi
 
         if [ "${{ inputs.output-format }}" = "sarif" ]; then
