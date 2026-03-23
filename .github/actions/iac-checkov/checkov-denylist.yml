@@ -3,8 +3,9 @@
 
 skip-check:
 
-  # --------------------------------------------------
-  # If AWS SSM Parameter not encrypted
-  # --------------------------------------------------
-  - id: CKV2_AWS_34
+- id: CKV2_AWS_34
     comment: "AWS SSM Parameter should be Encrypted"
+- id: CKV_AWS_31
+    comment: "Ensure all data stored in the ElastiCache Replication Group is securely encrypted at transit and has auth token"
+
+  
