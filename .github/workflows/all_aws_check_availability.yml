@@ -429,15 +429,35 @@ jobs:
       # ------------------------------------------
       # KEYCLOAK SANITY CHECK
       # ------------------------------------------
+      - name: Check Keycloak Kubernetes prerequisites
+        id: keycloak-prereq
+        if: inputs.check_keycloak == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          KEYCLOAK_NAMESPACE: "keycloak"
+          KEYCLOAK_SERVICE_NAME: "keycloak"
+          KEYCLOAK_SERVICE_PORT: "8080"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running keycloak_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, KEYCLOAK_NAMESPACE=$KEYCLOAK_NAMESPACE, KEYCLOAK_SERVICE_NAME=$KEYCLOAK_SERVICE_NAME, KEYCLOAK_SERVICE_PORT=$KEYCLOAK_SERVICE_PORT"
+          python .github/scripts/keycloak/keycloak_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Port-forward Keycloak service
         id: keycloak-port-forward
-        if: always() && inputs.check_keycloak == true
+        if: inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Keycloak service..."
           kubectl port-forward svc/keycloak 8080:8080 -n keycloak &
           KEYCLOAK_PF_PID=$!
           echo "KEYCLOAK_PF_PID=${KEYCLOAK_PF_PID}" >> $GITHUB_ENV
-          # Wait for the port-forward to be ready
+
           KEYCLOAK_READY=0
           for i in $(seq 1 30); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/keycloak/health/ready | grep -q "200"; then
@@ -448,6 +468,7 @@ jobs:
             echo "Waiting for port-forward... (${i}/30)"
             sleep 2
           done
+
           if [ "$KEYCLOAK_READY" -ne 1 ]; then
             echo "❌ Keycloak port-forward did not become ready within the expected time (60 seconds)"
             echo "Please check the Keycloak service and port-forward configuration."
@@ -456,7 +477,7 @@ jobs:
 
       - name: Run Keycloak Sanity Script
         id: keycloak-sanity
-        if: always() && inputs.check_keycloak == true && steps.keycloak-port-forward.outcome == 'success'
+        if: inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success' && steps.keycloak-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -475,7 +496,7 @@ jobs:
       - name: Stop Keycloak port-forward
         if: always() && inputs.check_keycloak == true
         run: |
-          if [ -n "${KEYCLOAK_PF_PID}" ]; then
+          if [ -n "${KEYCLOAK_PF_PID:-}" ]; then
             echo "Stopping Keycloak port-forward (PID: ${KEYCLOAK_PF_PID})..."
             kill "${KEYCLOAK_PF_PID}" 2>/dev/null || true
           fi
@@ -483,11 +504,32 @@ jobs:
       - name: Keycloak Sanity Step Summary
         if: always() && inputs.check_keycloak == true
         run: |
-          EXIT_CODE="${{ steps.keycloak-sanity.outcome == 'success' && '0' || '1' }}"
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          KEYCLOAK_STATUS="$(derive_status \
+            "${{ steps.keycloak-prereq.outcome }}" \
+            "${{ steps.keycloak-port-forward.outcome }}" \
+            "${{ steps.keycloak-sanity.outcome }}")"
+
+          KEYCLOAK_DURATION="${{ steps.keycloak-sanity.outputs.duration }}"
+          if [ -z "$KEYCLOAK_DURATION" ] || [ "$KEYCLOAK_DURATION" = "null" ]; then
+            KEYCLOAK_DURATION="${{ steps.keycloak-prereq.outputs.duration }}"
+          fi
+          KEYCLOAK_DURATION="${KEYCLOAK_DURATION:-N/A}"
 
           echo "## Keycloak Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.keycloak-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.keycloak-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.keycloak-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -502,13 +544,20 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          KC_DURATION="${{ steps.keycloak-sanity.outputs.duration }}"
-          KC_DURATION="${KC_DURATION:-N/A}"
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${KC_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Overall result | ❌ FAILED | ${KC_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
-          fi
+          case "$KEYCLOAK_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${KEYCLOAK_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${KEYCLOAK_DURATION} | Keycloak checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${KEYCLOAK_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${KEYCLOAK_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
 
       # ------------------------------------------
       # MILVUS SANITY CHECK
@@ -1312,16 +1361,23 @@ jobs:
           echo "temporal_status=${TEMPORAL_STATUS}" >> $GITHUB_OUTPUT
           echo "temporal_duration=$(format_duration "${TEMPORAL_STATUS}" "${TEMPORAL_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
-          # --- Keycloak (steps: keycloak-port-forward, keycloak-sanity) ---
+          # --- Keycloak (steps: keycloak-prereq, keycloak-port-forward, keycloak-sanity) ---
           if [ "${{ inputs.check_keycloak }}" == "true" ]; then
             KEYCLOAK_STATUS="$(derive_status \
+              "${{ steps.keycloak-prereq.outcome }}" \
               "${{ steps.keycloak-port-forward.outcome }}" \
               "${{ steps.keycloak-sanity.outcome }}")"
           else
             KEYCLOAK_STATUS="skipped"
           fi
+
+          KEYCLOAK_DURATION_RAW="${{ steps.keycloak-sanity.outputs.duration }}"
+          if [ -z "$KEYCLOAK_DURATION_RAW" ] || [ "$KEYCLOAK_DURATION_RAW" = "null" ]; then
+            KEYCLOAK_DURATION_RAW="${{ steps.keycloak-prereq.outputs.duration }}"
+          fi
+
           echo "keycloak_status=${KEYCLOAK_STATUS}" >> $GITHUB_OUTPUT
-          echo "keycloak_duration=$(format_duration "${KEYCLOAK_STATUS}" "${{ steps.keycloak-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+          echo "keycloak_duration=$(format_duration "${KEYCLOAK_STATUS}" "${KEYCLOAK_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
           # --- Kafka (steps: kafka-sanity) ---
           if [ "${{ inputs.check_kafka }}" == "true" ]; then
