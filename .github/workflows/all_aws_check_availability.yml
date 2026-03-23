@@ -1002,9 +1002,31 @@ jobs:
       # ------------------------------------------
       # MINIO SANITY CHECK
       # ------------------------------------------
+      - name: Check MinIO Kubernetes prerequisites
+        id: minio-prereq
+        if: inputs.check_minio == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MINIO_NAMESPACE: "minio"
+          MINIO_SERVICE_NAME: "minio"
+          MINIO_SERVICE_PORT: "9000"
+          MINIO_CONSOLE_SERVICE_NAME: "minio-console"
+          MINIO_CONSOLE_SERVICE_PORT: "9001"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running minio_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MINIO_NAMESPACE=$MINIO_NAMESPACE, MINIO_SERVICE_NAME=$MINIO_SERVICE_NAME, MINIO_SERVICE_PORT=$MINIO_SERVICE_PORT, MINIO_CONSOLE_SERVICE_NAME=$MINIO_CONSOLE_SERVICE_NAME, MINIO_CONSOLE_SERVICE_PORT=$MINIO_CONSOLE_SERVICE_PORT"
+          python .github/scripts/minio/minio_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Fetch MinIO credentials from SSM
         id: minio-credentials
-        if: always() && inputs.check_minio == true
+        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success'
         run: |
           set -euo pipefail
           ENVIRONMENT="${{ inputs.environment }}"
@@ -1045,7 +1067,7 @@ jobs:
 
       - name: Port-forward MinIO services
         id: minio-port-forward
-        if: always() && inputs.check_minio == true && steps.minio-credentials.outcome == 'success'
+        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-credentials.outcome == 'success'
         run: |
           echo "Starting kubectl port-forwards for MinIO services..."
 
@@ -1079,7 +1101,7 @@ jobs:
 
       - name: Run MinIO Sanity Script
         id: minio-sanity
-        if: always() && inputs.check_minio == true && steps.minio-port-forward.outcome == 'success'
+        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -1112,11 +1134,34 @@ jobs:
       - name: MinIO Sanity Step Summary
         if: always() && inputs.check_minio == true
         run: |
-          EXIT_CODE="${{ steps.minio-sanity.outcome == 'success' && '0' || '1' }}"
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          MINIO_STATUS="$(derive_status \
+            "${{ steps.minio-prereq.outcome }}" \
+            "${{ steps.minio-credentials.outcome }}" \
+            "${{ steps.minio-port-forward.outcome }}" \
+            "${{ steps.minio-sanity.outcome }}")"
+
+          MINIO_DURATION="${{ steps.minio-sanity.outputs.duration }}"
+          if [ -z "$MINIO_DURATION" ] || [ "$MINIO_DURATION" = "null" ]; then
+            MINIO_DURATION="${{ steps.minio-prereq.outputs.duration }}"
+          fi
+          MINIO_DURATION="${MINIO_DURATION:-N/A}"
 
           echo "## MinIO Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.minio-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Credentials | $(status_badge "${{ steps.minio-credentials.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.minio-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.minio-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -1131,14 +1176,20 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          MINIO_DURATION="${{ steps.minio-sanity.outputs.duration }}"
-          MINIO_DURATION="${MINIO_DURATION:-N/A}"
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${MINIO_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Overall result | ❌ FAILED | ${MINIO_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
-          fi
-
+          case "$MINIO_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${MINIO_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${MINIO_DURATION} | MinIO checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${MINIO_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${MINIO_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
       # ------------------------------------------
       # AURORA POSTGRESQL SANITY CHECK
       # ------------------------------------------
@@ -1481,18 +1532,25 @@ jobs:
           echo "redis_status=${REDIS_STATUS}" >> $GITHUB_OUTPUT
           echo "redis_duration=$(format_duration "${REDIS_STATUS}" "${REDIS_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
-          # --- MinIO (steps: minio-credentials, minio-port-forward, minio-sanity) ---
+          # --- MinIO (steps: minio-prereq, minio-credentials, minio-port-forward, minio-sanity) ---
           if [ "${{ inputs.check_minio }}" == "true" ]; then
             MINIO_STATUS="$(derive_status \
+              "${{ steps.minio-prereq.outcome }}" \
               "${{ steps.minio-credentials.outcome }}" \
               "${{ steps.minio-port-forward.outcome }}" \
               "${{ steps.minio-sanity.outcome }}")"
           else
             MINIO_STATUS="skipped"
           fi
-          echo "minio_status=${MINIO_STATUS}" >> $GITHUB_OUTPUT
-          echo "minio_duration=$(format_duration "${MINIO_STATUS}" "${{ steps.minio-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
+          MINIO_DURATION_RAW="${{ steps.minio-sanity.outputs.duration }}"
+          if [ -z "$MINIO_DURATION_RAW" ] || [ "$MINIO_DURATION_RAW" = "null" ]; then
+            MINIO_DURATION_RAW="${{ steps.minio-prereq.outputs.duration }}"
+          fi
+
+          echo "minio_status=${MINIO_STATUS}" >> $GITHUB_OUTPUT
+          echo "minio_duration=$(format_duration "${MINIO_STATUS}" "${MINIO_DURATION_RAW}")" >> $GITHUB_OUTPUT
+          
           # --- Aurora (steps: aurora-endpoint, aurora-tunnel, aurora-port-forward, aurora-sanity) ---
           if [ "${{ inputs.check_aurora }}" == "true" ]; then
             AURORA_STATUS="$(derive_status \
