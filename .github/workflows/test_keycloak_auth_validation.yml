@@ -1,4 +1,5 @@
 name: Test Keycloak Auth Validation
+run-name: "Test Keycloak Auth Validation —> [${{ inputs.environment }}]"
 
 on:
   workflow_dispatch:
