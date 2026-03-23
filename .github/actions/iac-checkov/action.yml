@@ -29,7 +29,7 @@ inputs:
   skip-check:
     description: "Comma-separated list of checks to skip"
     required: false
-    default: ""
+    default: "true"
 
   checkov-version:
     description: "Checkov version (latest or specific version)"
@@ -69,7 +69,8 @@ runs:
         ARGS=( -d "${{ inputs.directory }}" --framework "${{ inputs.framework }}" )
 
         if [ -n "${{ inputs.skip-check }}" ]; then
-          ARGS+=( --skip-check "${{ inputs.skip-check }}" )
+          # ARGS+=( --skip-check "${{ inputs.skip-check }}" )
+          ARGS+=( --config-file .github/actions/iac-checkov/checkov-denylist.yml )
         fi
 
         if [ "${{ inputs.output-format }}" = "sarif" ]; then

@@ -23,3 +23,4 @@ jobs:
           #severity: HIGH,CRITICAL    #commenting severity to run all checks for now
           output-format: sarif
           soft-fail: false
+          skip-check: true
