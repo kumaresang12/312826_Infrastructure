@@ -635,12 +635,32 @@ jobs:
             echo "| Overall result | ❌ FAILED | ${MILVUS_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
           fi
 
-      # ------------------------------------------
+            # ------------------------------------------
       # REDIS SANITY CHECK
       # ------------------------------------------
+      - name: Check Redis Kubernetes prerequisites
+        id: redis-prereq
+        if: inputs.check_redis == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          REDIS_NAMESPACE: "redis"
+          REDIS_SERVICE_NAME: "redis"
+          REDIS_SERVICE_PORT: "6379"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running redis_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, REDIS_NAMESPACE=$REDIS_NAMESPACE, REDIS_SERVICE_NAME=$REDIS_SERVICE_NAME, REDIS_SERVICE_PORT=$REDIS_SERVICE_PORT"
+          python .github/scripts/redis/redis_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Fetch Redis password from SSM
         id: redis-password
-        if: always() && inputs.check_redis == true
+        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success'
         run: |
           set -euo pipefail
           ENVIRONMENT="${{ inputs.environment }}"
@@ -663,7 +683,7 @@ jobs:
 
       - name: Port-forward Redis service
         id: redis-port-forward
-        if: always() && inputs.check_redis == true && steps.redis-password.outcome == 'success'
+        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-password.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Redis service..."
           kubectl port-forward svc/redis 6379:6379 -n redis &
@@ -689,7 +709,7 @@ jobs:
 
       - name: Run Redis Sanity Script
         id: redis-sanity
-        if: always() && inputs.check_redis == true && steps.redis-port-forward.outcome == 'success'
+        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -711,7 +731,7 @@ jobs:
       - name: Stop Redis port-forward
         if: always() && inputs.check_redis == true
         run: |
-          if [ -n "${REDIS_PF_PID}" ]; then
+          if [ -n "${REDIS_PF_PID:-}" ]; then
             echo "Stopping Redis port-forward (PID: ${REDIS_PF_PID})..."
             kill "${REDIS_PF_PID}" 2>/dev/null || true
           fi
@@ -719,12 +739,35 @@ jobs:
       - name: Redis Sanity Step Summary
         if: always() && inputs.check_redis == true
         run: |
-          EXIT_CODE="${{ steps.redis-sanity.outcome == 'success' && '0' || '1' }}"
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          REDIS_STATUS="$(derive_status \
+            "${{ steps.redis-prereq.outcome }}" \
+            "${{ steps.redis-password.outcome }}" \
+            "${{ steps.redis-port-forward.outcome }}" \
+            "${{ steps.redis-sanity.outcome }}")"
+
+          REDIS_DURATION="${{ steps.redis-sanity.outputs.duration }}"
+          if [ -z "$REDIS_DURATION" ] || [ "$REDIS_DURATION" = "null" ]; then
+            REDIS_DURATION="${{ steps.redis-prereq.outputs.duration }}"
+          fi
+          REDIS_DURATION="${REDIS_DURATION:-N/A}"
 
           echo "## Redis Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Script Output" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.redis-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Credentials | $(status_badge "${{ steps.redis-password.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.redis-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.redis-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/redis_summary.log ]; then
@@ -738,13 +781,20 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          REDIS_DURATION="${{ steps.redis-sanity.outputs.duration }}"
-          REDIS_DURATION="${REDIS_DURATION:-N/A}"
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${REDIS_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Overall result | ❌ FAILED | ${REDIS_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
-          fi
+          case "$REDIS_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${REDIS_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${REDIS_DURATION} | Redis checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${REDIS_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${REDIS_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
 
       # ------------------------------------------
       # MINIO SANITY CHECK
@@ -1190,17 +1240,24 @@ jobs:
           echo "milvus_status=${MILVUS_STATUS}" >> $GITHUB_OUTPUT
           echo "milvus_duration=$(format_duration "${MILVUS_STATUS}" "${{ steps.milvus-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
-          # --- Redis (steps: redis-password, redis-port-forward, redis-sanity) ---
+          # --- Redis (steps: redis-prereq, redis-password, redis-port-forward, redis-sanity) ---
           if [ "${{ inputs.check_redis }}" == "true" ]; then
             REDIS_STATUS="$(derive_status \
+              "${{ steps.redis-prereq.outcome }}" \
               "${{ steps.redis-password.outcome }}" \
               "${{ steps.redis-port-forward.outcome }}" \
               "${{ steps.redis-sanity.outcome }}")"
           else
             REDIS_STATUS="skipped"
           fi
+
+          REDIS_DURATION_RAW="${{ steps.redis-sanity.outputs.duration }}"
+          if [ -z "$REDIS_DURATION_RAW" ] || [ "$REDIS_DURATION_RAW" = "null" ]; then
+            REDIS_DURATION_RAW="${{ steps.redis-prereq.outputs.duration }}"
+          fi
+
           echo "redis_status=${REDIS_STATUS}" >> $GITHUB_OUTPUT
-          echo "redis_duration=$(format_duration "${REDIS_STATUS}" "${{ steps.redis-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+          echo "redis_duration=$(format_duration "${REDIS_STATUS}" "${REDIS_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
           # --- MinIO (steps: minio-credentials, minio-port-forward, minio-sanity) ---
           if [ "${{ inputs.check_minio }}" == "true" ]; then
