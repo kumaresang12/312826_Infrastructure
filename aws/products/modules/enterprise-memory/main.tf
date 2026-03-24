@@ -63,7 +63,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
   realm                   = var.keycloak_realm_name
   name                    = "${local.enterprise_memory_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.enterprise_memory_admin_role
+  role                    = "${keycloak_openid_client.enterprise_memory.client_id}.${keycloak_role.enterprise_memory_manager.name}"
   claim_name              = "roles"
   claim_value             = local.enterprise_memory_admin_role
 
@@ -72,31 +72,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
   }
 
   depends_on = [
-    keycloak_role.enterprise_memory_admin
+    keycloak_role.enterprise_memory_manager
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_admin" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.enterprise_memory_admin_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memory_admin_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.enterprise_memory_admin_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.enterprise_memory_backend.client_id}.${keycloak_role.enterprise_memory_backend_manager.name}"
+  claim_name              = "roles"
+  claim_value             = local.enterprise_memory_admin_role
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.enterprise_memory_admin_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.enterprise_memory_admin_group
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.enterprise_memory_admin
+    keycloak_role.enterprise_memory_backend_manager
   ]
 }
 
@@ -124,7 +118,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
   realm                   = var.keycloak_realm_name
   name                    = "${local.enterprise_memory_executor_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.enterprise_memory_executor_role
+  role                    = "${keycloak_openid_client.enterprise_memory.client_id}.${keycloak_role.enterprise_memory_viewer.name}"
   claim_name              = "roles"
   claim_value             = local.enterprise_memory_executor_role
 
@@ -133,31 +127,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
   }
 
   depends_on = [
-    keycloak_role.enterprise_memory_executor
+    keycloak_role.enterprise_memory_viewer
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.enterprise_memory_executor_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memory_executor_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.enterprise_memory_executor_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.enterprise_memory_backend.client_id}.${keycloak_role.enterprise_memory_backend_viewer.name}"
+  claim_name              = "roles"
+  claim_value             = local.enterprise_memory_executor_role
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.enterprise_memory_executor_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.enterprise_memory_executor_group
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.enterprise_memory_executor
+    keycloak_role.enterprise_memory_backend_viewer
   ]
 }
 

@@ -66,7 +66,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_
   realm                   = var.keycloak_realm_name
   name                    = "${local.canvas_project_owner_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.canvas_project_owner_role
+  role                    = "${keycloak_openid_client.canvas.client_id}.${keycloak_role.canvas_manager.name}"
   claim_name              = "roles"
   claim_value             = local.canvas_project_owner_role
 
@@ -75,31 +75,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_
   }
 
   depends_on = [
-    keycloak_role.canvas_project_owner
+    keycloak_role.canvas_manager
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "canvas_external_oidc_group" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.canvas_project_owners_grp}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_oidc_realm_role_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.canvas_project_owner_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.canvas_backend.client_id}.${keycloak_role.canvas_backend_manager.name}"
+  claim_name              = "roles"
+  claim_value             = local.canvas_project_owner_role
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.canvas_project_owners_grp}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.canvas_project_owners_grp
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.canvas_project_owners
+    keycloak_role.canvas_backend_manager
   ]
 }
 

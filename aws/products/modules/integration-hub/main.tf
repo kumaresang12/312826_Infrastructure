@@ -63,7 +63,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
   realm                   = var.keycloak_realm_name
   name                    = "${local.integration_hub_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.integration_hub_admin_role
+  role                    = "${keycloak_openid_client.integration_hub.client_id}.${keycloak_role.integration_hub_manager.name}"
   claim_name              = "roles"
   claim_value             = local.integration_hub_admin_role
 
@@ -72,31 +72,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
   }
 
   depends_on = [
-    keycloak_role.integration_hub_admin
+    keycloak_role.integration_hub_manager
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "integration_hub_admin" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.integration_hub_admin_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_admin_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.integration_hub_admin_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.integration_hub_backend.client_id}.${keycloak_role.integration_hub_backend_manager.name}"
+  claim_name              = "roles"
+  claim_value             = local.integration_hub_admin_role
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.integration_hub_admin_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.integration_hub_admin_group
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.integration_hub_admin
+    keycloak_role.integration_hub_backend_manager
   ]
 }
 
@@ -124,7 +118,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
   realm                   = var.keycloak_realm_name
   name                    = "${local.integration_hub_executor_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.integration_hub_executor_role
+  role                    = "${keycloak_openid_client.integration_hub.client_id}.${keycloak_role.integration_hub_viewer.name}"
   claim_name              = "roles"
   claim_value             = local.integration_hub_executor_role
 
@@ -133,31 +127,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
   }
 
   depends_on = [
-    keycloak_role.integration_hub_executor
+    keycloak_role.integration_hub_viewer
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "integration_hub_executor" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.integration_hub_executor_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_executor_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.integration_hub_executor_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.integration_hub_backend.client_id}.${keycloak_role.integration_hub_backend_viewer.name}"
+  claim_name              = "roles"
+  claim_value             = local.integration_hub_executor_role
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.integration_hub_executor_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.integration_hub_executor_group
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.integration_hub_executor
+    keycloak_role.integration_hub_backend_viewer
   ]
 }
 

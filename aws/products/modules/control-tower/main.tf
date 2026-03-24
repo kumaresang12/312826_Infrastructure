@@ -63,7 +63,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_ad
   realm                   = var.keycloak_realm_name
   name                    = "${local.control_tower_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.control_tower_admin_role
+  role                    = "${keycloak_openid_client.control_tower.client_id}.${keycloak_role.control_tower_manager.name}"
   claim_name              = "roles"
   claim_value             = local.control_tower_admin_role
 
@@ -72,31 +72,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_ad
   }
 
   depends_on = [
-    keycloak_role.control_tower_admin
+    keycloak_role.control_tower_manager
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "control_tower_admin" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.control_tower_admin_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_admin_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.control_tower_admin_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.control_tower_backend.client_id}.${keycloak_role.control_tower_backend_manager.name}"
+  claim_name              = "roles"
+  claim_value             = local.control_tower_admin_role
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.control_tower_admin_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.control_tower_admin_group
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.control_tower_admin
+    keycloak_role.control_tower_backend_manager
   ]
 }
 
@@ -124,7 +118,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_ex
   realm                   = var.keycloak_realm_name
   name                    = "${local.control_tower_executor_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.control_tower_executor_role
+  role                    = "${keycloak_openid_client.control_tower.client_id}.${keycloak_role.control_tower_viewer.name}"
   claim_name              = "roles"
   claim_value             = local.control_tower_executor_role
 
@@ -133,31 +127,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_ex
   }
 
   depends_on = [
-    keycloak_role.control_tower_executor
+    keycloak_role.control_tower_viewer
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "control_tower_executor" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.control_tower_executor_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_executor_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.control_tower_executor_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.control_tower_backend.client_id}.${keycloak_role.control_tower_backend_viewer.name}"
+  claim_name              = "roles"
+  claim_value             = local.control_tower_executor_role
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.control_tower_executor_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.control_tower_executor_group
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.control_tower_executor
+    keycloak_role.control_tower_backend_viewer
   ]
 }
 
