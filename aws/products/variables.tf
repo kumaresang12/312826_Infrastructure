@@ -137,7 +137,7 @@ variable "oidc_identity_provider_mapper_sync_mode" {
 variable "marketplace_path" {
   description = "URL path for Marketplace (e.g., /marketplace)"
   type        = string
-  default     = "/marketplace"
+  default     = "/riai/marketplace"
 }
 
 # -----------------------------------------------------------------------------
@@ -147,7 +147,7 @@ variable "marketplace_path" {
 variable "canvas_path" {
   description = "URL path for Canvas (e.g., /canvas)"
   type        = string
-  default     = "/canvas"
+  default     = "/riai/canvas"
 }
 
 # -----------------------------------------------------------------------------
@@ -157,7 +157,7 @@ variable "canvas_path" {
 variable "control_tower_path" {
   description = "URL path for Control Tower (e.g., /control-tower)"
   type        = string
-  default     = "/control-tower"
+  default     = "/riai/control-tower"
 }
 
 # -----------------------------------------------------------------------------
@@ -165,9 +165,9 @@ variable "control_tower_path" {
 # -----------------------------------------------------------------------------
 
 variable "enterprise_memory_path" {
-  description = "URL path for Enterprise Memory (e.g., /enterprise-memory)"
+  description = "URL path for Enterprise Memory (e.g., /riai/enterprise-memory)"
   type        = string
-  default     = "/enterprise-memory"
+  default     = "/riai/enterprise-memory"
 }
 
 # -----------------------------------------------------------------------------
