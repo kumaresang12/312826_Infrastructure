@@ -329,3 +329,23 @@ variable "alb_api_listener_rule_priority" {
   type        = number
   default     = 301
 }
+
+# =============================================================================
+# MinIO Dedicated Subdomain for S3 API (Presigned URLs)
+# =============================================================================
+# MinIO S3 presigned URLs require the API to be served at the root of a host
+# (no path prefix). When enabled, a dedicated subdomain is created:
+#   <environment_name>-minio.<domain_name>  (e.g., devops11-minio.riai-le.accenture.com)
+# The Console continues to be served via the path-based route (/minio-console).
+
+variable "enable_minio_api_subdomain" {
+  description = "Enable a dedicated subdomain (<environment_name>-minio.<domain_name>) for the MinIO S3 API. Required for presigned URLs to work correctly."
+  type        = bool
+  default     = false
+}
+
+variable "alb_api_subdomain_listener_rule_priority" {
+  description = "Priority for the MinIO API subdomain ALB listener rule"
+  type        = number
+  default     = 302
+}
