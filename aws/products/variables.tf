@@ -145,7 +145,7 @@ variable "marketplace_path" {
 # -----------------------------------------------------------------------------
 
 variable "canvas_path" {
-  description = "URL path for Canvas (e.g., /canvas)"
+  description = "URL path for Canvas (e.g., /riai/canvas)"
   type        = string
   default     = "/riai/canvas"
 }
