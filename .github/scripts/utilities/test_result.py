@@ -39,7 +39,7 @@ class TestResult:
         }
 
         if details:
-           display = f"{status.value} [{details}]"
+            display = f"{status.value} [{details}]"
         else:           
             display = status.value
 
@@ -51,18 +51,25 @@ class TestResult:
 
         self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^20}", f"{'=' * 20}")
 
+        check_column_width = 30  # Default width if no checks recorded
+        
+        # Dynamically adjust column width based on longest check name
+        if self.__results:
+            check_column_width = max(len(check_name) for check_name in self.__results)
+
         for check, result in self.__results.items():
            
             status: TestStatus = result["status"]  # type: ignore[assignment]
+            formatted_check = f"{check:<{check_column_width}}"
 
             if status == TestStatus.PASSED:
                 details = result["details"]
                 if details:
-                    self.__logger.info("| %s -> %s [%s]", f"{check:<30}", status.value, details)
+                    self.__logger.info("| %s -> %s [%s]", formatted_check, status.value, details)
                 else:
-                    self.__logger.info("| %s -> %s", f"{check:<30}", status.value)
+                    self.__logger.info("| %s -> %s", formatted_check, status.value)
             else:
-                self.__logger.info("| %s -> %s [%s]", f"{check:<30}", status.value, result["details"])
+                self.__logger.info("| %s -> %s [%s]", formatted_check, status.value, result["details"])
 
         overall = self.__derive_overall_status()
         self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name_friendly, overall.value)

@@ -1,4 +1,5 @@
 name: Test Kafka Installation
+run-name: "Test Kafka Installation —> [${{ inputs.environment }}]"
 
 on:
   workflow_dispatch:

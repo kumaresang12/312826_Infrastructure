@@ -99,6 +99,15 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    env:
+      # Prisma Cloud Defender secrets (passed via TF_VAR_ prefix)
+      TF_VAR_prisma_defender_service_parameter: ${{ secrets.PRISMA_DEFENDER_SERVICE_PARAMETER }}
+      TF_VAR_prisma_defender_ca_pem: ${{ secrets.PRISMA_DEFENDER_CA_PEM }}
+      TF_VAR_prisma_defender_client_cert_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_CERT_PEM }}
+      TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
+      TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
+      TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
@@ -250,6 +259,15 @@ jobs:
     permissions:
       id-token: write
       contents: write
+    env:
+      # Prisma Cloud Defender secrets (passed via TF_VAR_ prefix)
+      TF_VAR_prisma_defender_service_parameter: ${{ secrets.PRISMA_DEFENDER_SERVICE_PARAMETER }}
+      TF_VAR_prisma_defender_ca_pem: ${{ secrets.PRISMA_DEFENDER_CA_PEM }}
+      TF_VAR_prisma_defender_client_cert_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_CERT_PEM }}
+      TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
+      TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
+      TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
     
     steps:
       - name: Checkout Repository

@@ -67,3 +67,9 @@ alb_enable_deletion_protection = true
 # S3 bucket is automatically created: {environment}-{client_id}-alb-logs-s3
 alb_enable_access_logs   = true
 alb_access_logs_prefix   = "alb-logs"
+
+# =============================================================================
+# Prisma Cloud Defender Configuration
+# =============================================================================
+
+enable_prisma_defender = true
