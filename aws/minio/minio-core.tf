@@ -164,6 +164,21 @@ resource "helm_release" "minio" {
     }
   }
 
+  # =============================================================================
+  # Dedicated Subdomain for S3 API (Presigned URLs)
+  # =============================================================================
+  # When enabled, set MINIO_SERVER_URL so MinIO generates presigned URLs with
+  # the correct external hostname (<environment_name>-minio.<domain_name>).
+  # Without this, presigned URL signatures will not match.
+
+  dynamic "set" {
+    for_each = var.enable_minio_api_subdomain && var.domain_name != "" ? [1] : []
+    content {
+      name  = "environment.MINIO_SERVER_URL"
+      value = "https://${var.environment_name}-minio.${var.domain_name}"
+    }
+  }
+
   # Auto-create buckets
   dynamic "set" {
     for_each = var.minio_default_buckets != "" ? [1] : []
