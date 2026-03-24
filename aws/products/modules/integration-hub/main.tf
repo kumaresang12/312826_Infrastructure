@@ -83,7 +83,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
   identity_provider_alias = var.oidc_identity_provider_alias
   role                    = "${keycloak_openid_client.integration_hub_backend.client_id}.${keycloak_role.integration_hub_backend_manager.name}"
   claim_name              = "roles"
-  claim_value             = "${local.integration_hub_admin_role}-backend"
+  claim_value             = local.integration_hub_admin_role
 
   extra_config = {
     syncMode = var.oidc_identity_provider_mapper_sync_mode
@@ -138,7 +138,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
   identity_provider_alias = var.oidc_identity_provider_alias
   role                    = "${keycloak_openid_client.integration_hub_backend.client_id}.${keycloak_role.integration_hub_backend_viewer.name}"
   claim_name              = "roles"
-  claim_value             = "${local.integration_hub_executor_role}-backend"
+  claim_value             = local.integration_hub_executor_role
 
   extra_config = {
     syncMode = var.oidc_identity_provider_mapper_sync_mode

@@ -138,7 +138,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_ex
   identity_provider_alias = var.oidc_identity_provider_alias
   role                    = "${keycloak_openid_client.control_tower_backend.client_id}.${keycloak_role.control_tower_backend_viewer.name}"
   claim_name              = "roles"
-  claim_value             = "${local.control_tower_executor_role}-backend"
+  claim_value             = local.control_tower_executor_role
 
   extra_config = {
     syncMode = var.oidc_identity_provider_mapper_sync_mode

@@ -83,7 +83,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
   identity_provider_alias = var.oidc_identity_provider_alias
   role                    = "${keycloak_openid_client.enterprise_memory_backend.client_id}.${keycloak_role.enterprise_memory_backend_manager.name}"
   claim_name              = "roles"
-  claim_value             = "${local.enterprise_memory_admin_role}-backend"
+  claim_value             = local.enterprise_memory_admin_role
 
   extra_config = {
     syncMode = var.oidc_identity_provider_mapper_sync_mode
@@ -138,7 +138,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
   identity_provider_alias = var.oidc_identity_provider_alias
   role                    = "${keycloak_openid_client.enterprise_memory_backend.client_id}.${keycloak_role.enterprise_memory_backend_viewer.name}"
   claim_name              = "roles"
-  claim_value             = "${local.enterprise_memory_executor_role}-backend"
+  claim_value             = local.enterprise_memory_executor_role
 
   extra_config = {
     syncMode = var.oidc_identity_provider_mapper_sync_mode

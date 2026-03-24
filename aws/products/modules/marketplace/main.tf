@@ -87,7 +87,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_admi
   identity_provider_alias = var.oidc_identity_provider_alias
   role                    = "${keycloak_openid_client.marketplace_backend.client_id}.${keycloak_role.marketplace_backend_manager.name}"
   claim_name              = "roles"
-  claim_value             = "${local.marketplace_admin_role}-backend"
+  claim_value             = local.marketplace_admin_role
 
   extra_config = {
     syncMode = var.oidc_identity_provider_mapper_sync_mode
@@ -218,7 +218,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user
   identity_provider_alias = var.oidc_identity_provider_alias
   role                    = "${keycloak_openid_client.marketplace_backend.client_id}.${keycloak_role.marketplace_backend_viewer.name}"
   claim_name              = "roles"
-  claim_value             = "${local.marketplace_user_role}-backend"
+  claim_value             = local.marketplace_user_role
 
   extra_config = {
     syncMode = var.oidc_identity_provider_mapper_sync_mode
