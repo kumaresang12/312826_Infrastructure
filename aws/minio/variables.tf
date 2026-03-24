@@ -337,9 +337,16 @@ variable "alb_api_listener_rule_priority" {
 # (no path prefix). When enabled, a dedicated subdomain is created:
 #   <environment_name>-minio.<domain_name>  (e.g., devops11-minio.riai-le.accenture.com)
 # The Console continues to be served via the path-based route (/minio-console).
+#
+# SECURITY NOTE:
+#   Enabling this option configures a host-based ALB rule/ingress for the MinIO
+#   S3 API on the dedicated subdomain. This can make the API externally reachable,
+#   even when `expose_minio_api` is set to false, depending on your ALB/ingress
+#   and network configuration. Only enable this if you intend the API to be
+#   accessible via the subdomain and have appropriate network controls in place.
 
 variable "enable_minio_api_subdomain" {
-  description = "Enable a dedicated subdomain (<environment_name>-minio.<domain_name>) for the MinIO S3 API. Required for presigned URLs to work correctly."
+  description = "Enable a dedicated subdomain (<environment_name>-minio.<domain_name>) for the MinIO S3 API via a host-based ALB rule/ingress. This can expose the API externally (even if expose_minio_api = false), so only set to true when external access is intended. Required for presigned URLs to work correctly."
   type        = bool
   default     = false
 }
