@@ -13,6 +13,23 @@ resource "random_password" "litellm_master_key" {
   special = true
 }
 
+# Generate random UI username if not provided
+resource "random_password" "litellm_ui_username" {
+  count   = var.litellm_ui_username == "" ? 1 : 0
+  length  = 12
+  special = false
+  upper   = true
+  lower   = true
+  numeric = true
+}
+
+# Generate random UI password if not provided
+resource "random_password" "litellm_ui_password" {
+  count   = var.litellm_ui_password == "" ? 1 : 0
+  length  = 24
+  special = true
+}
+
 # Namespace für LiteLLM
 resource "kubernetes_namespace" "litellm" {
   count = var.create_namespace ? 1 : 0
@@ -36,8 +53,14 @@ resource "helm_release" "litellm" {
 
   create_namespace = !var.create_namespace
 
+  # Clean up failed releases automatically so a subsequent apply can succeed
+  # without manual helm delete intervention.
+  cleanup_on_fail = true
+  force_update    = false
+
   # Wait for deployment to complete
-  wait    = true
+  # Set litellm_wait_for_deployment=false for troubleshooting only
+  wait    = var.litellm_wait_for_deployment
   timeout = 600
 
   # Replicas
@@ -48,14 +71,25 @@ resource "helm_release" "litellm" {
 
   # Image configuration
   set {
+    name  = "image.repository"
+    value = local.litellm_image_repository
+  }
+
+  set {
     name  = "image.tag"
     value = var.litellm_image_tag
   }
 
+  set {
+    name  = "image.pullPolicy"
+    value = var.litellm_image_pull_policy
+  }
+
   # Service configuration
+  # When ALB integration is enabled, service must be NodePort for ALB to route traffic
   set {
     name  = "service.type"
-    value = var.litellm_service_type
+    value = var.enable_alb_integration ? "NodePort" : var.litellm_service_type
   }
 
   set {
@@ -63,27 +97,68 @@ resource "helm_release" "litellm" {
     value = var.litellm_service_port
   }
 
-  # Master Key
-  set_sensitive {
-    name  = "masterKey"
-    value = var.litellm_master_key != "" ? var.litellm_master_key : random_password.litellm_master_key[0].result
+  # ==========================================================================
+  # Values - credentials + model/config
+  # Credentials are passed via yamlencode (not --set) to avoid Helm's parser
+  # misinterpreting special characters such as {, }, (, ), @, ,
+  # ==========================================================================
+  values = [
+    sensitive(yamlencode(merge(
+      {
+        masterKey = local.litellm_master_key
+        envVars = merge(
+          {
+            LITELLM_MASTER_KEY = local.litellm_master_key
+            UI_USERNAME        = local.litellm_ui_username
+            UI_PASSWORD        = local.litellm_ui_password
+          },
+          local.effective_database_mode == "external" && local.database_url != "" ? {
+            DATABASE_URL = local.database_url
+          } : {},
+          var.litellm_use_redis ? {
+            REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
+          } : {}
+        )
+      },
+      var.litellm_config_yaml == "" ? {
+        proxy_config = {
+          model_list = var.litellm_model_list
+          general_settings = {
+            master_key = "os.environ/LITELLM_MASTER_KEY"
+          }
+        }
+      } : {}
+    ))),
+    var.litellm_config_yaml != "" ? var.litellm_config_yaml : ""
+  ]
+
+  # ==========================================================================
+  # Database Configuration
+  # ==========================================================================
+  # Three modes supported:
+  # - "none"     : No database (in-memory, ephemeral)
+  # - "embedded" : Helm chart's built-in PostgreSQL
+  # - "external" : External PostgreSQL (Aurora)
+  # ==========================================================================
+
+  # Helm's embedded PostgreSQL - enabled only for "embedded" mode
+  set {
+    name  = "postgresql.enabled"
+    value = local.use_embedded_postgresql
   }
 
-  # Database URL (if enabled)
-  dynamic "set_sensitive" {
-    for_each = var.litellm_use_database && local.database_url != "" ? [1] : []
-    content {
-      name  = "envVars.DATABASE_URL"
-      value = local.database_url
-    }
+  set {
+    name  = "postgresql.install"
+    value = local.use_embedded_postgresql
   }
 
-  # Redis URL (if enabled)
-  dynamic "set_sensitive" {
-    for_each = var.litellm_use_redis ? [1] : []
+  # Root path for reverse proxy deployments (e.g., /litellm)
+  # This allows LiteLLM UI and API to work correctly under a sub-path
+  dynamic "set" {
+    for_each = var.litellm_root_path != "" ? [1] : []
     content {
-      name  = "envVars.REDIS_URL"
-      value = data.aws_ssm_parameter.redis_url[0].value
+      name  = "envVars.SERVER_ROOT_PATH"
+      value = var.litellm_root_path
     }
   }
 
@@ -93,6 +168,17 @@ resource "helm_release" "litellm" {
     content {
       name  = "envVars.${set.key}"
       value = set.value
+    }
+  }
+
+  # Model API keys from AWS Secrets Manager
+  # Secrets are read at Terraform apply time and injected as env vars.
+  # Models in config reference them via os.environ/VAR_NAME.
+  dynamic "set_sensitive" {
+    for_each = local.resolved_model_secrets
+    content {
+      name  = "envVars.${set_sensitive.key}"
+      value = set_sensitive.value
     }
   }
 
@@ -118,11 +204,18 @@ resource "helm_release" "litellm" {
   }
 
   # Service Account
+  # When IRSA is enabled, Terraform creates the SA externally (litellm-irsa.tf)
+  # so the Helm chart must NOT create its own
+  set {
+    name  = "serviceAccount.create"
+    value = local.litellm_helm_sa_create
+  }
+
   dynamic "set" {
-    for_each = var.litellm_service_account_name != "" ? [1] : []
+    for_each = local.litellm_sa_name != "" ? [1] : []
     content {
       name  = "serviceAccount.name"
-      value = var.litellm_service_account_name
+      value = local.litellm_sa_name
     }
   }
 
@@ -141,7 +234,7 @@ resource "helm_release" "litellm" {
   }
 
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.hosts[0].host"
       value = var.litellm_ingress_host
@@ -165,8 +258,9 @@ resource "helm_release" "litellm" {
   }
 
   # TLS configuration
+  # Both blocks require a non-empty host; Kubernetes rejects spec.tls[0].hosts[0]=""
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.tls[0].secretName"
       value = var.litellm_ingress_tls_secret
@@ -174,7 +268,7 @@ resource "helm_release" "litellm" {
   }
 
   dynamic "set" {
-    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled ? [1] : []
+    for_each = var.litellm_ingress_enabled && var.litellm_ingress_tls_enabled && var.litellm_ingress_host != "" ? [1] : []
     content {
       name  = "ingress.tls[0].hosts[0]"
       value = var.litellm_ingress_host
@@ -269,15 +363,94 @@ resource "helm_release" "litellm" {
     }
   }
 
-  # Model configuration via values
-  values = var.litellm_config_yaml != "" ? [var.litellm_config_yaml] : [yamlencode({
-    config = {
-      model_list = var.litellm_model_list
-      general_settings = {
-        master_key = "os.environ/LITELLM_MASTER_KEY"
-      }
-    }
-  })]
+  depends_on = [kubernetes_namespace.litellm, kubernetes_service_account.litellm]
+}
 
-  depends_on = [kubernetes_namespace.litellm]
+# =============================================================================
+# ALB Integration Resources (Direct Mode Only)
+# =============================================================================
+# These resources enable external access to LiteLLM UI via the shared ALB.
+# IMPORTANT: Only created when use_nginx_ingress = false.
+# For sub-path deployments, use nginx-ingress mode (see litellm-ingress.tf).
+#
+# Direct mode: ALB -> LiteLLM NodePort (no path rewriting)
+# Nginx mode:  ALB -> nginx-ingress -> LiteLLM (with path rewriting)
+# =============================================================================
+
+# Data source to read the LiteLLM service and get its NodePort
+data "kubernetes_service" "litellm" {
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
+
+  metadata {
+    name      = var.litellm_release_name
+    namespace = var.litellm_namespace
+  }
+
+  depends_on = [helm_release.litellm]
+}
+
+# Target Group for LiteLLM NodePort (Direct Mode Only)
+resource "aws_lb_target_group" "litellm" {
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
+
+  name     = "${var.environment_name}-litellm-tg"
+  port     = data.kubernetes_service.litellm[0].spec[0].port[0].node_port
+  protocol = "HTTP"
+  vpc_id   = local.vpc_id
+
+  target_type = "instance"
+
+  health_check {
+    enabled             = true
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    timeout             = var.litellm_health_check_timeout
+    interval            = var.litellm_health_check_interval
+    path                = local.effective_health_check_path
+    port                = "traffic-port"
+    protocol            = "HTTP"
+    matcher             = "200-404"
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "${var.environment_name}-litellm-tg"
+  })
+
+  lifecycle {
+    create_before_destroy = true
+    # Ignore port changes during plan when the data source value is computed
+    # The NodePort doesn't change unless the Kubernetes service is recreated
+    ignore_changes = [port]
+  }
+}
+
+# ALB Listener Rule for LiteLLM path (Direct Mode Only)
+resource "aws_lb_listener_rule" "litellm" {
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
+
+  listener_arn = local.alb_https_listener_arn
+  priority     = var.alb_listener_rule_priority
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.litellm[0].arn
+  }
+
+  condition {
+    path_pattern {
+      values = [var.litellm_alb_path_pattern, "${var.litellm_alb_path_pattern}/*"]
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "${var.environment_name}-litellm-rule"
+  })
+}
+
+# Auto-register EKS nodes to the LiteLLM target group (Direct Mode Only)
+resource "aws_autoscaling_attachment" "litellm" {
+  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
+
+  autoscaling_group_name = local.autoscaling_group_name
+  lb_target_group_arn    = aws_lb_target_group.litellm[0].arn
 }

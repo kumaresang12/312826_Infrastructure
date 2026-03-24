@@ -1,0 +1,149 @@
+# =============================================================================
+# GitHub Environment Configuration Examples
+# =============================================================================
+# This file provides examples for configuring GitHub Environments for the
+# product-based deployment workflow. These are EXAMPLES ONLY - the actual
+# configuration is done in GitHub UI.
+#
+# To configure: Repository Settings → Environments → [env-name] → Variables
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Development Environments (devops01-devops18)
+# -----------------------------------------------------------------------------
+# Purpose: Testing, development, sandboxes
+# Typical products: Individual products for focused testing
+# -----------------------------------------------------------------------------
+
+# Example: devops03 (Tools testing)
+PRODUCTS_INSTALLED=tools
+
+# Example: devops11 (Connectors testing)
+PRODUCTS_INSTALLED=connectors
+
+# Example: devops15 (Canvas development)
+PRODUCTS_INSTALLED=canvas,ent_memory
+
+# Example: devops17 (Integration testing)
+PRODUCTS_INSTALLED=integration_hub,connectors
+
+# -----------------------------------------------------------------------------
+# Engineering Environment (test01, dev01)
+# -----------------------------------------------------------------------------
+# Purpose: Pre-staging integration testing
+# Typical products: Multiple products, full integration
+# -----------------------------------------------------------------------------
+
+# Example: dev01 (Full integration environment)
+PRODUCTS_INSTALLED=tools,connectors,canvas,integration_hub,ent_memory
+
+# Example: test01 (Performance testing)
+PRODUCTS_INSTALLED=canvas,integration_hub,marketplace
+
+# -----------------------------------------------------------------------------
+# Staging Environments (uat, demo, performance)
+# -----------------------------------------------------------------------------
+# Purpose: Pre-production validation
+# Typical products: Full or near-full platform
+# -----------------------------------------------------------------------------
+
+# Example: uat (User Acceptance Testing)
+PRODUCTS_INSTALLED=full_platform
+
+# Example: demo (Customer demonstrations)
+PRODUCTS_INSTALLED=canvas,marketplace,control_tower
+
+# Example: performance (Load testing)
+PRODUCTS_INSTALLED=full_platform
+
+# -----------------------------------------------------------------------------
+# Production Environment (prod01)
+# -----------------------------------------------------------------------------
+# Purpose: Production workloads
+# Products: All required production products
+# -----------------------------------------------------------------------------
+
+# Example: prod01 (Full production platform)
+PRODUCTS_INSTALLED=full_platform
+
+# Or specify individual products for granular control:
+# PRODUCTS_INSTALLED=tools,connectors,control_tower,integration_hub,canvas,ent_memory,marketplace
+
+# -----------------------------------------------------------------------------
+# Product Combinations by Use Case
+# -----------------------------------------------------------------------------
+
+# Minimal Setup (EKS + Database + Storage)
+PRODUCTS_INSTALLED=tools
+
+# Basic Platform (+ Authentication and Caching)
+PRODUCTS_INSTALLED=tools,control_tower
+
+# Connector Platform (Event streaming)
+PRODUCTS_INSTALLED=connectors,tools
+
+# AI/ML Platform (Vector DB + LLM Gateway)
+PRODUCTS_INSTALLED=canvas,ent_memory
+
+# Integration Platform (Workflows + Events)
+PRODUCTS_INSTALLED=integration_hub,connectors
+
+# Full Platform (All products)
+PRODUCTS_INSTALLED=full_platform
+
+# -----------------------------------------------------------------------------
+# Notes on Configuration
+# -----------------------------------------------------------------------------
+#
+# 1. Format: Comma-separated list (spaces optional)
+#    Good: tools,connectors,canvas
+#    Also OK: tools, connectors, canvas
+#
+# 2. Product Keys (case-sensitive):
+#    - tools
+#    - connectors
+#    - control_tower
+#    - integration_hub
+#    - canvas
+#    - ent_memory
+#    - marketplace
+#    - full_platform
+#
+# 3. Module Deduplication:
+#    If multiple products require the same module, it's deployed only once.
+#    Example: Both 'tools' and 'connectors' need 'foundation' and 'aurora'
+#    Result: foundation and aurora are deployed once, shared by both
+#
+# 4. Full Platform vs Individual Products:
+#    'full_platform' includes: network, foundation, aurora, keycloak,
+#                              temporal, milvus, opa, minio, redis,
+#                              litellm, kafka
+#
+#    Alternatively, specify products individually for finer control
+#
+# 5. Network Module:
+#    Only included in 'full_platform' by default
+#    If you need network for other products, add 'full_platform' or
+#    modify the product matrix
+#
+# 6. Validation:
+#    - Workflow validates PRODUCTS_INSTALLED is set
+#    - Unknown products are skipped with a warning
+#    - At least one valid product must be specified
+#
+# =============================================================================
+# Setting Up in GitHub
+# =============================================================================
+#
+# 1. Navigate to Repository Settings
+# 2. Click "Environments" in the left sidebar
+# 3. Select or create an environment (e.g., "devops03")
+# 4. Scroll to "Environment variables"
+# 5. Click "Add variable"
+# 6. Enter:
+#    Name: PRODUCTS_INSTALLED
+#    Value: tools,connectors (or your desired combination)
+# 7. Click "Add variable"
+# 8. Run the workflow targeting this environment
+#
+# =============================================================================

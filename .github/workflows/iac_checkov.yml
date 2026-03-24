@@ -1,15 +1,27 @@
 name: IaC Checkov Scan
 
 on:
+  pull_request:
+    branches:
+      - main
+      - release
+      - dev
+    paths:
+      - 'aws/**'
+      - '.github/workflows/iac_checkov.yml'
+      - '.github/actions/iac-checkov/**'
   workflow_dispatch:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   checkov:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
 
     steps:
       - name: Checkout Code

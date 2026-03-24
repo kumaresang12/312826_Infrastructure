@@ -10,7 +10,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Standard-library imports
+import http.client                                 # noqa: E402  # pylint: disable=wrong-import-position
 import os                                          # noqa: E402  # pylint: disable=wrong-import-position
+import time                                        # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                           # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request        # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError       # noqa: E402  # pylint: disable=wrong-import-position
@@ -43,6 +45,10 @@ MILVUS_PULSAR_BOOKIE_ENDPOINT: Final[str] = os.getenv("MILVUS_PULSAR_BOOKIE_ENDP
 MILVUS_PULSAR_BROKER_ENDPOINT: Final[str] = os.getenv("MILVUS_PULSAR_BROKER_ENDPOINT", "http://127.0.0.1:8082")
 MILVUS_PULSAR_PROXY_ENDPOINT: Final[str] = os.getenv("MILVUS_PULSAR_PROXY_ENDPOINT", "http://127.0.0.1:8083")
 
+# HTTP retry configuration for transient connection errors (e.g. RemoteDisconnected)
+HTTP_MAX_RETRIES: Final[int] = int(os.getenv("MILVUS_HTTP_MAX_RETRIES", "5"))
+HTTP_RETRY_DELAY_S: Final[float] = float(os.getenv("MILVUS_HTTP_RETRY_DELAY_S", "3"))
+
 # Component name for logging and results
 COMPONENT_NAME: Final[str] = "milvus"
 
@@ -51,6 +57,47 @@ _base: SanityBase = SanityBase(COMPONENT_NAME, MILVUS_ENDPOINT)
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
+
+# ---------------------------------------------------------------------------
+# URL helper with retries for transient errors (e.g. RemoteDisconnected, ConnectionResetError)
+# ---------------------------------------------------------------------------
+def _urlopen_with_retry(req: Request,
+                        timeout: int = MILVUS_CONNECTION_TIMEOUT,
+                        max_retries: int = HTTP_MAX_RETRIES,
+                        delay: float = HTTP_RETRY_DELAY_S) -> http.client.HTTPResponse:
+    """Call urlopen with automatic retries on transient connection errors.
+
+    Retries on RemoteDisconnected and ConnectionResetError which are common
+    when services (e.g. Pulsar Broker) are briefly unavailable.
+
+    Args:
+        req: The urllib Request object.
+        timeout: Socket timeout in seconds.
+        max_retries: Maximum number of attempts (default from HTTP_MAX_RETRIES).
+        delay: Seconds to wait between retries (doubles each retry).
+
+    Returns:
+        The HTTPResponse from a successful urlopen call.
+
+    Raises:
+        The last exception if all retries are exhausted.
+    """
+    last_exc: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            return urlopen(req, timeout=timeout)
+        except (http.client.RemoteDisconnected, ConnectionResetError, ConnectionAbortedError) as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                wait: float = delay * (2 ** (attempt - 1))  # exponential backoff: 3s, 6s, 12s …
+                logger.warning(
+                    "Transient error on %s (attempt %d/%d: %s). Retrying in %ds…",
+                    req.full_url, attempt, max_retries, exc, int(wait),
+                )
+                time.sleep(wait)
+            else:
+                logger.debug("All %d attempts exhausted for %s.", max_retries, req.full_url)
+    raise last_exc  # type: ignore[misc]
 
 
 def check_db_connection() -> None:
@@ -115,7 +162,7 @@ def check_streamingnode() -> None:
     try:
         # Check /healthz endpoint
         req = Request(health_url, method="GET")
-        with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+        with _urlopen_with_retry(req) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
             logger.debug("StreamingNode /healthz responded with HTTP %d: %s", status_code, body)
@@ -127,7 +174,7 @@ def check_streamingnode() -> None:
 
         # Check /metrics endpoint (Prometheus format) to verify the node is exporting metrics
         req = Request(metrics_url, method="GET")
-        with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+        with _urlopen_with_retry(req) as response:
             metrics_status: int = response.status
             metrics_body: str = response.read().decode("utf-8")
             # Count metric lines (lines not starting with # are metric samples)
@@ -173,7 +220,7 @@ def _check_healthz_metrics(service_name: str, endpoint: str) -> None:
     try:
         # Check /healthz endpoint
         req = Request(health_url, method="GET")
-        with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+        with _urlopen_with_retry(req) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
             logger.debug("%s /healthz responded with HTTP %d: %s", service_name, status_code, body)
@@ -185,7 +232,7 @@ def _check_healthz_metrics(service_name: str, endpoint: str) -> None:
 
         # Check /metrics endpoint (Prometheus format)
         req = Request(metrics_url, method="GET")
-        with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+        with _urlopen_with_retry(req) as response:
             metrics_status: int = response.status
             metrics_body: str = response.read().decode("utf-8")
             metric_lines: int = sum(1 for line in metrics_body.splitlines() if line and not line.startswith("#"))
@@ -240,7 +287,7 @@ def check_etcd() -> None:
 
     try:
         req = Request(health_url, method="GET")
-        with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+        with _urlopen_with_retry(req) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
             logger.debug("etcd /health responded with HTTP %d: %s", status_code, body)
@@ -293,7 +340,7 @@ def check_pulsar_zookeeper() -> None:
     for url in endpoints:
         try:
             req = Request(url, method="GET")
-            with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+            with _urlopen_with_retry(req) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8").strip()
 
@@ -330,7 +377,7 @@ def check_pulsar_bookie() -> None:
 
     try:
         req = Request(health_url, method="GET")
-        with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+        with _urlopen_with_retry(req) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
             logger.debug("Pulsar Bookie /api/v1/bookie/state responded with HTTP %d: %s", status_code, body)
@@ -374,7 +421,7 @@ def check_pulsar_broker() -> None:
 
     try:
         req = Request(health_url, method="GET")
-        with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+        with _urlopen_with_retry(req) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
             logger.debug("Pulsar Broker /admin/v2/brokers/health responded with HTTP %d: %s", status_code, body)
@@ -418,7 +465,7 @@ def check_pulsar_proxy() -> None:
 
     try:
         req = Request(metrics_url, method="GET")
-        with urlopen(req, timeout=MILVUS_CONNECTION_TIMEOUT) as response:
+        with _urlopen_with_retry(req) as response:
             status_code: int = response.status
             metrics_body: str = response.read().decode("utf-8")
             metric_lines: int = sum(1 for line in metrics_body.splitlines() if line and not line.startswith("#"))

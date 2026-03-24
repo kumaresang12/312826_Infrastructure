@@ -351,7 +351,7 @@ variable "enable_external_dns" {
 variable "external_dns_chart_version" {
   description = "Version of the ExternalDNS Helm chart"
   type        = string
-  default     = "1.14.3"
+  default     = "8.5.1"
 }
 
 variable "external_dns_domain_filters" {
@@ -524,4 +524,102 @@ variable "nginx_ingress_limits_memory" {
   description = "Memory limit for NGINX Ingress Controller"
   type        = string
   default     = "256Mi"
+}
+
+# =============================================================================
+# Prisma Cloud Defender Configuration
+# =============================================================================
+# Deploys Prisma Cloud Defender (Twistlock) as a DaemonSet for runtime security.
+# Requires credentials from Prisma Cloud Console.
+# =============================================================================
+
+variable "enable_prisma_defender" {
+  description = "Enable Prisma Cloud Defender deployment"
+  type        = bool
+  default     = false
+}
+
+# Prisma Defender Credentials (from GitHub Secrets via TF_VAR_)
+variable "prisma_defender_service_parameter" {
+  description = "Prisma Cloud service parameter (base64 encoded)"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_service_parameter != ""
+    error_message = "prisma_defender_service_parameter must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_service_parameter."
+  }
+}
+
+variable "prisma_defender_ca_pem" {
+  description = "Defender CA certificate (base64 encoded)"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_ca_pem != ""
+    error_message = "prisma_defender_ca_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_ca_pem."
+  }
+}
+
+variable "prisma_defender_client_cert_pem" {
+  description = "Defender client certificate (base64 encoded)"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_client_cert_pem != ""
+    error_message = "prisma_defender_client_cert_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_client_cert_pem."
+  }
+}
+
+variable "prisma_defender_client_key_pem" {
+  description = "Defender client key (base64 encoded, encrypted)"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_client_key_pem != ""
+    error_message = "prisma_defender_client_key_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_client_key_pem."
+  }
+}
+
+variable "prisma_defender_admission_cert_pem" {
+  description = "Admission controller certificate (base64 encoded)"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_admission_cert_pem != ""
+    error_message = "prisma_defender_admission_cert_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_admission_cert_pem."
+  }
+}
+
+variable "prisma_defender_admission_key_pem" {
+  description = "Admission controller key (base64 encoded, encrypted)"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_admission_key_pem != ""
+    error_message = "prisma_defender_admission_key_pem must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_admission_key_pem."
+  }
+}
+
+variable "prisma_defender_install_bundle" {
+  description = "Installation bundle for Defender (base64 encoded JSON from Prisma Cloud Console)"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.enable_prisma_defender || var.prisma_defender_install_bundle != ""
+    error_message = "prisma_defender_install_bundle must not be empty when enable_prisma_defender is true. Provide via TF_VAR_prisma_defender_install_bundle."
+  }
 }

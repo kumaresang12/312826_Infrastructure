@@ -1,2 +1,9 @@
-# Ignore environment-specific overrides (if any local testing files exist)
-*.local.tfvars
+# Ignore all tfvars files to prevent accidental commit of sensitive values.
+# Explicitly whitelist the standard environment files.
+*.tfvars
+!base.tfvars
+!sandbox.tfvars
+!development.tfvars
+!test.tfvars
+!performance.tfvars
+!production.tfvars

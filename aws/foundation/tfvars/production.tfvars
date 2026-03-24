@@ -26,9 +26,10 @@ eks_kubernetes_labels = {
   "nodeclass" = "production"
 }
 
-# EKS API endpoint access - Private only in production
+# EKS API endpoint access - Both private and public for production
+# Public access is restricted to specific CIDRs (VPN, CI/CD runners)
 eks_endpoint_private_access = true
-eks_endpoint_public_access  = false
+eks_endpoint_public_access  = true
 
 # =============================================================================
 # EFS Configuration
@@ -41,12 +42,12 @@ efs_enable = true
 # =============================================================================
 
 enable_aws_load_balancer_controller = true
-enable_external_dns                 = true
+enable_external_dns                 = false
 enable_cert_manager                 = true
 enable_cluster_autoscaler           = true
 
 # Cluster Autoscaler image tag (should match Kubernetes version)
-cluster_autoscaler_image_tag = "v1.32.0"
+cluster_autoscaler_image_tag = "v1.34.0"
 
 # ExternalDNS configuration
 external_dns_domain_filters = []  # Add your domain(s) here
@@ -63,6 +64,12 @@ cert_manager_enable_route53  = true
 alb_enable_deletion_protection = true
 
 # Enable access logs for ALB in production
+# S3 bucket is automatically created: {environment}-{client_id}-alb-logs-s3
 alb_enable_access_logs   = true
-alb_access_logs_bucket   = ""  # TODO: Set the S3 bucket name for ALB access logs
 alb_access_logs_prefix   = "alb-logs"
+
+# =============================================================================
+# Prisma Cloud Defender Configuration
+# =============================================================================
+
+enable_prisma_defender = true

@@ -46,7 +46,7 @@ enable_cert_manager                 = true
 enable_cluster_autoscaler           = true
 
 # Cluster Autoscaler image tag (should match Kubernetes version)
-cluster_autoscaler_image_tag = "v1.32.0"
+cluster_autoscaler_image_tag = "v1.34.0"
 
 # ExternalDNS configuration
 external_dns_domain_filters = []  # Add your domain(s) here
@@ -63,6 +63,12 @@ cert_manager_enable_route53  = true
 alb_enable_deletion_protection = true
 
 # Enable access logs for ALB in performance
+# S3 bucket is automatically created: {environment}-{client_id}-alb-logs-s3
 alb_enable_access_logs   = true
-alb_access_logs_bucket   = ""  # TODO: Set the S3 bucket name for ALB access logs
 alb_access_logs_prefix   = "alb-logs"
+
+# =============================================================================
+# Prisma Cloud Defender Configuration
+# =============================================================================
+
+enable_prisma_defender = true

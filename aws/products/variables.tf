@@ -62,6 +62,18 @@ variable "enable_integration_hub" {
   default     = false
 }
 
+variable "enable_tools" {
+  description = "Enable Tools component Keycloak role/group/mappers deployment"
+  type        = bool
+  default     = false
+}
+
+variable "enable_connectors" {
+  description = "Enable Connectors component Keycloak role/group/mappers deployment"
+  type        = bool
+  default     = false
+}
+
 # -----------------------------------------------------------------------------
 # URL Configuration
 # -----------------------------------------------------------------------------
@@ -94,6 +106,30 @@ variable "keycloak_admin_password" {
   sensitive   = true
 }
 
+variable "keycloak_name_prefix" {
+  description = "Prefix used for app-specific Keycloak role/group naming"
+  type        = string
+  default     = "312826-RIAI"
+}
+
+variable "keycloak_name_env_code" {
+  description = "Environment code segment used in app-specific Keycloak role/group names"
+  type        = string
+  default     = "N"
+}
+
+variable "oidc_identity_provider_alias" {
+  description = "Alias for external OIDC identity provider in Keycloak"
+  type        = string
+  default     = "accenture-oidc"
+}
+
+variable "oidc_identity_provider_mapper_sync_mode" {
+  description = "Sync mode applied by identity provider mappers"
+  type        = string
+  default     = "FORCE"
+}
+
 # -----------------------------------------------------------------------------
 # Marketplace Configuration
 # -----------------------------------------------------------------------------
@@ -101,7 +137,7 @@ variable "keycloak_admin_password" {
 variable "marketplace_path" {
   description = "URL path for Marketplace (e.g., /marketplace)"
   type        = string
-  default     = "/marketplace"
+  default     = "/riai/marketplace"
 }
 
 # -----------------------------------------------------------------------------
@@ -109,9 +145,9 @@ variable "marketplace_path" {
 # -----------------------------------------------------------------------------
 
 variable "canvas_path" {
-  description = "URL path for Canvas (e.g., /canvas)"
+  description = "URL path for Canvas (e.g., /riai/canvas)"
   type        = string
-  default     = "/canvas"
+  default     = "/riai/canvas"
 }
 
 # -----------------------------------------------------------------------------
@@ -119,9 +155,9 @@ variable "canvas_path" {
 # -----------------------------------------------------------------------------
 
 variable "control_tower_path" {
-  description = "URL path for Control Tower (e.g., /control-tower)"
+  description = "URL path for Control Tower (e.g., /riai/control-tower)"
   type        = string
-  default     = "/control-tower"
+  default     = "/riai/control-tower"
 }
 
 # -----------------------------------------------------------------------------
@@ -129,9 +165,9 @@ variable "control_tower_path" {
 # -----------------------------------------------------------------------------
 
 variable "enterprise_memory_path" {
-  description = "URL path for Enterprise Memory (e.g., /enterprise-memory)"
+  description = "URL path for Enterprise Memory (e.g., /riai/enterprise-memory)"
   type        = string
-  default     = "/enterprise-memory"
+  default     = "/riai/enterprise-memory"
 }
 
 # -----------------------------------------------------------------------------
@@ -141,7 +177,7 @@ variable "enterprise_memory_path" {
 variable "integration_hub_path" {
   description = "URL path for Integration Hub (e.g., /integration-hub)"
   type        = string
-  default     = "/integration-hub"
+  default     = "/riai/integration-hub"
 }
 
 # -----------------------------------------------------------------------------

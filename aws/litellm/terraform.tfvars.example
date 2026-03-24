@@ -21,8 +21,16 @@ litellm_release_name = "litellm"
 litellm_image_tag    = "main-latest"
 litellm_replicas     = 1
 
-# IMPORTANT: Set your master key (required for admin operations)
+# =============================================================================
+# Authentication (all auto-generated if not set, stored in SSM)
+# =============================================================================
+# Master key for API access (auto-generated if empty)
 # litellm_master_key = "sk-your-secret-master-key-here"
+
+# UI credentials for admin dashboard (auto-generated if empty)
+# See: https://docs.litellm.ai/docs/proxy/ui
+# litellm_ui_username = "admin"
+# litellm_ui_password = "your-secure-password"
 
 # Model Configuration Example
 # litellm_model_list = [
@@ -44,7 +52,7 @@ litellm_replicas     = 1
 #   {
 #     model_name = "bedrock-claude"
 #     litellm_params = {
-#       model      = "bedrock/anthropic.claude-3-sonnet-20240229-v1:0"
+#       model      = "bedrock/us.anthropic.claude-3-sonnet-20240229-v1:0"
 #       aws_region = "eu-central-1"
 #     }
 #   }
@@ -56,6 +64,69 @@ litellm_replicas     = 1
 #   ANTHROPIC_API_KEY = "your-anthropic-key"
 #   OPENAI_API_KEY    = "your-openai-key"
 # }
+
+# =============================================================================
+# IRSA & Automated Model Configuration (recommended)
+# =============================================================================
+# Instead of hardcoding API keys in litellm_extra_env, use AWS Secrets Manager
+# combined with IRSA for secure, automated model setup.
+#
+# Step 1: Enable IRSA and Bedrock
+# enable_irsa    = true
+# enable_bedrock = true
+#
+# Step 2: Define secrets to pull from AWS Secrets Manager
+# Each key becomes an environment variable in the LiteLLM pod.
+# The Azure OpenAI secret is a JSON object with "api_key" and "endpoint" fields.
+# litellm_model_secrets = {
+#   AZURE_OPENAI_API_KEY  = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
+#   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+#   ANTHROPIC_API_KEY     = { secret_name = "riai/dev/anthropic-api-key" }
+# }
+#
+# Step 3: Configure models using os.environ/ references for secrets
+# litellm_model_list = [
+#   {
+#     model_name = "gpt-4o-mini"
+#     litellm_params = {
+#       model       = "azure/gpt-4o-mini"
+#       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+#       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+#       api_version = "2024-10-21"
+#     }
+#   },
+#   {
+#     model_name = "gpt-4o"
+#     litellm_params = {
+#       model       = "azure/gpt-4o"
+#       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+#       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+#       api_version = "2024-10-21"
+#     }
+#   },
+#   {
+#     model_name = "claude-3-5-sonnet"
+#     litellm_params = {
+#       model   = "anthropic/claude-3-5-sonnet-20241022"
+#       api_key = "os.environ/ANTHROPIC_API_KEY"
+#     }
+#   },
+#   {
+#     # Bedrock models need NO API key — IRSA provides credentials
+#     model_name = "bedrock-claude-sonnet"
+#     litellm_params = {
+#       model           = "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"
+#       aws_region_name = "us-east-1"
+#     }
+#   },
+#   {
+#     model_name = "bedrock-claude-haiku"
+#     litellm_params = {
+#       model           = "bedrock/us.anthropic.claude-3-5-haiku-20241022-v1:0"
+#       aws_region_name = "us-east-1"
+#     }
+#   }
+# ]
 
 # Database Configuration (optional - for spend tracking)
 litellm_use_database = false

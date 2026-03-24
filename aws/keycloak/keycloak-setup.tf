@@ -99,6 +99,10 @@ locals {
   # Keycloak realm configuration
   keycloak_realm_name         = var.keycloak_realm_name
   keycloak_realm_display_name = var.keycloak_realm_display_name
+  sso_oidc_provider_id        = trimspace(var.sso_oidc_provider_id)
+  oidc_provider_name          = local.sso_oidc_provider_id != "" ? "accenture-oidc" : ""
+  pkce_enabled                = local.sso_oidc_provider_id != ""
+  force_mfa                   = !local.pkce_enabled
 
   # OIDC endpoint URLs for the realm
   keycloak_issuer_url = local.resolved_domain_name != "" ? "${local.keycloak_external_url}/realms/${local.keycloak_realm_name}" : ""
@@ -222,6 +226,34 @@ resource "keycloak_realm" "riai" {
 }
 
 # =============================================================================
+# Identity Providers (OpenID Connect v1.0)
+# =============================================================================
+
+resource "keycloak_oidc_identity_provider" "external_oidc" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+
+  realm                 = keycloak_realm.riai.id
+  alias                 = var.oidc_identity_provider_alias
+  display_name          = var.oidc_identity_provider_display_name
+  authorization_url     = "https://login.microsoftonline.com/${local.sso_oidc_provider_id}/oauth2/v2.0/authorize"
+  token_url             = "https://login.microsoftonline.com/${local.sso_oidc_provider_id}/oauth2/v2.0/token"
+  logout_url            = "https://login.microsoftonline.com/${local.sso_oidc_provider_id}/oauth2/v2.0/logout"
+  user_info_url         = "https://graph.microsoft.com/oidc/userinfo"
+  jwks_url              = "https://login.microsoftonline.com/${local.sso_oidc_provider_id}/discovery/v2.0/keys"
+  client_id             = var.oidc_identity_provider_client_id
+  client_secret         = var.oidc_identity_provider_client_secret
+  validate_signature    = true
+  store_token           = false
+  backchannel_supported = false
+  sync_mode             = var.oidc_identity_provider_sync_mode
+  extra_config = {
+    clientAuthMethod    = var.oidc_identity_provider_client_auth_method
+  }
+
+  depends_on = [keycloak_realm.riai]
+}
+
+# =============================================================================
 # Realm Roles
 # =============================================================================
 
@@ -242,7 +274,6 @@ resource "keycloak_role" "viewer" {
   name        = "viewer"
   description = "Read-only access to resources"
 }
-
 # =============================================================================
 # Groups with Role Assignments
 # =============================================================================
@@ -285,7 +316,6 @@ resource "keycloak_group_roles" "viewers_roles" {
     keycloak_role.viewer.id
   ]
 }
-
 # =============================================================================
 # SSM Parameters for Realm Configuration
 # =============================================================================
@@ -304,6 +334,24 @@ resource "aws_ssm_parameter" "keycloak_realm_display_name" {
   type        = "String"
   value       = local.keycloak_realm_display_name
   description = "Keycloak realm display name"
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_oidc_provider" {
+  name        = "${local.ssm_prefix}/keycloak/oidc_provider"
+  type        = "String"
+  value       = local.oidc_provider_name
+  description = "External OIDC provider name for product mapper configuration"
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_pkce_enabled" {
+  name        = "${local.ssm_prefix}/keycloak/pkce_enabled"
+  type        = "String"
+  value       = local.pkce_enabled ? "true" : "false"
+  description = "Whether PKCE S256 should be enforced for product clients"
 
   tags = local.common_tags
 }

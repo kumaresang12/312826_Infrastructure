@@ -14,9 +14,9 @@ environment_type = "test"
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
-eks_desired_size   = 1
-eks_max_size       = 2
-eks_min_size       = 1
+eks_desired_size   = 2
+eks_max_size       = 4
+eks_min_size       = 2
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
@@ -60,3 +60,9 @@ alb_enable_deletion_protection = false
 
 # Disable access logs for ALB in test
 alb_enable_access_logs = false
+
+# =============================================================================
+# Prisma Cloud Defender Configuration
+# =============================================================================
+
+enable_prisma_defender = true

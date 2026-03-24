@@ -1,0 +1,545 @@
+# =============================================================================
+# GitHub Actions Workflow for Kafka Deployment
+# =============================================================================
+# Deploys Apache Kafka to AWS EKS using OpenTofu and Bitnami Helm Chart
+# Reads configuration from environment settings and SSM Parameter Store
+#
+# Kafka Mode: KRaft (no Zookeeper)
+# Chart: bitnami/kafka
+#
+# Refactored to use reusable composite actions for maintainability.
+# =============================================================================
+
+name: OT Kafka AWS Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  # Enable calling from master workflows
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of the plan (add/change/destroy counts)'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+
+env:
+  TOFU_VERSION: '1.10.0'
+  WORKING_DIRECTORY: 'aws/kafka'
+  APPLICATION_NAME: 'kafka'
+
+permissions:
+  id-token: write
+  contents: write
+  actions: read
+
+jobs:
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+       
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'kafka'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/vpc/id
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Check for existing Strimzi installations
+        run: |
+          echo "🔍 Checking for existing Strimzi installations across all namespaces..."
+          echo "### Strimzi Deployments" >> $GITHUB_STEP_SUMMARY
+          kubectl get deployment -A -l app.kubernetes.io/name=strimzi-cluster-operator 2>/dev/null >> $GITHUB_STEP_SUMMARY || echo "None found"
+          
+          echo "### Strimzi RoleBindings in kafka namespace" >> $GITHUB_STEP_SUMMARY
+          kubectl get rolebinding -n kafka 2>/dev/null >> $GITHUB_STEP_SUMMARY || echo "Namespace not found"
+          
+          echo "### Helm releases with strimzi" >> $GITHUB_STEP_SUMMARY
+          helm list -A | grep -i strimzi >> $GITHUB_STEP_SUMMARY || echo "None found"
+
+      - name: Cleanup Strimzi resources for this deployment
+        if: ${{ inputs.stage == 'apply' || inputs.stage == 'destroy' }}
+        run: |
+          echo "🧹 Strimzi cleanup for this deployment (non-plan stages only)..."
+          
+          # Uninstall Strimzi operator Helm release in the kafka namespace (if present)
+          if kubectl get deployment -n kafka -l app.kubernetes.io/name=strimzi-cluster-operator >/dev/null 2>&1; then
+            echo "Found Strimzi in namespace: kafka"
+            helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null || true
+          else
+            echo "No Strimzi operator deployment found in namespace: kafka"
+          fi
+          
+          # Delete RoleBindings in kafka namespace
+          kubectl delete rolebinding -n kafka --all --ignore-not-found=true 2>/dev/null || true
+          
+          # Delete Strimzi cluster-scoped resources by label
+          kubectl delete clusterrolebinding -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true 2>/dev/null || true
+          kubectl delete clusterrole -l app.kubernetes.io/name=strimzi-cluster-operator --ignore-not-found=true 2>/dev/null || true
+          
+          # Delete any Kafka CRDs in kafka namespace that might have finalizers
+          kubectl delete kafka --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          
+          sleep 5
+          echo "✅ Strimzi cleanup for this deployment completed"
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: ${{ inputs.stage }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: write
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Cleanup orphaned Strimzi RoleBindings
+        run: |
+          echo "🧹 Cleaning up orphaned Strimzi RoleBindings..."
+          kubectl delete rolebinding strimzi-cluster-operator \
+            strimzi-cluster-operator-watched \
+            strimzi-cluster-operator-entity-operator-delegation \
+            -n kafka --ignore-not-found=true || true
+          kubectl delete clusterrolebinding strimzi-cluster-operator \
+            strimzi-cluster-operator-kafka-broker-delegation \
+            strimzi-cluster-operator-kafka-client-delegation \
+            --ignore-not-found=true || true
+          # Also clean up any failed helm releases
+          helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null || true
+          sleep 5
+          echo "✅ Cleanup completed"
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Final Strimzi cleanup before Apply
+        run: |
+          echo "🧹 AGGRESSIVE cleanup before tofu apply..."
+          
+          # List what's currently in kafka namespace
+          echo "📋 Current state of kafka namespace:"
+          kubectl get all,rolebindings,secrets -n kafka 2>/dev/null || echo "Namespace might not exist"
+          
+          # List helm releases
+          echo "📋 Helm releases in kafka namespace:"
+          helm list -n kafka || true
+          
+          # Uninstall any existing strimzi release
+          helm uninstall strimzi-kafka-operator -n kafka 2>/dev/null && echo "✅ Uninstalled existing release" || echo "No existing release"
+          
+          # Delete ALL resources in kafka namespace (except the namespace itself)
+          kubectl delete rolebinding --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          kubectl delete secret -n kafka -l owner=helm --ignore-not-found=true 2>/dev/null || true
+          kubectl delete serviceaccount --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          kubectl delete deployment --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          kubectl delete configmap --all -n kafka --ignore-not-found=true 2>/dev/null || true
+          
+          # Wait for cleanup
+          sleep 5
+          
+          # Final verification
+          echo "📋 After cleanup:"
+          kubectl get all,rolebindings -n kafka 2>/dev/null || echo "Clean"
+          
+          echo "✅ Cleanup completed"
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Restart Kafka Broker Pods (fix SSL cert mismatch after operator upgrade)
+        run: |
+          echo "🔄 Restarting Kafka broker pods to fix certificate mismatch..."
+          echo "   (Strimzi regenerates CA secrets on operator restart/upgrade;"
+          echo "    existing broker pods hold stale certs and must be cycled.)"
+          echo ""
+
+          NAMESPACE="kafka"
+          CLUSTER="${{ vars.KAFKA_CLUSTER_NAME || 'kafka-cluster' }}"
+
+          # Collect broker pod names
+          BROKER_PODS=$(kubectl get pods -n "$NAMESPACE" \
+            -l "strimzi.io/cluster=${CLUSTER},strimzi.io/kind=KafkaNodePool" \
+            -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
+
+          if [ -z "$BROKER_PODS" ]; then
+            echo "⚠️  No broker pods found via NodePool label, trying component label..."
+            BROKER_PODS=$(kubectl get pods -n "$NAMESPACE" \
+              -l "strimzi.io/component-type=kafka,strimzi.io/cluster=${CLUSTER}" \
+              -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
+          fi
+
+          if [ -z "$BROKER_PODS" ]; then
+            echo "⚠️  No broker pods found - skipping restart (fresh install)."
+          else
+            echo "📋 Broker pods to restart: $BROKER_PODS"
+            kubectl delete pods -n "$NAMESPACE" --ignore-not-found=true $BROKER_PODS
+
+            echo ""
+            echo "⏳ Waiting for broker pods to become Ready (max 180s)..."
+            kubectl wait pods -n "$NAMESPACE" $BROKER_PODS \
+              --for=condition=Ready \
+              --timeout=180s
+            WAIT_EXIT_CODE=$?
+
+            echo ""
+            if [ "$WAIT_EXIT_CODE" -ne 0 ]; then
+              echo "⚠️  Timeout waiting for broker pods - they may not be Ready; continuing anyway."
+            else
+              echo "✅ Broker pods restarted."
+            fi
+          fi
+
+      - name: Debug Strimzi Operator Status
+        if: always()
+        run: |
+          echo "🔍 DEBUGGING STRIMZI OPERATOR DEPLOYMENT"
+          echo "========================================="
+          
+          echo ""
+          echo "📋 All pods in kafka namespace:"
+          kubectl get pods -n kafka -o wide || echo "No pods found"
+          
+          echo ""
+          echo "📋 Pod descriptions (for events):"
+          kubectl describe pods -n kafka || echo "No pods to describe"
+          
+          echo ""
+          echo "📋 Helm release status:"
+          helm status strimzi-kafka-operator -n kafka || echo "Helm release not found"
+          
+          echo ""
+          echo "📋 Helm release history:"
+          helm history strimzi-kafka-operator -n kafka || echo "No history"
+          
+          echo ""
+          echo "📋 Events in kafka namespace:"
+          kubectl get events -n kafka --sort-by='.lastTimestamp' | tail -50 || echo "No events"
+          
+          echo ""
+          echo "📋 Container logs (if pod exists):"
+          for pod in $(kubectl get pods -n kafka -o name 2>/dev/null); do
+            echo "--- Logs for $pod ---"
+            kubectl logs $pod -n kafka --tail=100 || echo "No logs available"
+          done
+
+      - name: Verify Kafka Deployment
+        if: success()
+        run: |
+          echo "Waiting for Kafka pods to be ready..."
+          kubectl wait --for=condition=ready pod \
+            -l app.kubernetes.io/name=kafka \
+            -n kafka \
+            --timeout=600s || true
+          
+          echo "### Kafka Deployment Status" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          kubectl get pods -n kafka -l app.kubernetes.io/name=kafka >> $GITHUB_STEP_SUMMARY || true
+          echo "" >> $GITHUB_STEP_SUMMARY
+          kubectl get svc -n kafka >> $GITHUB_STEP_SUMMARY || true
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
+  opentofu-destroy:
+    name: OpenTofu Destroy - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'destroy'
+    environment:
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: write
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Apply (Destroy)
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}

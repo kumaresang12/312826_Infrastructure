@@ -1,0 +1,83 @@
+# =============================================================================
+# LiteLLM Test Environment Configuration
+# =============================================================================
+# Similar to production configuration for realistic testing.
+# =============================================================================
+
+# Environment Type
+environment_type = "test"
+
+# Replicas - 2 for HA testing
+litellm_replicas = 2
+
+# Resource Configuration - Production-like
+litellm_resources = {
+  requests = {
+    memory = "512Mi"
+    cpu    = "500m"
+  }
+  limits = {
+    memory = "2Gi"
+    cpu    = "2000m"
+  }
+}
+
+# Database - Disabled for test
+litellm_use_database = false
+# litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
+
+# Redis - Disabled for test
+litellm_use_redis = false
+# litellm_redis_url = "redis://:password@redis-host:6379"
+
+# HPA - Production-like autoscaling
+litellm_hpa_enabled       = true
+litellm_hpa_min_replicas  = 2
+litellm_hpa_max_replicas  = 8
+litellm_hpa_target_cpu    = 75
+litellm_hpa_target_memory = 80
+
+# PDB - Enabled for HA testing
+litellm_pdb_enabled       = true
+litellm_pdb_min_available = 1
+
+# =============================================================================
+# Model Secrets from AWS Secrets Manager
+# =============================================================================
+litellm_model_secrets = {
+}
+
+# =============================================================================
+# Model Configuration - Mirrors production models for realistic testing
+# =============================================================================
+litellm_model_list = [
+  {
+    model_name = "bedrock-claude-sonnet-4-5"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "qwen.qwen3-next-80b-a3b"
+    litellm_params = {
+      model           = "bedrock/qwen.qwen3-next-80b-a3b"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "cohere.embed-multilingual-v3"
+    litellm_params = {
+      model           = "bedrock/cohere.embed-multilingual-v3"
+      aws_region_name = "us-east-1"
+    }
+  }
+]
+
+# Ingress - Enabled with ALB
+litellm_ingress_enabled = true
+litellm_ingress_class   = "alb"
+litellm_ingress_annotations = {
+  "alb.ingress.kubernetes.io/scheme"      = "internal"
+  "alb.ingress.kubernetes.io/target-type" = "ip"
+}

@@ -1,55 +1,58 @@
-name: "Checkov Security Scan"
-description: "Run Checkov scan on Infrastructure as Code"
-author: "RIAI DevOps"
+name: 'Checkov Security Scan'
+description: 'Run Checkov security and compliance scan on Infrastructure as Code'
+author: 'RIAI DevOps'
 
 inputs:
   directory:
-    description: "Directory to scan"
+    description: 'Directory to scan for IaC files'
     required: true
-
+  
   framework:
-    description: "IaC framework (terraform, cloudformation, kubernetes, helm, arm)"
+    description: 'IaC framework to scan (terraform, cloudformation, kubernetes, helm, arm, etc.)'
     required: true
-
+  
   soft-fail:
-    description: "Do not fail pipeline if issues found"
+    description: 'Runs checks but always returns exit code 0. Set to true to prevent pipeline failure'
     required: false
     default: "false"
-
   output-format:
-    description: "Output format (cli, json, junitxml, sarif)"
+    description: 'Output format (cli, json, junitxml, github_failed_only, sarif)'
     required: false
-    default: "cli"
-
-  output-file:
-    description: "Output file name (used for sarif/json)"
+    default: 'cli'
+  
+  output-file-path:
+    description: 'Path to save the output file'
     required: false
-    default: "checkov-results.sarif"
-
+    default: 'checkov-results'
+  
   skip-check:
-    description: "Comma-separated list of checks to skip"
+    description: 'Comma-separated list of check IDs to skip (e.g., CKV_AWS_1,CKV_AWS_2)'
     required: false
     default: "true"
 
   checkov-version:
-    description: "Checkov version (latest or specific version)"
+    description: 'Checkov version to use (e.g., 2.3.123 or latest)'
     required: false
-    default: "latest"
+    default: 'latest'
+  
+  baseline:
+    description: 'Path to a baseline file to compare against'
+    required: false
+    default: ''
 
 outputs:
   exit-code:
-    description: "Exit code from Checkov scan"
-    value: ${{ steps.scan.outputs.exit-code }}
+    description: 'Exit code from Checkov scan'
+    value: ${{ steps.checkov.outputs.exit-code }}
 
 runs:
-  using: "composite"
+  using: 'composite'
   steps:
-
-    - name: Setup Python
+    - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version: "3.11"
-
+        python-version: '3.11'
+    
     - name: Install Checkov
       shell: bash
       run: |
@@ -57,11 +60,16 @@ runs:
         if [ "${{ inputs.checkov-version }}" = "latest" ]; then
           pip install checkov
         else
-          pip install "checkov==${{ inputs.checkov-version }}"
+          # Allow only typical version characters to avoid shell injection
+          if ! [[ "$CHECKOV_VERSION" =~ ^[0-9A-Za-z._-]+$ ]]; then
+            echo "Invalid checkov-version input: '$CHECKOV_VERSION'" >&2
+            exit 1
+          fi
+          python -m pip install "checkov==$CHECKOV_VERSION"
         fi
-
-    - name: Run Checkov
-      id: scan
+    
+    - name: Run Checkov Scan
+      id: checkov
       shell: bash
       run: |
         set +e
@@ -72,11 +80,9 @@ runs:
           # ARGS+=( --skip-check "${{ inputs.skip-check }}" )
           ARGS+=( --config-file .github/actions/iac-checkov/checkov-denylist.yml )
         fi
-
-        if [ "${{ inputs.output-format }}" = "sarif" ]; then
-          ARGS+=( -o sarif --output-file-path "${{ inputs.output-file }}" )
-        else
-          ARGS+=( -o "${{ inputs.output-format }}" )
+        
+        if [ "${{ inputs.compact }}" == "true" ]; then
+          CHECKOV_ARGS+=( "--compact" )
         fi
 
         echo "Running Checkov... with arguments: ${ARGS[*]}"

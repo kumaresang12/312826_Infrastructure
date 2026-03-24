@@ -286,3 +286,51 @@ variable "enable_https" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# External OIDC Identity Provider Configuration
+# =============================================================================
+
+variable "sso_oidc_provider_id" {
+  description = "Microsoft Entra tenant/directory ID used to build OIDC endpoint URLs"
+  type        = string
+  default     = "a1b2c3d4-1a2b-4c3d-9e8f-1234abcd5678"
+}
+
+variable "oidc_identity_provider_alias" {
+  description = "Alias for external OIDC identity provider in Keycloak"
+  type        = string
+  default     = "accenture-oidc"
+}
+
+variable "oidc_identity_provider_display_name" {
+  description = "Display name for external OIDC identity provider in Keycloak"
+  type        = string
+  default     = "Accenture ESO"
+}
+
+variable "oidc_identity_provider_client_id" {
+  description = "OIDC application client ID for external identity provider"
+  type        = string 
+  default     = "0f9e8d7c-6b5a-4321-a1b2-c3d4e5f67890"
+}
+
+variable "oidc_identity_provider_client_secret" {
+  description = "OIDC application client secret for external identity provider"
+  type        = string
+  default     = "provider-client-secret-placeholder"
+  sensitive   = true
+}
+
+variable "oidc_identity_provider_sync_mode" {
+  description = "Keycloak identity provider sync mode (e.g., IMPORT, FORCE, LEGACY)"
+  type        = string
+  default     = "IMPORT"
+}
+
+variable "oidc_identity_provider_client_auth_method" {
+  description = "Client authentication method used at OIDC token endpoint"
+  type        = string
+  default     = "client_secret_post"
+}
+

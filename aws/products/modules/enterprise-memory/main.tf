@@ -27,6 +27,11 @@ locals {
 
   # Enterprise Memory external URL
   enterprise_memory_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.enterprise_memory_path}" : ""
+  # Enterprise Memory Keycloak role/group names
+  enterprise_memory_admin_role     = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_admin"
+  enterprise_memory_admin_group    = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_admin"
+  enterprise_memory_executor_role  = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
+  enterprise_memory_executor_group = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -34,16 +39,126 @@ locals {
   })
 }
 
+resource "keycloak_role" "enterprise_memory_admin" {
+  realm_id    = var.keycloak_realm_name
+  name        = local.enterprise_memory_admin_role
+  description = "Realm role for Enterprise Memory admins"
+}
+
+resource "keycloak_group" "enterprise_memory_admin" {
+  realm_id = var.keycloak_realm_name
+  name     = local.enterprise_memory_admin_group
+}
+
+resource "keycloak_group_roles" "enterprise_memory_admin" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.enterprise_memory_admin.id
+  role_ids = [
+    keycloak_role.enterprise_memory_admin.id
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memory_admin" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.enterprise_memory_admin_role}-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.enterprise_memory.client_id}.${keycloak_role.enterprise_memory_manager.name}"
+  claim_name              = "roles"
+  claim_value             = local.enterprise_memory_admin_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.enterprise_memory_manager
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memory_admin_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.enterprise_memory_admin_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.enterprise_memory_backend.client_id}.${keycloak_role.enterprise_memory_backend_manager.name}"
+  claim_name              = "roles"
+  claim_value             = local.enterprise_memory_admin_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.enterprise_memory_backend_manager
+  ]
+}
+
+resource "keycloak_role" "enterprise_memory_executor" {
+  realm_id    = var.keycloak_realm_name
+  name        = local.enterprise_memory_executor_role
+  description = "Realm role for Enterprise Memory executors"
+}
+
+resource "keycloak_group" "enterprise_memory_executor" {
+  realm_id = var.keycloak_realm_name
+  name     = local.enterprise_memory_executor_group
+}
+
+resource "keycloak_group_roles" "enterprise_memory_executor" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.enterprise_memory_executor.id
+  role_ids = [
+    keycloak_role.enterprise_memory_executor.id
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memory_executor" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.enterprise_memory_executor_role}-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.enterprise_memory.client_id}.${keycloak_role.enterprise_memory_viewer.name}"
+  claim_name              = "roles"
+  claim_value             = local.enterprise_memory_executor_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.enterprise_memory_viewer
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memory_executor_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.enterprise_memory_executor_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.enterprise_memory_backend.client_id}.${keycloak_role.enterprise_memory_backend_viewer.name}"
+  claim_name              = "roles"
+  claim_value             = local.enterprise_memory_executor_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.enterprise_memory_backend_viewer
+  ]
+}
+
 # =============================================================================
-# Keycloak OIDC Public Client for Enterprise Memoty
+# Keycloak OIDC Public Client for Enterprise Memory
 # =============================================================================
 
 resource "keycloak_openid_client" "enterprise_memory" {
   realm_id  = var.keycloak_realm_name
   client_id = var.keycloak_client_id
 
-  name        = "Enterprise Memoty Application"
-  description = "Public OIDC client for Enterprise Memoty SPA"
+  name        = "Enterprise Memory Application"
+  description = "Public OIDC client for Enterprise Memory SPA"
   enabled     = true
 
   # Public client - no client secret (suitable for SPAs)
@@ -83,7 +198,7 @@ resource "keycloak_openid_client" "enterprise_memory" {
 }
 
 # =============================================================================
-# Protocol Mappers for Enterprise Memoty Client
+# Protocol Mappers for Enterprise Memory Client
 # =============================================================================
 
 resource "keycloak_openid_user_realm_role_protocol_mapper" "enterprise_memory_realm_roles" {
@@ -137,20 +252,20 @@ resource "keycloak_openid_user_attribute_protocol_mapper" "enterprise_memory_ema
 }
 
 # =============================================================================
-# Keycloak OIDC Confidential Client for Enterprise Memoty Backend
+# Keycloak OIDC Confidential Client for Enterprise Memory Backend
 # =============================================================================
 
 resource "keycloak_openid_client" "enterprise_memory_backend" {
   realm_id  = var.keycloak_realm_name
   client_id = var.keycloak_client_id_backend
 
-  name        = "Enterprise Memoty Backend Application"
-  description = "Confidential OIDC client for Enterprise Memoty Backend"
+  name        = "Enterprise Memory Backend Application"
+  description = "Confidential OIDC client for Enterprise Memory Backend"
   enabled     = true
 
   # Confidential client - has client secret
   access_type                  = "CONFIDENTIAL"
-  standard_flow_enabled        = false
+  standard_flow_enabled        = true
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
@@ -158,48 +273,50 @@ resource "keycloak_openid_client" "enterprise_memory_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
-  valid_redirect_uris = []
+  valid_redirect_uris = [
+    "http://localhost:3000/auth/callback"
+  ]
   web_origins         = []
 }
 
 # =============================================================================
-# Client Roles for Enterprise Memoty
+# Client Roles for Enterprise Memory
 # =============================================================================
 
 resource "keycloak_role" "enterprise_memory_manager" {
   realm_id    = var.keycloak_realm_name
   client_id   = keycloak_openid_client.enterprise_memory.id
   name        = "manager"
-  description = "Manager role for Enterprise Memoty application"
+  description = "Manager role for Enterprise Memory application"
 }
 
 resource "keycloak_role" "enterprise_memory_viewer" {
   realm_id    = var.keycloak_realm_name
   client_id   = keycloak_openid_client.enterprise_memory.id
   name        = "viewer"
-  description = "Viewer role for Enterprise Memoty application"
+  description = "Viewer role for Enterprise Memory application"
 }
 
 # =============================================================================
-# Client Roles for Enterprise Memoty Backend
+# Client Roles for Enterprise Memory Backend
 # =============================================================================
 
 resource "keycloak_role" "enterprise_memory_backend_manager" {
   realm_id    = var.keycloak_realm_name
   client_id   = keycloak_openid_client.enterprise_memory_backend.id
   name        = "manager"
-  description = "Manager role for Enterprise Memoty Backend application"
+  description = "Manager role for Enterprise Memory Backend application"
 }
 
 resource "keycloak_role" "enterprise_memory_backend_viewer" {
   realm_id    = var.keycloak_realm_name
   client_id   = keycloak_openid_client.enterprise_memory_backend.id
   name        = "viewer"
-  description = "Viewer role for Enterprise Memoty Backend application"
+  description = "Viewer role for Enterprise Memory Backend application"
 }
 
 # =============================================================================
-# Role Mappers - Add Enterprise Memoty Backend roles to Enterprise Memoty Web client scope
+# Role Mappers - Add Enterprise Memory Backend roles to Enterprise Memory Web client scope
 # =============================================================================
 
 resource "keycloak_generic_role_mapper" "enterprise_memory_web_backend_manager" {
@@ -225,7 +342,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "enterprise_memory_re
 
   claim_name       = "region"
 
-  # TODO This is just a pleceholder, we will need a variable(s) for it
+  # TODO This is just a placeholder, we will need a variable(s) for it
   claim_value      = var.aws_region
   
   claim_value_type = "String"
@@ -242,7 +359,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "enterprise_memory_ba
 
   claim_name       = "region"
   
-  # TODO This is just a pleceholder, we will need a variable(s) for it
+  # TODO This is just a placeholder, we will need a variable(s) for it
   claim_value      = var.aws_region
   
   claim_value_type = "String"
@@ -253,7 +370,7 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "enterprise_memory_ba
 }
 
 # =============================================================================
-# SSM Parameters for Enterprise Memoty
+# SSM Parameters for Enterprise Memory
 # =============================================================================
 
 resource "aws_ssm_parameter" "enterprise_memory_client_id" {
