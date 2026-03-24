@@ -23,8 +23,11 @@ from utilities.k8s_command_helpers import KubernetesCommandHelpers, CloudProvide
 class SanityBase:
     """Reusable foundation for every component sanity script."""
 
-    REGION_NAME: Final[str] = os.getenv("REGION_NAME", "unknown-region")
-    ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "unknown-environment")
+    UNKNOWN_REGION_NAME: Final[str] = "unknown-region"
+    UNKNOWN_ENVIRONMENT_NAME: Final[str] = "unknown-environment"
+
+    REGION_NAME: Final[str] = os.getenv("REGION_NAME", UNKNOWN_REGION_NAME)
+    ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", UNKNOWN_ENVIRONMENT_NAME)
 
     SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 
@@ -75,6 +78,11 @@ class SanityBase:
 
         # --- Kubernetes / cloud provider helpers ------------------------------
         self.k8s: KubernetesCommandHelpers = KubernetesCommandHelpers(self.logger)
+
+    def has_environment_name(self) -> bool:
+        """Return True if ENVIRONMENT_NAME is explicitly configured."""
+        env_name = (self.ENVIRONMENT_NAME or "").strip()
+        return bool(env_name) and env_name != self.UNKNOWN_ENVIRONMENT_NAME
 
     def context_info(self) -> None:
         """Logs contextual information about the sanity check (environment, region, component, endpoint).
