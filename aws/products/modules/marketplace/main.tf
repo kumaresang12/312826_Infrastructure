@@ -67,7 +67,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_admi
   realm                   = var.keycloak_realm_name
   name                    = "${local.marketplace_admin_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.marketplace_admin_role
+  role                    = "${keycloak_openid_client.marketplace.client_id}.${keycloak_role.marketplace_manager.name}"
   claim_name              = "roles"
   claim_value             = local.marketplace_admin_role
 
@@ -76,31 +76,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_admi
   }
 
   depends_on = [
-    keycloak_role.marketplace_admin
+    keycloak_role.marketplace_manager
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "marketplace_admin" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.marketplace_admin_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_admin_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.marketplace_admin_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.marketplace_backend.client_id}.${keycloak_role.marketplace_backend_manager.name}"
+  claim_name              = "roles"
+  claim_value             = "${local.marketplace_admin_role}-backend"
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.marketplace_admin_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.marketplace_admin_group
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.marketplace_admin
+    keycloak_role.marketplace_backend_manager
   ]
 }
 
@@ -141,29 +135,6 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_cont
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "marketplace_contributor" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.marketplace_contributor_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.marketplace_contributor_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.marketplace_contributor_group
-      }
-    ])
-  }
-
-  depends_on = [
-    keycloak_group.marketplace_contributor
-  ]
-}
 
 resource "keycloak_role" "marketplace_reviewer" {
   realm_id    = var.keycloak_realm_name
@@ -202,29 +173,6 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_revi
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "marketplace_reviewer" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.marketplace_reviewer_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.marketplace_reviewer_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.marketplace_reviewer_group
-      }
-    ])
-  }
-
-  depends_on = [
-    keycloak_group.marketplace_reviewer
-  ]
-}
 
 resource "keycloak_role" "marketplace_user" {
   realm_id    = var.keycloak_realm_name
@@ -250,7 +198,7 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user
   realm                   = var.keycloak_realm_name
   name                    = "${local.marketplace_user_role}-role-mapper"
   identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.marketplace_user_role
+  role                    = "${keycloak_openid_client.marketplace.client_id}.${keycloak_role.marketplace_viewer.name}"
   claim_name              = "roles"
   claim_value             = local.marketplace_user_role
 
@@ -259,31 +207,25 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user
   }
 
   depends_on = [
-    keycloak_role.marketplace_user
+    keycloak_role.marketplace_viewer
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "marketplace_user" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.marketplace_user_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user_backend" {
+  count                   = var.enable_oidc_role_mappers ? 1 : 0
+  realm                   = var.keycloak_realm_name
+  name                    = "${local.marketplace_user_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.marketplace_backend.client_id}.${keycloak_role.marketplace_backend_viewer.name}"
+  claim_name              = "roles"
+  claim_value             = "${local.marketplace_user_role}-backend"
 
   extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.marketplace_user_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.marketplace_user_group
-      }
-    ])
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
   }
 
   depends_on = [
-    keycloak_group.marketplace_user
+    keycloak_role.marketplace_backend_viewer
   ]
 }
 
