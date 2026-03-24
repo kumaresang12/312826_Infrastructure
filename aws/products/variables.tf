@@ -155,7 +155,7 @@ variable "canvas_path" {
 # -----------------------------------------------------------------------------
 
 variable "control_tower_path" {
-  description = "URL path for Control Tower (e.g., /control-tower)"
+  description = "URL path for Control Tower (e.g., /riai/control-tower)"
   type        = string
   default     = "/riai/control-tower"
 }
