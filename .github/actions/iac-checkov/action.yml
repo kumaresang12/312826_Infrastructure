@@ -27,7 +27,7 @@ inputs:
     default: "checkov-results.sarif"
   
   skip-check:
-    description: "Comma-separated list of checks to skip"
+    description: "Wthether to apply the central Checkov denylist (checkov-denylist.yml)"
     required: false
     default: "true"
 
