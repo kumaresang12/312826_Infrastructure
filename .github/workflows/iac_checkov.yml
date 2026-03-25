@@ -32,13 +32,7 @@ jobs:
         with:
           directory: aws
           framework: terraform
+          #severity: HIGH,CRITICAL    #commenting severity to run all checks for now
           output-format: sarif
-          output-file-path: checkov-results
-          soft-fail: true
-
-      - name: Upload SARIF to GitHub Security tab
-        if: always()
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: checkov-results/results_sarif.sarif
-          category: checkov
+          soft-fail: false
+          skip-check: true
