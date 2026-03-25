@@ -112,40 +112,6 @@ resource "aws_lb_target_group" "minio_console" {
 }
 
 # -----------------------------------------------------------------------------
-# Target Group for MinIO API (S3-compatible) - Direct Mode Only
-# -----------------------------------------------------------------------------
-resource "aws_lb_target_group" "minio_api" {
-  count = var.enable_alb_integration && !var.use_nginx_ingress && var.expose_minio_api ? 1 : 0
-
-  name     = "minio-api-${var.environment_name}-tg"
-  port     = data.kubernetes_service.minio_nodeport[0].spec[0].port[0].node_port  # API port
-  protocol = "HTTP"
-  vpc_id   = local.vpc_id
-
-  target_type = "instance"
-
-  health_check {
-    enabled             = true
-    healthy_threshold   = 2
-    unhealthy_threshold = 3
-    timeout             = var.minio_health_check_timeout
-    interval            = var.minio_health_check_interval
-    path                = var.minio_api_health_check_path
-    port                = "traffic-port"
-    protocol            = "HTTP"
-    matcher             = "200-399"
-  }
-
-  tags = merge(local.common_tags, {
-    Name = "minio-api-${var.environment_name}-tg"
-  })
-
-  lifecycle {
-    create_before_destroy = true
-  }
-}
-
-# -----------------------------------------------------------------------------
 # ALB Listener Rule for MinIO Console (/minio-console/*) - Direct Mode Only
 # -----------------------------------------------------------------------------
 resource "aws_lb_listener_rule" "minio_console" {
@@ -171,31 +137,6 @@ resource "aws_lb_listener_rule" "minio_console" {
 }
 
 # -----------------------------------------------------------------------------
-# ALB Listener Rule for MinIO API (/minio/*) - Direct Mode Only
-# -----------------------------------------------------------------------------
-resource "aws_lb_listener_rule" "minio_api" {
-  count = var.enable_alb_integration && !var.use_nginx_ingress && var.expose_minio_api ? 1 : 0
-
-  listener_arn = local.alb_https_listener_arn
-  priority     = var.alb_api_listener_rule_priority
-
-  action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.minio_api[0].arn
-  }
-
-  condition {
-    path_pattern {
-      values = ["/minio", "/minio/*"]
-    }
-  }
-
-  tags = merge(local.common_tags, {
-    Name = "minio-api-${var.environment_name}-rule"
-  })
-}
-
-# -----------------------------------------------------------------------------
 # Auto-register EKS nodes to the MinIO target groups - Direct Mode Only
 # -----------------------------------------------------------------------------
 resource "aws_autoscaling_attachment" "minio_console" {
@@ -203,13 +144,6 @@ resource "aws_autoscaling_attachment" "minio_console" {
 
   autoscaling_group_name = local.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.minio_console[0].arn
-}
-
-resource "aws_autoscaling_attachment" "minio_api" {
-  count = var.enable_alb_integration && !var.use_nginx_ingress && var.expose_minio_api ? 1 : 0
-
-  autoscaling_group_name = local.autoscaling_group_name
-  lb_target_group_arn    = aws_lb_target_group.minio_api[0].arn
 }
 
 # =============================================================================
@@ -245,31 +179,6 @@ resource "aws_lb_listener_rule" "minio_console_nginx" {
 
   tags = merge(local.common_tags, {
     Name = "minio-console-nginx-${var.environment_name}-rule"
-  })
-}
-
-# -----------------------------------------------------------------------------
-# ALB Listener Rule for MinIO API via nginx-ingress
-# -----------------------------------------------------------------------------
-resource "aws_lb_listener_rule" "minio_api_nginx" {
-  count = var.enable_alb_integration && var.use_nginx_ingress && var.expose_minio_api ? 1 : 0
-
-  listener_arn = local.alb_https_listener_arn
-  priority     = var.alb_api_listener_rule_priority
-
-  action {
-    type             = "forward"
-    target_group_arn = local.nginx_ingress_target_group_arn
-  }
-
-  condition {
-    path_pattern {
-      values = ["/minio", "/minio/*"]
-    }
-  }
-
-  tags = merge(local.common_tags, {
-    Name = "minio-api-nginx-${var.environment_name}-rule"
   })
 }
 
@@ -338,7 +247,7 @@ data "kubernetes_service" "minio_api_subdomain_nodeport" {
 resource "aws_lb_target_group" "minio_api_subdomain" {
   count = var.enable_alb_integration && var.enable_minio_api_subdomain ? 1 : 0
 
-  name     = "minio-api-sub-${var.environment_name}-tg"
+  name     = "${var.environment_name}-minio-api-tg"
   port     = data.kubernetes_service.minio_api_subdomain_nodeport[0].spec[0].port[0].node_port
   protocol = "HTTP"
   vpc_id   = local.vpc_id
@@ -358,7 +267,7 @@ resource "aws_lb_target_group" "minio_api_subdomain" {
   }
 
   tags = merge(local.common_tags, {
-    Name = "minio-api-sub-${var.environment_name}-tg"
+    Name = "${var.environment_name}-minio-api-tg"
   })
 
   lifecycle {

@@ -20,4 +20,3 @@ minio_limits_cpu      = "500m"
 
 # ALB Integration - Enable Console access for development
 enable_alb_integration = true
-expose_minio_api       = false  # Only Console, not API

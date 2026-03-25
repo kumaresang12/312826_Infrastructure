@@ -48,11 +48,6 @@ output "minio_console_external_url" {
   value       = var.enable_alb_integration && var.domain_name != "" ? "https://${var.environment_name}.${var.domain_name}/minio-console" : ""
 }
 
-output "minio_api_external_url" {
-  description = "MinIO API external URL via ALB (only if ALB integration and API exposure enabled)"
-  value       = var.enable_alb_integration && var.expose_minio_api && var.domain_name != "" ? "https://${var.environment_name}.${var.domain_name}/minio" : ""
-}
-
 output "minio_api_subdomain_url" {
   description = "MinIO API dedicated subdomain URL for presigned URLs (only if enable_minio_api_subdomain is true)"
   value       = var.enable_minio_api_subdomain && var.domain_name != "" ? "https://${var.environment_name}-minio.${var.domain_name}" : ""
@@ -63,9 +58,9 @@ output "minio_console_target_group_arn" {
   value       = var.enable_alb_integration && !var.use_nginx_ingress ? aws_lb_target_group.minio_console[0].arn : ""
 }
 
-output "minio_api_target_group_arn" {
-  description = "ARN of the MinIO API target group (only if ALB integration and API exposure enabled in Direct Mode)"
-  value       = var.enable_alb_integration && !var.use_nginx_ingress && var.expose_minio_api ? aws_lb_target_group.minio_api[0].arn : ""
+output "minio_api_subdomain_target_group_arn" {
+  description = "ARN of the MinIO API subdomain target group (only if enable_minio_api_subdomain is true)"
+  value       = var.enable_minio_api_subdomain ? aws_lb_target_group.minio_api_subdomain[0].arn : ""
 }
 
 output "minio_ingress_mode" {

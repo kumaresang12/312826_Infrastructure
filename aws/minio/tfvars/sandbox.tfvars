@@ -19,6 +19,5 @@ minio_requests_cpu    = "100m"
 minio_limits_memory   = "512Mi"
 minio_limits_cpu      = "250m"
 
-# ALB Integration - Enable Console and API access for sandbox
+# ALB Integration - Enable Console access for sandbox
 enable_alb_integration = true
-expose_minio_api       = true  # Enable external S3-compatible API access

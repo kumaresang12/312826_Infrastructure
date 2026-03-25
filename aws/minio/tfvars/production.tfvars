@@ -18,6 +18,5 @@ minio_requests_cpu    = "1"
 minio_limits_memory   = "4Gi"
 minio_limits_cpu      = "2"
 
-# ALB Integration - Enable Console only (API access via internal only)
+# ALB Integration - Enable Console only (API access via dedicated subdomain)
 enable_alb_integration = true
-expose_minio_api       = false  # API should only be accessed internally in production
