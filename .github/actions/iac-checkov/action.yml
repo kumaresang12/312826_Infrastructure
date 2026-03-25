@@ -4,36 +4,37 @@ author: 'RIAI DevOps'
 
 inputs:
   directory:
-    description: 'Directory to scan for IaC files'
+    description: "Directory to scan"
     required: true
-  
+
   framework:
-    description: 'IaC framework to scan (terraform, cloudformation, kubernetes, helm, arm, etc.)'
+    description: "IaC framework (terraform, cloudformation, kubernetes, helm, arm)"
     required: true
   
   soft-fail:
-    description: 'Runs checks but always returns exit code 0. Set to true to prevent pipeline failure'
+    description: "Do not fail pipeline if issues found"
     required: false
     default: "false"
-  output-format:
-    description: 'Output format (cli, json, junitxml, github_failed_only, sarif)'
-    required: false
-    default: 'cli'
   
-  output-file-path:
-    description: 'Path to save the output file'
+  output-format:
+    description: "Output format (cli, json, junitxml, sarif)"
     required: false
-    default: 'checkov-results'
+    default: "cli"
+
+  output-file:
+    description: "Output file name (used for sarif/json)"
+    required: false
+    default: "checkov-results.sarif"
   
   skip-check:
-    description: 'Comma-separated list of check IDs to skip (e.g., CKV_AWS_1,CKV_AWS_2)'
+    description: "Wthether to apply the central Checkov denylist (checkov-denylist.yml)"
     required: false
     default: "true"
 
   checkov-version:
-    description: 'Checkov version to use (e.g., 2.3.123 or latest)'
+    description: "Checkov version (latest or specific version)"
     required: false
-    default: 'latest'
+    default: "latest"
   
   baseline:
     description: 'Path to a baseline file to compare against'
@@ -42,7 +43,7 @@ inputs:
 
 outputs:
   exit-code:
-    description: 'Exit code from Checkov scan'
+    description: "Exit code from Checkov scan"
     value: ${{ steps.checkov.outputs.exit-code }}
 
 runs:
@@ -60,12 +61,7 @@ runs:
         if [ "${{ inputs.checkov-version }}" = "latest" ]; then
           pip install checkov
         else
-          # Allow only typical version characters to avoid shell injection
-          if ! [[ "$CHECKOV_VERSION" =~ ^[0-9A-Za-z._-]+$ ]]; then
-            echo "Invalid checkov-version input: '$CHECKOV_VERSION'" >&2
-            exit 1
-          fi
-          python -m pip install "checkov==$CHECKOV_VERSION"
+          pip install "checkov==${{ inputs.checkov-version }}"
         fi
     
     - name: Run Checkov Scan
@@ -77,12 +73,13 @@ runs:
         ARGS=( -d "${{ inputs.directory }}" --framework "${{ inputs.framework }}" )
 
         if [ -n "${{ inputs.skip-check }}" ]; then
-          # ARGS+=( --skip-check "${{ inputs.skip-check }}" )
           ARGS+=( --config-file .github/actions/iac-checkov/checkov-denylist.yml )
         fi
-        
-        if [ "${{ inputs.compact }}" == "true" ]; then
-          CHECKOV_ARGS+=( "--compact" )
+
+        if [ "${{ inputs.output-format }}" = "sarif" ]; then
+          ARGS+=( -o sarif --output-file-path "${{ inputs.output-file }}" )
+        else
+          ARGS+=( -o "${{ inputs.output-format }}" )
         fi
 
         echo "Running Checkov... with arguments: ${ARGS[*]}"
