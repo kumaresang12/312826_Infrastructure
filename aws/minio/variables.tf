@@ -270,12 +270,6 @@ variable "nginx_ingress_class_name" {
   default     = "nginx"
 }
 
-variable "expose_minio_api" {
-  description = "Expose MinIO API via ALB (in addition to Console). Use with caution in production."
-  type        = bool
-  default     = false
-}
-
 variable "alb_https_listener_arn" {
   description = "DEPRECATED: ARN of the ALB HTTPS listener - now read from SSM"
   type        = string
@@ -324,12 +318,6 @@ variable "alb_console_listener_rule_priority" {
   default     = 300
 }
 
-variable "alb_api_listener_rule_priority" {
-  description = "Priority for the MinIO API ALB listener rule"
-  type        = number
-  default     = 301
-}
-
 # =============================================================================
 # MinIO Dedicated Subdomain for S3 API (Presigned URLs)
 # =============================================================================
@@ -339,14 +327,14 @@ variable "alb_api_listener_rule_priority" {
 # The Console continues to be served via the path-based route (/minio-console).
 #
 # SECURITY NOTE:
-#   Enabling this option configures a host-based ALB rule/ingress for the MinIO
-#   S3 API on the dedicated subdomain. This can make the API externally reachable,
-#   even when `expose_minio_api` is set to false, depending on your ALB/ingress
-#   and network configuration. Only enable this if you intend the API to be
-#   accessible via the subdomain and have appropriate network controls in place.
+#   Enabling this option creates a dedicated ALB target group and host-based
+#   listener rule for the MinIO S3 API on <environment_name>-minio.<domain_name>.
+#   This makes the API externally reachable. Only enable when you intend the
+#   API to be accessible via the subdomain and have appropriate network controls
+#   in place.
 
 variable "enable_minio_api_subdomain" {
-  description = "Enable a dedicated subdomain (<environment_name>-minio.<domain_name>) for the MinIO S3 API via a host-based ALB rule/ingress. This can expose the API externally (even if expose_minio_api = false), so only set to true when external access is intended. Required for presigned URLs to work correctly."
+  description = "Enable a dedicated subdomain (<environment_name>-minio.<domain_name>) for the MinIO S3 API via a direct ALB target group. Required for presigned URLs to work correctly."
   type        = bool
   default     = false
 }

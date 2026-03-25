@@ -38,9 +38,8 @@ minio_default_buckets = ""
 # ALB Integration (disabled by default, enable per environment)
 # =============================================================================
 enable_alb_integration = false
-use_nginx_ingress      = true   # Use nginx-ingress for path rewriting (recommended)
+use_nginx_ingress      = true   # Use nginx-ingress for Console path rewriting
 nginx_ingress_class_name = "nginx"
-expose_minio_api       = false
 
 # Health Check Configuration
 # Note: These are the INTERNAL paths that MinIO responds to, not the ALB route paths
@@ -54,7 +53,6 @@ minio_health_check_timeout      = 5
 # Listener Rule Priorities (must be unique across all services)
 # Used priorities: Keycloak=100, Temporal=110, Milvus=120, nginx-ingress=200
 alb_console_listener_rule_priority = 300
-alb_api_listener_rule_priority     = 301
 
 # Dedicated subdomain for MinIO S3 API (presigned URLs)
 # When enabled, creates <environment_name>-minio.<domain_name> with a

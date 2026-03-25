@@ -104,3 +104,16 @@ resource "aws_ssm_parameter" "minio_api_subdomain_url" {
     ignore_changes = [tags["CreatedDate"]]
   }
 }
+
+resource "aws_ssm_parameter" "minio_api_subdomain" {
+  count       = var.enable_minio_api_subdomain && var.domain_name != "" ? 1 : 0
+  name        = "${local.ssm_prefix}/minio/api_subdomain"
+  description = "MinIO API dedicated subdomain hostname (without https://)"
+  type        = "String"
+  value       = "${var.environment_name}-minio.${var.domain_name}"
+  tags        = local.common_tags
+
+  lifecycle {
+    ignore_changes = [tags["CreatedDate"]]
+  }
+}

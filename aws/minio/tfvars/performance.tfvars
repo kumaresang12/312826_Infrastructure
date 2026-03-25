@@ -18,6 +18,5 @@ minio_requests_cpu    = "1"
 minio_limits_memory   = "4Gi"
 minio_limits_cpu      = "2"
 
-# ALB Integration - Enable Console and API access
+# ALB Integration - Enable Console access
 enable_alb_integration = true
-expose_minio_api       = true  # Enable API for performance testing
