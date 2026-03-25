@@ -15,6 +15,7 @@ inputs:
     description: 'Runs checks but always returns exit code 0. Set to true to prevent pipeline failure'
     required: false
     default: "false"
+  
   output-format:
     description: 'Output format (cli, json, junitxml, github_failed_only, sarif)'
     required: false
