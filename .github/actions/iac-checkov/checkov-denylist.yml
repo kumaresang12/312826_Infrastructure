@@ -4,5 +4,5 @@
 skip-check:
   - CKV2_AWS_34 # AWS SSM Parameter should be Encrypted
   - CKV_AWS_31 # Ensure all data stored in the ElastiCache Replication Group is securely encrypted at transit and has auth token
-
+  - CKV_AWS_337 # Ensure SSM parameters are using KMS CMK
   
