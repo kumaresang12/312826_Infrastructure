@@ -36,6 +36,12 @@ MINIO_CONSOLE_ENDPOINT: Final[str] = os.getenv("MINIO_CONSOLE_ENDPOINT", "http:/
 MINIO_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("MINIO_CONNECTION_TIMEOUT", "15"))
 REGION_NAME: Final[str] = os.getenv("REGION_NAME", "us-east-1") # Used for AWS Signature V4 when signing S3 API requests; does not affect MinIO behavior
 
+# Public endpoint for external access
+MINIO_PUBLIC_ENDPOINT: Final[str] = os.getenv(
+    "MINIO_PUBLIC_ENDPOINT",
+    f"http://{SanityBase.ENVIRONMENT_NAME}-minio.riai-le.accenture.com",
+)
+
 # MinIO S3 credentials — used for authenticated S3 API check (list buckets)
 # If either value is empty or unset, the S3 API check falls back to an
 # unauthenticated request (expects HTTP 403 to confirm the API is alive).
@@ -52,15 +58,15 @@ logger = _base.logger
 results = _base.results
 
 
-def check_health_live() -> None:
+def check_health_live(endpoint: str, function_name_suffix: str = "") -> None:
     """Check MinIO liveness via its /minio/health/live endpoint.
 
     The /minio/health/live endpoint returns HTTP 200 when the MinIO server is running.
 
-    Security note: Only connects to the configured internal endpoint; no authentication required.
+    Security note: Only connects to the configured endpoint; no authentication required.
     """
-    health_url: str = f"{MINIO_ENDPOINT}/minio/health/live"
-    FUNCTION_NAME: Final[str] = "Health Check (Liveness)"
+    health_url: str = f"{endpoint}/minio/health/live"
+    function_name: str = f"Health Check (Liveness){function_name_suffix}"
 
     logger.info("===> Checking %s liveness at %s <===", COMPONENT_NAME_FRIENDLY, health_url)
 
@@ -82,11 +88,11 @@ def check_health_live() -> None:
                     COMPONENT_NAME_FRIENDLY,
                     status_code,
                 )
-                results.add_failed(FUNCTION_NAME, f"liveness check returned non-200 status: {status_code}")
+                results.add_failed(function_name, f"liveness check returned non-200 status: {status_code}")
                 return
 
         logger.debug("--> %s liveness check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        results.add_passed(function_name, f"Endpoint: {endpoint}")
 
     except HTTPError as e:
         logger.error("--> %s liveness check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
@@ -94,12 +100,12 @@ def check_health_live() -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        results.add_failed(function_name, f"HTTPError: {e}")
 
     except URLError as e:
         logger.error("--> %s liveness check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        results.add_failed(function_name, f"URLError: {e.reason}")
 
     except (OSError, ValueError) as e:
         logger.error(
@@ -109,19 +115,19 @@ def check_health_live() -> None:
             e,
         )
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        results.add_failed(function_name, f"{type(e).__name__}: {e}")
 
 
-def check_health_cluster() -> None:
+def check_health_cluster(endpoint: str, function_name_suffix: str = "") -> None:
     """Check MinIO cluster health via its /minio/health/cluster endpoint.
 
     The /minio/health/cluster endpoint returns HTTP 200 when the MinIO cluster
     has write quorum and is ready to serve requests.
 
-    Security note: Only connects to the configured internal endpoint; no authentication required.
+    Security note: Only connects to the configured endpoint; no authentication required.
     """
-    cluster_url: str = f"{MINIO_ENDPOINT}/minio/health/cluster"
-    FUNCTION_NAME: Final[str] = "Health Check (Cluster)"
+    cluster_url: str = f"{endpoint}/minio/health/cluster"
+    function_name: str = f"Health Check (Cluster){function_name_suffix}"
 
     logger.info("===> Checking %s cluster health at %s <===", COMPONENT_NAME_FRIENDLY, cluster_url)
 
@@ -143,11 +149,11 @@ def check_health_cluster() -> None:
                     COMPONENT_NAME_FRIENDLY,
                     status_code,
                 )
-                results.add_failed(FUNCTION_NAME, f"cluster health check returned non-200 status: {status_code}")
+                results.add_failed(function_name, f"cluster health check returned non-200 status: {status_code}")
                 return
 
         logger.debug("--> %s cluster health check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        results.add_passed(function_name, f"Endpoint: {endpoint}")
 
     except HTTPError as e:
         logger.error("--> %s cluster health check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
@@ -155,12 +161,12 @@ def check_health_cluster() -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        results.add_failed(function_name, f"HTTPError: {e}")
 
     except URLError as e:
         logger.error("--> %s cluster health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        results.add_failed(function_name, f"URLError: {e.reason}")
 
     except (OSError, ValueError) as e:
         logger.error(
@@ -170,7 +176,7 @@ def check_health_cluster() -> None:
             e,
         )
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        results.add_failed(function_name, f"{type(e).__name__}: {e}")
 
 
 def _sign_s3_request(method: str, url: str, access_key: str, secret_key: str) -> dict[str, str]:
@@ -307,7 +313,7 @@ def check_s3_api() -> None:
 
         # Any 2xx/3xx response means the API is up
         logger.debug("--> %s S3 API check passed (HTTP %d)!", COMPONENT_NAME_FRIENDLY, status_code)
-        results.add_passed(FUNCTION_NAME)
+        results.add_passed(FUNCTION_NAME, f"Endpoint: {MINIO_ENDPOINT} -- S3 API responded with HTTP {status_code}")
 
     except HTTPError as e:
         # HTTP 403 (AccessDenied) on an *unauthenticated* request is expected
@@ -318,7 +324,7 @@ def check_s3_api() -> None:
                 COMPONENT_NAME_FRIENDLY,
             )
             logger.debug("--> %s S3 API check passed!", COMPONENT_NAME_FRIENDLY)
-            results.add_passed(FUNCTION_NAME)
+            results.add_passed(FUNCTION_NAME, f"Endpoint: {MINIO_ENDPOINT} -- Unauthenticated request correctly returned 403 AccessDenied")
             return
 
         logger.error("--> %s S3 API check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
@@ -379,7 +385,7 @@ def check_console() -> None:
                 return
 
         logger.debug("--> %s Console check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        results.add_passed(FUNCTION_NAME, f"Endpoint: {MINIO_CONSOLE_ENDPOINT} -- Console responded with HTTP {status_code}")
 
     except HTTPError as e:
         # Some console versions redirect or return 307/401 — still proves it's alive
@@ -432,10 +438,26 @@ def minio_sanity_main() -> None:
     _base.context_info()
 
     # Step 1: Liveness check
-    check_health_live()
+    check_health_live(MINIO_ENDPOINT, " [Internal Endpoint]")
+
+    if _base.has_environment_name():
+        check_health_live(MINIO_PUBLIC_ENDPOINT, " [Public Endpoint]")
+    else:
+        results.add_failed(
+            "Health Check (Liveness) [Public Endpoint]",
+            "ENVIRONMENT_NAME is not set; public endpoint check requires a configured environment name",
+        )
 
     # Step 2: Cluster health check
-    check_health_cluster()
+    check_health_cluster(MINIO_ENDPOINT, " [Internal Endpoint]")
+
+    if _base.has_environment_name():
+        check_health_cluster(MINIO_PUBLIC_ENDPOINT, " [Public Endpoint]")
+    else:
+        results.add_failed(
+            "Health Check (Cluster) [Public Endpoint]",
+            "ENVIRONMENT_NAME is not set; public endpoint check requires a configured environment name",
+        )
 
     # Step 3: S3 API check
     check_s3_api()

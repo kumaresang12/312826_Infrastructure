@@ -85,3 +85,22 @@ resource "aws_ssm_parameter" "minio_secret_key" {
     ignore_changes = [tags["CreatedDate"]]
   }
 }
+
+# -----------------------------------------------------------------------------
+# MinIO API Subdomain URL (for presigned URLs)
+# -----------------------------------------------------------------------------
+# Applications should use this URL as the MinIO endpoint when generating
+# presigned URLs. Only created when a dedicated subdomain is configured.
+
+resource "aws_ssm_parameter" "minio_api_subdomain_url" {
+  count       = var.enable_minio_api_subdomain && var.domain_name != "" ? 1 : 0
+  name        = "${local.ssm_prefix}/minio/api_subdomain_url"
+  description = "MinIO API dedicated subdomain URL for presigned URLs"
+  type        = "String"
+  value       = "https://${var.environment_name}-minio.${var.domain_name}"
+  tags        = local.common_tags
+
+  lifecycle {
+    ignore_changes = [tags["CreatedDate"]]
+  }
+}

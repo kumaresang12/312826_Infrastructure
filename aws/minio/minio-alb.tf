@@ -272,3 +272,36 @@ resource "aws_lb_listener_rule" "minio_api_nginx" {
     Name = "minio-api-nginx-${var.environment_name}-rule"
   })
 }
+
+# =============================================================================
+# Dedicated Subdomain - ALB Listener Rules (Nginx Mode)
+# =============================================================================
+# When enable_minio_api_subdomain is true, create a host-based ALB listener
+# rule that routes all traffic for <environment_name>-minio.<domain_name> to
+# the nginx-ingress target group. No path rewriting is needed.
+#
+# Traffic flow:
+#   ALB (host: <env>-minio.<domain>) -> nginx-ingress TG -> nginx-ingress -> MinIO API
+# =============================================================================
+
+resource "aws_lb_listener_rule" "minio_api_subdomain_nginx" {
+  count = var.enable_alb_integration && var.use_nginx_ingress && var.enable_minio_api_subdomain && var.domain_name != "" ? 1 : 0
+
+  listener_arn = local.alb_https_listener_arn
+  priority     = var.alb_api_subdomain_listener_rule_priority
+
+  action {
+    type             = "forward"
+    target_group_arn = local.nginx_ingress_target_group_arn
+  }
+
+  condition {
+    host_header {
+      values = ["${var.environment_name}-minio.${var.domain_name}"]
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "minio-api-subdomain-nginx-${var.environment_name}-rule"
+  })
+}

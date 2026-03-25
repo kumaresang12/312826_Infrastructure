@@ -147,3 +147,18 @@ output "keycloak_url" {
   value       = local.keycloak_external_url
   sensitive   = true
 }
+
+# =============================================================================
+# Product Manager Roles (for no-OIDC user provisioning)
+# =============================================================================
+
+output "product_manager_roles" {
+  description = "Keycloak realm role names for product manager provisioning when no external OIDC is configured. Null for disabled products."
+  value = {
+    canvas            = var.enable_canvas ? module.canvas[0].product_manager_role_name : null
+    integration_hub   = var.enable_integration_hub ? module.integration_hub[0].product_manager_role_name : null
+    enterprise_memory = var.enable_enterprise_memory ? module.enterprise_memory[0].product_manager_role_name : null
+    control_tower     = var.enable_control_tower ? module.control_tower[0].product_manager_role_name : null
+    marketplace       = var.enable_marketplace ? module.marketplace[0].product_manager_role_name : null
+  }
+}

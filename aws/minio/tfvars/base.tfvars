@@ -55,3 +55,11 @@ minio_health_check_timeout      = 5
 # Used priorities: Keycloak=100, Temporal=110, Milvus=120, nginx-ingress=200
 alb_console_listener_rule_priority = 300
 alb_api_listener_rule_priority     = 301
+
+# Dedicated subdomain for MinIO S3 API (presigned URLs)
+# When enabled, creates <environment_name>-minio.<domain_name> with a
+# host-based ALB rule so presigned URLs work correctly.
+# DNS CNAME for <environment_name>-minio.<domain_name> must point to the ALB.
+# ACM certificate must cover this subdomain (wildcard cert recommended).
+enable_minio_api_subdomain               = true
+alb_api_subdomain_listener_rule_priority = 302

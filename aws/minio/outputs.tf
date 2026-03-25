@@ -53,6 +53,11 @@ output "minio_api_external_url" {
   value       = var.enable_alb_integration && var.expose_minio_api && var.domain_name != "" ? "https://${var.environment_name}.${var.domain_name}/minio" : ""
 }
 
+output "minio_api_subdomain_url" {
+  description = "MinIO API dedicated subdomain URL for presigned URLs (only if enable_minio_api_subdomain is true)"
+  value       = var.enable_minio_api_subdomain && var.domain_name != "" ? "https://${var.environment_name}-minio.${var.domain_name}" : ""
+}
+
 output "minio_console_target_group_arn" {
   description = "ARN of the MinIO Console target group (only if ALB integration enabled in Direct Mode)"
   value       = var.enable_alb_integration && !var.use_nginx_ingress ? aws_lb_target_group.minio_console[0].arn : ""
