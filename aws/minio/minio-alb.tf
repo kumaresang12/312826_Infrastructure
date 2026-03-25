@@ -274,25 +274,110 @@ resource "aws_lb_listener_rule" "minio_api_nginx" {
 }
 
 # =============================================================================
-# Dedicated Subdomain - ALB Listener Rules (Nginx Mode)
+# Dedicated Subdomain - Direct ALB Target Group
 # =============================================================================
-# When enable_minio_api_subdomain is true, create a host-based ALB listener
-# rule that routes all traffic for <environment_name>-minio.<domain_name> to
-# the nginx-ingress target group. No path rewriting is needed.
+# When enable_minio_api_subdomain is true, create a dedicated NodePort service,
+# target group, and host-based ALB listener rule for the MinIO S3 API.
+# This bypasses nginx-ingress entirely (like Keycloak) for better performance
+# and simpler routing.
 #
 # Traffic flow:
-#   ALB (host: <env>-minio.<domain>) -> nginx-ingress TG -> nginx-ingress -> MinIO API
+#   ALB (host: <env>-minio.<domain>) -> MinIO API Target Group -> EKS Node -> MinIO Pod:9000
 # =============================================================================
 
-resource "aws_lb_listener_rule" "minio_api_subdomain_nginx" {
-  count = var.enable_alb_integration && var.use_nginx_ingress && var.enable_minio_api_subdomain && var.domain_name != "" ? 1 : 0
+# -----------------------------------------------------------------------------
+# NodePort Service for MinIO API Subdomain
+# -----------------------------------------------------------------------------
+resource "kubernetes_service" "minio_api_subdomain_nodeport" {
+  count = var.enable_alb_integration && var.enable_minio_api_subdomain ? 1 : 0
+
+  metadata {
+    name      = "${var.minio_release_name}-api-subdomain-np"
+    namespace = kubernetes_namespace.minio.metadata[0].name
+    labels = {
+      "app.kubernetes.io/name"       = "minio"
+      "app.kubernetes.io/component"  = "api-subdomain"
+      "app.kubernetes.io/managed-by" = var.managed_by
+    }
+  }
+
+  spec {
+    type = "NodePort"
+
+    selector = {
+      "app"     = "minio"
+      "release" = var.minio_release_name
+    }
+
+    port {
+      name        = "api"
+      port        = var.minio_service_port
+      target_port = var.minio_service_port
+      protocol    = "TCP"
+    }
+  }
+
+  depends_on = [helm_release.minio]
+}
+
+# Data source to retrieve the dynamically assigned NodePort
+data "kubernetes_service" "minio_api_subdomain_nodeport" {
+  count = var.enable_alb_integration && var.enable_minio_api_subdomain ? 1 : 0
+
+  metadata {
+    name      = kubernetes_service.minio_api_subdomain_nodeport[0].metadata[0].name
+    namespace = kubernetes_namespace.minio.metadata[0].name
+  }
+
+  depends_on = [kubernetes_service.minio_api_subdomain_nodeport]
+}
+
+# -----------------------------------------------------------------------------
+# Target Group for MinIO API Subdomain
+# -----------------------------------------------------------------------------
+resource "aws_lb_target_group" "minio_api_subdomain" {
+  count = var.enable_alb_integration && var.enable_minio_api_subdomain ? 1 : 0
+
+  name     = "minio-api-sub-${var.environment_name}-tg"
+  port     = data.kubernetes_service.minio_api_subdomain_nodeport[0].spec[0].port[0].node_port
+  protocol = "HTTP"
+  vpc_id   = local.vpc_id
+
+  target_type = "instance"
+
+  health_check {
+    enabled             = true
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    timeout             = var.minio_health_check_timeout
+    interval            = var.minio_health_check_interval
+    path                = var.minio_api_health_check_path
+    port                = "traffic-port"
+    protocol            = "HTTP"
+    matcher             = "200-399"
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "minio-api-sub-${var.environment_name}-tg"
+  })
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# -----------------------------------------------------------------------------
+# ALB Listener Rule for MinIO API Subdomain (host-based)
+# -----------------------------------------------------------------------------
+resource "aws_lb_listener_rule" "minio_api_subdomain" {
+  count = var.enable_alb_integration && var.enable_minio_api_subdomain && var.domain_name != "" ? 1 : 0
 
   listener_arn = local.alb_https_listener_arn
   priority     = var.alb_api_subdomain_listener_rule_priority
 
   action {
     type             = "forward"
-    target_group_arn = local.nginx_ingress_target_group_arn
+    target_group_arn = aws_lb_target_group.minio_api_subdomain[0].arn
   }
 
   condition {
@@ -302,6 +387,16 @@ resource "aws_lb_listener_rule" "minio_api_subdomain_nginx" {
   }
 
   tags = merge(local.common_tags, {
-    Name = "minio-api-subdomain-nginx-${var.environment_name}-rule"
+    Name = "minio-api-subdomain-${var.environment_name}-rule"
   })
+}
+
+# -----------------------------------------------------------------------------
+# Auto-register EKS nodes to the MinIO API Subdomain target group
+# -----------------------------------------------------------------------------
+resource "aws_autoscaling_attachment" "minio_api_subdomain" {
+  count = var.enable_alb_integration && var.enable_minio_api_subdomain ? 1 : 0
+
+  autoscaling_group_name = local.autoscaling_group_name
+  lb_target_group_arn    = aws_lb_target_group.minio_api_subdomain[0].arn
 }

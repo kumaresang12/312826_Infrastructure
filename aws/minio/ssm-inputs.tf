@@ -40,7 +40,7 @@ data "aws_ssm_parameter" "alb_https_listener_arn" {
 }
 
 data "aws_ssm_parameter" "autoscaling_group_name" {
-  count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
+  count = var.enable_alb_integration && (!var.use_nginx_ingress || var.enable_minio_api_subdomain) ? 1 : 0
   name  = "${local.ssm_prefix}/autoscaling/group_name"
 }
 
