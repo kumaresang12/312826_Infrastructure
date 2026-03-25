@@ -44,7 +44,7 @@ inputs:
 outputs:
   exit-code:
     description: "Exit code from Checkov scan"
-    value: ${{ steps.scan.outputs.exit-code }}
+    value: ${{ steps.checkov.outputs.exit-code }}
 
 runs:
   using: 'composite'
