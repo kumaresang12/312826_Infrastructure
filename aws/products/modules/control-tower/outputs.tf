@@ -49,3 +49,13 @@ output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Control Tower Keycloak URL"
   value       = aws_ssm_parameter.control_tower_keycloak_url.name
 }
+
+# =============================================================================
+# Product Manager Role (for no-OIDC user provisioning)
+# =============================================================================
+
+output "product_manager_role_name" {
+  description = "Keycloak realm role name for Control Tower product managers (used for no-OIDC fallback provisioning)"
+  value       = keycloak_role.control_tower_admin.name
+}
+

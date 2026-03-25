@@ -1,0 +1,254 @@
+name: 'Provision Keycloak Product Managers'
+description: 'Provision local Keycloak users from a GitHub variable JSON list and assign all enabled product admin roles'
+
+inputs:
+  environment:
+    description: 'Target environment name'
+    required: true
+  users-json:
+    description: 'JSON array of users to provision'
+    required: true
+  keycloak-admin-password:
+    description: 'Keycloak admin password'
+    required: true
+  products-output-file:
+    description: 'Path to products outputs YAML file (contains product_manager_roles map)'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Install yq
+      shell: bash
+      run: |
+        if ! command -v yq >/dev/null 2>&1; then
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+        fi
+
+    - name: Validate inputs and prerequisites
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        USERS_JSON='${{ inputs.users-json }}'
+        KEYCLOAK_ADMIN_PASSWORD='${{ inputs.keycloak-admin-password }}'
+        PRODUCTS_OUTPUT_FILE='${{ inputs.products-output-file }}'
+
+        if [ -z "$USERS_JSON" ]; then
+          echo "ERROR: users-json input is required"
+          exit 1
+        fi
+
+        if [ -z "$KEYCLOAK_ADMIN_PASSWORD" ]; then
+          echo "ERROR: keycloak-admin-password input is required"
+          exit 1
+        fi
+
+        if [ ! -f "$PRODUCTS_OUTPUT_FILE" ]; then
+          echo "ERROR: Products outputs file not found: $PRODUCTS_OUTPUT_FILE"
+          echo "Run products apply first so Terraform-managed role outputs are exported."
+          exit 1
+        fi
+
+        if ! echo "$USERS_JSON" | jq -e 'type == "array"' >/dev/null 2>&1; then
+          echo "ERROR: users-json must be a valid JSON array"
+          exit 1
+        fi
+
+        echo "✓ All inputs validated"
+
+    - name: Check if external OIDC is enabled
+      shell: bash
+      run: |
+        set -euo pipefail
+        
+        ENV_NAME='${{ inputs.environment }}'
+        
+        OIDC_PROVIDER=$(aws ssm get-parameter \
+          --name "/${ENV_NAME}/riai/keycloak/oidc_provider" \
+          --query "Parameter.Value" \
+          --output text 2>/dev/null || true)
+
+        if [ -n "$OIDC_PROVIDER" ] && [ "$OIDC_PROVIDER" != "None" ] && [ "$OIDC_PROVIDER" != "" ]; then
+          echo "External OIDC provider '$OIDC_PROVIDER' is active. Skipping local user provisioning."
+          exit 0
+        fi
+        
+        echo "✓ No external OIDC detected; proceeding with local provisioning"
+
+    - name: Load Keycloak configuration from SSM
+      shell: bash
+      run: |
+        set -euo pipefail
+        
+        ENV_NAME='${{ inputs.environment }}'
+        
+        KEYCLOAK_URL=$(aws ssm get-parameter \
+          --name "/${ENV_NAME}/riai/keycloak/external_url" \
+          --query "Parameter.Value" --output text)
+        KEYCLOAK_ADMIN_USER=$(aws ssm get-parameter \
+          --name "/${ENV_NAME}/riai/keycloak/admin_user" \
+          --query "Parameter.Value" --output text)
+        KEYCLOAK_REALM=$(aws ssm get-parameter \
+          --name "/${ENV_NAME}/riai/keycloak/realm_name" \
+          --query "Parameter.Value" --output text)
+        
+        echo "KEYCLOAK_URL=${KEYCLOAK_URL}" >> $GITHUB_ENV
+        echo "KEYCLOAK_ADMIN_USER=${KEYCLOAK_ADMIN_USER}" >> $GITHUB_ENV
+        echo "KEYCLOAK_REALM=${KEYCLOAK_REALM}" >> $GITHUB_ENV
+        
+        echo "✓ Keycloak configuration loaded"
+
+    - name: Retrieve Keycloak admin token
+      shell: bash
+      run: |
+        set -euo pipefail
+        
+        KEYCLOAK_ADMIN_PASSWORD='${{ inputs.keycloak-admin-password }}'
+        
+        TOKEN_RESP=$(curl -sf -X POST \
+          "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
+          --data-urlencode "client_id=admin-cli" \
+          --data-urlencode "username=${KEYCLOAK_ADMIN_USER}" \
+          --data-urlencode "password=${KEYCLOAK_ADMIN_PASSWORD}" \
+          --data-urlencode "grant_type=password")
+
+        ADMIN_TOKEN=$(echo "$TOKEN_RESP" | jq -r '.access_token // empty')
+        if [ -z "$ADMIN_TOKEN" ]; then
+          echo "ERROR: failed to obtain Keycloak admin token"
+          exit 1
+        fi
+        
+        echo "ADMIN_TOKEN=${ADMIN_TOKEN}" >> $GITHUB_ENV
+        echo "✓ Keycloak admin token obtained"
+
+    - name: Provision users from JSON and assign product admin roles
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        USERS_JSON='${{ inputs.users-json }}'
+        PRODUCTS_OUTPUT_FILE='${{ inputs.products-output-file }}'
+
+        # ── 1. Read enabled product role names from Terraform outputs YAML ────────
+        PRODUCT_ROLES=$(yq eval -o=json '.product_manager_roles' "$PRODUCTS_OUTPUT_FILE")
+
+        if [ -z "$PRODUCT_ROLES" ] || [ "$PRODUCT_ROLES" = "null" ]; then
+          echo "ERROR: product_manager_roles not found in $PRODUCTS_OUTPUT_FILE"
+          exit 1
+        fi
+
+        # Build flat list of non-null role names (one per enabled product)
+        ROLE_LIST=$(echo "$PRODUCT_ROLES" | jq -r 'to_entries[] | select(.value != null) | .value')
+        ROLE_COUNT=$(echo "$ROLE_LIST" | grep -c . || true)
+
+        if [ "$ROLE_COUNT" -eq 0 ]; then
+          echo "No enabled products found in $PRODUCTS_OUTPUT_FILE — nothing to provision"
+          exit 0
+        fi
+
+        echo "Enabled product roles to assign:"
+        echo "$ROLE_LIST" | while IFS= read -r r; do echo "  - $r"; done
+
+        # ── 2. Load users from GitHub variable JSON ───────────────────────────────
+        user_count=$(echo "$USERS_JSON" | jq 'length')
+        echo "Input user list has ${user_count} user(s)"
+
+        if [ "$user_count" -gt 10 ]; then
+          echo "ERROR: users-json contains ${user_count} users (max 10 policy)"
+          exit 1
+        fi
+
+        # ── 3. Pre-resolve all role representations (fail fast before touching users)
+        declare -A ROLE_PAYLOADS
+        while IFS= read -r role_name; do
+          role_repr=$(curl -sf \
+            "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/roles/${role_name}" \
+            -H "Authorization: Bearer ${ADMIN_TOKEN}") || {
+            echo "ERROR: realm role '${role_name}' not found in Keycloak"
+            exit 1
+          }
+          ROLE_PAYLOADS["$role_name"]=$(echo "$role_repr" | jq -c '[{id: .id, name: .name}]')
+          echo "  ✓ Resolved role: ${role_name}"
+        done <<< "$ROLE_LIST"
+
+        # ── 4. Create users (once per user) and assign all product roles ──────────
+        created=0
+        existing=0
+        skipped=0
+
+        while IFS= read -r user_entry; do
+          username=$(echo "$user_entry" | jq -r '.username // (.email | split("@")[0]) // empty')
+          email=$(echo "$user_entry" | jq -r '.email // empty')
+          first_name=$(echo "$user_entry" | jq -r '.firstName // empty')
+          last_name=$(echo "$user_entry" | jq -r '.lastName // empty')
+
+          if [ -z "$username" ]; then
+            echo "WARN: user entry missing username and email, skipping"
+            skipped=$((skipped + 1))
+            continue
+          fi
+
+          if [ -z "$email" ]; then
+            echo "WARN ${username}: missing email, skipping"
+            skipped=$((skipped + 1))
+            continue
+          fi
+
+          # Check if user already exists in Keycloak
+          kc_user_id=$(curl -sf \
+            -G "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/users" \
+            --data-urlencode "exact=true" \
+            --data-urlencode "username=${username}" \
+            -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+            | jq -r '.[0].id // empty')
+
+          if [ -z "$kc_user_id" ]; then
+            user_json=$(jq -n \
+              --arg username "$username" \
+              --arg email "$email" \
+              --arg firstName "$first_name" \
+              --arg lastName "$last_name" \
+              '{username:$username, email:$email, firstName:$firstName, lastName:$lastName, enabled:true}')
+
+            http_status=$(curl -s -o /dev/null -w "%{http_code}" \
+              -X POST "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/users" \
+              -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$user_json")
+
+            if [ "$http_status" != "201" ]; then
+              echo "ERROR ${username}: user create failed (HTTP ${http_status})"
+              exit 1
+            fi
+
+            kc_user_id=$(curl -sf \
+              -G "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/users" \
+              --data-urlencode "exact=true" \
+              --data-urlencode "username=${username}" \
+              -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+              | jq -r '.[0].id // empty')
+
+            created=$((created + 1))
+            echo "  + Created user: ${username} (${email})"
+          else
+            existing=$((existing + 1))
+            echo "  ~ Existing user: ${username}"
+          fi
+
+          # Assign every enabled product realm role (POST is idempotent in Keycloak)
+          while IFS= read -r role_name; do
+            curl -sf -X POST \
+              "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/users/${kc_user_id}/role-mappings/realm" \
+              -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "${ROLE_PAYLOADS[$role_name]}" >/dev/null
+            echo "    ✓ Assigned realm role '${role_name}'"
+          done <<< "$ROLE_LIST"
+
+        done < <(echo "$USERS_JSON" | jq -c '.[]')
+
+        echo ""
+        echo "Summary: ${created} created, ${existing} existing, ${skipped} skipped"
+        echo "✓ Provisioning run complete"
