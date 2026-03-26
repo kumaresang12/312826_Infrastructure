@@ -2,12 +2,11 @@
 # GitHub Actions Workflow for Product Manager User Provisioning
 # =============================================================================
 # Provisions local Keycloak users for product manager access when no external
-# OIDC provider is configured. Uses Terraform-managed Keycloak role outputs and
-# a GitHub Actions variable JSON blob as the source of truth for who should be
-# provisioned.
+# OIDC provider is configured. Uses GitHub Actions variables and Keycloak role
+# naming conventions to detect assignable product admin roles.
 # =============================================================================
 
-name: OT Products Keycloak User Provisioning
+name: Products Keycloak User Provisioning
 
 on:
   workflow_dispatch:
@@ -30,9 +29,6 @@ permissions:
   contents: read
   id-token: write
   actions: read
-
-env:
-  PRODUCTS_OUTPUT_FILE: environments/${{ inputs.environment }}/outputs/products.yaml
 
 jobs:
   validate-environment:
@@ -79,8 +75,31 @@ jobs:
 
       - name: Provision Users from GitHub Variable
         uses: ./.github/actions/provision-keycloak-product-managers
+        env:
+          SSO_OIDC_PROVIDER_ID: ${{ vars.SSO_OIDC_PROVIDER_ID }}
         with:
           environment: ${{ inputs.environment }}
-          products-output-file: ${{ env.PRODUCTS_OUTPUT_FILE }}
           keycloak-admin-password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          keycloak-name-prefix: ${{ vars.KEYCLOAK_NAME_PREFIX }}
+          keycloak-name-env-code: ${{ vars.KEYCLOAK_NAME_ENV_CODE }}
           users-json: ${{ vars.KEYCLOAK_NON_SSO_USERS }}
+
+  summary:
+    name: Pipeline Run Summary
+    runs-on: ubuntu-latest
+    needs:
+      - validate-environment
+      - provision-users
+    if: always()
+
+    steps:
+      - name: Pipeline Run Summary
+        shell: bash
+        run: |
+          {
+            echo "### 👥 Products Keycloak User Provisioning"
+            echo ""
+            echo "🌍 Environment: ${{ inputs.environment }}"
+            echo "✅ Validate Environment: ${{ needs.validate-environment.result }}"
+            echo "✅ Provision Product Manager Users: ${{ needs.provision-users.result }}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,365 @@
+name: 'Provision Keycloak Product Managers'
+description: 'Provision local Keycloak users from a GitHub variable JSON list and assign product admin roles detected in Keycloak'
+
+inputs:
+  environment:
+    description: 'Target environment name'
+    required: true
+  users-json:
+    description: 'JSON array of users to provision'
+    required: true
+  keycloak-admin-password:
+    description: 'Keycloak admin password'
+    required: true
+  keycloak-name-prefix:
+    description: 'Keycloak role naming prefix used by the products stack'
+    required: true
+  keycloak-name-env-code:
+    description: 'Keycloak role naming environment code used by the products stack'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Validate inputs and prerequisites
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        USERS_JSON='${{ inputs.users-json }}'
+        KEYCLOAK_ADMIN_PASSWORD='${{ inputs.keycloak-admin-password }}'
+        KEYCLOAK_NAME_PREFIX='${{ inputs.keycloak-name-prefix }}'
+        KEYCLOAK_NAME_ENV_CODE='${{ inputs.keycloak-name-env-code }}'
+
+        echo "LOCAL_PROVISIONING_SKIPPED=false" >> $GITHUB_ENV
+        echo "LOCAL_PROVISIONING_SKIP_REASON=" >> $GITHUB_ENV
+        echo "PROVISION_RESULT=not_started" >> $GITHUB_ENV
+        echo "PM_CREATED=0" >> $GITHUB_ENV
+        echo "PM_EXISTING=0" >> $GITHUB_ENV
+        echo "PM_SKIPPED=0" >> $GITHUB_ENV
+
+        if [ -z "$USERS_JSON" ]; then
+          echo "ERROR: users-json input is required"
+          exit 1
+        fi
+
+        if [ -z "$KEYCLOAK_ADMIN_PASSWORD" ]; then
+          echo "ERROR: keycloak-admin-password input is required"
+          exit 1
+        fi
+
+        if [ -z "$KEYCLOAK_NAME_PREFIX" ]; then
+          echo "ERROR: keycloak-name-prefix input is required"
+          exit 1
+        fi
+
+        if [ -z "$KEYCLOAK_NAME_ENV_CODE" ]; then
+          echo "ERROR: keycloak-name-env-code input is required"
+          exit 1
+        fi
+
+        if ! echo "$USERS_JSON" | jq -e 'type == "array"' >/dev/null 2>&1; then
+          echo "ERROR: users-json must be a valid JSON array"
+          exit 1
+        fi
+
+        echo "✓ All inputs validated"
+
+    - name: Check if external OIDC is enabled
+      continue-on-error: true
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        OIDC_PROVIDER_ID="${SSO_OIDC_PROVIDER_ID:-}"
+
+        if [ -n "$OIDC_PROVIDER_ID" ] && [ "$OIDC_PROVIDER_ID" != "None" ]; then
+          echo "LOCAL_PROVISIONING_SKIPPED=true" >> $GITHUB_ENV
+          echo "LOCAL_PROVISIONING_SKIP_REASON=SSO_OIDC_PROVIDER_ID is set (${OIDC_PROVIDER_ID})" >> $GITHUB_ENV
+          echo "PROVISION_RESULT=skipped_external_oidc" >> $GITHUB_ENV
+          echo "External OIDC provider id '$OIDC_PROVIDER_ID' is active. Skipping local user provisioning."
+          exit 1
+        fi
+
+        echo "✓ SSO_OIDC_PROVIDER_ID is not set; proceeding with local provisioning"
+
+    - name: Load Keycloak configuration from SSM
+      if: env.LOCAL_PROVISIONING_SKIPPED != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        
+        ENV_NAME='${{ inputs.environment }}'
+        
+        KEYCLOAK_URL=$(aws ssm get-parameter \
+          --name "/${ENV_NAME}/riai/keycloak/external_url" \
+          --query "Parameter.Value" --output text)
+          KEYCLOAK_ADMIN_USER=$(aws ssm get-parameter \
+            --name "/${ENV_NAME}/riai/keycloak/admin_user" \
+            --with-decryption \
+            --query "Parameter.Value" --output text)
+        KEYCLOAK_REALM=$(aws ssm get-parameter \
+          --name "/${ENV_NAME}/riai/keycloak/realm_name" \
+          --query "Parameter.Value" --output text)
+        
+        echo "KEYCLOAK_URL=${KEYCLOAK_URL}" >> $GITHUB_ENV
+        echo "KEYCLOAK_ADMIN_USER=${KEYCLOAK_ADMIN_USER}" >> $GITHUB_ENV
+        echo "KEYCLOAK_REALM=${KEYCLOAK_REALM}" >> $GITHUB_ENV
+        
+        echo "✓ Keycloak configuration loaded"
+
+    - name: Retrieve Keycloak admin token
+      if: env.LOCAL_PROVISIONING_SKIPPED != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        
+        KEYCLOAK_ADMIN_PASSWORD='${{ inputs.keycloak-admin-password }}'
+
+        BASE_KEYCLOAK_URL="${KEYCLOAK_URL%/}"
+        TOKEN_RESP=""
+        EFFECTIVE_KEYCLOAK_URL=""
+        LAST_HTTP_STATUS=""
+        LAST_ERROR_MESSAGE=""
+
+        # ── 1. Discover token endpoint via OIDC well-known configuration ──────
+        #    This is the most reliable way to find the correct token URL
+        #    regardless of Keycloak version, context path, or proxy setup.
+        declare -a CANDIDATE_BASE_URLS
+        CANDIDATE_BASE_URLS=("${BASE_KEYCLOAK_URL}")
+        if [[ "${BASE_KEYCLOAK_URL}" != */auth ]]; then
+          CANDIDATE_BASE_URLS+=("${BASE_KEYCLOAK_URL}/auth")
+        fi
+
+        DISCOVERED_TOKEN_URL=""
+        for candidate_base in "${CANDIDATE_BASE_URLS[@]}"; do
+          discovery_url="${candidate_base}/realms/master/.well-known/openid-configuration"
+          discovery_body=$(curl -sf --connect-timeout 10 --max-time 15 "${discovery_url}" 2>/dev/null || true)
+          if [ -n "${discovery_body}" ]; then
+            DISCOVERED_TOKEN_URL=$(echo "${discovery_body}" | jq -r '.token_endpoint // empty')
+            if [ -n "${DISCOVERED_TOKEN_URL}" ]; then
+              EFFECTIVE_KEYCLOAK_URL="${candidate_base}"
+              break
+            fi
+          fi
+        done
+
+        # ── 2. Fall back to conventional URL if discovery failed ──────────────
+        if [ -z "${DISCOVERED_TOKEN_URL}" ]; then
+          echo "WARN: OIDC discovery failed, falling back to conventional token URL"
+          DISCOVERED_TOKEN_URL="${BASE_KEYCLOAK_URL}/realms/master/protocol/openid-connect/token"
+          EFFECTIVE_KEYCLOAK_URL="${BASE_KEYCLOAK_URL}"
+        fi
+
+        # ── 3. Request admin token ───────────────────────────────────────────
+        # Validate credentials format
+        if [ -z "${KEYCLOAK_ADMIN_USER}" ] || [ -z "${KEYCLOAK_ADMIN_PASSWORD}" ]; then
+          echo "PROVISION_RESULT=missing_credentials" >> $GITHUB_ENV
+          echo "ERROR: Admin username or password is empty"
+          exit 1
+        fi
+        
+        token_body_file=$(mktemp)
+
+        http_status=$(curl -sS -o "${token_body_file}" -w "%{http_code}" -X POST \
+          "${DISCOVERED_TOKEN_URL}" \
+          -H "Content-Type: application/x-www-form-urlencoded" \
+          --data-urlencode "client_id=admin-cli" \
+          --data-urlencode "username=${KEYCLOAK_ADMIN_USER}" \
+          --data-urlencode "password=${KEYCLOAK_ADMIN_PASSWORD}" \
+          --data-urlencode "grant_type=password" || true)
+
+        if [ "${http_status}" = "200" ]; then
+          TOKEN_RESP=$(cat "${token_body_file}")
+        else
+          LAST_HTTP_STATUS="${http_status}"
+          LAST_ERROR_MESSAGE=$(jq -r '.error_description // .error // empty' "${token_body_file}" 2>/dev/null || true)
+          
+          if [ "${http_status}" = "401" ]; then
+            echo "ERROR: Authentication failed (401 Unauthorized)"
+          fi
+        fi
+        rm -f "${token_body_file}"
+
+        if [ -z "${TOKEN_RESP}" ]; then
+          echo "PROVISION_RESULT=token_request_failed" >> $GITHUB_ENV
+          echo "ERROR: failed to obtain Keycloak admin token (HTTP ${LAST_HTTP_STATUS:-unknown})"
+          if [ -n "${LAST_ERROR_MESSAGE}" ]; then
+            echo "Keycloak error: ${LAST_ERROR_MESSAGE}"
+          fi
+          exit 1
+        fi
+
+        ADMIN_TOKEN=$(echo "$TOKEN_RESP" | jq -r '.access_token // empty')
+        if [ -z "$ADMIN_TOKEN" ]; then
+          echo "PROVISION_RESULT=token_parse_failed" >> $GITHUB_ENV
+          echo "ERROR: failed to obtain Keycloak admin token"
+          exit 1
+        fi
+
+        echo "KEYCLOAK_URL=${EFFECTIVE_KEYCLOAK_URL}" >> $GITHUB_ENV
+        echo "ADMIN_TOKEN=${ADMIN_TOKEN}" >> $GITHUB_ENV
+
+    - name: Provision users from JSON and assign product admin roles
+      if: env.LOCAL_PROVISIONING_SKIPPED != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        USERS_JSON='${{ inputs.users-json }}'
+        KEYCLOAK_NAME_PREFIX='${{ inputs.keycloak-name-prefix }}'
+        KEYCLOAK_NAME_ENV_CODE='${{ inputs.keycloak-name-env-code }}'
+
+        # ── 1. Build candidate product admin role names from the repo naming convention
+        CANDIDATE_ROLE_LIST=$(cat <<EOF
+        ${KEYCLOAK_NAME_PREFIX}-canvas-${KEYCLOAK_NAME_ENV_CODE}-project_owner
+        ${KEYCLOAK_NAME_PREFIX}-integration_hub-${KEYCLOAK_NAME_ENV_CODE}-ih_admin
+        ${KEYCLOAK_NAME_PREFIX}-enterprise_memory-${KEYCLOAK_NAME_ENV_CODE}-em_admin
+        ${KEYCLOAK_NAME_PREFIX}-control_tower-${KEYCLOAK_NAME_ENV_CODE}-ct_admin
+        ${KEYCLOAK_NAME_PREFIX}-marketplace-${KEYCLOAK_NAME_ENV_CODE}-admin
+        EOF
+        )
+
+        ROLE_LIST=""
+        while IFS= read -r role_name; do
+          [ -n "$role_name" ] || continue
+          if curl -sf \
+            "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/roles/${role_name}" \
+            -H "Authorization: Bearer ${ADMIN_TOKEN}" >/dev/null; then
+            if [ -z "$ROLE_LIST" ]; then
+              ROLE_LIST="${role_name}"
+            else
+              ROLE_LIST+=$'\n'"${role_name}"
+            fi
+          fi
+        done <<< "$CANDIDATE_ROLE_LIST"
+
+        # Trim any trailing whitespace/newlines
+        ROLE_LIST=$(echo "$ROLE_LIST" | sed '/^$/d')
+
+        ROLE_COUNT=$(echo "$ROLE_LIST" | grep -c . || true)
+
+        if [ "$ROLE_COUNT" -eq 0 ]; then
+          echo "PROVISION_RESULT=no_roles_found" >> $GITHUB_ENV
+          exit 0
+        fi
+
+        # ── 2. Load users from GitHub variable JSON ───────────────────────────────
+        user_count=$(echo "$USERS_JSON" | jq 'length')
+        echo "Input user list has ${user_count} user(s)"
+
+        if [ "$user_count" -gt 10 ]; then
+          echo "ERROR: users-json contains ${user_count} users (max 10 policy)"
+          exit 1
+        fi
+
+        # ── 3. Pre-resolve all role representations (fail fast before touching users)
+        declare -A ROLE_PAYLOADS
+        while IFS= read -r role_name; do
+          role_repr=$(curl -sf \
+            "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/roles/${role_name}" \
+            -H "Authorization: Bearer ${ADMIN_TOKEN}") || {
+            echo "ERROR: realm role '${role_name}' not found in Keycloak"
+            exit 1
+          }
+          # Handle both array and object responses from Keycloak API
+          ROLE_PAYLOADS[$role_name]=$(echo "$role_repr" | jq -c '(if type == "array" then .[0] else . end) | [{id: .id, name: .name}]')
+        done <<< "$ROLE_LIST"
+
+        # ── 4. Create users (once per user) and assign all product roles ──────────
+        created=0
+        existing=0
+        skipped=0
+
+        while IFS= read -r user_entry; do
+          username=$(echo "$user_entry" | jq -r '.username // (.email | split("@")[0]) // empty')
+          email=$(echo "$user_entry" | jq -r '.email // empty')
+          first_name=$(echo "$user_entry" | jq -r '.firstName // empty')
+          last_name=$(echo "$user_entry" | jq -r '.lastName // empty')
+
+          if [ -z "$username" ]; then
+            skipped=$((skipped + 1))
+            continue
+          fi
+
+          if [ -z "$email" ]; then
+            skipped=$((skipped + 1))
+            continue
+          fi
+
+          # Check if user already exists in Keycloak
+          kc_user_id=$(curl -sf \
+            -G "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/users" \
+            --data-urlencode "exact=true" \
+            --data-urlencode "username=${username}" \
+            -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+            | jq -r '.[0].id // empty')
+
+          if [ -z "$kc_user_id" ]; then
+            user_json=$(jq -n \
+              --arg username "$username" \
+              --arg email "$email" \
+              --arg firstName "$first_name" \
+              --arg lastName "$last_name" \
+              '{username:$username, email:$email, firstName:$firstName, lastName:$lastName, enabled:true}')
+
+            http_status=$(curl -s -o /dev/null -w "%{http_code}" \
+              -X POST "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/users" \
+              -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "$user_json")
+
+            if [ "$http_status" != "201" ]; then
+              echo "ERROR ${username}: user create failed (HTTP ${http_status})"
+              exit 1
+            fi
+
+            kc_user_id=$(curl -sf \
+              -G "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/users" \
+              --data-urlencode "exact=true" \
+              --data-urlencode "username=${username}" \
+              -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+              | jq -r '.[0].id // empty')
+
+            created=$((created + 1))
+          else
+            existing=$((existing + 1))
+          fi
+
+          # Assign every enabled product realm role (POST is idempotent in Keycloak)
+          while IFS= read -r role_name; do
+            curl -sf -X POST \
+              "${KEYCLOAK_URL}/admin/realms/${KEYCLOAK_REALM}/users/${kc_user_id}/role-mappings/realm" \
+              -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "${ROLE_PAYLOADS[$role_name]}" >/dev/null
+          done <<< "$ROLE_LIST"
+
+        done < <(echo "$USERS_JSON" | jq -c '.[]')
+
+        echo "PM_CREATED=${created}" >> $GITHUB_ENV
+        echo "PM_EXISTING=${existing}" >> $GITHUB_ENV
+        echo "PM_SKIPPED=${skipped}" >> $GITHUB_ENV
+        echo "PROVISION_RESULT=completed" >> $GITHUB_ENV
+
+        echo ""
+        echo "Summary: ${created} created, ${existing} existing, ${skipped} skipped"
+        echo "✓ Provisioning run complete"
+
+    - name: Provisioning action summary
+      if: always()
+      shell: bash
+      run: |
+        {
+          echo "### Keycloak Product Manager Provisioning (Action)"
+          echo ""
+          echo "- Environment: ${{ inputs.environment }}"
+          echo "- Result: ${PROVISION_RESULT:-unknown}"
+          echo "- Local provisioning skipped: ${LOCAL_PROVISIONING_SKIPPED:-false}"
+          if [ -n "${LOCAL_PROVISIONING_SKIP_REASON:-}" ]; then
+            echo "- Skip reason: ${LOCAL_PROVISIONING_SKIP_REASON}"
+          fi
+          echo "- Users created: ${PM_CREATED:-0}"
+          echo "- Users already existing: ${PM_EXISTING:-0}"
+          echo "- Users skipped: ${PM_SKIPPED:-0}"
+        } >> "$GITHUB_STEP_SUMMARY"

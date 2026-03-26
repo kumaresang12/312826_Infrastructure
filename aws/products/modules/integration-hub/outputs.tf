@@ -49,13 +49,3 @@ output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Integration Hub Keycloak URL"
   value       = aws_ssm_parameter.integration_hub_keycloak_url.name
 }
-
-# =============================================================================
-# Product Manager Role (for no-OIDC user provisioning)
-# =============================================================================
-
-output "product_manager_role_name" {
-  description = "Keycloak realm role name for Integration Hub product managers (used for no-OIDC fallback provisioning)"
-  value       = keycloak_role.integration_hub_admin.name
-}
-
