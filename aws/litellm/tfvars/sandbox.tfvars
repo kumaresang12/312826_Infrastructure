@@ -138,7 +138,7 @@ litellm_model_list = [
 # =============================================================================
 # LiteLLM Teams & API Keys
 # =============================================================================
-# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas)
+# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas, tools)
 # Keys:  key-<product>-tenant1, key-<product>-tenant2
 #
 # Key values are auto-generated and stored in SSM at:
@@ -179,6 +179,15 @@ litellm_teams = [
     team_id    = "canvas-tenant2"
     team_alias = "canvas-tenant2"
   },
+  # Tools
+  {
+    team_id    = "tools-tenant1"
+    team_alias = "tools-tenant1"
+  },
+  {
+    team_id    = "tools-tenant2"
+    team_alias = "tools-tenant2"
+  },
 ]
 
 litellm_keys = [
@@ -208,6 +217,15 @@ litellm_keys = [
   {
     key_alias = "key-canvas-tenant2"
     team_id   = "canvas-tenant2"
+  },
+  # Tools
+  {
+    key_alias = "key-tools-tenant1"
+    team_id   = "tools-tenant1"
+  },
+  {
+    key_alias = "key-tools-tenant2"
+    team_id   = "tools-tenant2"
   },
 ]
 
