@@ -235,7 +235,7 @@ resource "aws_ssm_parameter" "tools_backend_client_id" {
   value       = keycloak_openid_client.tools_backend[0].client_id
   description = "Keycloak client ID for tools backend (confidential client)"
 
-  tags = var.tags
+  tags = local.common_tags
 }
 
 resource "aws_ssm_parameter" "tools_backend_client_secret" {
@@ -245,5 +245,5 @@ resource "aws_ssm_parameter" "tools_backend_client_secret" {
   value       = keycloak_openid_client.tools_backend[0].client_secret
   description = "Keycloak client secret for tools backend (confidential client)"
 
-  tags = var.tags
+  tags = local.common_tags
 }
