@@ -274,6 +274,22 @@ resource "keycloak_role" "viewer" {
   name        = "viewer"
   description = "Read-only access to resources"
 }
+
+# =============================================================================
+# Default Realm Roles
+# =============================================================================
+
+resource "keycloak_default_roles" "default_roles" {
+  realm_id      = keycloak_realm.riai.id
+  default_roles = [
+    "offline_access",
+    "uma_authorization",
+    keycloak_role.viewer.name,
+    "account.manage-account",
+    "account.view-profile"
+  ]
+}
+
 # =============================================================================
 # Groups with Role Assignments
 # =============================================================================

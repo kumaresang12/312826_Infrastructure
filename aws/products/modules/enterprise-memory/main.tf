@@ -149,6 +149,54 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "enterprise_memor
   ]
 }
 
+resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_admin" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.enterprise_memory_admin_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.enterprise_memory_admin_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.enterprise_memory_admin_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.enterprise_memory_admin
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.enterprise_memory_executor_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.enterprise_memory_executor_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.enterprise_memory_executor_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.enterprise_memory_executor
+  ]
+}
+
 # =============================================================================
 # Keycloak OIDC Public Client for Enterprise Memory
 # =============================================================================

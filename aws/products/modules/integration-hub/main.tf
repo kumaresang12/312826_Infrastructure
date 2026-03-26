@@ -149,6 +149,54 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_
   ]
 }
 
+resource "keycloak_custom_identity_provider_mapper" "integration_hub_admin" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.integration_hub_admin_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.integration_hub_admin_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.integration_hub_admin_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.integration_hub_admin
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "integration_hub_executor" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.integration_hub_executor_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.integration_hub_executor_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.integration_hub_executor_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.integration_hub_executor
+  ]
+}
+
 # =============================================================================
 # Keycloak OIDC Public Client for Integration Hub
 # =============================================================================
