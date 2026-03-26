@@ -136,3 +136,114 @@ resource "keycloak_custom_identity_provider_mapper" "tools_executor" {
     keycloak_group.tools_executor
   ]
 }
+
+# =============================================================================
+# Keycloak OIDC Confidential Client for Tools Backend
+# =============================================================================
+
+resource "keycloak_openid_client" "tools_backend" {
+  count     = var.enable_tools ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = "tools-backend-core"
+
+  name        = "Tools Backend Application"
+  description = "Confidential OIDC client for Tools Backend"
+  enabled     = true
+
+  # Confidential client - has client secret
+  access_type                  = "CONFIDENTIAL"
+  standard_flow_enabled        = false
+  implicit_flow_enabled        = false
+  direct_access_grants_enabled = false
+  service_accounts_enabled     = true
+
+  # Enable Standard Token Exchange
+  standard_token_exchange_enabled = true
+
+  valid_redirect_uris = []
+  web_origins         = []
+}
+
+# =============================================================================
+# Client Roles for Tools Backend
+# =============================================================================
+
+resource "keycloak_role" "tools_backend_manager" {
+  count       = var.enable_tools ? 1 : 0
+  realm_id    = local.keycloak_realm_name
+  client_id   = keycloak_openid_client.tools_backend[0].id
+  name        = "manager"
+  description = "Manager role for Tools Backend application"
+}
+
+resource "keycloak_role" "tools_backend_viewer" {
+  count       = var.enable_tools ? 1 : 0
+  realm_id    = local.keycloak_realm_name
+  client_id   = keycloak_openid_client.tools_backend[0].id
+  name        = "viewer"
+  description = "Viewer role for Tools Backend application"
+}
+
+# =============================================================================
+# Backend Client Identity Provider Mappers
+# =============================================================================
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "tools_admin_backend" {
+  count                   = var.enable_tools && local.keycloak_enable_oidc_mappers ? 1 : 0
+  realm                   = local.keycloak_realm_name
+  name                    = "${local.tools_admin_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.tools_backend[0].client_id}.${keycloak_role.tools_backend_manager[0].name}"
+  claim_name              = "roles"
+  claim_value             = local.tools_admin_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.tools_backend_manager
+  ]
+}
+
+resource "keycloak_attribute_to_role_identity_provider_mapper" "tools_executor_backend" {
+  count                   = var.enable_tools && local.keycloak_enable_oidc_mappers ? 1 : 0
+  realm                   = local.keycloak_realm_name
+  name                    = "${local.tools_executor_role}-backend-role-mapper"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  role                    = "${keycloak_openid_client.tools_backend[0].client_id}.${keycloak_role.tools_backend_viewer[0].name}"
+  claim_name              = "roles"
+  claim_value             = local.tools_executor_role
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_mapper_sync_mode
+  }
+
+  depends_on = [
+    keycloak_role.tools_backend_viewer
+  ]
+}
+
+# =============================================================================
+# SSM Parameters for Tools Backend
+# =============================================================================
+
+resource "aws_ssm_parameter" "tools_backend_client_id" {
+  count       = var.enable_tools ? 1 : 0
+  name        = "${local.ssm_prefix}/tools/keycloak/backend_client_id"
+  type        = "String"
+  value       = keycloak_openid_client.tools_backend[0].client_id
+  description = "Keycloak client ID for tools backend (confidential client)"
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "tools_backend_client_secret" {
+  count       = var.enable_tools ? 1 : 0
+  name        = "${local.ssm_prefix}/tools/keycloak/backend_client_secret"
+  type        = "SecureString"
+  value       = keycloak_openid_client.tools_backend[0].client_secret
+  description = "Keycloak client secret for tools backend (confidential client)"
+
+  tags = local.common_tags
+}

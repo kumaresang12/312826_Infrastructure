@@ -229,6 +229,102 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user
   ]
 }
 
+resource "keycloak_custom_identity_provider_mapper" "marketplace_admin" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.marketplace_admin_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.marketplace_admin_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.marketplace_admin_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.marketplace_admin
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "marketplace_contributor" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.marketplace_contributor_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.marketplace_contributor_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.marketplace_contributor_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.marketplace_contributor
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "marketplace_reviewer" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.marketplace_reviewer_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.marketplace_reviewer_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.marketplace_reviewer_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.marketplace_reviewer
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "marketplace_user" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.marketplace_user_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.marketplace_user_group}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.marketplace_user_group
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.marketplace_user
+  ]
+}
+
 # =============================================================================
 # Keycloak OIDC Public Client for Marketplace
 # =============================================================================

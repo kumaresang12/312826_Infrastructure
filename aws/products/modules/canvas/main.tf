@@ -97,6 +97,30 @@ resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_
   ]
 }
 
+resource "keycloak_custom_identity_provider_mapper" "canvas_project_owners" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.canvas_project_owners_grp}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.canvas_project_owners_grp}"
+    claims = jsonencode([
+      {
+        key   = "roles"
+        value = local.canvas_project_owners_grp
+      }
+    ])
+  }
+
+  depends_on = [
+    keycloak_group.canvas_project_owners
+  ]
+}
+
 # =============================================================================
 # Keycloak OIDC Public Client for Canvas
 # =============================================================================
