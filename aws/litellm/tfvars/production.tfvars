@@ -56,48 +56,73 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
-    model_name = "gpt-4o-mini"
-    litellm_params = {
-      model       = "azure/gpt-4o-mini"
-      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
-      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2024-10-21"
-    }
-  },
-  {
     model_name = "gpt-4o"
     litellm_params = {
       model       = "azure/gpt-4o"
       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2024-10-21"
+      api_version = "2025-01-01-preview"
     }
   },
   {
-    model_name = "claude-3-5-sonnet"
+    model_name = "gpt-4o-mini"
     litellm_params = {
-      model   = "anthropic/claude-3-5-sonnet-20241022"
-      api_key = "os.environ/ANTHROPIC_API_KEY"
+      model       = "azure/gpt-4o-mini"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-01-01-preview"
     }
   },
   {
-    model_name = "claude-3-5-haiku"
+    model_name = "gpt-5-mini"
     litellm_params = {
-      model   = "anthropic/claude-3-5-haiku-20241022"
-      api_key = "os.environ/ANTHROPIC_API_KEY"
+      model       = "azure/gpt5_series/gpt-5-mini"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-04-01-preview"
     }
   },
   {
-    model_name = "bedrock-claude-sonnet"
+    model_name = "gpt-5.1-chat"
     litellm_params = {
-      model           = "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"
+      model       = "azure/gpt5_series/gpt-5.1-chat"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-04-01-preview"
+    }
+  },
+  {
+    model_name = "bedrock-claude-haiku-4-5"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0"
       aws_region_name = "us-east-1"
     }
   },
   {
-    model_name = "bedrock-claude-haiku"
+    model_name = "bedrock-claude-sonnet-4-5"
     litellm_params = {
-      model           = "bedrock/us.anthropic.claude-3-5-haiku-20241022-v1:0"
+      model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-3-7"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-3-7-sonnet-20250219-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "qwen.qwen3-next-80b-a3b"
+    litellm_params = {
+      model           = "bedrock/qwen.qwen3-next-80b-a3b"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "cohere.embed-multilingual-v3"
+    litellm_params = {
+      model           = "bedrock/cohere.embed-multilingual-v3"
       aws_region_name = "us-east-1"
     }
   }
@@ -106,7 +131,7 @@ litellm_model_list = [
 # =============================================================================
 # LiteLLM Teams & API Keys
 # =============================================================================
-# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas)
+# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas, tools)
 # Keys:  key-<product>-tenant1, key-<product>-tenant2
 #
 # Key values are auto-generated and stored in SSM at:

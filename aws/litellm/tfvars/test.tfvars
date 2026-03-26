@@ -45,16 +45,68 @@ litellm_pdb_min_available = 1
 # Model Secrets from AWS Secrets Manager
 # =============================================================================
 litellm_model_secrets = {
+  AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
+  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
 }
 
 # =============================================================================
-# Model Configuration - Mirrors production models for realistic testing
+# Model Configuration - Mirrors dev models for realistic testing
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "gpt-4o"
+    litellm_params = {
+      model       = "azure/gpt-4o"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-01-01-preview"
+    }
+  },
+  {
+    model_name = "gpt-4o-mini"
+    litellm_params = {
+      model       = "azure/gpt-4o-mini"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-01-01-preview"
+    }
+  },
+  {
+    model_name = "gpt-5-mini"
+    litellm_params = {
+      model       = "azure/gpt5_series/gpt-5-mini"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-04-01-preview"
+    }
+  },
+  {
+    model_name = "gpt-5.1-chat"
+    litellm_params = {
+      model       = "azure/gpt5_series/gpt-5.1-chat"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2025-04-01-preview"
+    }
+  },
+  {
+    model_name = "bedrock-claude-haiku-4-5"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
   {
     model_name = "bedrock-claude-sonnet-4-5"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-3-7"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-3-7-sonnet-20250219-v1:0"
       aws_region_name = "us-east-1"
     }
   },
@@ -77,7 +129,7 @@ litellm_model_list = [
 # =============================================================================
 # LiteLLM Teams & API Keys
 # =============================================================================
-# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas)
+# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas, tools)
 # Keys:  key-<product>-tenant1, key-<product>-tenant2
 #
 # Key values are auto-generated and stored in SSM at:

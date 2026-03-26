@@ -129,7 +129,7 @@ litellm_model_list = [
 # =============================================================================
 # LiteLLM Teams & API Keys
 # =============================================================================
-# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas)
+# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas, tools)
 # Keys:  key-<product>-tenant1, key-<product>-tenant2
 #
 # Key values are auto-generated and stored in SSM at:
