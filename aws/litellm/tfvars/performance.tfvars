@@ -102,6 +102,100 @@ litellm_model_list = [
   }
 ]
 
+# =============================================================================
+# LiteLLM Teams & API Keys
+# =============================================================================
+# Teams: <product>-tenant1, <product>-tenant2  (products: em, ih, canvas)
+# Keys:  key-<product>-tenant1, key-<product>-tenant2
+#
+# Key values are auto-generated and stored in SSM at:
+#   /{environment}/riai/litellm/keys/{key_alias}
+# =============================================================================
+
+litellm_teams = [
+  # Enterprise Memory
+  {
+    team_id    = "em-tenant1"
+    team_alias = "em-tenant1"
+    models     = ["qwen.qwen3-next-80b-a3b"]
+  },
+  {
+    team_id    = "em-tenant2"
+    team_alias = "em-tenant2"
+    models     = ["qwen.qwen3-next-80b-a3b"]
+  },
+  # Intelligent Hub
+  {
+    team_id    = "ih-tenant1"
+    team_alias = "ih-tenant1"
+    models     = ["bedrock-claude-sonnet-4-5"]
+    budget     = 100
+  },
+  {
+    team_id    = "ih-tenant2"
+    team_alias = "ih-tenant2"
+    models     = ["bedrock-claude-sonnet-4-5"]
+    budget     = 100
+  },
+  # Canvas
+  {
+    team_id    = "canvas-tenant1"
+    team_alias = "canvas-tenant1"
+  },
+  {
+    team_id    = "canvas-tenant2"
+    team_alias = "canvas-tenant2"
+  },
+  # Tools
+  {
+    team_id    = "tools-tenant1"
+    team_alias = "tools-tenant1"
+  },
+  {
+    team_id    = "tools-tenant2"
+    team_alias = "tools-tenant2"
+  },
+]
+
+litellm_keys = [
+  # Enterprise Memory
+  {
+    key_alias = "key-em-tenant1"
+    team_id   = "em-tenant1"
+  },
+  {
+    key_alias = "key-em-tenant2"
+    team_id   = "em-tenant2"
+  },
+  # Intelligent Hub
+  {
+    key_alias = "key-ih-tenant1"
+    team_id   = "ih-tenant1"
+  },
+  {
+    key_alias = "key-ih-tenant2"
+    team_id   = "ih-tenant2"
+  },
+  # Canvas
+  {
+    key_alias = "key-canvas-tenant1"
+    team_id   = "canvas-tenant1"
+  },
+  {
+    key_alias = "key-canvas-tenant2"
+    team_id   = "canvas-tenant2"
+  },
+  # Tools
+  {
+    key_alias = "key-tools-tenant1"
+    team_id   = "tools-tenant1"
+  },
+  {
+    key_alias = "key-tools-tenant2"
+    team_id   = "tools-tenant2"
+  },
+]
+
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true
 litellm_ingress_class   = "alb"
