@@ -150,25 +150,19 @@ litellm_teams = [
   {
     team_id    = "em-tenant1"
     team_alias = "em-tenant1"
-    models     = ["qwen.qwen3-next-80b-a3b"]
   },
   {
     team_id    = "em-tenant2"
     team_alias = "em-tenant2"
-    models     = ["qwen.qwen3-next-80b-a3b"]
   },
   # Intelligent Hub
   {
     team_id    = "ih-tenant1"
     team_alias = "ih-tenant1"
-    models     = ["bedrock-claude-sonnet-4-5"]
-    budget     = 100
   },
   {
     team_id    = "ih-tenant2"
     team_alias = "ih-tenant2"
-    models     = ["bedrock-claude-sonnet-4-5"]
-    budget     = 100
   },
   # Canvas
   {
