@@ -287,9 +287,9 @@ resource "keycloak_default_roles" "default_roles" {
     keycloak_role.viewer.name,
     "account/manage-account",
     "account/view-profile",
-    "realm-management/view-realm",
-    "realm-management/view-users",
-    "realm-management/view-clients"
+    "realm-management/query-groups",
+    "realm-management/query-users",
+    "realm-management/view-users"
   ]
 }
 
