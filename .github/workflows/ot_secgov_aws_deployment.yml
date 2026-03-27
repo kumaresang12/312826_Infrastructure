@@ -1,0 +1,34 @@
+name: SecGov AWS Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment (e.g., dev, prod)'
+        required: true
+        type: string
+      stage:
+        description: 'Stage to run (plan/apply/destroy)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  hello-world:
+    name: Hello World Job
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hello World Message
+        run: |
+          echo "Hello World! This is the initial SecGov AWS deployment pipeline."
+          echo "Triggered from branch: ${{ github.ref_name }}"
+
+  checkout-code:
+    name: Checkout Code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
