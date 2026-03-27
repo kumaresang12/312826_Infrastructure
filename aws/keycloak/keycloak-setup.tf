@@ -285,8 +285,8 @@ resource "keycloak_default_roles" "default_roles" {
     "offline_access",
     "uma_authorization", 
     keycloak_role.viewer.name,
-    "manage-account",
-    "view-profile"
+    "account/manage-account",
+    "account/view-profile"
   ]
 }
 
