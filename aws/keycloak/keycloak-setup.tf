@@ -279,16 +279,19 @@ resource "keycloak_role" "viewer" {
 # Default Realm Roles
 # =============================================================================
 
-# resource "keycloak_default_roles" "default_roles" {
-#   realm_id      = keycloak_realm.riai.id
-#   default_roles = [
-#     "offline_access",
-#     "uma_authorization", 
-#     keycloak_role.viewer.name,
-#     "account/manage-account",
-#     "account/view-profile"
-#   ]
-# }
+resource "keycloak_default_roles" "default_roles" {
+  realm_id      = keycloak_realm.riai.id
+  default_roles = [
+    "offline_access",
+    "uma_authorization", 
+    keycloak_role.viewer.name,
+    "account/manage-account",
+    "account/view-profile",
+    "realm-management/view-realm",
+    "realm-management/view-users",
+    "realm-management/view-clients"
+  ]
+}
 
 # =============================================================================
 # Groups with Role Assignments
