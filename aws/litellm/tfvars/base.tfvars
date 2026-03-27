@@ -9,7 +9,7 @@
 litellm_namespace     = "litellm"
 litellm_release_name  = "litellm"
 litellm_chart_version = ""  # Use latest
-litellm_image_tag     = "main-latest"
+litellm_image_tag     = "main-stable"  # Changed from main-latest due to supply chain risks (1.82.8 compromise)
 
 # Service Configuration
 litellm_service_type = "ClusterIP"

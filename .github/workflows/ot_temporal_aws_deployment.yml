@@ -385,15 +385,34 @@ jobs:
               break
             fi
             
-            # Check for crash loops or errors
-            FAILED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -E "Error|CrashLoopBackOff|ImagePullBackOff" || true)
-            if [ -n "$FAILED" ]; then
-              echo "❌ ERROR: Some pods are in failed state:"
-              echo "$FAILED"
+            # Check for FATAL errors (excluding Init:Error for Jobs with backoffLimit)
+            # Init:Error is expected during Job retries and should not cause immediate failure
+            FATAL_ERRORS=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -E "CrashLoopBackOff|ImagePullBackOff" || true)
+            if [ -n "$FATAL_ERRORS" ]; then
+              echo "❌ ERROR: Pods in fatal error state (CrashLoopBackOff/ImagePullBackOff):"
+              echo "$FATAL_ERRORS"
               echo ""
               echo "Pod events:"
               kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
               exit 1
+            fi
+            
+            # Check for Jobs that have exceeded their backoffLimit (true failures)
+            FAILED_JOBS=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | awk '/Error/ && !/Init:Error/ {print $0}' || true)
+            if [ -n "$FAILED_JOBS" ]; then
+              echo "❌ ERROR: Jobs have exceeded retry limits:"
+              echo "$FAILED_JOBS"
+              echo ""
+              echo "Pod events:"
+              kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
+              exit 1
+            fi
+            
+            # Log current state (including Init:Error for visibility, but don't fail)
+            INIT_RETRYING=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep "Init:Error" || true)
+            if [ -n "$INIT_RETRYING" ]; then
+              echo "⏳ Jobs retrying after init errors (normal during startup):"
+              echo "$INIT_RETRYING"
             fi
             
             echo "Waiting for pods to stabilize... (${elapsed}s elapsed)"
