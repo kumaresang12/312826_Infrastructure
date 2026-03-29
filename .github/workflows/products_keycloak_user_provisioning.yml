@@ -7,7 +7,7 @@
 # =============================================================================
 
 name: Products Keycloak User Provisioning
-run-name: "OT Products Keycloak User Provisioning [${{ inputs.environment }} / ${{ inputs.stage }}]"
+run-name: "OT Products Keycloak User Provisioning [${{ inputs.environment }}]"
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops03, prod01)'
         required: true
         type: string
-        default: 'devops1'
+        default: ''
 
   workflow_call:
     inputs:
@@ -24,7 +24,7 @@ on:
         description: 'Target Environment'
         required: true
         type: string
-        default: 'devops1'
+        default: ''
 
 permissions:
   contents: read
