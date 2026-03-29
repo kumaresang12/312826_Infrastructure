@@ -10,6 +10,7 @@
 # =============================================================================
 
 name: OT Foundation (EKS, EFS, ALB,...) AWS Deployment
+run-name: "OT Foundation AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:
