@@ -390,13 +390,14 @@ jobs:
           else
             echo "📋 Broker pods to restart: $BROKER_PODS"
             kubectl delete pods -n "$NAMESPACE" --ignore-not-found=true $BROKER_PODS
+
             echo ""
             echo "⏳ Waiting for broker pods to become Ready (max 180s)..."
             kubectl wait pods -n "$NAMESPACE" $BROKER_PODS \
               --for=condition=Ready \
               --timeout=180s
             WAIT_EXIT_CODE=$?
-            
+
             echo ""
             if [ "$WAIT_EXIT_CODE" -ne 0 ]; then
               echo "⚠️  Timeout waiting for broker pods - they may not be Ready; continuing anyway."
