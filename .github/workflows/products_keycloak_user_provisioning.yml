@@ -7,7 +7,7 @@
 # =============================================================================
 
 name: Products Keycloak User Provisioning
-run-name: "OT Products Keycloak User Provisioning [${{ inputs.environment }} / ${{ inputs.stage }}]"
+run-name: "Products Keycloak User Provisioning [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:
