@@ -20,7 +20,7 @@ metadata:
     app: audit
     component: db-migrations
 data:
-%{ for filename, content in migrations ~}
+%{~ for filename, content in migrations }
   ${filename}: |
-${indent(4, content)}
-%{ endfor ~}
+${indent(4, chomp(content))}
+%{~ endfor }
