@@ -11,7 +11,7 @@
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "audit_namespace" {
   name        = "${local.ssm_prefix}/audit/namespace"
-  type        = "String"
+  type        = "SecureString"
   value       = kubernetes_namespace.audit.metadata[0].name
   description = "Kubernetes namespace where Audit is deployed"
 
@@ -23,7 +23,7 @@ resource "aws_ssm_parameter" "audit_namespace" {
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "audit_database_name" {
   name        = "${local.ssm_prefix}/audit/database_name"
-  type        = "String"
+  type        = "SecureString"
   value       = var.audit_database_name
   description = "Audit database name"
 
@@ -32,7 +32,7 @@ resource "aws_ssm_parameter" "audit_database_name" {
 
 resource "aws_ssm_parameter" "audit_database_host" {
   name        = "${local.ssm_prefix}/audit/database_host"
-  type        = "String"
+  type        = "SecureString"
   value       = local.aurora_endpoint
   description = "Audit database host (Aurora endpoint)"
 
@@ -41,7 +41,7 @@ resource "aws_ssm_parameter" "audit_database_host" {
 
 resource "aws_ssm_parameter" "audit_database_port" {
   name        = "${local.ssm_prefix}/audit/database_port"
-  type        = "String"
+  type        = "SecureString"
   value       = tostring(var.postgresql_port)
   description = "Audit database port"
 

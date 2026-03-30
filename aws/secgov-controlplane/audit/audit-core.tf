@@ -56,7 +56,8 @@ resource "kubectl_manifest" "audit_db_init_script" {
 # =============================================================================
 resource "kubectl_manifest" "audit_db_flyway_migrations" {
   yaml_body = templatefile("${path.module}/audit-config/audit-db-flyway-migrations.yaml", {
-    namespace = kubernetes_namespace.audit.metadata[0].name
+    namespace  = kubernetes_namespace.audit.metadata[0].name
+    migrations = { for f in fileset("${path.module}/sql", "V*__*.sql") : f => file("${path.module}/sql/${f}") }
   })
 
   depends_on = [kubernetes_namespace.audit]

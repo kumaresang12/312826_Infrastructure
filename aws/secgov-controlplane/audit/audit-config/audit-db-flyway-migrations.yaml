@@ -1,0 +1,26 @@
+---
+# =============================================================================
+# Audit Database Flyway Migrations ConfigMap
+# =============================================================================
+# This ConfigMap is dynamically generated from individual SQL files in the
+# sql/ directory. Each migration runs exactly once -- Flyway tracks applied
+# migrations in its own flyway_schema_history table.
+#
+# Naming convention: V{version}__{description}.sql
+#
+# To add a new migration, create a new .sql file in the sql/ directory
+# following the naming convention. Terraform will automatically include it.
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: audit-db-flyway-migrations
+  namespace: ${namespace}
+  labels:
+    app: audit
+    component: db-migrations
+data:
+%{ for filename, content in migrations ~}
+  ${filename}: |
+${indent(4, content)}
+%{ endfor ~}

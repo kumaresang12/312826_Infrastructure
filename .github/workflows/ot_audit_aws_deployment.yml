@@ -55,7 +55,7 @@ on:
 env:
   TOFU_VERSION: '1.10.6'
   APPLICATION_NAME: 'audit'
-  WORKING_DIRECTORY: 'aws/audit'
+  WORKING_DIRECTORY: 'aws/secgov-controlplane/audit'
 
 permissions:
   contents: read
