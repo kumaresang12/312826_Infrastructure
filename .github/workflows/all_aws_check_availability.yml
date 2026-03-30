@@ -735,6 +735,13 @@ jobs:
             exit 1
           fi
 
+          # Normalize key format for LiteLLM proxy auth.
+          # Current proxy expects the virtual/master key to start with 'sk-'.
+          if [[ "${LITELLM_API_KEY}" != sk-* ]]; then
+            echo "LiteLLM key from SSM does not start with 'sk-'; normalizing value for workflow use."
+            LITELLM_API_KEY="sk-${LITELLM_API_KEY}"
+          fi
+
           echo "::add-mask::${LITELLM_API_KEY}"
           echo "LITELLM_API_KEY=${LITELLM_API_KEY}" >> $GITHUB_ENV
 
