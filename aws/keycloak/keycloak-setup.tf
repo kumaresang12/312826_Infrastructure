@@ -283,10 +283,10 @@ resource "keycloak_default_roles" "default_roles" {
   realm_id      = keycloak_realm.riai.id
   default_roles = [
     "offline_access",
-    "uma_authorization",
+    "uma_authorization", 
     keycloak_role.viewer.name,
-    "account.manage-account",
-    "account.view-profile"
+    "account/manage-account",
+    "account/view-profile"
   ]
 }
 
