@@ -101,12 +101,13 @@ resource "kubectl_manifest" "audit_db_admin_secret" {
 # =============================================================================
 resource "kubectl_manifest" "audit_db_init_job" {
   yaml_body = templatefile("${path.module}/audit-config/audit-db-init-job.yaml", {
-    namespace             = kubernetes_namespace.audit.metadata[0].name
-    database_name         = var.audit_database_name
-    db_init_image         = var.db_init_image
-    flyway_image          = var.flyway_image
-    ttl_seconds           = var.db_init_job_ttl_seconds
-    postgresql_ssl_mode   = var.postgresql_ssl_mode
+    namespace                = kubernetes_namespace.audit.metadata[0].name
+    database_name            = var.audit_database_name
+    db_init_image            = var.db_init_image
+    flyway_image             = var.flyway_image
+    ttl_seconds              = var.db_init_job_ttl_seconds
+    postgresql_ssl_mode      = var.postgresql_ssl_mode
+    flyway_baseline_version  = var.flyway_baseline_version
   })
 
   depends_on = [

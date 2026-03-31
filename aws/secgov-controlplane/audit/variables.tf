@@ -109,6 +109,12 @@ variable "db_init_job_ttl_seconds" {
   default     = 300
 }
 
+variable "flyway_baseline_version" {
+  description = "Flyway baseline version. Migrations up to and including this version are skipped. Set to 0 to run all migrations (default). Override per-run via -var='flyway_baseline_version=3'"
+  type        = number
+  default     = 0
+}
+
 # =============================================================================
 # Tagging Configuration
 # =============================================================================

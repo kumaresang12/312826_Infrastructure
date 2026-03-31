@@ -157,7 +157,7 @@ spec:
                 -password="$PGPASSWORD" \
                 -locations="filesystem:/flyway/sql" \
                 -baselineOnMigrate=true \
-                -baselineVersion=0 \
+                -baselineVersion=${flyway_baseline_version} \
                 info
 
               echo ""
@@ -169,7 +169,7 @@ spec:
                 -password="$PGPASSWORD" \
                 -locations="filesystem:/flyway/sql" \
                 -baselineOnMigrate=true \
-                -baselineVersion=0 \
+                -baselineVersion=${flyway_baseline_version} \
                 migrate
 
               echo ""
