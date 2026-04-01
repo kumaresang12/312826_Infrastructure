@@ -1745,8 +1745,9 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Final Summary Table" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Component | Status | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "<table>" >> $GITHUB_STEP_SUMMARY
+          echo "  <thead><tr><th>Component</th><th>Status</th><th>Duration [s]</th><th>Notes</th></tr></thead>" >> $GITHUB_STEP_SUMMARY
+          echo "  <tbody>" >> $GITHUB_STEP_SUMMARY
 
           outcome_to_status() {
             case "$1" in
@@ -1763,9 +1764,9 @@ jobs:
             local display
             display=$(outcome_to_status "$status")
             if [ "$status" == "skipped" ]; then
-              echo "| ${name} | ⏭️ SKIPPED | ${duration} | Not selected |" >> $GITHUB_STEP_SUMMARY
+              echo "    <tr><td>${name}</td><td>⏭️ SKIPPED</td><td>${duration}</td><td>Not selected</td></tr>" >> $GITHUB_STEP_SUMMARY
             else
-              echo "| ${name} | ${display} | ${duration} | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+              echo "    <tr><td>${name}</td><td>${display}</td><td>${duration}</td><td>Check component details for logs</td></tr>" >> $GITHUB_STEP_SUMMARY
             fi
           }
 
@@ -1779,6 +1780,8 @@ jobs:
           emit_row "Redis"     "${{ steps.results.outputs.redis_status }}"     "${{ steps.results.outputs.redis_duration }}"
           emit_row "MinIO"     "${{ steps.results.outputs.minio_status }}"     "${{ steps.results.outputs.minio_duration }}"
           emit_row "Aurora"    "${{ steps.results.outputs.aurora_status }}"    "${{ steps.results.outputs.aurora_duration }}"
+          echo "  </tbody>" >> $GITHUB_STEP_SUMMARY
+          echo "</table>" >> $GITHUB_STEP_SUMMARY
 
       # ------------------------------------------
       # SHARED CLEANUP (final)
