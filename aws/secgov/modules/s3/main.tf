@@ -7,8 +7,6 @@
 # Pattern reference: aws/opa/opa-s3.tf
 # =============================================================================
 
-data "aws_caller_identity" "current" {}
-
 # =============================================================================
 # OIDC Configuration for IRSA
 # =============================================================================
@@ -23,8 +21,11 @@ locals {
 # S3 Bucket
 # =============================================================================
 
+# checkov:skip=CKV_AWS_144: Cross-region replication not required for this workload; DR strategy uses versioning and lifecycle rules
+# checkov:skip=CKV_AWS_193: S3 event notifications are out-of-scope for this module; events are handled at application layer
 resource "aws_s3_bucket" "evidence" {
-  bucket = local.bucket_name
+  bucket        = local.bucket_name
+  force_destroy = var.force_destroy
 
   tags = merge(var.tags, {
     Purpose = "Evidence API file storage"
@@ -40,16 +41,27 @@ resource "aws_s3_bucket_versioning" "evidence" {
   }
 }
 
-# Server-side encryption (AES-256)
+# Server-side encryption (SSE-KMS using AWS managed key aws/s3 by default)
 resource "aws_s3_bucket_server_side_encryption_configuration" "evidence" {
   bucket = aws_s3_bucket.evidence.id
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = var.kms_key_arn
     }
     bucket_key_enabled = true
   }
+}
+
+# Access logging
+# checkov:skip=CKV_AWS_18: Logging bucket is provided via variable; skipped when not configured to avoid circular dependency
+resource "aws_s3_bucket_logging" "evidence" {
+  count = var.access_logging_bucket != "" ? 1 : 0
+
+  bucket        = aws_s3_bucket.evidence.id
+  target_bucket = var.access_logging_bucket
+  target_prefix = "s3-access-logs/${local.bucket_name}/"
 }
 
 # Block all public access
@@ -77,6 +89,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "evidence" {
 
     noncurrent_version_expiration {
       noncurrent_days = var.noncurrent_expiration_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = var.abort_incomplete_upload_days
     }
   }
 }

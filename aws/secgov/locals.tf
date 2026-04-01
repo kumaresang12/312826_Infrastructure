@@ -6,9 +6,6 @@ locals {
   # SSM Parameter Store prefix
   ssm_prefix = "/${var.environment_name}/riai"
 
-  # S3 bucket naming convention
-  s3_bucket_name = "${lower(var.client_id)}-${var.environment_name}-secgov-evidence"
-
   # EKS / OIDC values from SSM
   eks_cluster_name      = data.aws_ssm_parameter.eks_cluster_name.value
   eks_oidc_provider_arn = data.aws_ssm_parameter.eks_oidc_provider_arn.value
