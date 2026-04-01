@@ -173,6 +173,7 @@ jobs:
         run: |
           START_TIME=$(date +%s)
           echo "Running EKS runtime diagnostics for environment '${{ inputs.environment }}' in region '${{ vars.AWS_REGION }}'"
+          set +e
           python .github/scripts/diagnostics/eks_runtime_diagnostics.py \
             --environment "${{ inputs.environment }}" \
             --region "${{ vars.AWS_REGION }}" \
@@ -181,10 +182,12 @@ jobs:
             --output both \
             --json-path ".github/scripts/__logs__/eks_diagnostics_${{ inputs.environment }}.json"
           EXIT_CODE=$?
+          set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
           echo "exit_code=$EXIT_CODE" >> $GITHUB_OUTPUT
+          echo "Diagnostics exit code: $EXIT_CODE (0=info/warn only, 1=critical findings, 2=script error)"
           exit $EXIT_CODE
 
       # ------------------------------------------
@@ -1520,11 +1523,14 @@ jobs:
           source .github/scripts/utilities/workflow_summary_helpers.sh
 
           # --- EKS Diagnostics (standalone step) ---
+          # Exit codes: 0=info/warn only, 1=critical findings detected, 2=script error
           DIAG_EXIT="${{ steps.eks-diagnostics.outputs.exit_code }}"
           if [ "$DIAG_EXIT" == "0" ]; then
             DIAG_STATUS="success"
           elif [ "$DIAG_EXIT" == "1" ]; then
-            DIAG_STATUS="failure"
+            DIAG_STATUS="success"   # critical findings = diagnostics worked, not a failure
+          elif [ "$DIAG_EXIT" == "2" ]; then
+            DIAG_STATUS="failure"   # script-level error
           else
             DIAG_STATUS="${{ steps.eks-diagnostics.outcome }}"
           fi
