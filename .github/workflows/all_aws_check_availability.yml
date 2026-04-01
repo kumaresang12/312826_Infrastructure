@@ -165,7 +165,7 @@ jobs:
       # ------------------------------------------
       - name: Check OPA Kubernetes prerequisites
         id: opa-prereq
-        if: inputs.check_opa == true
+        if: always() && inputs.check_opa == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -185,7 +185,7 @@ jobs:
 
       - name: Port-forward OPA service
         id: opa-port-forward
-        if: inputs.check_opa == true && steps.opa-prereq.outcome == 'success'
+        if: always() && inputs.check_opa == true && steps.opa-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to OPA service..."
           kubectl port-forward svc/opa 8181:8181 -n opa &
@@ -211,7 +211,7 @@ jobs:
 
       - name: Run OPA Sanity Script
         id: opa-sanity
-        if: inputs.check_opa == true && steps.opa-prereq.outcome == 'success' && steps.opa-port-forward.outcome == 'success'
+        if: always() && inputs.check_opa == true && steps.opa-prereq.outcome == 'success' && steps.opa-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -298,7 +298,7 @@ jobs:
       # ------------------------------------------
       - name: Check Temporal Kubernetes prerequisites
         id: temporal-prereq
-        if: inputs.check_temporal == true
+        if: always() && inputs.check_temporal == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -318,7 +318,7 @@ jobs:
 
       - name: Port-forward Temporal service
         id: temporal-port-forward
-        if: inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success'
+        if: always() && inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Temporal service..."
           kubectl port-forward svc/temporal-frontend 7243:7243 -n temporal &
@@ -344,7 +344,7 @@ jobs:
 
       - name: Run Temporal Sanity Script
         id: temporal-sanity
-        if: inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success' && steps.temporal-port-forward.outcome == 'success'
+        if: always() && inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success' && steps.temporal-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -431,7 +431,7 @@ jobs:
       # ------------------------------------------
       - name: Check Keycloak Kubernetes prerequisites
         id: keycloak-prereq
-        if: inputs.check_keycloak == true
+        if: always() && inputs.check_keycloak == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -451,7 +451,7 @@ jobs:
 
       - name: Port-forward Keycloak service
         id: keycloak-port-forward
-        if: inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success'
+        if: always() && inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Keycloak service..."
           kubectl port-forward svc/keycloak 8080:8080 -n keycloak &
@@ -477,7 +477,7 @@ jobs:
 
       - name: Run Keycloak Sanity Script
         id: keycloak-sanity
-        if: inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success' && steps.keycloak-port-forward.outcome == 'success'
+        if: always() && inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success' && steps.keycloak-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -909,7 +909,7 @@ jobs:
       # ------------------------------------------
       - name: Check Redis Kubernetes prerequisites
         id: redis-prereq
-        if: inputs.check_redis == true
+        if: always() && inputs.check_redis == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -929,7 +929,7 @@ jobs:
 
       - name: Fetch Redis password from SSM
         id: redis-password
-        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success'
+        if: always() && inputs.check_redis == true && steps.redis-prereq.outcome == 'success'
         run: |
           set -euo pipefail
           ENVIRONMENT="${{ inputs.environment }}"
@@ -952,7 +952,7 @@ jobs:
 
       - name: Port-forward Redis service
         id: redis-port-forward
-        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-password.outcome == 'success'
+        if: always() && inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-password.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Redis service..."
           kubectl port-forward svc/redis 6379:6379 -n redis &
@@ -978,7 +978,7 @@ jobs:
 
       - name: Run Redis Sanity Script
         id: redis-sanity
-        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-port-forward.outcome == 'success'
+        if: always() && inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -1070,7 +1070,7 @@ jobs:
       # ------------------------------------------
       - name: Check MinIO Kubernetes prerequisites
         id: minio-prereq
-        if: inputs.check_minio == true
+        if: always() && inputs.check_minio == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -1092,7 +1092,7 @@ jobs:
 
       - name: Fetch MinIO credentials from SSM
         id: minio-credentials
-        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success'
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success'
         run: |
           set -euo pipefail
           ENVIRONMENT="${{ inputs.environment }}"
@@ -1133,7 +1133,7 @@ jobs:
 
       - name: Port-forward MinIO services
         id: minio-port-forward
-        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-credentials.outcome == 'success'
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-credentials.outcome == 'success'
         run: |
           echo "Starting kubectl port-forwards for MinIO services..."
 
@@ -1167,7 +1167,7 @@ jobs:
 
       - name: Run MinIO Sanity Script
         id: minio-sanity
-        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-port-forward.outcome == 'success'
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}

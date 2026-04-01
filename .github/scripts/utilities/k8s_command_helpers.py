@@ -25,13 +25,13 @@ class CloudProvider(Enum):
 class KubernetesCommandHelpers:
     """Wrapper around kubectl / kubectl exec operations with structured logging."""
 
-    def __init__(self, logger) -> None:
+    def __init__(self, logger, cloud_provider: CloudProvider | None = None) -> None:
         """Initialize the helper with a logger instance."""
         self.logger = logger
         
         # Cache detected cloud provider for potential future use in env var reading or other logic.
         # Detection is intentionally lazy to avoid forcing kubectl availability for non-K8s checks.
-        self.__cloud_provider: CloudProvider | None = None
+        self.__cloud_provider: CloudProvider | None = cloud_provider
 
     def run(
         self,
