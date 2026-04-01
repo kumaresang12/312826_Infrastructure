@@ -1259,13 +1259,32 @@ jobs:
       # ------------------------------------------
       # AURORA POSTGRESQL SANITY CHECK
       # ------------------------------------------
+      - name: Check Aurora Kubernetes prerequisites
+        id: aurora-prereq
+        if: inputs.check_aurora == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          AURORA_TUNNEL_NAMESPACE: "default"
+          AURORA_TUNNEL_POD_NAME: "pg-tunnel"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running aurora_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_TUNNEL_NAMESPACE=$AURORA_TUNNEL_NAMESPACE, AURORA_TUNNEL_POD_NAME=$AURORA_TUNNEL_POD_NAME"
+          python .github/scripts/aurora/aurora_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Install psycopg2
-        if: always() && inputs.check_aurora == true
+        if: inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success'
         run: pip install psycopg2-binary
 
       - name: Fetch Aurora connection details from SSM
         id: aurora-endpoint
-        if: always() && inputs.check_aurora == true
+        if: inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success'
         run: |
           ENVIRONMENT="${{ inputs.environment }}"
 
@@ -1321,7 +1340,7 @@ jobs:
 
       - name: Create Aurora socat tunnel pod
         id: aurora-tunnel
-        if: always() && inputs.check_aurora == true
+        if: inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-endpoint.outcome == 'success'
         run: |
           AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
 
@@ -1337,7 +1356,7 @@ jobs:
 
       - name: Port-forward Aurora tunnel
         id: aurora-port-forward
-        if: always() && inputs.check_aurora == true && steps.aurora-tunnel.outcome == 'success'
+        if: inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-tunnel.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Aurora tunnel pod..."
           kubectl port-forward pod/pg-tunnel 5432:5432 &
@@ -1362,7 +1381,7 @@ jobs:
 
       - name: Run Aurora Sanity Script
         id: aurora-sanity
-        if: always() && inputs.check_aurora == true && steps.aurora-port-forward.outcome == 'success'
+        if: inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -1401,11 +1420,36 @@ jobs:
       - name: Aurora Sanity Step Summary
         if: always() && inputs.check_aurora == true
         run: |
-          EXIT_CODE="${{ steps.aurora-sanity.outcome == 'success' && '0' || '1' }}"
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          AURORA_STATUS="$(derive_status \
+            "${{ steps.aurora-prereq.outcome }}" \
+            "${{ steps.aurora-endpoint.outcome }}" \
+            "${{ steps.aurora-tunnel.outcome }}" \
+            "${{ steps.aurora-port-forward.outcome }}" \
+            "${{ steps.aurora-sanity.outcome }}")"
+
+          AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
+          if [ -z "$AURORA_DURATION" ] || [ "$AURORA_DURATION" = "null" ]; then
+            AURORA_DURATION="${{ steps.aurora-prereq.outputs.duration }}"
+          fi
+          AURORA_DURATION="${AURORA_DURATION:-N/A}"
 
           echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.aurora-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Credentials | $(status_badge "${{ steps.aurora-endpoint.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Tunnel pod setup | $(status_badge "${{ steps.aurora-tunnel.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.aurora-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.aurora-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -1420,13 +1464,20 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
-          AURORA_DURATION="${AURORA_DURATION:-N/A}"
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${AURORA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Overall result | ❌ FAILED | ${AURORA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
-          fi
+          case "$AURORA_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${AURORA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${AURORA_DURATION} | Aurora checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${AURORA_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${AURORA_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
 
       # ------------------------------------------
       # KAFKA SMOKE TEST
@@ -1624,9 +1675,10 @@ jobs:
           echo "minio_status=${MINIO_STATUS}" >> $GITHUB_OUTPUT
           echo "minio_duration=$(format_duration "${MINIO_STATUS}" "${MINIO_DURATION_RAW}")" >> $GITHUB_OUTPUT
           
-          # --- Aurora (steps: aurora-endpoint, aurora-tunnel, aurora-port-forward, aurora-sanity) ---
+          # --- Aurora (steps: aurora-prereq, aurora-endpoint, aurora-tunnel, aurora-port-forward, aurora-sanity) ---
           if [ "${{ inputs.check_aurora }}" == "true" ]; then
             AURORA_STATUS="$(derive_status \
+              "${{ steps.aurora-prereq.outcome }}" \
               "${{ steps.aurora-endpoint.outcome }}" \
               "${{ steps.aurora-tunnel.outcome }}" \
               "${{ steps.aurora-port-forward.outcome }}" \
@@ -1634,8 +1686,14 @@ jobs:
           else
             AURORA_STATUS="skipped"
           fi
+
+          AURORA_DURATION_RAW="${{ steps.aurora-sanity.outputs.duration }}"
+          if [ -z "$AURORA_DURATION_RAW" ] || [ "$AURORA_DURATION_RAW" = "null" ]; then
+            AURORA_DURATION_RAW="${{ steps.aurora-prereq.outputs.duration }}"
+          fi
+
           echo "aurora_status=${AURORA_STATUS}" >> $GITHUB_OUTPUT
-          echo "aurora_duration=$(format_duration "${AURORA_STATUS}" "${{ steps.aurora-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+          echo "aurora_duration=$(format_duration "${AURORA_STATUS}" "${AURORA_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
       # ------------------------------------------
       # FINAL SUMMARY TABLE (after all checks)
