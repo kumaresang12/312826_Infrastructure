@@ -26,3 +26,13 @@ output "irsa_role_name" {
   description = "IAM Role name for IRSA (EKS pod access to S3)"
   value       = aws_iam_role.irsa.name
 }
+
+output "service_account_name" {
+  description = "Kubernetes ServiceAccount name for the Evidence API"
+  value       = kubernetes_service_account.evidence_api_sa.metadata[0].name
+}
+
+output "namespace" {
+  description = "Kubernetes namespace for the Evidence API"
+  value       = var.secgov_namespace
+}

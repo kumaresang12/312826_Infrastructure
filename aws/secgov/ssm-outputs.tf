@@ -40,3 +40,27 @@ resource "aws_ssm_parameter" "iam_role_arn" {
 
   tags = local.common_tags
 }
+
+resource "aws_ssm_parameter" "service_account_name" {
+  count = var.enable_s3 ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/service_account_name"
+  type        = "String"
+  value       = module.s3[0].service_account_name
+  description = "Kubernetes ServiceAccount name for Evidence API"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "namespace" {
+  count = var.enable_s3 ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/namespace"
+  type        = "String"
+  value       = module.s3[0].namespace
+  description = "Kubernetes namespace for the Evidence API"
+  overwrite   = true
+
+  tags = local.common_tags
+}
