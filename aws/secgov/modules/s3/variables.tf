@@ -43,9 +43,16 @@ variable "secgov_namespace" {
   default     = "security-api"
 }
 
+variable "create_namespace" {
+  description = "Whether to create the Kubernetes namespace. Set to false if it already exists."
+  type        = bool
+  default     = true
+}
+
 # =============================================================================
 # S3 Lifecycle Configuration
 # =============================================================================
+
 
 variable "noncurrent_transition_days" {
   description = "Days before noncurrent versions transition to STANDARD_IA"

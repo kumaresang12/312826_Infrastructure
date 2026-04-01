@@ -72,7 +72,13 @@ variable "secgov_namespace" {
 }
 
 variable "secgov_service_account_name" {
-  description = "Kubernetes ServiceAccount name for Evidence API (created in application repo)"
+  description = "Kubernetes ServiceAccount name for Evidence API"
   type        = string
   default     = "evidence-api-sa"
+}
+
+variable "create_namespace" {
+  description = "Whether to create the Kubernetes namespace for SecGov. Set to false if it already exists."
+  type        = bool
+  default     = true
 }

@@ -82,11 +82,48 @@ resource "aws_s3_bucket_lifecycle_configuration" "evidence" {
 }
 
 # =============================================================================
-# IRSA Role — allows EKS Evidence API pods to access S3
+# Kubernetes Namespace
 # =============================================================================
-# NOTE: The Kubernetes ServiceAccount is NOT created here.
-# It will be created in the application repo's K8s manifests,
-# with the eks.amazonaws.com/role-arn annotation pointing to this role.
+
+resource "kubernetes_namespace" "secgov" {
+  count = var.create_namespace ? 1 : 0
+
+  metadata {
+    name = var.secgov_namespace
+
+    labels = {
+      name        = var.secgov_namespace
+      environment = var.environment_name
+      managed-by  = "terraform"
+    }
+  }
+}
+
+# =============================================================================
+# Kubernetes ServiceAccount — with IRSA annotation
+# =============================================================================
+# The ServiceAccount is created here (following the OPA pattern) so that the
+# eks.amazonaws.com/role-arn annotation is set at provision time, enabling
+# IRSA token injection for EKS pods running as this ServiceAccount.
+# =============================================================================
+
+resource "kubernetes_service_account" "evidence_api_sa" {
+  metadata {
+    name      = var.service_account_name
+    namespace = var.secgov_namespace
+    annotations = {
+      "eks.amazonaws.com/role-arn" = aws_iam_role.irsa.arn
+    }
+  }
+
+  depends_on = [
+    kubernetes_namespace.secgov,
+    aws_iam_role_policy_attachment.evidence_s3_access,
+  ]
+}
+
+# =============================================================================
+# IRSA Role — allows EKS Evidence API pods to access S3
 # =============================================================================
 
 resource "aws_iam_role" "irsa" {

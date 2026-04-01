@@ -49,6 +49,7 @@ module "s3" {
   eks_oidc_provider_url = local.eks_oidc_provider_url
   service_account_name  = var.secgov_service_account_name
   secgov_namespace      = var.secgov_namespace
+  create_namespace      = var.create_namespace
   aws_region            = var.aws_region
 
   tags = local.common_tags

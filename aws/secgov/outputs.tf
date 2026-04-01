@@ -21,3 +21,13 @@ output "irsa_role_name" {
   description = "IAM Role name for IRSA (EKS pod access to S3)"
   value       = var.enable_s3 ? module.s3[0].irsa_role_name : null
 }
+
+output "service_account_name" {
+  description = "Kubernetes ServiceAccount name for the Evidence API"
+  value       = var.enable_s3 ? module.s3[0].service_account_name : null
+}
+
+output "namespace" {
+  description = "Kubernetes namespace for the Evidence API"
+  value       = var.enable_s3 ? module.s3[0].namespace : null
+}
