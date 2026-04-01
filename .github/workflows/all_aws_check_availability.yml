@@ -190,6 +190,58 @@ jobs:
           echo "Diagnostics exit code: $EXIT_CODE (0=info/warn only, 1=critical findings, 2=script error)"
           exit $EXIT_CODE
 
+      - name: EKS Diagnostics Step Summary
+        if: always()
+        run: |
+          JSON_FILE=".github/scripts/__logs__/eks_diagnostics_${{ inputs.environment }}.json"
+          if [ ! -f "$JSON_FILE" ]; then
+            echo "### 🔍 EKS Runtime Diagnostics" >> $GITHUB_STEP_SUMMARY
+            echo "⚠️ No diagnostics report generated (script may have failed to start)" >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+
+          TOTAL=$(jq '.summary.total' "$JSON_FILE")
+          CRITICAL=$(jq '.summary.critical' "$JSON_FILE")
+          WARN=$(jq '.summary.warn' "$JSON_FILE")
+          INFO=$(jq '.summary.info' "$JSON_FILE")
+          EXIT_CODE=$(jq '.summary.exit_code' "$JSON_FILE")
+          TIMESTAMP=$(jq -r '.metadata.timestamp' "$JSON_FILE")
+
+          if [ "$CRITICAL" -gt 0 ]; then
+            BADGE="🔴"
+          elif [ "$WARN" -gt 0 ]; then
+            BADGE="🟡"
+          else
+            BADGE="🟢"
+          fi
+
+          echo "### 🔍 EKS Runtime Diagnostics — ${BADGE} ${CRITICAL} critical, ${WARN} warn, ${INFO} info" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Timestamp:** ${TIMESTAMP}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Only show critical and warn findings in summary (skip info to reduce noise)
+          echo "| Severity | ID | Component | Status | Summary |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|----|-----------|--------|---------|" >> $GITHUB_STEP_SUMMARY
+
+          jq -r '.findings[] | select(.severity == "critical" or .severity == "warn") | "| \(.severity | ascii_upcase) | \(.id) | \(.component) | \(.status) | \(.summary) |"' "$JSON_FILE" >> $GITHUB_STEP_SUMMARY
+
+          CRIT_WARN=$((CRITICAL + WARN))
+          if [ "$CRIT_WARN" -eq 0 ]; then
+            echo "| ✅ | — | — | — | All checks passed — no critical or warning findings |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Show evidence/recommendation for critical findings as details block
+          CRIT_DETAILS=$(jq -r '.findings[] | select(.severity == "critical") | "**[\(.id)] \(.summary)**\n- Evidence: \(.evidence)\n- Recommendation: \(.recommendation)\n"' "$JSON_FILE")
+          if [ -n "$CRIT_DETAILS" ]; then
+            echo "<details><summary>🔴 Critical finding details (click to expand)</summary>" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "$CRIT_DETAILS" >> $GITHUB_STEP_SUMMARY
+            echo "</details>" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+
       # ------------------------------------------
       # OPA SANITY CHECK
       # ------------------------------------------
@@ -1718,7 +1770,6 @@ jobs:
           }
 
           emit_row "🔍 Diagnostics" "${{ steps.results.outputs.diagnostics_status }}" "${{ steps.results.outputs.diagnostics_duration }}"
-          echo "" >> $GITHUB_STEP_SUMMARY
           emit_row "OPA"       "${{ steps.results.outputs.opa_status }}"       "${{ steps.results.outputs.opa_duration }}"
           emit_row "Temporal"  "${{ steps.results.outputs.temporal_status }}"  "${{ steps.results.outputs.temporal_duration }}"
           emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
