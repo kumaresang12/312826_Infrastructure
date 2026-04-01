@@ -6,9 +6,9 @@ log() { echo "[$(date -Iseconds)] $*"; }
 : "${ENVIRONMENT_NAME:?ENVIRONMENT_NAME is required}"
 : "${AWS_REGION:?AWS_REGION is required}"
 
-# Safety guard
-if [[ "${ENVIRONMENT_NAME}" != "devops15" ]]; then
-  echo "Safety guard: ENVIRONMENT_NAME must be devops15 (got: ${ENVIRONMENT_NAME})"
+# Generic validation instead of hardcoded environment restriction
+if [[ ! "${ENVIRONMENT_NAME}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  echo "Invalid ENVIRONMENT_NAME format: ${ENVIRONMENT_NAME}"
   exit 1
 fi
 

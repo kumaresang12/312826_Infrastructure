@@ -1429,11 +1429,29 @@ jobs:
           fi
 
       # ------------------------------------------
-      # KAFKA SMOKE TEST
+      # KAFKA SANITY CHECK
       # ------------------------------------------
+      - name: Check Kafka Kubernetes prerequisites
+        id: kafka-prereq
+        if: inputs.check_kafka == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          KAFKA_BROKER_READY_TIMEOUT: "900"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running kafka_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          python .github/scripts/kafka/kafka_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Run Kafka Smoke Test
         id: kafka-sanity
-        if: always() && inputs.check_kafka == true
+        if: inputs.check_kafka == true && steps.kafka-prereq.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -1449,14 +1467,33 @@ jobs:
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
           exit $EXIT_CODE
 
-      - name: Kafka Smoke Test Step Summary
+      - name: Kafka Sanity Step Summary
         if: always() && inputs.check_kafka == true
         run: |
-          EXIT_CODE="${{ steps.kafka-sanity.outcome == 'success' && '0' || '1' }}"
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          KAFKA_STATUS="$(derive_status \
+            "${{ steps.kafka-prereq.outcome }}" \
+            "${{ steps.kafka-sanity.outcome }}")"
+
+          KAFKA_DURATION="${{ steps.kafka-sanity.outputs.duration }}"
+          if [ -z "$KAFKA_DURATION" ] || [ "$KAFKA_DURATION" = "null" ]; then
+            KAFKA_DURATION="${{ steps.kafka-prereq.outputs.duration }}"
+          fi
+          KAFKA_DURATION="${KAFKA_DURATION:-N/A}"
 
           echo "## Kafka Smoke Test" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.kafka-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.kafka-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -1471,13 +1508,20 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          KAFKA_DURATION="${{ steps.kafka-sanity.outputs.duration }}"
-          KAFKA_DURATION="${KAFKA_DURATION:-N/A}"
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${KAFKA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Overall result | ❌ FAILED | ${KAFKA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
-          fi
+          case "$KAFKA_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${KAFKA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${KAFKA_DURATION} | Kafka checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${KAFKA_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${KAFKA_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
 
       # ------------------------------------------
       # COMPUTE SANITY RESULTS (single source of truth)
@@ -1546,17 +1590,24 @@ jobs:
           echo "keycloak_status=${KEYCLOAK_STATUS}" >> $GITHUB_OUTPUT
           echo "keycloak_duration=$(format_duration "${KEYCLOAK_STATUS}" "${KEYCLOAK_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
-          # --- Kafka (steps: kafka-sanity) ---
+          # --- Kafka (steps: kafka-prereq, kafka-sanity) ---
           if [ "${{ inputs.check_kafka }}" == "true" ]; then
             KAFKA_STATUS="$(derive_status \
+              "${{ steps.kafka-prereq.outcome }}" \
               "${{ steps.kafka-sanity.outcome }}")"
           else
             KAFKA_STATUS="skipped"
           fi
-          echo "kafka_status=${KAFKA_STATUS}" >> $GITHUB_OUTPUT
-          echo "kafka_duration=$(format_duration "${KAFKA_STATUS}" "${{ steps.kafka-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
-                    # --- Milvus (steps: milvus-prereq, milvus-port-forward, milvus-sanity) ---
+          KAFKA_DURATION_RAW="${{ steps.kafka-sanity.outputs.duration }}"
+          if [ -z "$KAFKA_DURATION_RAW" ] || [ "$KAFKA_DURATION_RAW" = "null" ]; then
+            KAFKA_DURATION_RAW="${{ steps.kafka-prereq.outputs.duration }}"
+          fi
+
+          echo "kafka_status=${KAFKA_STATUS}" >> $GITHUB_OUTPUT
+          echo "kafka_duration=$(format_duration "${KAFKA_STATUS}" "${KAFKA_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
+          # --- Milvus (steps: milvus-prereq, milvus-port-forward, milvus-sanity) ---
           if [ "${{ inputs.check_milvus }}" == "true" ]; then
             MILVUS_STATUS="$(derive_status \
               "${{ steps.milvus-prereq.outcome }}" \
