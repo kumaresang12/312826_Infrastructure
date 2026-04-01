@@ -161,6 +161,33 @@ jobs:
           kubectl get services -A
 
       # ------------------------------------------
+      # EKS RUNTIME DIAGNOSTICS (read-only)
+      # ------------------------------------------
+      - name: EKS Runtime Diagnostics
+        id: eks-diagnostics
+        if: always()
+        continue-on-error: true
+        env:
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running EKS runtime diagnostics for environment '${{ inputs.environment }}' in region '${{ vars.AWS_REGION }}'"
+          python .github/scripts/diagnostics/eks_runtime_diagnostics.py \
+            --environment "${{ inputs.environment }}" \
+            --region "${{ vars.AWS_REGION }}" \
+            --namespaces ingress-nginx milvus kube-system default \
+            --include-events \
+            --output both \
+            --json-path ".github/scripts/__logs__/eks_diagnostics_${{ inputs.environment }}.json"
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          echo "exit_code=$EXIT_CODE" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      # ------------------------------------------
       # OPA SANITY CHECK
       # ------------------------------------------
       - name: Check OPA Kubernetes prerequisites
@@ -1492,6 +1519,18 @@ jobs:
         run: |
           source .github/scripts/utilities/workflow_summary_helpers.sh
 
+          # --- EKS Diagnostics (standalone step) ---
+          DIAG_EXIT="${{ steps.eks-diagnostics.outputs.exit_code }}"
+          if [ "$DIAG_EXIT" == "0" ]; then
+            DIAG_STATUS="success"
+          elif [ "$DIAG_EXIT" == "1" ]; then
+            DIAG_STATUS="failure"
+          else
+            DIAG_STATUS="${{ steps.eks-diagnostics.outcome }}"
+          fi
+          echo "diagnostics_status=${DIAG_STATUS}" >> $GITHUB_OUTPUT
+          echo "diagnostics_duration=$(format_duration "${DIAG_STATUS}" "${{ steps.eks-diagnostics.outputs.duration }}")" >> $GITHUB_OUTPUT
+
           # --- OPA (steps: opa-prereq, opa-port-forward, opa-sanity) ---
           if [ "${{ inputs.check_opa }}" == "true" ]; then
             OPA_STATUS="$(derive_status \
@@ -1672,6 +1711,8 @@ jobs:
             fi
           }
 
+          emit_row "🔍 Diagnostics" "${{ steps.results.outputs.diagnostics_status }}" "${{ steps.results.outputs.diagnostics_duration }}"
+          echo "" >> $GITHUB_STEP_SUMMARY
           emit_row "OPA"       "${{ steps.results.outputs.opa_status }}"       "${{ steps.results.outputs.opa_duration }}"
           emit_row "Temporal"  "${{ steps.results.outputs.temporal_status }}"  "${{ steps.results.outputs.temporal_duration }}"
           emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
@@ -1697,6 +1738,18 @@ jobs:
         if: always()
         run: |
           mkdir -p sanity-logs-artifact
+
+          # --- EKS Diagnostics report ---
+          mkdir -p "sanity-logs-artifact/diagnostics"
+          if [ -f ".github/scripts/__logs__/eks_diagnostics_${{ inputs.environment }}.json" ]; then
+            cp ".github/scripts/__logs__/eks_diagnostics_${{ inputs.environment }}.json" "sanity-logs-artifact/diagnostics/report.json"
+          fi
+          if [ -f ".github/scripts/__logs__/eks-diagnostics_diagnostics_details.log" ]; then
+            cp ".github/scripts/__logs__/eks-diagnostics_diagnostics_details.log" "sanity-logs-artifact/diagnostics/details.log"
+          fi
+          if [ -f ".github/scripts/__logs__/eks-diagnostics_summary.log" ]; then
+            cp ".github/scripts/__logs__/eks-diagnostics_summary.log" "sanity-logs-artifact/diagnostics/summary.log"
+          fi
 
           for component in opa temporal keycloak kafka milvus litellm redis minio aurora; do
             mkdir -p "sanity-logs-artifact/$component"
