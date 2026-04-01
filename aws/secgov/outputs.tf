@@ -1,0 +1,23 @@
+# =============================================================================
+# SecGov Module Outputs
+# =============================================================================
+
+output "s3_bucket_name" {
+  description = "S3 bucket name for Evidence API"
+  value       = var.enable_s3 ? module.s3[0].bucket_name : null
+}
+
+output "s3_bucket_arn" {
+  description = "S3 bucket ARN for Evidence API"
+  value       = var.enable_s3 ? module.s3[0].bucket_arn : null
+}
+
+output "irsa_role_arn" {
+  description = "IAM Role ARN for IRSA (EKS pod access to S3)"
+  value       = var.enable_s3 ? module.s3[0].irsa_role_arn : null
+}
+
+output "irsa_role_name" {
+  description = "IAM Role name for IRSA (EKS pod access to S3)"
+  value       = var.enable_s3 ? module.s3[0].irsa_role_name : null
+}
