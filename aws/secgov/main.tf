@@ -28,13 +28,6 @@ provider "kubernetes" {
   token                  = data.aws_eks_cluster_auth.cluster.token
 }
 
-provider "kubectl" {
-  host                   = data.aws_eks_cluster.cluster.endpoint
-  cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
-  token                  = data.aws_eks_cluster_auth.cluster.token
-  load_config_file       = false
-}
-
 # =============================================================================
 # Sub-Module: S3 + IRSA
 # =============================================================================
@@ -50,7 +43,6 @@ module "s3" {
   service_account_name  = var.secgov_service_account_name
   secgov_namespace      = var.secgov_namespace
   create_namespace      = var.create_namespace
-  aws_region            = var.aws_region
 
   tags = local.common_tags
 }

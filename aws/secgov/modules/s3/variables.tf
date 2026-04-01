@@ -12,11 +12,6 @@ variable "client_id" {
   type        = string
 }
 
-variable "aws_region" {
-  description = "AWS region"
-  type        = string
-}
-
 # =============================================================================
 # IRSA / EKS Configuration
 # =============================================================================
@@ -32,7 +27,7 @@ variable "eks_oidc_provider_url" {
 }
 
 variable "service_account_name" {
-  description = "Kubernetes ServiceAccount name that will assume the IRSA role (created in application repo)"
+  description = "Kubernetes ServiceAccount name that will assume the IRSA role. Created and managed by this module — do not recreate it in application manifests."
   type        = string
   default     = "evidence-api-sa"
 }
@@ -50,9 +45,26 @@ variable "create_namespace" {
 }
 
 # =============================================================================
-# S3 Lifecycle Configuration
+# S3 Configuration
 # =============================================================================
 
+variable "force_destroy" {
+  description = "Whether to force-delete the bucket even if it contains objects. Keep false in production; set true only for ephemeral environments. NOTE: tofu destroy will fail if the bucket is non-empty and this is false."
+  type        = bool
+  default     = false
+}
+
+variable "kms_key_arn" {
+  description = "ARN of a customer-managed KMS key for SSE-KMS encryption. Leave empty to use the AWS managed key (aws/s3)."
+  type        = string
+  default     = ""
+}
+
+variable "access_logging_bucket" {
+  description = "Name of an existing S3 bucket to receive access logs. Leave empty to skip access logging configuration."
+  type        = string
+  default     = ""
+}
 
 variable "noncurrent_transition_days" {
   description = "Days before noncurrent versions transition to STANDARD_IA"
@@ -64,6 +76,12 @@ variable "noncurrent_expiration_days" {
   description = "Days before noncurrent versions are permanently deleted"
   type        = number
   default     = 90
+}
+
+variable "abort_incomplete_upload_days" {
+  description = "Days after which incomplete multipart uploads are aborted"
+  type        = number
+  default     = 7
 }
 
 # =============================================================================

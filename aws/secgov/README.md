@@ -40,6 +40,8 @@ aws/secgov/
 | `/{env}/riai/secgov/s3_bucket_name` | S3 bucket name |
 | `/{env}/riai/secgov/s3_bucket_arn` | S3 bucket ARN |
 | `/{env}/riai/secgov/iam_role_arn` | IRSA role ARN for pod access |
+| `/{env}/riai/secgov/service_account_name` | Kubernetes ServiceAccount name (written when `enable_s3` is `true`) |
+| `/{env}/riai/secgov/namespace` | Kubernetes namespace (written when `enable_s3` is `true`) |
 
 ## SSM Parameters Read (Dependencies)
 
