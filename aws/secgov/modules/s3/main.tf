@@ -21,9 +21,9 @@ locals {
 # S3 Bucket
 # =============================================================================
 
-#checkov:skip=CKV_AWS_144: Cross-region replication not required for this workload; DR strategy uses versioning and lifecycle rules
-#checkov:skip=CKV_AWS_193: S3 event notifications are out-of-scope for this module; events are handled at application layer
 resource "aws_s3_bucket" "evidence" {
+  #checkov:skip=CKV_AWS_144: Cross-region replication not required for this workload; DR strategy uses versioning and lifecycle rules
+  #checkov:skip=CKV_AWS_193: S3 event notifications are out-of-scope for this module; events are handled at application layer
   bucket        = local.bucket_name
   force_destroy = var.force_destroy
 
