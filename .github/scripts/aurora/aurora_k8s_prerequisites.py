@@ -107,6 +107,7 @@ def check_rbac_permissions() -> bool:
     required_permissions = [
         ("create", "pods"),
         ("get", "pods"),
+        ("watch", "pods"),
         ("delete", "pods"),
         ("create", "pods/portforward"),
     ]
@@ -161,14 +162,27 @@ def check_tunnel_pod_conflict() -> bool:
             check=False,
         )
 
-        if result.returncode != 0:
+        if result.returncode == 0:
+            phase = (result.stdout or "").strip() or "Unknown"
+            results.add_failed(
+                function_name,
+                f"pod '{AURORA_TUNNEL_POD_NAME}' already exists (phase={phase}); cleanup or use unique name",
+            )
+            return False
+
+        stdout_text = (result.stdout or "")
+        stderr_text = (result.stderr or "")
+        combined_lower = f"{stdout_text} {stderr_text}".lower()
+
+        if "not found" in combined_lower or "notfound" in combined_lower:
             results.add_passed(function_name, "no existing tunnel pod")
             return True
 
-        phase = (result.stdout or "").strip() or "Unknown"
         results.add_failed(
             function_name,
-            f"pod '{AURORA_TUNNEL_POD_NAME}' already exists (phase={phase}); cleanup or use unique name",
+            "kubectl get pod error "
+            f"(returncode={result.returncode}): "
+            f"stdout='{stdout_text.strip()}', stderr='{stderr_text.strip()}'",
         )
         return False
 
