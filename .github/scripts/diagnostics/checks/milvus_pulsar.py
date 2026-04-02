@@ -150,7 +150,7 @@ def _check_memory_mismatch(
             namespace=namespace,
             pod=pod_name,
             container=cname,
-            command="printenv PULSAR_MEM 2>/dev/null || echo ''",
+            command=("printenv", "PULSAR_MEM"),
         )
         if result.returncode == 0 and result.stdout.strip():
             pulsar_mem_val = result.stdout.strip()

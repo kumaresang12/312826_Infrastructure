@@ -23,6 +23,12 @@ ALLOWED_KUBECTL_VERBS: Final[frozenset[str]] = frozenset({
     "config",
 })
 
+ALLOWED_INPOD_READONLY_COMMANDS: Final[frozenset[str]] = frozenset({
+    "printenv",
+    "env",
+    "cat",
+})
+
 FORBIDDEN_KUBECTL_VERBS: Final[frozenset[str]] = frozenset({
     "apply", "create", "delete", "edit", "patch", "replace",
     "scale", "rollout", "set", "label", "annotate", "taint",
@@ -44,13 +50,18 @@ class ReadOnlyKubectl:
         timeout: int = KUBECTL_TIMEOUT_SHORT,
     ) -> subprocess.CompletedProcess[str]:
         """Execute a kubectl command after verifying it is read-only."""
-        verb = args[0] if args else ""
+        if not args:
+            raise PermissionError("Diagnostics safety guard: empty kubectl command is not allowed")
+
+        verb = (args[0] or "").strip().lower()
         if verb in FORBIDDEN_KUBECTL_VERBS:
             raise PermissionError(
                 f"Diagnostics safety guard: kubectl verb '{verb}' is forbidden (read-only mode)"
             )
         if verb not in ALLOWED_KUBECTL_VERBS:
-            self._logger.warning("kubectl verb '%s' is not in allow-list — proceeding cautiously", verb)
+            raise PermissionError(
+                f"Diagnostics safety guard: kubectl verb '{verb}' is not in allow-list (fail-closed)"
+            )
 
         cmd_str = f"kubectl {' '.join(args)}"
         self.commands_log.append(cmd_str)
@@ -74,14 +85,25 @@ class ReadOnlyKubectl:
         namespace: str,
         pod: str,
         container: str | None = None,
-        command: str,
+        command: tuple[str, ...] | list[str],
         timeout: int = KUBECTL_TIMEOUT_SHORT,
     ) -> subprocess.CompletedProcess[str]:
-        """Execute a read-only command inside a pod (env, printenv, cat, etc.)."""
+        """Execute an allow-listed read-only command inside a pod without a shell."""
+        if not command:
+            raise PermissionError("Diagnostics safety guard: empty in-pod command is not allowed")
+
+        command_list = [str(part) for part in command]
+        executable = command_list[0].strip().lower()
+        if executable not in ALLOWED_INPOD_READONLY_COMMANDS:
+            raise PermissionError(
+                "Diagnostics safety guard: in-pod command "
+                f"'{executable}' is not in allow-list (read-only mode)"
+            )
+
         cmd_parts = ["exec", "-n", namespace]
         if container:
             cmd_parts.extend(["-c", container])
-        cmd_parts.extend([pod, "--", "sh", "-c", command])
+        cmd_parts.extend([pod, "--", *command_list])
 
         cmd_str = f"kubectl {' '.join(cmd_parts)}"
         self.commands_log.append(cmd_str)
