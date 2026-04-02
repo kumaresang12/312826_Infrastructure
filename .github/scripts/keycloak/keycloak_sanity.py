@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Standard-library imports
 import json                                       # noqa: E402  # pylint: disable=wrong-import-position
+import logging                                    # noqa: E402  # pylint: disable=wrong-import-position
 import os                                         # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                          # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request       # noqa: E402  # pylint: disable=wrong-import-position
@@ -19,6 +20,7 @@ from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disabl
 # Local imports (resolved via sys.path above)
 from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.test_result import TestResult        # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # Keycloak configuration - reads from environment variables with fallback defaults
 # Keycloak HTTP service typically runs on port 8080/TCP
@@ -28,6 +30,7 @@ KEYCLOAK_CONTEXT_PATH: Final[str] = os.getenv("KEYCLOAK_CONTEXT_PATH", "/keycloa
 KEYCLOAK_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("KEYCLOAK_CONNECTION_TIMEOUT", "15"))
 KEYCLOAK_REALM: Final[str] = os.getenv("KEYCLOAK_REALM", "riai-sec")
 KEYCLOAK_BASE_URL: Final[str] = f"{KEYCLOAK_ENDPOINT}{KEYCLOAK_CONTEXT_PATH}"
+KEYCLOAK_EXPECTED_OIDC_DISCOVERY_FIELDS: Final[list[str]] = ["issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"]
 
 # Component name for logging and results
 COMPONENT_NAME: Final[str] = "keycloak"
@@ -39,7 +42,13 @@ logger = _base.logger
 results = _base.results
 
 
-def check_health() -> None:
+def check_health(
+    keycloak_base_url: str = KEYCLOAK_BASE_URL,
+    timeout_seconds: int = KEYCLOAK_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+) -> None:
     """Check Keycloak health via its /health endpoints.
 
     Keycloak exposes health checks at /health/ready and /health/live
@@ -47,68 +56,132 @@ def check_health() -> None:
 
     Security note: Only connects to the configured internal endpoint. No authentication required.
     """
-    ready_url: str = f"{KEYCLOAK_BASE_URL}/health/ready"
-    live_url: str = f"{KEYCLOAK_BASE_URL}/health/live"
-    FUNCTION_NAME: Final[str] = "Health Check"
+    ready_url: str = f"{keycloak_base_url}/health/ready"
+    live_url: str = f"{keycloak_base_url}/health/live"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [Health Check]"
 
-    logger.info("===> Checking %s health at %s <===", COMPONENT_NAME_FRIENDLY, ready_url)
+    run_logger.info("===> Checking %s health at %s <===", component_name_friendly, ready_url)
 
     try:
         # Readiness check
         req = Request(ready_url, method="GET")
-        with urlopen(req, timeout=KEYCLOAK_CONNECTION_TIMEOUT) as response:
+        with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
-            logger.debug("%s /health/ready responded with HTTP %d: %s", COMPONENT_NAME_FRIENDLY, status_code, body)
+            run_logger.debug("%s /health/ready responded with HTTP %d: %s", component_name_friendly, status_code, body)
 
             if status_code != 200:
-                logger.error("--> %s readiness check returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"readiness check returned non-200 status: {status_code}")
+                run_logger.error("--> %s readiness check returned non-200 status: %d", component_name_friendly, status_code)
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={ready_url}; readiness check returned non-200 status: {status_code}",
+                )
                 return
 
             data: dict = json.loads(body)
-            status: str = data.get("status", "unknown")
+
+            status: str = str(data.get("status", "unknown"))
             if status.upper() != "UP":
-                logger.error("--> %s readiness status is '%s' (expected 'UP')", COMPONENT_NAME_FRIENDLY, status)
-                results.add_failed(FUNCTION_NAME, f"readiness status is '{status}' (expected 'UP')")
+                run_logger.error(
+                    "--> %s readiness status is '%s' (expected 'UP')",
+                    component_name_friendly,
+                    status,
+                )
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={ready_url}; readiness status is '{status}' (expected 'UP')",
+                )
+                return
+
+            checks_value = data.get("checks", data.get("events"))
+            if checks_value is None or not isinstance(checks_value, list):
+                run_logger.error(
+                    "--> %s readiness payload missing required list field ('checks' or 'events'). payload=%s",
+                    component_name_friendly,
+                    data,
+                )
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={ready_url}; readiness payload missing required list field ('checks' or 'events')",
+                )
                 return
 
         # Liveness check
-        logger.debug("Checking %s liveness at %s", COMPONENT_NAME_FRIENDLY, live_url)
+        run_logger.debug("Checking %s liveness at %s", component_name_friendly, live_url)
         req = Request(live_url, method="GET")
-        with urlopen(req, timeout=KEYCLOAK_CONNECTION_TIMEOUT) as response:
+        with urlopen(req, timeout=timeout_seconds) as response:
             status_code = response.status
             body = response.read().decode("utf-8").strip()
-            logger.debug("%s /health/live responded with HTTP %d: %s", COMPONENT_NAME_FRIENDLY, status_code, body)
+            run_logger.debug("%s /health/live responded with HTTP %d: %s", component_name_friendly, status_code, body)
 
             if status_code != 200:
-                logger.error("--> %s liveness check returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"liveness check returned non-200 status: {status_code}")
+                run_logger.error("--> %s liveness check returned non-200 status: %d", component_name_friendly, status_code)
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={live_url}; liveness check returned non-200 status: {status_code}",
+                )
                 return
 
-        logger.debug("--> %s health checks passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+            live_data: dict = json.loads(body)
+
+            live_status: str = str(live_data.get("status", "unknown"))
+            if live_status.upper() != "UP":
+                run_logger.error(
+                    "--> %s liveness status is '%s' (expected 'UP')",
+                    component_name_friendly,
+                    live_status,
+                )
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={live_url}; liveness status is '{live_status}' (expected 'UP')",
+                )
+                return
+
+            live_checks_value = live_data.get("checks", live_data.get("events"))
+            if live_checks_value is None or not isinstance(live_checks_value, list):
+                run_logger.error(
+                    "--> %s liveness payload missing required list field ('checks' or 'events'). payload=%s",
+                    component_name_friendly,
+                    live_data,
+                )
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={live_url}; liveness payload missing required list field ('checks' or 'events')",
+                )
+                return
+
+        run_logger.debug("--> %s health checks passed successfully!", component_name_friendly)
+        run_results.add_passed(FUNCTION_NAME, f"ready_endpoint={ready_url}; live_endpoint={live_url}")
 
     except HTTPError as e:
-        logger.error("--> %s health check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
+        run_logger.error("--> %s health check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"ready_endpoint={ready_url}; live_endpoint={live_url}; HTTPError: {e}")
 
     except URLError as e:
-        logger.error("--> %s health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        run_logger.error("--> %s health check failed: %s", component_name_friendly, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"ready_endpoint={ready_url}; live_endpoint={live_url}; URLError: {e.reason}")
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
-        logger.error("--> %s health check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        run_logger.error("--> %s health check failed with %s: %s", component_name_friendly, type(e).__name__, e)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"ready_endpoint={ready_url}; live_endpoint={live_url}; {type(e).__name__}: {e}")
 
 
-def check_openid_configuration() -> None:
+def check_openid_configuration(
+    keycloak_base_url: str = KEYCLOAK_BASE_URL,
+    keycloak_realm: str = KEYCLOAK_REALM,
+    timeout_seconds: int = KEYCLOAK_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+    required_fields: list[str] | None = KEYCLOAK_EXPECTED_OIDC_DISCOVERY_FIELDS,
+    expected_issuer_suffix: str | None = None,
+) -> None:
     """Verify the OpenID Connect discovery endpoint for the configured realm.
 
     Fetches the .well-known/openid-configuration and validates that essential
@@ -116,81 +189,121 @@ def check_openid_configuration() -> None:
 
     Security note: Read-only request to a public discovery endpoint.
     """
-    oidc_url: str = f"{KEYCLOAK_BASE_URL}/realms/{KEYCLOAK_REALM}/.well-known/openid-configuration"
-    FUNCTION_NAME: Final[str] = "OIDC Discovery"
+    oidc_url: str = f"{keycloak_base_url}/realms/{keycloak_realm}/.well-known/openid-configuration"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [OIDC Discovery]"
 
-    logger.info("===> Checking %s OpenID Connect configuration at %s <===", COMPONENT_NAME_FRIENDLY, oidc_url)
+    run_logger.info("===> Checking %s OpenID Connect configuration at %s <===", component_name_friendly, oidc_url)
 
     try:
         req = Request(oidc_url, method="GET")
-        with urlopen(req, timeout=KEYCLOAK_CONNECTION_TIMEOUT) as response:
+        with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
 
             if status_code != 200:
-                logger.error("--> %s OIDC discovery returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"OIDC discovery returned non-200 status: {status_code}")
+                run_logger.error("--> %s OIDC discovery returned non-200 status: %d", component_name_friendly, status_code)
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={oidc_url}; OIDC discovery returned non-200 status: {status_code}",
+                )
                 return
 
             data: dict = json.loads(body)
 
             # Validate essential OIDC fields
-            required_fields: list[str] = ["issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"]
-            missing_fields: list[str] = [f for f in required_fields if f not in data]
+            effective_required_fields: list[str] = (
+                required_fields if required_fields is not None else ["issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"]
+            )
+            missing_fields: list[str] = [f for f in effective_required_fields if f not in data]
 
             if missing_fields:
-                logger.error("--> %s OIDC configuration missing required fields: %s", COMPONENT_NAME_FRIENDLY, missing_fields)
-                results.add_failed(FUNCTION_NAME, f"OIDC configuration missing required fields: {missing_fields}")
+                run_logger.error("--> %s OIDC configuration missing required fields: %s", component_name_friendly, missing_fields)
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={oidc_url}; OIDC configuration missing required fields: {missing_fields}",
+                )
                 return
 
-            logger.debug("%s OIDC issuer: %s", COMPONENT_NAME_FRIENDLY, data.get("issuer"))
-            logger.debug("%s OIDC token endpoint: %s", COMPONENT_NAME_FRIENDLY, data.get("token_endpoint"))
-            logger.debug("%s OIDC supported grant_types: %s", COMPONENT_NAME_FRIENDLY, data.get("grant_types_supported", []))
-            logger.debug("%s OIDC full configuration: %s", COMPONENT_NAME_FRIENDLY, json.dumps(data, indent=2))
+            effective_expected_issuer_suffix = (
+                expected_issuer_suffix
+                if expected_issuer_suffix is not None
+                else f"/realms/{keycloak_realm}"
+            )
+            issuer_value: str = str(data.get("issuer", ""))
+            if not issuer_value.endswith(effective_expected_issuer_suffix):
+                run_logger.error(
+                    "--> %s OIDC issuer mismatch. expected suffix='%s', actual='%s'",
+                    component_name_friendly,
+                    effective_expected_issuer_suffix,
+                    issuer_value,
+                )
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    (
+                        f"endpoint={oidc_url}; unexpected issuer: {issuer_value}; "
+                        f"expected suffix: {effective_expected_issuer_suffix}"
+                    ),
+                )
+                return
 
-        logger.debug("--> %s OpenID Connect configuration check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+            run_logger.debug("%s OIDC issuer: %s", component_name_friendly, data.get("issuer"))
+            run_logger.debug("%s OIDC token endpoint: %s", component_name_friendly, data.get("token_endpoint"))
+            run_logger.debug("%s OIDC supported grant_types: %s", component_name_friendly, data.get("grant_types_supported", []))
+            run_logger.debug("%s OIDC full configuration: %s", component_name_friendly, json.dumps(data, indent=2))
+
+        run_logger.debug("--> %s OpenID Connect configuration check passed!", component_name_friendly)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={oidc_url}")
 
     except HTTPError as e:
-        logger.error("--> %s OIDC discovery failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
+        run_logger.error("--> %s OIDC discovery failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={oidc_url}; HTTPError: {e}")
 
     except URLError as e:
-        logger.error("--> %s OIDC discovery failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        run_logger.error("--> %s OIDC discovery failed: %s", component_name_friendly, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={oidc_url}; URLError: {e.reason}")
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
-        logger.error("--> %s OIDC discovery failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        run_logger.error("--> %s OIDC discovery failed with %s: %s", component_name_friendly, type(e).__name__, e)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={oidc_url}; {type(e).__name__}: {e}")
 
 
-def check_realm_info() -> None:
+def check_realm_info(
+    keycloak_base_url: str = KEYCLOAK_BASE_URL,
+    keycloak_realm: str = KEYCLOAK_REALM,
+    timeout_seconds: int = KEYCLOAK_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+) -> None:
     """Fetch basic realm information from the Keycloak realm endpoint.
 
     The /realms/{realm} endpoint returns public realm metadata without authentication.
 
     Security note: Read-only request to a public realm metadata endpoint.
     """
-    realm_url: str = f"{KEYCLOAK_BASE_URL}/realms/{KEYCLOAK_REALM}"
-    FUNCTION_NAME: Final[str] = "Realm Info"
+    realm_url: str = f"{keycloak_base_url}/realms/{keycloak_realm}"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [Realm Info]"
 
-    logger.info("===> Checking %s realm info at %s <===", COMPONENT_NAME_FRIENDLY, realm_url)
+    run_logger.info("===> Checking %s realm info at %s <===", component_name_friendly, realm_url)
 
     try:
         req = Request(realm_url, method="GET")
-        with urlopen(req, timeout=KEYCLOAK_CONNECTION_TIMEOUT) as response:
+        with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
 
             if status_code != 200:
-                logger.error("--> %s realm endpoint returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"realm endpoint returned non-200 status: {status_code}")
+                run_logger.error("--> %s realm endpoint returned non-200 status: %d", component_name_friendly, status_code)
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={realm_url}; realm endpoint returned non-200 status: {status_code}",
+                )
                 return
 
             data: dict = json.loads(body)
@@ -198,30 +311,30 @@ def check_realm_info() -> None:
             public_key: str = data.get("public_key", "N/A")[:20] + "..."  # Truncate for logging
             token_service: str = data.get("token-service", "N/A")
 
-            logger.debug("%s realm: %s", COMPONENT_NAME_FRIENDLY, realm_name)
-            logger.debug("%s realm public key (truncated): %s", COMPONENT_NAME_FRIENDLY, public_key)
-            logger.debug("%s realm token-service: %s", COMPONENT_NAME_FRIENDLY, token_service)
+            run_logger.debug("%s realm: %s", component_name_friendly, realm_name)
+            run_logger.debug("%s realm public key (truncated): %s", component_name_friendly, public_key)
+            run_logger.debug("%s realm token-service: %s", component_name_friendly, token_service)
 
-        logger.debug("--> %s realm info check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        run_logger.debug("--> %s realm info check passed!", component_name_friendly)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={realm_url}")
 
     except HTTPError as e:
-        logger.error("--> %s realm info check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
+        run_logger.error("--> %s realm info check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={realm_url}; HTTPError: {e}")
 
     except URLError as e:
-        logger.error("--> %s realm info check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        run_logger.error("--> %s realm info check failed: %s", component_name_friendly, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={realm_url}; URLError: {e.reason}")
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
-        logger.error("--> %s realm info check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        run_logger.error("--> %s realm info check failed with %s: %s", component_name_friendly, type(e).__name__, e)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={realm_url}; {type(e).__name__}: {e}")
 
 
 def keycloak_sanity_main() -> None:
@@ -242,7 +355,7 @@ def keycloak_sanity_main() -> None:
     check_health()
 
     # Step 2: OIDC discovery
-    check_openid_configuration()
+    check_openid_configuration(expected_issuer_suffix=f"/realms/{KEYCLOAK_REALM}")
 
     # Step 3: Realm info
     check_realm_info()

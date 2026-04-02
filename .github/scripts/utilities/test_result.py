@@ -12,9 +12,10 @@ class TestStatus(Enum):
 
 
 class TestResult:
-    def __init__(self, component_name: str, component_name_friendly: str) -> None:
+    def __init__(self, component_name: str, component_name_friendly: str, test: str | None = None) -> None:
         self.__component_name: str = component_name
         self.__component_name_friendly: str = component_name_friendly
+        self.__test: str | None = test
         self.__results: dict[str, dict[str, TestStatus | str | None]] = {}
         self.__logger = logging.getLogger(self.__component_name)
 
@@ -49,7 +50,7 @@ class TestResult:
 
     def print_results(self) -> None:
 
-        self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^20}", f"{'=' * 20}")
+        self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^40}", f"{'=' * 20}")
 
         check_column_width = 30  # Default width if no checks recorded
         
@@ -74,12 +75,39 @@ class TestResult:
         overall = self.__derive_overall_status()
         self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name_friendly, overall.value)
 
-        self.__logger.info("=" * 60)
+        self.__logger.info("=" * 80)
 
     def get_return_code(self) -> int:
         """Return 0 for PASSED/SKIPPED-only runs, 1 if any check FAILED."""
         overall = self.__derive_overall_status()
         return 0 if overall != TestStatus.FAILED else 1
+
+    def get_overall_status(self) -> str:
+        """Return overall status as a string value for integration payloads."""
+        return self.__derive_overall_status().value
+
+    def to_dict(self) -> dict[str, object]:
+        """Serialize component sanity results to a JSON-safe dictionary."""
+        checks: list[dict[str, str | None]] = []
+        for check_name, result in self.__results.items():
+            status: TestStatus = result["status"]  # type: ignore[assignment]
+            details = result["details"]
+            checks.append(
+                {
+                    "check_name": check_name,
+                    "status": status.value,
+                    "details": str(details) if details is not None else None,
+                }
+            )
+
+        return {
+            "component_name": self.__component_name,
+            "component_name_friendly": self.__component_name_friendly,
+            "test": self.__test,
+            "overall_status": self.__derive_overall_status().value,
+            "return_code": self.get_return_code(),
+            "checks": checks,
+        }
 
     # --- Internal helpers -----------------------------------------------------
 
