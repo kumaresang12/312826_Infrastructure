@@ -1,0 +1,379 @@
+name: EKS Runtime Diagnostics
+run-name: "EKS Runtime Diagnostics — [${{ inputs.environment }}]"
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      fail_on_critical:
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target Environment (e.g., devops11, devops15)"
+        required: true
+        type: string
+        default: "devops15"
+      fail_on_critical:
+        description: "Fail workflow when critical findings are present"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+  actions: read
+
+jobs:
+  runtime-diagnostics:
+    name: Read-only runtime diagnostics
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: "false"
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Run read-only diagnostics
+        id: diagnostics
+        env:
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          FAIL_ON_CRITICAL: ${{ inputs.fail_on_critical }}
+        run: |
+          python - << 'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from datetime import datetime, timezone
+
+          env_name = os.getenv("ENVIRONMENT_NAME", "")
+          region = os.getenv("REGION_NAME", "")
+          fail_on_critical = os.getenv("FAIL_ON_CRITICAL", "false").lower() == "true"
+          summary_path = os.environ["GITHUB_STEP_SUMMARY"]
+
+          findings = []
+          details = []
+
+          def run_cmd(cmd: list[str]) -> tuple[int, str, str]:
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+            return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+          def add(severity: str, check_id: str, component: str, status: str, summary: str, evidence: str = "", recommendation: str = ""):
+            findings.append({
+              "severity": severity,
+              "id": check_id,
+              "component": component,
+              "status": status,
+              "summary": summary,
+            })
+            if severity == "CRITICAL":
+              details.append({
+                "id": check_id,
+                "summary": summary,
+                "evidence": evidence,
+                "recommendation": recommendation,
+              })
+
+          def parse_mem_to_mi(value: str) -> float:
+            value = value.strip()
+            m = re.match(r"^(\d+(?:\.\d+)?)([KMGTE]i?|)$", value)
+            if not m:
+              return 0.0
+            num = float(m.group(1))
+            unit = m.group(2)
+            scale = {
+              "": 1 / (1024 * 1024),
+              "Ki": 1 / 1024,
+              "Mi": 1,
+              "Gi": 1024,
+              "Ti": 1024 * 1024,
+              "K": 1 / 1000,
+              "M": 1,
+              "G": 1000,
+              "T": 1000 * 1000,
+            }
+            return num * scale.get(unit, 0.0)
+
+          def parse_jvm_mi(mem_opts: str) -> float:
+            xmx = 0.0
+            direct = 0.0
+            m_xmx = re.search(r"-Xmx(\d+)([mMgG])", mem_opts)
+            if m_xmx:
+              val = float(m_xmx.group(1))
+              xmx = val if m_xmx.group(2).lower() == "m" else val * 1024
+            m_dm = re.search(r"MaxDirectMemorySize=(\d+)([mMgG])", mem_opts)
+            if m_dm:
+              val = float(m_dm.group(1))
+              direct = val if m_dm.group(2).lower() == "m" else val * 1024
+            return xmx + direct
+
+          now = datetime.now(timezone.utc).isoformat()
+
+          # NGINX-003: replicas
+          rc, out, err = run_cmd([
+            "kubectl", "get", "deploy", "ingress-nginx-controller", "-n", "ingress-nginx", "-o", "json"
+          ])
+          if rc == 0:
+            deploy = json.loads(out)
+            replicas = int(deploy.get("status", {}).get("readyReplicas") or 0)
+            if replicas < 2:
+              add("WARN", "NGINX-003", "ingress-nginx", "degraded", f"Ingress-nginx running only {replicas} replica(s) — minimum recommended is 2")
+            else:
+              add("INFO", "NGINX-003", "ingress-nginx", "healthy", f"Ingress-nginx ready replicas = {replicas}")
+          else:
+            add("INFO", "NGINX-003", "ingress-nginx", "unknown", "Unable to read ingress controller replicas", evidence=(err or out).strip())
+
+          # NGINX-004: controller OOMKilled
+          rc, out, err = run_cmd([
+            "kubectl", "get", "pods", "-n", "ingress-nginx", "-l", "app.kubernetes.io/component=controller", "-o", "json"
+          ])
+          if rc == 0:
+            pods = json.loads(out).get("items", [])
+            oom_hit = None
+            for pod in pods:
+              pod_name = pod.get("metadata", {}).get("name", "unknown")
+              for st in pod.get("status", {}).get("containerStatuses", []) or []:
+                if st.get("name") != "controller":
+                  continue
+                term = (st.get("lastState") or {}).get("terminated") or {}
+                if term.get("reason") == "OOMKilled":
+                  oom_hit = {
+                    "pod": pod_name,
+                    "restart_count": st.get("restartCount", 0),
+                    "reason": term.get("reason"),
+                  }
+                  break
+              if oom_hit:
+                break
+
+            if oom_hit:
+              add(
+                "CRITICAL",
+                "NGINX-004",
+                "ingress-nginx",
+                "failing",
+                f"Container 'controller' in pod '{oom_hit['pod']}' was OOMKilled",
+                evidence=f"lastState.terminated.reason={oom_hit['reason']}, restartCount={oom_hit['restart_count']}",
+                recommendation="Increase memory limits on ingress-nginx controller or investigate memory pressure/leaks",
+              )
+            else:
+              add("INFO", "NGINX-004", "ingress-nginx", "healthy", "No ingress-nginx controller OOMKilled state detected")
+          else:
+            add("INFO", "NGINX-004", "ingress-nginx", "unknown", "Unable to inspect ingress-nginx pod container states", evidence=(err or out).strip())
+
+          # PULSAR-004/PULSAR-005
+          rc, out, err = run_cmd([
+            "kubectl", "get", "pod", "milvus-pulsar-broker-0", "-n", "milvus", "-o", "json"
+          ])
+          if rc == 0:
+            pod = json.loads(out)
+            statuses = pod.get("status", {}).get("containerStatuses", []) or []
+            broker = next((s for s in statuses if s.get("name") == "milvus-pulsar-broker"), None)
+
+            if broker:
+              term = (broker.get("lastState") or {}).get("terminated") or {}
+              if term.get("reason") == "OOMKilled" or int(term.get("exitCode") or 0) == 137:
+                add(
+                  "CRITICAL",
+                  "PULSAR-004",
+                  "milvus-pulsar",
+                  "failing",
+                  "Pulsar broker container 'milvus-pulsar-broker' in pod 'milvus-pulsar-broker-0' was OOMKilled",
+                  evidence=f"exitCode={term.get('exitCode', 'n/a')}, restartCount={broker.get('restartCount', 0)}",
+                  recommendation="Increase memory limit and/or reduce PULSAR_MEM JVM settings",
+                )
+              else:
+                add("INFO", "PULSAR-004", "milvus-pulsar", "healthy", "No Pulsar broker OOMKilled state detected")
+
+            rc2, out2, err2 = run_cmd([
+              "kubectl", "get", "statefulset", "milvus-pulsar-broker", "-n", "milvus", "-o", "json"
+            ])
+            if rc2 == 0:
+              ss = json.loads(out2)
+              containers = (((ss.get("spec") or {}).get("template") or {}).get("spec") or {}).get("containers") or []
+              broker_c = next((c for c in containers if c.get("name") == "milvus-pulsar-broker"), None)
+              if broker_c:
+                mem_limit = (((broker_c.get("resources") or {}).get("limits") or {}).get("memory") or "").strip()
+                envs = broker_c.get("env") or []
+                pulsar_mem = ""
+                for e in envs:
+                  if e.get("name") == "PULSAR_MEM":
+                    pulsar_mem = (e.get("value") or "").strip()
+                    break
+                if mem_limit and pulsar_mem:
+                  limit_mi = parse_mem_to_mi(mem_limit)
+                  jvm_mi = parse_jvm_mi(pulsar_mem)
+                  if limit_mi > 0 and jvm_mi > 0:
+                    ratio = (jvm_mi / limit_mi) * 100
+                    if ratio >= 85:
+                      add(
+                        "WARN",
+                        "PULSAR-005",
+                        "milvus-pulsar",
+                        "degraded",
+                        f"Pulsar broker JVM max-heap/direct memory ({pulsar_mem}) is ≥85 % of container memory limit ({mem_limit}) — high OOM risk",
+                      )
+                    else:
+                      add("INFO", "PULSAR-005", "milvus-pulsar", "healthy", f"Pulsar broker JVM memory ratio is {ratio:.1f}% of container limit")
+                  else:
+                    add("INFO", "PULSAR-005", "milvus-pulsar", "unknown", "Unable to compute JVM/limit memory ratio")
+                else:
+                  add("INFO", "PULSAR-005", "milvus-pulsar", "unknown", "PULSAR_MEM or container memory limit not found in statefulset")
+            else:
+              add("INFO", "PULSAR-005", "milvus-pulsar", "unknown", "Unable to read milvus-pulsar-broker statefulset", evidence=(err2 or out2).strip())
+          else:
+            add("INFO", "PULSAR-004", "milvus-pulsar", "unknown", "Unable to inspect milvus-pulsar-broker pod", evidence=(err or out).strip())
+            add("INFO", "PULSAR-005", "milvus-pulsar", "unknown", "Unable to inspect pulsar memory settings", evidence=(err or out).strip())
+
+          # AS-002 can-i
+          rc, out, err = run_cmd([
+            "kubectl", "auth", "can-i", "list", "volumeattachments.storage.k8s.io", "--as=system:serviceaccount:kube-system:cluster-autoscaler"
+          ])
+          can_i = out.strip().lower()
+          if rc == 0 and can_i == "yes":
+            add("INFO", "AS-002", "cluster-autoscaler", "healthy", "Cluster Autoscaler service account can list volumeattachments.storage.k8s.io")
+          else:
+            add(
+              "CRITICAL",
+              "AS-002",
+              "cluster-autoscaler",
+              "failing",
+              "Cluster Autoscaler service account lacks permission to list volumeattachments.storage.k8s.io",
+              evidence=f"principal=system:serviceaccount:kube-system:cluster-autoscaler, kubectl auth can-i output='{can_i or (err or out).strip()}'",
+              recommendation="Grant ClusterRole permission: apiGroups=['storage.k8s.io'], resources=['volumeattachments'], verbs=['get','list','watch']",
+            )
+
+          # AS-004 logs forbidden
+          rc, out, err = run_cmd([
+            "kubectl", "logs", "-n", "kube-system", "deployment/cluster-autoscaler", "--since=2h"
+          ])
+          if rc == 0:
+            lines = []
+            for line in out.splitlines():
+              low = line.lower()
+              if "volumeattachments.storage.k8s.io is forbidden" in low or (
+                "cannot list resource \"volumeattachments\"" in low and "storage.k8s.io" in low
+              ):
+                lines.append(line.strip())
+              if len(lines) >= 3:
+                break
+
+            if lines:
+              add(
+                "CRITICAL",
+                "AS-004",
+                "cluster-autoscaler",
+                "failing",
+                "Cluster Autoscaler logs show forbidden access to volumeattachments (RBAC issue)",
+                evidence=" | ".join(lines),
+                recommendation="Update ClusterRole for autoscaler service account to allow get/list/watch on volumeattachments.storage.k8s.io",
+              )
+            else:
+              add("INFO", "AS-004", "cluster-autoscaler", "healthy", "No recent forbidden volumeattachments errors in autoscaler logs")
+          else:
+            add("INFO", "AS-004", "cluster-autoscaler", "unknown", "Unable to read cluster-autoscaler logs", evidence=(err or out).strip())
+
+          # Render summary
+          critical_count = sum(1 for f in findings if f["severity"] == "CRITICAL")
+          warn_count = sum(1 for f in findings if f["severity"] == "WARN")
+          info_count = sum(1 for f in findings if f["severity"] == "INFO")
+
+          with open(summary_path, "a", encoding="utf-8") as s:
+            s.write(f"## 🔍 EKS Runtime Diagnostics — {'🔴' if critical_count else '🟢'} {critical_count} critical, {warn_count} warn, {info_count} info\n")
+            s.write(f"Environment: {env_name} | Region: {region} | Timestamp: {now}\n\n")
+            s.write("| Severity | ID | Component | Status | Summary |\n")
+            s.write("|---|---|---|---|---|\n")
+            for f in findings:
+              s.write(f"| {f['severity']} | {f['id']} | {f['component']} | {f['status']} | {f['summary']} |\n")
+
+            if details:
+              s.write("\n### 🔴 Critical finding details\n")
+              for d in details:
+                s.write(f"\n**[{d['id']}] {d['summary']}**\n")
+                if d.get("evidence"):
+                  s.write(f"\nEvidence: {d['evidence']}\n")
+                if d.get("recommendation"):
+                  s.write(f"Recommendation: {d['recommendation']}\n")
+
+          report = {
+            "environment": env_name,
+            "region": region,
+            "timestamp": now,
+            "counts": {
+              "critical": critical_count,
+              "warn": warn_count,
+              "info": info_count,
+            },
+            "findings": findings,
+            "critical_details": details,
+          }
+
+          os.makedirs("diagnostics-artifact", exist_ok=True)
+          with open("diagnostics-artifact/eks_runtime_diagnostics.json", "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2)
+
+          if critical_count > 0 and fail_on_critical:
+            print(f"Critical findings detected: {critical_count}. Failing as requested.")
+            sys.exit(1)
+          PY
+
+      - name: Upload Diagnostics Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eks-runtime-diagnostics
+          path: diagnostics-artifact/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
