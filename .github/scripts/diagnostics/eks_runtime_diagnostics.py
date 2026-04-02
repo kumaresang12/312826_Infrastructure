@@ -35,7 +35,7 @@ from utilities.k8s_command_helpers import KubernetesCommandHelpers  # noqa: E402
 from diagnostics.models import DiagnosticsReport                   # noqa: E402  # pylint: disable=import-error
 from diagnostics.runner import ReadOnlyKubectl                     # noqa: E402  # pylint: disable=import-error
 from diagnostics.renderers import ConsoleRenderer, JsonRenderer    # noqa: E402  # pylint: disable=import-error
-from diagnostics.checks import ingress_nginx, milvus_pulsar, pod_health  # noqa: E402  # pylint: disable=import-error
+from diagnostics.checks import ingress_nginx, milvus_pulsar, pod_health, cluster_autoscaler  # noqa: E402  # pylint: disable=import-error
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -135,6 +135,12 @@ def run_diagnostics(
     logger.info("Running pod-health checks across %d namespace(s) ...", len(namespaces))
     for f in pod_health.run_checks(kctl, logger, namespaces=namespaces, include_events=args.include_events):
         report.add(f)
+
+    # --- 4. Cluster Autoscaler checks (kube-system) --------------------------
+    if "kube-system" in namespaces:
+        logger.info("Running cluster-autoscaler checks ...")
+        for f in cluster_autoscaler.run_checks(kctl, logger, namespace="kube-system"):
+            report.add(f)
 
     return report
 
