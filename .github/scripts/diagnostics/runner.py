@@ -29,6 +29,15 @@ ALLOWED_INPOD_READONLY_COMMANDS: Final[frozenset[str]] = frozenset({
     "cat",
 })
 
+ALLOWED_AWS_READ_ACTIONS: Final[frozenset[str]] = frozenset({
+    "describe-load-balancers",
+    "describe-target-groups",
+    "describe-target-health",
+    "list-target-groups",
+    "get-metric-statistics",
+    "list-metrics",
+})
+
 FORBIDDEN_KUBECTL_VERBS: Final[frozenset[str]] = frozenset({
     "apply", "create", "delete", "edit", "patch", "replace",
     "scale", "rollout", "set", "label", "annotate", "taint",
@@ -65,7 +74,14 @@ class ReadOnlyKubectl:
 
         cmd_str = f"kubectl {' '.join(args)}"
         self.commands_log.append(cmd_str)
-        return self._k8s.kubectl(*args, timeout=timeout, check=False)
+        try:
+            return self._k8s.kubectl(*args, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            self._logger.warning("kubectl command timed out after %ds: %s", timeout, cmd_str)
+            return subprocess.CompletedProcess(
+                args=["kubectl", *args], returncode=124,
+                stdout="", stderr=f"Command timed out after {timeout}s",
+            )
 
     def get_json(self, *args: str, timeout: int = KUBECTL_TIMEOUT_SHORT) -> Any:
         """Run 'kubectl get ... -o json' and return parsed JSON, or None on failure."""
@@ -107,7 +123,40 @@ class ReadOnlyKubectl:
 
         cmd_str = f"kubectl {' '.join(cmd_parts)}"
         self.commands_log.append(cmd_str)
-        return self._k8s.kubectl(*cmd_parts, timeout=timeout, check=False)
+        try:
+            return self._k8s.kubectl(*cmd_parts, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            self._logger.warning("kubectl exec timed out after %ds: %s", timeout, cmd_str)
+            return subprocess.CompletedProcess(
+                args=["kubectl", *cmd_parts], returncode=124,
+                stdout="", stderr=f"Command timed out after {timeout}s",
+            )
+
+    def aws_cli(
+        self,
+        service: str,
+        action: str,
+        *args: str,
+        timeout: int = KUBECTL_TIMEOUT_SHORT,
+    ) -> subprocess.CompletedProcess[str]:
+        """Execute a read-only AWS CLI command after verifying it is allow-listed."""
+        action_lower = action.strip().lower()
+        if action_lower not in ALLOWED_AWS_READ_ACTIONS:
+            raise PermissionError(
+                f"Diagnostics safety guard: AWS CLI action '{action}' is not in allow-list (read-only mode)"
+            )
+
+        cmd = ["aws", service, action, *args]
+        cmd_str = " ".join(cmd)
+        self.commands_log.append(cmd_str)
+        try:
+            return self._k8s.run(cmd, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            self._logger.warning("AWS CLI command timed out after %ds: %s", timeout, cmd_str)
+            return subprocess.CompletedProcess(
+                args=cmd, returncode=124,
+                stdout="", stderr=f"Command timed out after {timeout}s",
+            )
 
     def drain_commands_log(self) -> list[str]:
         """Return and clear the accumulated commands log."""

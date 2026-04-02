@@ -32,10 +32,11 @@ from typing import Final                         # noqa: E402
 from utilities.sanity_base import SanityBase                       # noqa: E402  # pylint: disable=import-error
 from utilities.k8s_command_helpers import KubernetesCommandHelpers  # noqa: E402  # pylint: disable=import-error
 
-from diagnostics.models import DiagnosticsReport                   # noqa: E402  # pylint: disable=import-error
+from diagnostics.models import DiagnosticsReport, Finding, Severity, Status  # noqa: E402  # pylint: disable=import-error
 from diagnostics.runner import ReadOnlyKubectl                     # noqa: E402  # pylint: disable=import-error
 from diagnostics.renderers import ConsoleRenderer, JsonRenderer    # noqa: E402  # pylint: disable=import-error
 from diagnostics.checks import ingress_nginx, milvus_pulsar, pod_health, cluster_autoscaler  # noqa: E402  # pylint: disable=import-error
+from diagnostics.checks import alb_health, node_capacity, scheduling_constraints, endpoint_compare  # noqa: E402  # pylint: disable=import-error
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -92,6 +93,18 @@ def _parse_args() -> argparse.Namespace:
         default=False,
         help="Include recent Warning events summary (can be noisy)",
     )
+    parser.add_argument(
+        "--extra-urls",
+        nargs="*",
+        default=None,
+        help="Additional URLs to probe for endpoint health checks",
+    )
+    parser.add_argument(
+        "--reference-urls",
+        nargs="*",
+        default=None,
+        help="Reference environment URLs for endpoint comparison (positional match with --extra-urls)",
+    )
     return parser.parse_args()
 
 
@@ -117,30 +130,65 @@ def run_diagnostics(
     logger.info("Starting EKS runtime diagnostics for %s (%s)", args.environment, args.region)
     logger.info("Target namespaces: %s", ", ".join(namespaces))
 
+    def _safe_run(module_name: str, check_fn):
+        """Run a check function, catch any exception and log it as a finding."""
+        try:
+            for f in check_fn():
+                report.add(f)
+        except Exception:
+            logger.error("Check module '%s' failed:\n%s", module_name, traceback.format_exc())
+            report.add(Finding(
+                id=f"{module_name.upper()}-ERR",
+                component=module_name,
+                severity=Severity.WARN,
+                status=Status.UNKNOWN,
+                summary=f"Check module '{module_name}' failed with an unexpected error",
+                evidence=traceback.format_exc()[-500:],
+                recommendation="Review the diagnostics logs for the full traceback",
+                commands_run=kctl.drain_commands_log(),
+            ))
+
     # --- 1. Ingress-NGINX checks ----------------------------------------------
     nginx_ns = "ingress-nginx" if "ingress-nginx" in namespaces else None
     if nginx_ns:
         logger.info("Running ingress-nginx checks ...")
-        for f in ingress_nginx.run_checks(kctl, logger, namespace=nginx_ns):
-            report.add(f)
+        _safe_run("ingress-nginx", lambda: ingress_nginx.run_checks(kctl, logger, namespace=nginx_ns))
 
     # --- 2. Milvus / Pulsar checks --------------------------------------------
     milvus_ns = "milvus" if "milvus" in namespaces else None
     if milvus_ns:
         logger.info("Running Milvus/Pulsar checks ...")
-        for f in milvus_pulsar.run_checks(kctl, logger, namespace=milvus_ns):
-            report.add(f)
+        _safe_run("milvus-pulsar", lambda: milvus_pulsar.run_checks(kctl, logger, namespace=milvus_ns))
 
     # --- 3. Generic pod-health across all namespaces --------------------------
     logger.info("Running pod-health checks across %d namespace(s) ...", len(namespaces))
-    for f in pod_health.run_checks(kctl, logger, namespaces=namespaces, include_events=args.include_events):
-        report.add(f)
+    _safe_run("pod-health", lambda: pod_health.run_checks(kctl, logger, namespaces=namespaces, include_events=args.include_events))
 
     # --- 4. Cluster Autoscaler checks (kube-system) --------------------------
     if "kube-system" in namespaces:
         logger.info("Running cluster-autoscaler checks ...")
-        for f in cluster_autoscaler.run_checks(kctl, logger, namespace="kube-system"):
-            report.add(f)
+        _safe_run("cluster-autoscaler", lambda: cluster_autoscaler.run_checks(kctl, logger, namespace="kube-system"))
+
+    # --- 5. ALB / NLB target health + CloudWatch metrics ----------------------
+    logger.info("Running ALB/NLB health checks ...")
+    _safe_run("alb-health", lambda: alb_health.run_checks(kctl, logger, namespaces=namespaces, region=args.region))
+
+    # --- 6. Node capacity, conditions and pod distribution --------------------
+    logger.info("Running node capacity checks ...")
+    _safe_run("node-capacity", lambda: node_capacity.run_checks(kctl, logger, namespaces=namespaces))
+
+    # --- 7. Scheduling constraints / MCP dependency analysis ------------------
+    logger.info("Running scheduling constraints analysis ...")
+    _safe_run("scheduling-constraints", lambda: scheduling_constraints.run_checks(kctl, logger, namespaces=namespaces))
+
+    # --- 8. Public endpoint health probes -------------------------------------
+    logger.info("Running endpoint health probes ...")
+    _safe_run("endpoint-health", lambda: endpoint_compare.run_checks(
+        kctl, logger,
+        namespaces=namespaces,
+        extra_urls=getattr(args, "extra_urls", None),
+        reference_urls=getattr(args, "reference_urls", None),
+    ))
 
     return report
 
