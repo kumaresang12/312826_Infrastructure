@@ -206,6 +206,12 @@ variable "eks_enable_efs_csi_driver" {
   default     = false
 }
 
+variable "eks_enable_cloudwatch_observability" {
+  description = "Enable Amazon CloudWatch Observability EKS add-on"
+  type        = bool
+  default     = false
+}
+
 variable "eks_addons_versions" {
   description = "Map of EKS add-on versions. If not specified, uses latest compatible version"
   type        = map(string)

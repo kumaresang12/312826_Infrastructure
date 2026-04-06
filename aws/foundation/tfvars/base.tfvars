@@ -141,7 +141,7 @@ nginx_ingress_alb_rule_priority = 200
 # Note: Services like MinIO create their own listener rules that forward to nginx-ingress
 nginx_ingress_alb_path_patterns = ["/api", "/api/*", "/riai", "/riai/*"]
 nginx_ingress_replica_count     = 1        # Sandbox: single replica (scale up for prod)
-nginx_ingress_requests_cpu      = "50m"    # Sandbox: minimal CPU request
-nginx_ingress_requests_memory   = "90Mi"   # Sandbox: minimal memory request
-nginx_ingress_limits_cpu        = "200m"   # Sandbox: conservative CPU limit
-nginx_ingress_limits_memory     = "128Mi"  # Sandbox: conservative memory limit
+nginx_ingress_requests_cpu      = "200m"
+nginx_ingress_requests_memory   = "256Mi"
+nginx_ingress_limits_cpu        = "1000m"
+nginx_ingress_limits_memory     = "512Mi"

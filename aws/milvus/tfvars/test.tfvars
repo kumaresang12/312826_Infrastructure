@@ -41,10 +41,10 @@ pulsar_bookie_memory_request = "256Mi"
 pulsar_bookie_memory_limit   = "768Mi"
 
 pulsar_broker_replicas       = 1
-pulsar_broker_cpu_request    = "0.05"
-pulsar_broker_cpu_limit      = "0.25"
-pulsar_broker_memory_request = "512Mi"
-pulsar_broker_memory_limit   = "1Gi"
+pulsar_broker_cpu_request    = "250m"
+pulsar_broker_cpu_limit      = "1"
+pulsar_broker_memory_request = "4Gi"
+pulsar_broker_memory_limit   = "6Gi"
 
 pulsar_proxy_replicas       = 1
 pulsar_proxy_cpu_request    = "0.02"

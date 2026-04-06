@@ -32,6 +32,23 @@ on:
         description: 'Additional OpenTofu command arguments'
         required: false
         default: ''
+      eks_desired_size:
+        description: 'EKS desired node count (overrides tfvars, leave empty for default)'
+        required: false
+        default: ''
+      eks_min_size:
+        description: 'EKS minimum node count (overrides tfvars, leave empty for default)'
+        required: false
+        default: ''
+      eks_max_size:
+        description: 'EKS maximum node count (overrides tfvars, leave empty for default)'
+        required: false
+        default: ''
+      enable_cloudwatch_observability:
+        description: 'Enable CloudWatch Observability add-on'
+        required: false
+        type: boolean
+        default: false
 
   # Enable calling from ot_riai_all master workflow
   workflow_call:
@@ -49,6 +66,26 @@ on:
         required: false
         type: string
         default: ''
+      eks_desired_size:
+        description: 'EKS desired node count (overrides tfvars)'
+        required: false
+        type: string
+        default: ''
+      eks_min_size:
+        description: 'EKS minimum node count (overrides tfvars)'
+        required: false
+        type: string
+        default: ''
+      eks_max_size:
+        description: 'EKS maximum node count (overrides tfvars)'
+        required: false
+        type: string
+        default: ''
+      enable_cloudwatch_observability:
+        description: 'Enable CloudWatch Observability add-on'
+        required: false
+        type: boolean
+        default: false
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -209,6 +246,28 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
           
+          # Optional CloudWatch Observability add-on (input > env var)
+          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
+          fi
+          
+          # Optional EKS node scaling overrides (input > env var > tfvars)
+          EKS_DESIRED="${{ inputs.eks_desired_size }}"
+          if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
+          if [ -n "$EKS_DESIRED" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_desired_size=${EKS_DESIRED}"$'\n'
+          fi
+          EKS_MIN="${{ inputs.eks_min_size }}"
+          if [ -z "$EKS_MIN" ]; then EKS_MIN="${{ vars.EKS_MIN_SIZE }}"; fi
+          if [ -n "$EKS_MIN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_min_size=${EKS_MIN}"$'\n'
+          fi
+          EKS_MAX="${{ inputs.eks_max_size }}"
+          if [ -z "$EKS_MAX" ]; then EKS_MAX="${{ vars.EKS_MAX_SIZE }}"; fi
+          if [ -n "$EKS_MAX" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
+          fi
+          
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -349,6 +408,28 @@ jobs:
           fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          fi
+          
+          # Optional CloudWatch Observability add-on (input > env var)
+          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
+          fi
+          
+          # Optional EKS node scaling overrides (input > env var > tfvars)
+          EKS_DESIRED="${{ inputs.eks_desired_size }}"
+          if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
+          if [ -n "$EKS_DESIRED" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_desired_size=${EKS_DESIRED}"$'\n'
+          fi
+          EKS_MIN="${{ inputs.eks_min_size }}"
+          if [ -z "$EKS_MIN" ]; then EKS_MIN="${{ vars.EKS_MIN_SIZE }}"; fi
+          if [ -n "$EKS_MIN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_min_size=${EKS_MIN}"$'\n'
+          fi
+          EKS_MAX="${{ inputs.eks_max_size }}"
+          if [ -z "$EKS_MAX" ]; then EKS_MAX="${{ vars.EKS_MAX_SIZE }}"; fi
+          if [ -n "$EKS_MAX" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
           fi
           
           # Store in environment file for next step
@@ -529,6 +610,28 @@ jobs:
           fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          fi
+          
+          # Optional CloudWatch Observability add-on (input > env var)
+          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
+          fi
+          
+          # Optional EKS node scaling overrides (input > env var > tfvars)
+          EKS_DESIRED="${{ inputs.eks_desired_size }}"
+          if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
+          if [ -n "$EKS_DESIRED" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_desired_size=${EKS_DESIRED}"$'\n'
+          fi
+          EKS_MIN="${{ inputs.eks_min_size }}"
+          if [ -z "$EKS_MIN" ]; then EKS_MIN="${{ vars.EKS_MIN_SIZE }}"; fi
+          if [ -n "$EKS_MIN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_min_size=${EKS_MIN}"$'\n'
+          fi
+          EKS_MAX="${{ inputs.eks_max_size }}"
+          if [ -z "$EKS_MAX" ]; then EKS_MAX="${{ vars.EKS_MAX_SIZE }}"; fi
+          if [ -n "$EKS_MAX" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
           fi
           
           # Store in environment file for next step
