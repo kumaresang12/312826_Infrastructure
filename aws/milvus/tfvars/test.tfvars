@@ -35,10 +35,10 @@ etcd_storage_size = "10Gi"
 
 # Pulsar Configuration - Minimal for test
 pulsar_bookie_replicas       = 2
-pulsar_bookie_cpu_request    = "0.05"
-pulsar_bookie_cpu_limit      = "0.25"
-pulsar_bookie_memory_request = "256Mi"
-pulsar_bookie_memory_limit   = "768Mi"
+pulsar_bookie_cpu_request    = "250m"
+pulsar_bookie_cpu_limit      = "1"
+pulsar_bookie_memory_request = "4Gi"
+pulsar_bookie_memory_limit   = "6Gi"
 
 pulsar_broker_replicas       = 1
 pulsar_broker_cpu_request    = "250m"

@@ -35,10 +35,10 @@ etcd_storage_size = "50Gi"
 
 # Pulsar Configuration - Production sizing
 pulsar_bookie_replicas       = 3
-pulsar_bookie_cpu_request    = "0.5"
-pulsar_bookie_cpu_limit      = "2"
-pulsar_bookie_memory_request = "1Gi"
-pulsar_bookie_memory_limit   = "4Gi"
+pulsar_bookie_cpu_request    = "250m"
+pulsar_bookie_cpu_limit      = "1"
+pulsar_bookie_memory_request = "4Gi"
+pulsar_bookie_memory_limit   = "6Gi"
 
 pulsar_broker_replicas       = 2
 pulsar_broker_cpu_request    = "250m"
