@@ -40,10 +40,11 @@ locals {
   # Transform MCP server config to LiteLLM format
   # Use separate for loops with if filters to avoid type inconsistency errors
   
-  # stdio servers: command, args, env directly at server level
+  # stdio servers: transport + command, args, env
   mcp_servers_stdio = {
     for name, config in var.litellm_mcp_servers :
     name => {
+      transport   = "stdio"
       command     = config.command
       args        = config.args
       env         = config.env
@@ -52,10 +53,11 @@ locals {
     if config.transport == "stdio"
   }
 
-  # http/sse servers: url with optional auth
+  # http/sse servers: transport + url with optional auth
   mcp_servers_http = {
     for name, config in var.litellm_mcp_servers :
     name => {
+      transport   = config.transport
       url         = config.url
       auth_type   = config.auth_type
       auth_value  = config.auth_value
