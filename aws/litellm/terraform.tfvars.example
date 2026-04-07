@@ -142,11 +142,26 @@ litellm_image_tag = "main-latest"
 #   }
 # ]
 
-# Database Configuration (optional - for spend tracking)
-litellm_use_database = false
+# =============================================================================
+# Database Configuration
+# =============================================================================
+# litellm_database_mode controls how LiteLLM persists teams, keys, and spend data:
+#
+#   "none"     - No database (in-memory only, loses data on restart)
+#   "embedded" - Helm chart's built-in PostgreSQL (recommended for dev/test)
+#   "external" - External PostgreSQL (Aurora) - recommended for production
+#
+# For teams/keys to work, a database is REQUIRED. Use "embedded" for non-prod.
+litellm_database_mode = "embedded"
+
+# For external mode, the database URL is read from SSM automatically:
+#   /{environment}/riai/aurora/endpoint, /port, /master_username, /master_password, /database_name
+# Or override with:
 # litellm_database_url = "postgresql://user:pass@host:5432/litellm"
 
-# Redis Configuration (optional - for caching)
+# =============================================================================
+# Redis Configuration (optional - for caching and rate limiting)
+# =============================================================================
 litellm_use_redis = false
 
 # Namespace Configuration

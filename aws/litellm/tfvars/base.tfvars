@@ -18,8 +18,8 @@ litellm_service_port = 4000
 # Security
 store_credentials_in_ssm = true
 
-# Database - Disabled by default (enable per environment if needed)
-litellm_use_database = false
+# Database - Embedded by default (overridden to external for production/performance)
+litellm_database_mode = "embedded"
 
 # Redis - Disabled by default (enable per environment if needed)
 litellm_use_redis = false

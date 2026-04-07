@@ -22,11 +22,11 @@ litellm_resources = {
   }
 }
 
-# Database - Enabled
-litellm_use_database = true
-# litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
+# Database - External Aurora PostgreSQL
+# Database URL is read from SSM: /{environment}/riai/aurora/*
+litellm_database_mode = "external"
 
-# Redis - Enabled
+# Redis - Enabled for performance testing
 litellm_use_redis = true
 # litellm_redis_url = "redis://:password@redis-host:6379"
 

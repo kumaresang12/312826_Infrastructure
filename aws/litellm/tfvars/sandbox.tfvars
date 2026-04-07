@@ -26,9 +26,9 @@ litellm_resources = {
   }
 }
 
-# Database - Optional (can be enabled for testing)
-litellm_use_database = false
-# litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
+# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Required for teams/keys persistence
+litellm_database_mode = "embedded"
 
 # Redis - Optional (can be enabled for testing)
 litellm_use_redis = false
