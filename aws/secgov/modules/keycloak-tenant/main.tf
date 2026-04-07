@@ -41,9 +41,7 @@ resource "keycloak_openid_client" "marketplace_backend_core" {
     decision_strategy       = "UNANIMOUS"
   }
 
-  full_scope_allowed  = false
-  valid_redirect_uris = ["/*"]
-  web_origins         = ["/*"]
+  full_scope_allowed = false
 }
 
 # marketplace-web-core: confidential web client (standard flow + service accounts).
@@ -90,9 +88,7 @@ resource "keycloak_openid_client" "canvas_backend_core" {
     decision_strategy       = "UNANIMOUS"
   }
 
-  full_scope_allowed  = false
-  valid_redirect_uris = ["/*"]
-  web_origins         = ["/*"]
+  full_scope_allowed = false
 }
 
 # canvas-web-core: confidential web client (standard flow + service accounts).
@@ -124,7 +120,7 @@ resource "keycloak_openid_client" "canvas_web_core" {
 # Matches Bruno collection client creation body: protocolMappers[region-claim]
 # =============================================================================
 
-resource "keycloak_generic_client_protocol_mapper" "mwc_region" {
+resource "keycloak_generic_protocol_mapper" "mwc_region" {
   realm_id        = keycloak_realm.tenant.id
   client_id       = keycloak_openid_client.marketplace_web_core.id
   name            = "region-claim"
@@ -140,7 +136,7 @@ resource "keycloak_generic_client_protocol_mapper" "mwc_region" {
   }
 }
 
-resource "keycloak_generic_client_protocol_mapper" "cwc_region" {
+resource "keycloak_generic_protocol_mapper" "cwc_region" {
   realm_id        = keycloak_realm.tenant.id
   client_id       = keycloak_openid_client.canvas_web_core.id
   name            = "region-claim"
