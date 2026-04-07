@@ -65,6 +65,20 @@ resource "keycloak_openid_client" "marketplace_web_core" {
   admin_url           = "http://example.com/admin"
   valid_redirect_uris = ["http://example.com/*"]
   web_origins         = ["http://example.com"]
+
+  # Inline region claim mapper — avoids duplicate-creation errors on re-runs
+  protocol_mappers {
+    name            = "region-claim"
+    protocol        = "openid-connect"
+    protocol_mapper = "oidc-hardcoded-claim-mapper"
+    config = {
+      "claim.name"         = "region"
+      "claim.value"        = var.region
+      "jsonType.label"     = "String"
+      "access.token.claim" = "true"
+      "id.token.claim"     = "true"
+    }
+  }
 }
 
 # canvas-backend-core: confidential service-account client with
@@ -112,43 +126,19 @@ resource "keycloak_openid_client" "canvas_web_core" {
   admin_url           = "http://example.com/admin"
   valid_redirect_uris = ["http://example.com/*"]
   web_origins         = ["http://example.com"]
-}
 
-# =============================================================================
-# Region Protocol Mappers (web clients only)
-# Injects a hardcoded "region" claim into access and ID tokens.
-# Matches Bruno collection client creation body: protocolMappers[region-claim]
-# =============================================================================
-
-resource "keycloak_generic_protocol_mapper" "mwc_region" {
-  realm_id        = keycloak_realm.tenant.id
-  client_id       = keycloak_openid_client.marketplace_web_core.id
-  name            = "region-claim"
-  protocol        = "openid-connect"
-  protocol_mapper = "oidc-hardcoded-claim-mapper"
-
-  config = {
-    "claim.name"         = "region"
-    "claim.value"        = var.region
-    "jsonType.label"     = "String"
-    "access.token.claim" = "true"
-    "id.token.claim"     = "true"
-  }
-}
-
-resource "keycloak_generic_protocol_mapper" "cwc_region" {
-  realm_id        = keycloak_realm.tenant.id
-  client_id       = keycloak_openid_client.canvas_web_core.id
-  name            = "region-claim"
-  protocol        = "openid-connect"
-  protocol_mapper = "oidc-hardcoded-claim-mapper"
-
-  config = {
-    "claim.name"         = "region"
-    "claim.value"        = var.region
-    "jsonType.label"     = "String"
-    "access.token.claim" = "true"
-    "id.token.claim"     = "true"
+  # Inline region claim mapper — avoids duplicate-creation errors on re-runs
+  protocol_mappers {
+    name            = "region-claim"
+    protocol        = "openid-connect"
+    protocol_mapper = "oidc-hardcoded-claim-mapper"
+    config = {
+      "claim.name"         = "region"
+      "claim.value"        = var.region
+      "jsonType.label"     = "String"
+      "access.token.claim" = "true"
+      "id.token.claim"     = "true"
+    }
   }
 }
 
