@@ -61,6 +61,12 @@ variable "enable_s3" {
   default     = true
 }
 
+variable "enable_keycloak_config" {
+  description = "Enable reading Keycloak realm configuration from SSM and re-publishing it for the Evidence API. Requires the Keycloak pipeline to have been applied first."
+  type        = bool
+  default     = false
+}
+
 # =============================================================================
 # SecGov / Evidence API Configuration
 # =============================================================================

@@ -84,6 +84,18 @@ jobs:
             /${{ inputs.environment }}/riai/eks/oidc_provider_arn
             /${{ inputs.environment }}/riai/eks/oidc_provider_url
 
+      - name: Validate Keycloak SSM Parameters (sandbox / development)
+        if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'secgov-keycloak'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/keycloak/realm_name
+            /${{ inputs.environment }}/riai/keycloak/external_url
+            /${{ inputs.environment }}/riai/keycloak/oidc/issuer_url
+
   # ============================================
   # JOB 2: OPENTOFU PLAN
   # ============================================
