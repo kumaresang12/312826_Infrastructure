@@ -67,6 +67,10 @@ jobs:
   # ============================================
   # JOB 1: BUILD AND PUSH IMAGE
   # ============================================
+  # NOTE: This job runs WITHOUT a GitHub Environment binding.
+  # OIDC auth is allowed via branch-based subjects in the IAM trust policy.
+  # The IAM bootstrap module must have build_only_repos = ["312826_Infrastructure"]
+  # ============================================
   build-and-push:
     name: Build & Push to ECR (${{ inputs.aws_account || 'SANDBOX' }})
     runs-on: ubuntu-latest

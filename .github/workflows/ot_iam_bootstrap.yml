@@ -170,6 +170,12 @@ jobs:
           github_org   = "${{ github.repository_owner }}"
           repo_pattern = "312826_*"  # Wildcard pattern matching all 312826 repos
 
+          # Build-Only Repositories (No Environment Binding Required)
+          # These repos can run CI/build workflows without requiring a GitHub Environment.
+          # Allows branch-based OIDC auth for image builds, tests, etc.
+          build_only_repos    = ["312826_Infrastructure"]
+          build_only_branches = ["main", "dev", "feat/*"]
+
           # Role Configuration
           role_name            = "github-actions-deploy"
           max_session_duration = 3600

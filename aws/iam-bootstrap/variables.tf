@@ -94,6 +94,37 @@ variable "repo_pattern" {
   }
 }
 
+variable "build_only_repos" {
+  description = <<-EOT
+    List of specific repositories that can run build/CI workflows WITHOUT
+    requiring a GitHub Environment binding. These repos can authenticate
+    using branch-based OIDC subjects (refs/heads/*) instead of environment subjects.
+    
+    Use case: Build pipelines that push to ECR, run tests, etc. that are
+    not tied to a specific deployment environment.
+    
+    Example: ["312826_Infrastructure"] allows the Infrastructure repo to run
+    workflows on allowed branches without an environment binding.
+    
+    SECURITY NOTE: This is less restrictive than environment-based auth.
+    Only add repos that legitimately need to run non-deployment workflows.
+  EOT
+  type        = list(string)
+  default     = []
+}
+
+variable "build_only_branches" {
+  description = <<-EOT
+    Branches allowed for build-only workflows (used with build_only_repos).
+    These branches can authenticate without a GitHub Environment.
+    Supports wildcards (e.g., "feat/*" matches all feature branches).
+    
+    Default: ["main", "dev", "feat/*"] - allows CI/CD pipeline branches
+  EOT
+  type        = list(string)
+  default     = ["main", "dev", "feat/*"]
+}
+
 # =============================================================================
 # OIDC Provider Configuration
 # =============================================================================
