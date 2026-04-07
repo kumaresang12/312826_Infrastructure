@@ -42,23 +42,20 @@ locals {
   # http/sse servers need: url, auth_type, auth_value (as applicable)
   mcp_servers_config = {
     for name, config in var.litellm_mcp_servers :
-    name => merge(
-      config.transport == "stdio" ? {
-        command = config.command
-        args    = config.args
-        env     = config.env
-      } : {},
-      contains(["http", "sse"], config.transport) ? {
-        url = config.url
-      } : {},
-      contains(["http", "sse"], config.transport) && config.auth_type != "" ? {
-        auth_type  = config.auth_type
-        auth_value = config.auth_value
-      } : {},
-      config.description != "" ? {
-        description = config.description
-      } : {}
-    )
+    name => {
+      for k, v in merge(
+        # stdio server attributes
+        config.transport == "stdio" ? { command = config.command } : {},
+        config.transport == "stdio" ? { args = config.args } : {},
+        config.transport == "stdio" && length(config.env) > 0 ? { env = config.env } : {},
+        # http/sse server attributes
+        contains(["http", "sse"], config.transport) ? { url = config.url } : {},
+        contains(["http", "sse"], config.transport) && config.auth_type != "" ? { auth_type = config.auth_type } : {},
+        contains(["http", "sse"], config.transport) && config.auth_value != "" ? { auth_value = config.auth_value } : {},
+        # common attributes
+        config.description != "" ? { description = config.description } : {}
+      ) : k => v
+    }
   }
 }
 
