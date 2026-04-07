@@ -62,6 +62,21 @@ variable "litellm_chart_version" {
   default     = ""
 }
 
+variable "litellm_image_repository" {
+  description = <<-EOT
+    Docker image repository for LiteLLM.
+    - Empty (default): Uses official ghcr.io/berriai/litellm image
+    - Custom: Use ECR repository (e.g., 123456789.dkr.ecr.eu-west-1.amazonaws.com/reinvention-ai/litellm)
+    
+    To use the custom image with MCP dependencies pre-installed:
+    1. Run the build_litellm_image.yml workflow to build and push the image
+    2. Set this variable to the ECR repository URI
+    3. Set litellm_image_tag to the desired tag (e.g., main-20240101-abc123)
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "litellm_image_tag" {
   description = "LiteLLM Docker image tag"
   type        = string

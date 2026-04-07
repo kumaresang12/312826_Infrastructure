@@ -18,8 +18,22 @@ eks_cluster_name = ""
 # LiteLLM Basic Configuration
 litellm_namespace    = "litellm"
 litellm_release_name = "litellm"
-litellm_image_tag    = "main-latest"
 litellm_replicas     = 1
+
+# =============================================================================
+# Image Configuration
+# =============================================================================
+# By default, the official LiteLLM image from ghcr.io/berriai/litellm is used.
+# To use a custom image with MCP dependencies pre-installed:
+#
+# 1. Run the build_litellm_image.yml workflow to build and push to ECR
+# 2. Uncomment and set these variables:
+#
+# litellm_image_repository = "123456789.dkr.ecr.eu-west-1.amazonaws.com/reinvention-ai/litellm"
+# litellm_image_tag        = "main-20240101-abc123"
+#
+# For official image, leave repository empty:
+litellm_image_tag = "main-latest"
 
 # =============================================================================
 # Authentication (all auto-generated if not set, stored in SSM)
