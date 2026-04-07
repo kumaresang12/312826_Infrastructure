@@ -64,3 +64,45 @@ resource "aws_ssm_parameter" "namespace" {
 
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# Keycloak Realm Configuration Outputs
+# Published when enable_keycloak_config = true so that the Evidence API
+# Kubernetes deployment (and downstream pipelines) can consume the active
+# tenant realm settings without re-querying the Keycloak pipeline outputs.
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "keycloak_realm_name" {
+  count = var.enable_keycloak_config ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_realm_name"
+  type        = "String"
+  value       = data.aws_ssm_parameter.keycloak_realm_name[0].value
+  description = "Active Keycloak realm name for Evidence API JWT validation (e.g., tenant_a)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_url" {
+  count = var.enable_keycloak_config ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_url"
+  type        = "String"
+  value       = data.aws_ssm_parameter.keycloak_external_url[0].value
+  description = "Keycloak external URL for Evidence API authentication"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_issuer_url" {
+  count = var.enable_keycloak_config ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_issuer_url"
+  type        = "String"
+  value       = data.aws_ssm_parameter.keycloak_issuer_url[0].value
+  description = "Keycloak OIDC issuer URL for Evidence API token validation"
+  overwrite   = true
+
+  tags = local.common_tags
+}
