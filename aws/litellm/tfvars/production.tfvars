@@ -256,6 +256,13 @@ litellm_mcp_servers = {
     }
     description = "Fetch MCP server for web content retrieval"
   }
+  umapskills = {
+    transport = "stdio"
+    command   = "/usr/bin/skillz"
+    args      = ["/app/.skillz"]
+    env       = {}
+    description = "Skillz MCP server"
+  }
 }
 
 # Ingress - Enabled with ALB

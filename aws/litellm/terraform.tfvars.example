@@ -247,6 +247,15 @@ litellm_pdb_enabled = false
 #     description = "Fetch MCP server for web content retrieval"
 #   }
 #
+#   # Stdio MCP server example (Skillz - no API key needed)
+#   umapskills = {
+#     transport   = "stdio"
+#     command     = "/usr/bin/skillz"
+#     args        = ["/app/.skillz"]
+#     env         = {}
+#     description = "Skillz MCP server"
+#   }
+#
 #   # HTTP MCP server example
 #   # http_example = {
 #   #   transport   = "http"

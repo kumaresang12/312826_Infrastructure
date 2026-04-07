@@ -49,5 +49,11 @@ RUN node --version && npm --version && \
     python -c "import mcp_server_fetch; print('mcp-server-fetch installed')" && \
     echo "All MCP dependencies installed successfully"
 
+# Create skill directory
+RUN mkdir -p /app/.skillz/creative-brief
+ 
+# Copy skill definition
+COPY SKILL.md /app/.skillz/creative-brief/SKILL.md
+
 # Use the same entrypoint as the base image
 # The base LiteLLM image uses CMD, not ENTRYPOINT
