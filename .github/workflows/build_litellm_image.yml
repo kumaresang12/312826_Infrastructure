@@ -1,0 +1,16 @@
+name: Build LiteLLM Custom Image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+      
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Placeholder step
+        run: echo "Workflow skeleton"
+      - name: Print working directory
+        run: pwd
