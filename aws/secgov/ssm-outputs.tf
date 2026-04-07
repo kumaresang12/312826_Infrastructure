@@ -66,29 +66,29 @@ resource "aws_ssm_parameter" "namespace" {
 }
 
 # -----------------------------------------------------------------------------
-# Keycloak Realm Configuration Outputs
-# Published when enable_keycloak_config = true so that the Evidence API
-# Kubernetes deployment (and downstream pipelines) can consume the active
-# tenant realm settings without re-querying the Keycloak pipeline outputs.
+# Keycloak Tenant Realm Configuration Outputs
+# Published when enable_tenant_setup = true so that the Evidence API
+# Kubernetes deployment can consume the active tenant realm settings.
+# OIDC issuer URL is derived from the Keycloak external URL + realm name.
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "keycloak_realm_name" {
-  count = var.enable_keycloak_config ? 1 : 0
+  count = var.enable_tenant_setup ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/keycloak_realm_name"
   type        = "String"
-  value       = data.aws_ssm_parameter.keycloak_realm_name[0].value
-  description = "Active Keycloak realm name for Evidence API JWT validation (e.g., tenant_a)"
+  value       = module.keycloak_tenant[0].realm_name
+  description = "Active Keycloak realm name for Evidence API JWT validation (tenant_a)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
 resource "aws_ssm_parameter" "keycloak_url" {
-  count = var.enable_keycloak_config ? 1 : 0
+  count = var.enable_tenant_setup ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/keycloak_url"
   type        = "String"
-  value       = data.aws_ssm_parameter.keycloak_external_url[0].value
+  value       = local.keycloak_external_url
   description = "Keycloak external URL for Evidence API authentication"
   overwrite   = true
 
@@ -96,11 +96,11 @@ resource "aws_ssm_parameter" "keycloak_url" {
 }
 
 resource "aws_ssm_parameter" "keycloak_issuer_url" {
-  count = var.enable_keycloak_config ? 1 : 0
+  count = var.enable_tenant_setup ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/keycloak_issuer_url"
   type        = "String"
-  value       = data.aws_ssm_parameter.keycloak_issuer_url[0].value
+  value       = "${local.keycloak_external_url}/realms/${module.keycloak_tenant[0].realm_name}"
   description = "Keycloak OIDC issuer URL for Evidence API token validation"
   overwrite   = true
 
