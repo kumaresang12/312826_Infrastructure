@@ -18,8 +18,8 @@ litellm_service_port = 4000
 # Security
 store_credentials_in_ssm = true
 
-# Database - Disabled by default (enable per environment if needed)
-litellm_use_database = false
+# Database - Embedded by default (overridden to external for production/performance)
+litellm_database_mode = "embedded"
 
 # Redis - Disabled by default (enable per environment if needed)
 litellm_use_redis = false
@@ -49,3 +49,11 @@ litellm_extra_env = {
 # =============================================================================
 enable_irsa    = true
 enable_bedrock = true
+
+# =============================================================================
+# MCP Servers (defaults - override per environment)
+# =============================================================================
+# MCP secrets and servers are configured per environment to use
+# environment-specific secret paths. See environment tfvars for examples.
+litellm_mcp_secrets = {}
+litellm_mcp_servers = {}

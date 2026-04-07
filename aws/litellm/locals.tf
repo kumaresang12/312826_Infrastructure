@@ -54,8 +54,9 @@ locals {
   # Embedded PostgreSQL - enabled only for "embedded" mode
   use_embedded_postgresql = local.effective_database_mode == "embedded"
 
-  # Image configuration - always use official ghcr.io image
-  litellm_image_repository = "ghcr.io/berriai/litellm"
+  # Image configuration
+  # If custom repository is provided, use it; otherwise use official ghcr.io image
+  litellm_image_repository = var.litellm_image_repository != "" ? var.litellm_image_repository : "ghcr.io/berriai/litellm"
 
   # Authentication credentials (use provided or auto-generated)
   # Master key must start with "sk-" – LiteLLM enforces this prefix for

@@ -22,11 +22,11 @@ litellm_resources = {
   }
 }
 
-# Database - Enabled
-litellm_use_database = true
-# litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
+# Database - External Aurora PostgreSQL
+# Database URL is read from SSM: /{environment}/riai/aurora/*
+litellm_database_mode = "external"
 
-# Redis - Enabled
+# Redis - Enabled for performance testing
 litellm_use_redis = true
 # litellm_redis_url = "redis://:password@redis-host:6379"
 
@@ -214,6 +214,55 @@ litellm_keys = [
     team_id   = "tools-tenant2"
   },
 ]
+
+# =============================================================================
+# MCP Servers Configuration
+# =============================================================================
+# MCP (Model Context Protocol) servers provide additional tools to LLMs.
+# API keys are stored in AWS Secrets Manager and injected as env vars.
+# =============================================================================
+
+litellm_mcp_secrets = {
+  POLLINATIONS_API_KEY = { secret_name = "riai/perf/pollinations-api-key" }
+  TAVILY_API_KEY       = { secret_name = "riai/perf/tavily-api-key" }
+}
+
+litellm_mcp_servers = {
+  umappollination = {
+    transport = "stdio"
+    command   = "node"
+    args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+    env = {
+      POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY"
+    }
+    description = "Pollinations AI image generation MCP server"
+  }
+  umaptavily = {
+    transport = "stdio"
+    command   = "node"
+    args      = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+    env = {
+      TAVILY_API_KEY = "os.environ/TAVILY_API_KEY"
+    }
+    description = "Tavily web search MCP server"
+  }
+  umapfetch = {
+    transport = "stdio"
+    command   = "/usr/bin/python"
+    args      = ["-m", "mcp_server_fetch"]
+    env = {
+      PYTHONIOENCODING = "utf-8"
+    }
+    description = "Fetch MCP server for web content retrieval"
+  }
+  umapskills = {
+    transport = "stdio"
+    command   = "/usr/bin/skillz"
+    args      = ["/app/.skillz"]
+    env       = {}
+    description = "Skillz MCP server"
+  }
+}
 
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true

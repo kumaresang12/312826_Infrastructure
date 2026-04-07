@@ -117,16 +117,25 @@ resource "helm_release" "litellm" {
           } : {},
           var.litellm_use_redis ? {
             REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
-          } : {}
+          } : {},
+          # MCP server API keys (resolved from AWS Secrets Manager)
+          local.resolved_mcp_secrets
         )
       },
+      # Model and MCP configuration - must be inside proxy_config for Helm chart
       var.litellm_config_yaml == "" ? {
-        proxy_config = {
-          model_list = var.litellm_model_list
-          general_settings = {
-            master_key = "os.environ/LITELLM_MASTER_KEY"
-          }
-        }
+        proxy_config = merge(
+          {
+            model_list = var.litellm_model_list
+            general_settings = {
+              master_key = "os.environ/LITELLM_MASTER_KEY"
+            }
+          },
+          # MCP servers configuration (inside proxy_config so it appears in config.yaml)
+          length(var.litellm_mcp_servers) > 0 ? {
+            mcp_servers = local.mcp_servers_config
+          } : {}
+        )
       } : {}
     ))),
     var.litellm_config_yaml != "" ? var.litellm_config_yaml : ""

@@ -105,11 +105,16 @@ locals {
 # -----------------------------------------------------------------------------
 # Change-detection trigger
 # -----------------------------------------------------------------------------
-# When teams/keys config changes, this resource is replaced, which in turn
-# triggers re-creation of the provisioning Job via replace_triggered_by.
+# When teams/keys config changes OR the Helm release is updated, this resource
+# is replaced, which triggers re-creation of the provisioning Job.
 resource "terraform_data" "litellm_teams_keys_hash" {
-  count            = local.has_teams_or_keys ? 1 : 0
-  triggers_replace = sha256(jsonencode({ teams = var.litellm_teams, keys = var.litellm_keys }))
+  count = local.has_teams_or_keys ? 1 : 0
+  triggers_replace = sha256(jsonencode({
+    teams          = var.litellm_teams
+    keys           = var.litellm_keys
+    helm_revision  = helm_release.litellm.metadata[0].revision
+    database_mode  = var.litellm_database_mode
+  }))
 }
 
 # -----------------------------------------------------------------------------
