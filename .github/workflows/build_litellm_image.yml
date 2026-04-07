@@ -230,7 +230,7 @@ jobs:
           echo "  litellm_image_tag = \"${{ steps.meta.outputs.image_tag }}\""
 
   # ============================================
-  # JOB 2: UPDATE SSM PARAMETER (OPTIONAL)
+  # JOB 2: UPDATE SSM PARAMETER
   # ============================================
   update-ssm:
     name: Update SSM with Image Tag
