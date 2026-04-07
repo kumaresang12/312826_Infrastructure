@@ -224,6 +224,7 @@ litellm_keys = [
 
 litellm_mcp_secrets = {
   POLLINATIONS_API_KEY = { secret_name = "riai/perf/pollinations-api-key" }
+  TAVILY_API_KEY       = { secret_name = "riai/perf/tavily-api-key" }
 }
 
 litellm_mcp_servers = {
@@ -235,6 +236,15 @@ litellm_mcp_servers = {
       POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY"
     }
     description = "Pollinations AI image generation MCP server"
+  }
+  umaptavily = {
+    transport = "stdio"
+    command   = "node"
+    args      = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+    env = {
+      TAVILY_API_KEY = "os.environ/TAVILY_API_KEY"
+    }
+    description = "Tavily web search MCP server"
   }
 }
 
