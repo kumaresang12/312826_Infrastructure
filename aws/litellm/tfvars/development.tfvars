@@ -245,6 +245,15 @@ litellm_mcp_servers = {
     }
     description = "Tavily web search MCP server"
   }
+  umapfetch = {
+    transport = "stdio"
+    command   = "/usr/bin/python"
+    args      = ["-m", "mcp_server_fetch"]
+    env = {
+      PYTHONIOENCODING = "utf-8"
+    }
+    description = "Fetch MCP server for web content retrieval"
+  }
 }
 
 # Ingress - Enabled with ALB

@@ -238,6 +238,15 @@ litellm_pdb_enabled = false
 #     description = "Tavily web search MCP server"
 #   }
 #
+#   # Stdio MCP server example (Fetch - web content retrieval, no API key needed)
+#   umapfetch = {
+#     transport   = "stdio"
+#     command     = "/usr/bin/python"
+#     args        = ["-m", "mcp_server_fetch"]
+#     env         = { PYTHONIOENCODING = "utf-8" }
+#     description = "Fetch MCP server for web content retrieval"
+#   }
+#
 #   # HTTP MCP server example
 #   # http_example = {
 #   #   transport   = "http"
