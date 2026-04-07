@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Standard-library imports
 import hashlib                                  # noqa: E402  # pylint: disable=wrong-import-position
 import hmac                                     # noqa: E402  # pylint: disable=wrong-import-position
+import logging                                  # noqa: E402  # pylint: disable=wrong-import-position
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
 from datetime import datetime, timezone         # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                        # noqa: E402  # pylint: disable=wrong-import-position
@@ -28,6 +29,7 @@ from urllib.error import HTTPError, URLError    # noqa: E402  # pylint: disable=
 # Local imports (resolved via sys.path above)
 from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.test_result import TestResult        # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 
 # MinIO configuration — reads from environment variables with fallback defaults
 # S3 API on port 9000, Console on port 9001
@@ -58,67 +60,84 @@ logger = _base.logger
 results = _base.results
 
 
-def check_health_live(endpoint: str, function_name_suffix: str = "") -> None:
+def check_health_live(
+    minio_endpoint: str = MINIO_ENDPOINT,
+    timeout_seconds: int = MINIO_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    function_name_suffix: str = "",
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+) -> None:
     """Check MinIO liveness via its /minio/health/live endpoint.
 
     The /minio/health/live endpoint returns HTTP 200 when the MinIO server is running.
 
     Security note: Only connects to the configured endpoint; no authentication required.
     """
-    health_url: str = f"{endpoint}/minio/health/live"
-    function_name: str = f"Health Check (Liveness){function_name_suffix}"
+    health_url: str = f"{minio_endpoint}/minio/health/live"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [Health Check (Liveness){function_name_suffix}]"
 
-    logger.info("===> Checking %s liveness at %s <===", COMPONENT_NAME_FRIENDLY, health_url)
+    run_logger.info("===> Checking %s liveness at %s <===", component_name_friendly, health_url)
 
     try:
         req = Request(health_url, method="GET")
-        with urlopen(req, timeout=MINIO_CONNECTION_TIMEOUT) as response:
+        with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
-            logger.debug(
+            run_logger.debug(
                 "%s /minio/health/live responded with HTTP %d: %s",
-                COMPONENT_NAME_FRIENDLY,
+                component_name_friendly,
                 status_code,
                 body or "(empty - healthy)",
             )
 
             if status_code != 200:
-                logger.error(
+                run_logger.error(
                     "--> %s liveness check returned non-200 status: %d",
-                    COMPONENT_NAME_FRIENDLY,
+                    component_name_friendly,
                     status_code,
                 )
-                results.add_failed(function_name, f"liveness check returned non-200 status: {status_code}")
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={health_url}; liveness check returned non-200 status: {status_code}",
+                )
                 return
 
-        logger.debug("--> %s liveness check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, f"Endpoint: {endpoint}")
+        run_logger.debug("--> %s liveness check passed successfully!", component_name_friendly)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={health_url}")
 
     except HTTPError as e:
-        logger.error("--> %s liveness check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
+        run_logger.error("--> %s liveness check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"HTTPError: {e}")
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; HTTPError: {e}")
 
     except URLError as e:
-        logger.error("--> %s liveness check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"URLError: {e.reason}")
+        run_logger.error("--> %s liveness check failed: %s", component_name_friendly, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; URLError: {e.reason}")
 
     except (OSError, ValueError) as e:
-        logger.error(
+        run_logger.error(
             "--> %s liveness check failed with %s: %s",
-            COMPONENT_NAME_FRIENDLY,
+            component_name_friendly,
             type(e).__name__,
             e,
         )
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"{type(e).__name__}: {e}")
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; {type(e).__name__}: {e}")
 
 
-def check_health_cluster(endpoint: str, function_name_suffix: str = "") -> None:
+def check_health_cluster(
+    minio_endpoint: str = MINIO_ENDPOINT,
+    function_name_suffix: str = "",
+    timeout_seconds: int = MINIO_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+) -> None:
     """Check MinIO cluster health via its /minio/health/cluster endpoint.
 
     The /minio/health/cluster endpoint returns HTTP 200 when the MinIO cluster
@@ -126,60 +145,69 @@ def check_health_cluster(endpoint: str, function_name_suffix: str = "") -> None:
 
     Security note: Only connects to the configured endpoint; no authentication required.
     """
-    cluster_url: str = f"{endpoint}/minio/health/cluster"
-    function_name: str = f"Health Check (Cluster){function_name_suffix}"
+    cluster_url: str = f"{minio_endpoint}/minio/health/cluster"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [Health Check (Cluster){function_name_suffix}]"
 
-    logger.info("===> Checking %s cluster health at %s <===", COMPONENT_NAME_FRIENDLY, cluster_url)
+    run_logger.info("===> Checking %s cluster health at %s <===", component_name_friendly, cluster_url)
 
     try:
         req = Request(cluster_url, method="GET")
-        with urlopen(req, timeout=MINIO_CONNECTION_TIMEOUT) as response:
+        with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
-            logger.debug(
+            run_logger.debug(
                 "%s /minio/health/cluster responded with HTTP %d: %s",
-                COMPONENT_NAME_FRIENDLY,
+                component_name_friendly,
                 status_code,
                 body or "(empty - cluster healthy)",
             )
 
             if status_code != 200:
-                logger.error(
+                run_logger.error(
                     "--> %s cluster health check returned non-200 status: %d",
-                    COMPONENT_NAME_FRIENDLY,
+                    component_name_friendly,
                     status_code,
                 )
-                results.add_failed(function_name, f"cluster health check returned non-200 status: {status_code}")
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={cluster_url}; cluster health check returned non-200 status: {status_code}",
+                )
                 return
 
-        logger.debug("--> %s cluster health check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, f"Endpoint: {endpoint}")
+        run_logger.debug("--> %s cluster health check passed successfully!", component_name_friendly)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={cluster_url}")
 
     except HTTPError as e:
-        logger.error("--> %s cluster health check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
+        run_logger.error("--> %s cluster health check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"HTTPError: {e}")
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; HTTPError: {e}")
 
     except URLError as e:
-        logger.error("--> %s cluster health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"URLError: {e.reason}")
+        run_logger.error("--> %s cluster health check failed: %s", component_name_friendly, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; URLError: {e.reason}")
 
     except (OSError, ValueError) as e:
-        logger.error(
+        run_logger.error(
             "--> %s cluster health check failed with %s: %s",
-            COMPONENT_NAME_FRIENDLY,
+            component_name_friendly,
             type(e).__name__,
             e,
         )
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"{type(e).__name__}: {e}")
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; {type(e).__name__}: {e}")
 
 
-def _sign_s3_request(method: str, url: str, access_key: str, secret_key: str) -> dict[str, str]:
+def _sign_s3_request(
+    method: str,
+    url: str,
+    access_key: str,
+    secret_key: str,
+    region_name: str,
+) -> dict[str, str]:
     """Helper function: Compute AWS Signature V4 headers for an S3 request (stdlib only).
 
     Returns a dict of headers to add to the request (Authorization,
@@ -188,7 +216,6 @@ def _sign_s3_request(method: str, url: str, access_key: str, secret_key: str) ->
     Reference: https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html
     """
     service = "s3"
-    region = REGION_NAME or "us-east-1"
 
     parsed = urlparse(url)
     host: str = parsed.hostname or "localhost"
@@ -217,7 +244,7 @@ def _sign_s3_request(method: str, url: str, access_key: str, secret_key: str) ->
     ])
 
     # --- Step 2: String to sign ----------------------------------------------
-    credential_scope = f"{date_stamp}/{region}/{service}/aws4_request"
+    credential_scope = f"{date_stamp}/{region_name}/{service}/aws4_request"
     string_to_sign = "\n".join([
         "AWS4-HMAC-SHA256",
         amz_date,
@@ -233,7 +260,7 @@ def _sign_s3_request(method: str, url: str, access_key: str, secret_key: str) ->
         _hmac_sha256(
             _hmac_sha256(
                 _hmac_sha256(("AWS4" + secret_key).encode("utf-8"), date_stamp),
-                region,
+                region_name,
             ),
             service,
         ),
@@ -258,7 +285,16 @@ def _sign_s3_request(method: str, url: str, access_key: str, secret_key: str) ->
     }
 
 
-def check_s3_api() -> None:
+def check_s3_api(
+    minio_endpoint: str = MINIO_ENDPOINT,
+    timeout_seconds: int = MINIO_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+    minio_root_user: str = MINIO_ROOT_USER,
+    minio_root_password: str = MINIO_ROOT_PASSWORD,
+    region_name: str = REGION_NAME,
+) -> None:
     """Verify the MinIO S3-compatible API is responding on the root endpoint.
 
     If MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are set, sends an
@@ -272,23 +308,23 @@ def check_s3_api() -> None:
 
     Security note: Performs a read-only request with no side effects.
     """
-    s3_url: str = f"{MINIO_ENDPOINT}/"
-    FUNCTION_NAME: Final[str] = "S3 API Check"
+    s3_url: str = f"{minio_endpoint}/"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [S3 API Check]"
 
-    has_credentials: bool = bool(MINIO_ROOT_USER and MINIO_ROOT_USER.strip()
-                                 and MINIO_ROOT_PASSWORD and MINIO_ROOT_PASSWORD.strip())
+    has_credentials: bool = bool(minio_root_user and minio_root_user.strip()
+                                 and minio_root_password and minio_root_password.strip())
 
     if has_credentials:
-        logger.info(
+        run_logger.info(
             "===> Verifying %s S3 API at %s (authenticated as '%s') <===",
-            COMPONENT_NAME_FRIENDLY,
+            component_name_friendly,
             s3_url,
-            MINIO_ROOT_USER,
+            minio_root_user,
         )
     else:
-        logger.info(
+        run_logger.info(
             "===> Verifying %s S3 API at %s (unauthenticated — credentials not provided) <===",
-            COMPONENT_NAME_FRIENDLY,
+            component_name_friendly,
             s3_url,
         )
 
@@ -297,60 +333,66 @@ def check_s3_api() -> None:
 
         # Add SigV4 auth headers when credentials are available
         if has_credentials:
-            auth_headers = _sign_s3_request("GET", s3_url, MINIO_ROOT_USER, MINIO_ROOT_PASSWORD)
+            auth_headers = _sign_s3_request("GET", s3_url, minio_root_user, minio_root_password, region_name)
             for header_name, header_value in auth_headers.items():
                 req.add_header(header_name, header_value)
 
-        with urlopen(req, timeout=MINIO_CONNECTION_TIMEOUT) as response:
+        with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
-            logger.debug(
+            run_logger.debug(
                 "%s S3 root responded with HTTP %d (length %d)",
-                COMPONENT_NAME_FRIENDLY,
+                component_name_friendly,
                 status_code,
                 len(body),
             )
 
         # Any 2xx/3xx response means the API is up
-        logger.debug("--> %s S3 API check passed (HTTP %d)!", COMPONENT_NAME_FRIENDLY, status_code)
-        results.add_passed(FUNCTION_NAME, f"Endpoint: {MINIO_ENDPOINT} -- S3 API responded with HTTP {status_code}")
+        run_logger.debug("--> %s S3 API check passed (HTTP %d)!", component_name_friendly, status_code)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={s3_url}; S3 API responded with HTTP {status_code}")
 
     except HTTPError as e:
         # HTTP 403 (AccessDenied) on an *unauthenticated* request is expected
         # and proves the S3 API is running.
         if e.code == 403 and not has_credentials:
-            logger.debug(
+            run_logger.debug(
                 "%s S3 root returned HTTP 403 (AccessDenied) — API is up and enforcing auth.",
-                COMPONENT_NAME_FRIENDLY,
+                component_name_friendly,
             )
-            logger.debug("--> %s S3 API check passed!", COMPONENT_NAME_FRIENDLY)
-            results.add_passed(FUNCTION_NAME, f"Endpoint: {MINIO_ENDPOINT} -- Unauthenticated request correctly returned 403 AccessDenied")
+            run_logger.debug("--> %s S3 API check passed!", component_name_friendly)
+            run_results.add_passed(FUNCTION_NAME, f"endpoint={s3_url}; Unauthenticated request correctly returned HTTP 403 'AccessDenied'")
             return
 
-        logger.error("--> %s S3 API check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
+        run_logger.error("--> %s S3 API check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; HTTPError: {e}")
 
     except URLError as e:
-        logger.error("--> %s S3 API check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        run_logger.error("--> %s S3 API check failed: %s", component_name_friendly, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; URLError: {e.reason}")
 
     except (OSError, ValueError) as e:
-        logger.error(
+        run_logger.error(
             "--> %s S3 API check failed with %s: %s",
-            COMPONENT_NAME_FRIENDLY,
+            component_name_friendly,
             type(e).__name__,
             e,
         )
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; {type(e).__name__}: {e}")
 
 
-def check_console() -> None:
+def check_console(
+    minio_console_endpoint: str = MINIO_CONSOLE_ENDPOINT,
+    timeout_seconds: int = MINIO_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+) -> None:
     """Check that the MinIO Console (web UI) is reachable on its dedicated port.
 
     The console serves its web assets from the root endpoint.  A successful
@@ -358,68 +400,71 @@ def check_console() -> None:
 
     Security note: Only performs a read-only GET; no authentication or state mutation.
     """
-    console_url: str = f"{MINIO_CONSOLE_ENDPOINT}/"
-    FUNCTION_NAME: Final[str] = "Console Check"
+    console_url: str = f"{minio_console_endpoint}/"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [Console Check]"
 
-    logger.info("===> Checking %s Console at %s <===", COMPONENT_NAME_FRIENDLY, console_url)
+    run_logger.info("===> Checking %s Console at %s <===", component_name_friendly, console_url)
 
     try:
         req = Request(console_url, method="GET")
-        with urlopen(req, timeout=MINIO_CONNECTION_TIMEOUT) as response:
+        with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
-            logger.debug(
+            run_logger.debug(
                 "%s Console responded with HTTP %d (length %d)",
-                COMPONENT_NAME_FRIENDLY,
+                component_name_friendly,
                 status_code,
                 len(body),
             )
 
-            if not (200 <= status_code < 400):
-                logger.error(
+            if not 200 <= status_code < 400:
+                run_logger.error(
                     "--> %s Console check returned non-2xx/3xx status: %d",
-                    COMPONENT_NAME_FRIENDLY,
+                    component_name_friendly,
                     status_code,
                 )
-                results.add_failed(FUNCTION_NAME, f"Console returned non-2xx/3xx status: {status_code}")
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={console_url}; Console returned non-2xx/3xx status: {status_code}",
+                )
                 return
 
-        logger.debug("--> %s Console check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME, f"Endpoint: {MINIO_CONSOLE_ENDPOINT} -- Console responded with HTTP {status_code}")
+        run_logger.debug("--> %s Console check passed successfully!", component_name_friendly)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={console_url}; Console responded with HTTP {status_code}")
 
     except HTTPError as e:
         # Some console versions redirect or return 307/401 — still proves it's alive
         if e.code in (301, 302, 307, 308, 401):
-            logger.debug(
+            run_logger.debug(
                 "%s Console returned HTTP %d — console process is alive (redirect or auth required).",
-                COMPONENT_NAME_FRIENDLY,
+                component_name_friendly,
                 e.code,
             )
-            logger.debug("--> %s Console check passed!", COMPONENT_NAME_FRIENDLY)
-            results.add_passed(FUNCTION_NAME)
+            run_logger.debug("--> %s Console check passed!", component_name_friendly)
+            run_results.add_passed(FUNCTION_NAME, f"endpoint={console_url}; expected status in [301,302,307,308,401], got {e.code}")
             return
 
-        logger.error("--> %s Console check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
+        run_logger.error("--> %s Console check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; HTTPError: {e}")
 
     except URLError as e:
-        logger.error("--> %s Console check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        run_logger.error("--> %s Console check failed: %s", component_name_friendly, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; URLError: {e.reason}")
 
     except (OSError, ValueError) as e:
-        logger.error(
+        run_logger.error(
             "--> %s Console check failed with %s: %s",
-            COMPONENT_NAME_FRIENDLY,
+            component_name_friendly,
             type(e).__name__,
             e,
         )
-        logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; {type(e).__name__}: {e}")
 
 
 def minio_sanity_main() -> None:
@@ -438,10 +483,10 @@ def minio_sanity_main() -> None:
     _base.context_info()
 
     # Step 1: Liveness check
-    check_health_live(MINIO_ENDPOINT, " [Internal Endpoint]")
+    check_health_live(minio_endpoint=MINIO_ENDPOINT, function_name_suffix=" Internal")
 
     if _base.has_environment_name():
-        check_health_live(MINIO_PUBLIC_ENDPOINT, " [Public Endpoint]")
+        check_health_live(minio_endpoint=MINIO_PUBLIC_ENDPOINT, function_name_suffix=" Public")
     else:
         results.add_failed(
             "Health Check (Liveness) [Public Endpoint]",
@@ -449,10 +494,10 @@ def minio_sanity_main() -> None:
         )
 
     # Step 2: Cluster health check
-    check_health_cluster(MINIO_ENDPOINT, " [Internal Endpoint]")
+    check_health_cluster(minio_endpoint=MINIO_ENDPOINT, function_name_suffix=" Internal")
 
     if _base.has_environment_name():
-        check_health_cluster(MINIO_PUBLIC_ENDPOINT, " [Public Endpoint]")
+        check_health_cluster(minio_endpoint=MINIO_PUBLIC_ENDPOINT, function_name_suffix=" Public")
     else:
         results.add_failed(
             "Health Check (Cluster) [Public Endpoint]",

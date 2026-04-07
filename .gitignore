@@ -73,6 +73,7 @@ backend.hcl
 *.temp
 tmp/
 temp/
+__aws_lambda__/
 
 # Backup files
 *.bak
