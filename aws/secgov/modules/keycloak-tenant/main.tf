@@ -44,10 +44,6 @@ resource "keycloak_openid_client" "marketplace_backend_core" {
   full_scope_allowed  = false
   valid_redirect_uris = ["/*"]
   web_origins         = ["/*"]
-
-  extra_config = {
-    "standard.token.exchange.enabled" = "true"
-  }
 }
 
 # marketplace-web-core: confidential web client (standard flow + service accounts).
@@ -97,10 +93,6 @@ resource "keycloak_openid_client" "canvas_backend_core" {
   full_scope_allowed  = false
   valid_redirect_uris = ["/*"]
   web_origins         = ["/*"]
-
-  extra_config = {
-    "standard.token.exchange.enabled" = "true"
-  }
 }
 
 # canvas-web-core: confidential web client (standard flow + service accounts).
