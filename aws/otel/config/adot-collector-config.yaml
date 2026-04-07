@@ -1,0 +1,234 @@
+receivers:
+  # ------------------------------------------------------------------
+  # OTLP — receives traces/metrics/logs from instrumented applications
+  # ------------------------------------------------------------------
+  otlp:
+    protocols:
+      grpc:
+        endpoint: "0.0.0.0:4317"
+      http:
+        endpoint: "0.0.0.0:4318"
+
+  # ------------------------------------------------------------------
+  # Prometheus scrape — collects consumer lag from kafka-exporter
+  # kafka-exporter must be deployed alongside Strimzi on port 9308
+  # ------------------------------------------------------------------
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: "kafka-consumer-lag"
+          scrape_interval: 30s
+          static_configs:
+            - targets:
+                - "kafka-exporter.${kafka_namespace}.svc.cluster.local:${kafka_exporter_port}"
+          metric_relabel_configs:
+            # Keep only consumer group lag metrics
+            - source_labels: [__name__]
+              regex: "kafka_consumergroup_lag.*|kafka_consumergroup_members"
+              action: keep
+
+        - job_name: "kubernetes-pods"
+          scrape_interval: 30s
+          kubernetes_sd_configs:
+            - role: pod
+              namespaces:
+                names:
+                  - security-api
+                  - audit-consumers
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              action: keep
+              regex: "true"
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+              action: replace
+              target_label: __metrics_path__
+              regex: (.+)
+            - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+              action: replace
+              regex: ([^:]+)(?::\d+)?;(\d+)
+              replacement: $$1:$$2
+              target_label: __address__
+
+  # ------------------------------------------------------------------
+  # Kubernetes cluster receiver — node/pod restart metrics
+  # ------------------------------------------------------------------
+  k8s_cluster:
+    auth_type: serviceAccount
+    collection_interval: 30s
+    node_conditions_to_report:
+      - Ready
+      - MemoryPressure
+      - DiskPressure
+    allocatable_types_to_report:
+      - cpu
+      - memory
+    metadata_exporters:
+      - awscloudwatchlogs
+
+processors:
+  # ------------------------------------------------------------------
+  # Memory limiter — prevents OOM under high cardinality load
+  # ------------------------------------------------------------------
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 400
+    spike_limit_mib: 100
+
+  # ------------------------------------------------------------------
+  # Batch — reduce API calls to CloudWatch
+  # ------------------------------------------------------------------
+  batch:
+    timeout: 30s
+    send_batch_size: 1000
+
+  # ------------------------------------------------------------------
+  # Resource detection — enriches telemetry with EKS metadata
+  # ------------------------------------------------------------------
+  resourcedetection:
+    detectors:
+      - eks
+      - ec2
+      - env
+    timeout: 5s
+    override: false
+
+  # ------------------------------------------------------------------
+  # Attributes processor — add environment label to all signals
+  # ------------------------------------------------------------------
+  attributes/add_environment:
+    actions:
+      - key: deployment.environment
+        value: "${environment_name}"
+        action: upsert
+
+exporters:
+  # ------------------------------------------------------------------
+  # CloudWatch EMF — structured metrics with dimensions
+  # Consumer lag (from Prometheus) and custom app metrics land here
+  # ------------------------------------------------------------------
+  awsemf:
+    region: "${aws_region}"
+    namespace: "${cloudwatch_namespace}"
+    log_group_name: "/aws/otel/${environment_name}/metrics"
+    log_stream_name: "adot-collector"
+    resource_to_telemetry_conversion:
+      enabled: true
+    dimension_rollup_option: NoDimensionRollup
+    metric_declarations:
+      # Kafka consumer group lag (from kafka-exporter via Prometheus)
+      - dimensions:
+          - - "consumergroup"
+            - "topic"
+        metric_name_selectors:
+          - "kafka_consumergroup_lag"
+          - "kafka_consumergroup_lag_sum"
+
+      # Pod restart count (from k8s_cluster receiver)
+      - dimensions:
+          - - "k8s.pod.name"
+            - "k8s.namespace.name"
+        metric_name_selectors:
+          - "k8s.container.restarts"
+          - "k8s.pod.phase"
+
+      # Application custom metrics (from OTLP receiver — consumer instrumentation)
+      - dimensions:
+          - - "consumer_app"
+            - "consumer_group"
+        metric_name_selectors:
+          - "messages_consumed_total"
+          - "messages_consumed_per_minute"
+          - "processing_errors_total"
+          - "pg_connection_errors_total"
+          - "pg_pool_exhaustion_total"
+
+  # ------------------------------------------------------------------
+  # CloudWatch Logs — application logs from consumer pods + OTEL logs
+  # ------------------------------------------------------------------
+  awscloudwatchlogs/audit_consumers:
+    region: "${aws_region}"
+    log_group_name: "${log_group_prefix}/adot-collector"
+    log_stream_name: "otel-logs"
+
+  # ------------------------------------------------------------------
+  # AWS X-Ray — traces from instrumented consumers
+  # ------------------------------------------------------------------
+  awsxray:
+    region: "${aws_region}"
+    indexed_attributes:
+      - "trace_id"
+      - "request_id"
+      - "consumer_group"
+      - "kafka_topic"
+
+  # ------------------------------------------------------------------
+  # Debug (disabled in production — set verbosity to "none" to silence)
+  # ------------------------------------------------------------------
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    # Metrics: Prometheus scrape → CloudWatch EMF
+    metrics/consumer_lag:
+      receivers:
+        - prometheus
+      processors:
+        - memory_limiter
+        - batch
+        - resourcedetection
+        - attributes/add_environment
+      exporters:
+        - awsemf
+
+    # Metrics: Kubernetes cluster (pod restarts) → CloudWatch EMF
+    metrics/k8s_health:
+      receivers:
+        - k8s_cluster
+      processors:
+        - memory_limiter
+        - batch
+        - resourcedetection
+        - attributes/add_environment
+      exporters:
+        - awsemf
+
+    # Metrics: Application OTLP (custom consumer metrics) → CloudWatch EMF
+    metrics/app:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - batch
+        - attributes/add_environment
+      exporters:
+        - awsemf
+
+    # Traces: Application OTLP → X-Ray
+    traces:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - batch
+        - resourcedetection
+        - attributes/add_environment
+      exporters:
+        - awsxray
+
+    # Logs: Application OTLP → CloudWatch Logs
+    logs:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - batch
+        - attributes/add_environment
+      exporters:
+        - awscloudwatchlogs/audit_consumers
+
+  telemetry:
+    logs:
+      level: info
+    metrics:
+      address: "0.0.0.0:8888"
