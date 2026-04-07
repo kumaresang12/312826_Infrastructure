@@ -613,3 +613,102 @@ variable "litellm_keys" {
   }))
   default = []
 }
+
+# =============================================================================
+# MCP Server Configuration
+# =============================================================================
+
+variable "litellm_mcp_servers" {
+  description = <<-EOT
+    MCP (Model Context Protocol) server configurations for LiteLLM.
+    These servers provide additional tools and capabilities to LLMs via the MCP protocol.
+    
+    LiteLLM supports three MCP transports:
+    - stdio   : Standard Input/Output (local command execution)
+    - sse     : Server-Sent Events
+    - http    : Streamable HTTP
+
+    For stdio servers (command-based), specify:
+    - command: The executable (e.g., "node", "python")
+    - args: Command arguments (list of strings)
+    - env: Environment variables (map, can reference os.environ/VAR_NAME)
+
+    For http/sse servers, specify:
+    - url: The server URL
+    - auth_type: Optional authentication type (bearer_token, oauth, aws_sigv4)
+    - auth_value: The auth token/value (can reference os.environ/VAR_NAME)
+
+    NOTE: MCP server names must comply with SEP-986 (alphanumeric + underscores).
+    Starting with LiteLLM v1.80.18, non-compliant names are rejected.
+
+    Example (stdio):
+    litellm_mcp_servers = {
+      umappollination = {
+        transport = "stdio"
+        command   = "node"
+        args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+        env       = { POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY" }
+      }
+    }
+
+    Example (http):
+    litellm_mcp_servers = {
+      tavily_search = {
+        transport  = "http"
+        url        = "https://mcp.tavily.com/mcp"
+        auth_type  = "bearer_token"
+        auth_value = "os.environ/TAVILY_API_KEY"
+      }
+    }
+  EOT
+  type = map(object({
+    transport   = optional(string, "stdio")
+    command     = optional(string, "")
+    args        = optional(list(string), [])
+    env         = optional(map(string), {})
+    url         = optional(string, "")
+    auth_type   = optional(string, "")
+    auth_value  = optional(string, "")
+    description = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for name, config in var.litellm_mcp_servers :
+      can(regex("^[a-zA-Z][a-zA-Z0-9_]*$", name))
+    ])
+    error_message = "MCP server names must start with a letter and contain only alphanumeric characters and underscores (SEP-986 compliance)."
+  }
+
+  validation {
+    condition = alltrue([
+      for name, config in var.litellm_mcp_servers :
+      config.transport == "stdio" ? config.command != "" : config.url != ""
+    ])
+    error_message = "stdio servers require 'command', http/sse servers require 'url'."
+  }
+}
+
+variable "litellm_mcp_secrets" {
+  description = <<-EOT
+    Map of environment variable names to AWS Secrets Manager secret references
+    for MCP server API keys and credentials. Works identically to litellm_model_secrets.
+
+    These secrets are read at Terraform apply time and injected as env vars.
+    MCP servers can then reference them via os.environ/VAR_NAME in their env config.
+
+    SECURITY WARNING: Same as litellm_model_secrets - values will be in Terraform state.
+
+    Example:
+    litellm_mcp_secrets = {
+      POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+      TAVILY_API_KEY       = { secret_name = "riai/dev/tavily", secret_key = "api_key" }
+    }
+  EOT
+  type = map(object({
+    secret_name = string
+    secret_key  = optional(string, "")
+  }))
+  default = {}
+}

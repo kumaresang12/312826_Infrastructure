@@ -49,3 +49,11 @@ litellm_extra_env = {
 # =============================================================================
 enable_irsa    = true
 enable_bedrock = true
+
+# =============================================================================
+# MCP Servers (defaults - override per environment)
+# =============================================================================
+# MCP secrets and servers are configured per environment to use
+# environment-specific secret paths. See environment tfvars for examples.
+litellm_mcp_secrets = {}
+litellm_mcp_servers = {}

@@ -214,6 +214,29 @@ litellm_keys = [
   },
 ]
 
+# =============================================================================
+# MCP Servers Configuration
+# =============================================================================
+# MCP (Model Context Protocol) servers provide additional tools to LLMs.
+# API keys are stored in AWS Secrets Manager and injected as env vars.
+# =============================================================================
+
+litellm_mcp_secrets = {
+  POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+}
+
+litellm_mcp_servers = {
+  umappollination = {
+    transport = "stdio"
+    command   = "node"
+    args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+    env = {
+      POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY"
+    }
+    description = "Pollinations AI image generation MCP server"
+  }
+}
+
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true
 litellm_ingress_class   = "alb"
