@@ -169,7 +169,7 @@ jobs:
         id: meta
         run: |
           # Determine base LiteLLM version
-          LITELLM_VERSION="${{ inputs.litellm_version || 'main-latest' }}"
+          LITELLM_VERSION="${{ inputs.litellm_version || 'v1.82.3' }}"
           
           # Generate image tag
           if [ -n "${{ inputs.image_tag }}" ]; then
