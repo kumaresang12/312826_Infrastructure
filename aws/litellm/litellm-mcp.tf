@@ -38,22 +38,18 @@ locals {
   }
 
   # Transform MCP server config to LiteLLM format
-  # stdio servers need: transport_type, stdio_config (with command, args, env)
-  # http/sse servers need: url, transport_type, auth_type, auth_value (as applicable)
+  # stdio servers: command, args, env directly
+  # http/sse servers: url, auth_type, auth_value
   mcp_servers_config = {
     for name, config in var.litellm_mcp_servers :
     name => merge(
-      # transport type (required)
-      { transport_type = config.transport },
       # description (optional)
       config.description != "" ? { description = config.description } : {},
-      # stdio server: include stdio_config as nested object
+      # stdio server: command, args, env directly (not wrapped)
       config.transport == "stdio" ? {
-        stdio_config = {
-          command = config.command
-          args    = config.args
-          env     = config.env
-        }
+        command = config.command
+        args    = config.args
+        env     = config.env
       } : {},
       # http/sse server attributes
       contains(["http", "sse"], config.transport) ? { url = config.url } : {},
