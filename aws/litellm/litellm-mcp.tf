@@ -38,25 +38,34 @@ locals {
   }
 
   # Transform MCP server config to LiteLLM format
-  # stdio servers: command, args, env directly
-  # http/sse servers: url, auth_type, auth_value
-  mcp_servers_config = {
+  # Use separate for loops with if filters to avoid type inconsistency errors
+  
+  # stdio servers: command, args, env directly at server level
+  mcp_servers_stdio = {
     for name, config in var.litellm_mcp_servers :
-    name => merge(
-      # description (optional)
-      config.description != "" ? { description = config.description } : {},
-      # stdio server: command, args, env directly (not wrapped)
-      config.transport == "stdio" ? {
-        command = config.command
-        args    = config.args
-        env     = config.env
-      } : {},
-      # http/sse server attributes
-      contains(["http", "sse"], config.transport) ? { url = config.url } : {},
-      contains(["http", "sse"], config.transport) && config.auth_type != "" ? { auth_type = config.auth_type } : {},
-      contains(["http", "sse"], config.transport) && config.auth_value != "" ? { auth_value = config.auth_value } : {}
-    )
+    name => {
+      command     = config.command
+      args        = config.args
+      env         = config.env
+      description = config.description
+    }
+    if config.transport == "stdio"
   }
+
+  # http/sse servers: url with optional auth
+  mcp_servers_http = {
+    for name, config in var.litellm_mcp_servers :
+    name => {
+      url         = config.url
+      auth_type   = config.auth_type
+      auth_value  = config.auth_value
+      description = config.description
+    }
+    if contains(["http", "sse"], config.transport)
+  }
+
+  # Merge both server types into single config
+  mcp_servers_config = merge(local.mcp_servers_stdio, local.mcp_servers_http)
 }
 
 # =============================================================================
