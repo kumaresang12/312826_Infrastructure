@@ -76,7 +76,6 @@ jobs:
     runs-on: ubuntu-latest
     
     outputs:
-      image_uri: ${{ steps.build.outputs.image_uri }}
       image_tag: ${{ steps.meta.outputs.image_tag }}
       ecr_repository: ${{ steps.ecr.outputs.repository_uri }}
       aws_account: ${{ steps.aws-vars.outputs.account_name }}
