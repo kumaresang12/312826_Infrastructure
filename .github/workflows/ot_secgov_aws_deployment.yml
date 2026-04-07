@@ -144,28 +144,6 @@ jobs:
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
-      
-      - name: Update create_namespace flag
-        run: |
-          NAMESPACE="security-api"
-          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
-          TFVARS_FILE="${{ env.WORKING_DIRECTORY }}/tfvars/${ENV_TYPE}.tfvars"
-
-          echo "=> Checking if namespace '${NAMESPACE}' exists in the cluster..."
-          if kubectl get namespace "$NAMESPACE" > /dev/null 2>&1; then
-            echo "✅ Namespace ${NAMESPACE} exists"
-            if grep -q "create_namespace = true" "$TFVARS_FILE"; then
-              sed -i "s/create_namespace = true/create_namespace = false/" "$TFVARS_FILE"
-              echo "✅ Updated create_namespace to false in ${TFVARS_FILE}"
-              echo "namespace_flag_updated=true" >> $GITHUB_ENV
-            else
-              echo "ℹ️  create_namespace is already false in ${TFVARS_FILE} - no changes needed"
-              echo "namespace_flag_updated=false" >> $GITHUB_ENV
-            fi
-          else
-            echo "ℹ️  Namespace ${NAMESPACE} does not exist - no changes needed"
-            echo "namespace_flag_updated=false" >> $GITHUB_ENV
-          fi
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
@@ -269,28 +247,6 @@ jobs:
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
-      
-      - name: Update create_namespace flag
-        run: |
-          NAMESPACE="security-api"
-          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
-          TFVARS_FILE="${{ env.WORKING_DIRECTORY }}/tfvars/${ENV_TYPE}.tfvars"
-
-          echo "=> Checking if namespace '${NAMESPACE}' exists in the cluster..."
-          if kubectl get namespace "$NAMESPACE" > /dev/null 2>&1; then
-            echo "✅ Namespace ${NAMESPACE} exists"
-            if grep -q "create_namespace = true" "$TFVARS_FILE"; then
-              sed -i "s/create_namespace = true/create_namespace = false/" "$TFVARS_FILE"
-              echo "✅ Updated create_namespace to false in ${TFVARS_FILE}"
-              echo "namespace_flag_updated=true" >> $GITHUB_ENV
-            else
-              echo "ℹ️  create_namespace is already false in ${TFVARS_FILE} - no changes needed"
-              echo "namespace_flag_updated=false" >> $GITHUB_ENV
-            fi
-          else
-            echo "ℹ️  Namespace ${NAMESPACE} does not exist - no changes needed"
-            echo "namespace_flag_updated=false" >> $GITHUB_ENV
-          fi
       
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
