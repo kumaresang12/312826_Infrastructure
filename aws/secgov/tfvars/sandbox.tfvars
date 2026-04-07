@@ -9,9 +9,8 @@ environment_type = "sandbox"
 # (e.g., created by another module or a previous deployment)
 create_namespace = true
 
-# Enable Keycloak realm configuration for the Evidence API.
-# Reads the active realm name and OIDC endpoints written by the Keycloak pipeline
-# and re-publishes them under the secgov SSM prefix.
-# Requires: ot_keycloak_aws_deployment must have been applied with
-# keycloak_realm_name = "tenant_a" before running this module.
-enable_keycloak_config = true
+# Enable automatic tenant_a Keycloak setup (realm + clients + users + roles).
+# The Keycloak pipeline must be applied first so that
+# /{env}/riai/keycloak/external_url exists in SSM.
+# Requires secrets: KEYCLOAK_ADMIN_PASSWORD, TENANT_USERS_PASSWORD
+enable_tenant_setup = true

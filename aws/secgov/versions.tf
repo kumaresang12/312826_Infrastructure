@@ -10,5 +10,13 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = "~> 2.0"
     }
+    keycloak = {
+      source  = "keycloak/keycloak"
+      version = "~> 5.0"
+    }
+    null = {
+      source  = "hashicorp/null"
+      version = "~> 3.0"
+    }
   }
 }

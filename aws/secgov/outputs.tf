@@ -33,16 +33,16 @@ output "namespace" {
 }
 
 output "keycloak_realm_name" {
-  description = "Active Keycloak realm name for the Evidence API (null when enable_keycloak_config = false)"
-  value       = var.enable_keycloak_config ? data.aws_ssm_parameter.keycloak_realm_name[0].value : null
+  description = "Name of the created Keycloak tenant realm (null when enable_tenant_setup = false)"
+  value       = var.enable_tenant_setup ? module.keycloak_tenant[0].realm_name : null
 }
 
 output "keycloak_url" {
-  description = "Keycloak external URL for the Evidence API (null when enable_keycloak_config = false)"
-  value       = var.enable_keycloak_config ? data.aws_ssm_parameter.keycloak_external_url[0].value : null
+  description = "Keycloak external URL for the Evidence API (null when enable_tenant_setup = false)"
+  value       = var.enable_tenant_setup ? local.keycloak_external_url : null
 }
 
 output "keycloak_issuer_url" {
-  description = "Keycloak OIDC issuer URL for Evidence API token validation (null when enable_keycloak_config = false)"
-  value       = var.enable_keycloak_config ? data.aws_ssm_parameter.keycloak_issuer_url[0].value : null
+  description = "Keycloak OIDC issuer URL for Evidence API token validation (null when enable_tenant_setup = false)"
+  value       = var.enable_tenant_setup ? "${local.keycloak_external_url}/realms/${module.keycloak_tenant[0].realm_name}" : null
 }
