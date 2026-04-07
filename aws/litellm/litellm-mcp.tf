@@ -38,24 +38,28 @@ locals {
   }
 
   # Transform MCP server config to LiteLLM format
-  # stdio servers need: command, args, env
-  # http/sse servers need: url, auth_type, auth_value (as applicable)
+  # stdio servers need: transport_type, stdio_config (with command, args, env)
+  # http/sse servers need: url, transport_type, auth_type, auth_value (as applicable)
   mcp_servers_config = {
     for name, config in var.litellm_mcp_servers :
-    name => {
-      for k, v in merge(
-        # stdio server attributes
-        config.transport == "stdio" ? { command = config.command } : {},
-        config.transport == "stdio" ? { args = config.args } : {},
-        config.transport == "stdio" && length(config.env) > 0 ? { env = config.env } : {},
-        # http/sse server attributes
-        contains(["http", "sse"], config.transport) ? { url = config.url } : {},
-        contains(["http", "sse"], config.transport) && config.auth_type != "" ? { auth_type = config.auth_type } : {},
-        contains(["http", "sse"], config.transport) && config.auth_value != "" ? { auth_value = config.auth_value } : {},
-        # common attributes
-        config.description != "" ? { description = config.description } : {}
-      ) : k => v
-    }
+    name => merge(
+      # transport type (required)
+      { transport_type = config.transport },
+      # description (optional)
+      config.description != "" ? { description = config.description } : {},
+      # stdio server: include stdio_config as nested object
+      config.transport == "stdio" ? {
+        stdio_config = {
+          command = config.command
+          args    = config.args
+          env     = config.env
+        }
+      } : {},
+      # http/sse server attributes
+      contains(["http", "sse"], config.transport) ? { url = config.url } : {},
+      contains(["http", "sse"], config.transport) && config.auth_type != "" ? { auth_type = config.auth_type } : {},
+      contains(["http", "sse"], config.transport) && config.auth_value != "" ? { auth_value = config.auth_value } : {}
+    )
   }
 }
 
