@@ -55,7 +55,7 @@ on:
     types: [published]
 
 env:
-  IMAGE_NAME: reinvention-ai/litellm
+  IMAGE_NAME: reinvention-ai/litellm-custom
   DOCKERFILE_PATH: aws/litellm/docker/Dockerfile
   BUILD_CONTEXT: aws/litellm/docker
 
