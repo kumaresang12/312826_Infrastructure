@@ -454,3 +454,49 @@ resource "aws_autoscaling_attachment" "litellm" {
   autoscaling_group_name = local.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.litellm[0].arn
 }
+
+# =============================================================================
+# KEDA ScaledObject for LiteLLM (replaces HPA when enabled)
+# =============================================================================
+# When keda_enabled = true, disable HPA (litellm_hpa_enabled = false) to avoid
+# conflicts. KEDA and HPA should not manage the same deployment simultaneously.
+# =============================================================================
+resource "kubernetes_manifest" "litellm_scaledobject" {
+  count = var.keda_enabled ? 1 : 0
+
+  manifest = {
+    apiVersion = "keda.sh/v1alpha1"
+    kind       = "ScaledObject"
+    metadata = {
+      name      = "litellm"
+      namespace = var.litellm_namespace
+    }
+    spec = {
+      scaleTargetRef = {
+        name = var.litellm_release_name
+      }
+      minReplicaCount = var.keda_min_replicas
+      maxReplicaCount = var.keda_max_replicas
+      cooldownPeriod  = var.keda_cooldown_period
+      pollingInterval = var.keda_polling_interval
+      triggers = [
+        {
+          type       = "cpu"
+          metricType = "Utilization"
+          metadata = {
+            value = tostring(var.keda_cpu_threshold)
+          }
+        },
+        {
+          type       = "memory"
+          metricType = "Utilization"
+          metadata = {
+            value = tostring(var.keda_memory_threshold)
+          }
+        }
+      ]
+    }
+  }
+
+  depends_on = [helm_release.litellm]
+}

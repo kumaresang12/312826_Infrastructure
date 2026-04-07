@@ -474,3 +474,46 @@ data "kubernetes_service" "milvus" {
 
   depends_on = [helm_release.milvus]
 }
+
+# =============================================================================
+# KEDA ScaledObject for Milvus Proxy
+# =============================================================================
+resource "kubernetes_manifest" "milvus_proxy_scaledobject" {
+  count = var.keda_enabled ? 1 : 0
+
+  manifest = {
+    apiVersion = "keda.sh/v1alpha1"
+    kind       = "ScaledObject"
+    metadata = {
+      name      = "milvus-proxy"
+      namespace = kubernetes_namespace.milvus.metadata[0].name
+    }
+    spec = {
+      scaleTargetRef = {
+        name = "${var.milvus_release_name}-proxy"
+      }
+      minReplicaCount = var.keda_min_replicas
+      maxReplicaCount = var.keda_max_replicas
+      cooldownPeriod  = var.keda_cooldown_period
+      pollingInterval = var.keda_polling_interval
+      triggers = [
+        {
+          type       = "cpu"
+          metricType = "Utilization"
+          metadata = {
+            value = tostring(var.keda_cpu_threshold)
+          }
+        },
+        {
+          type       = "memory"
+          metricType = "Utilization"
+          metadata = {
+            value = tostring(var.keda_memory_threshold)
+          }
+        }
+      ]
+    }
+  }
+
+  depends_on = [helm_release.milvus]
+}
