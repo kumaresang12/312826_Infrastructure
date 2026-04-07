@@ -296,8 +296,13 @@ jobs:
           
           # Verify bucket encryption
           ENCRYPTION=$(aws s3api get-bucket-encryption --bucket "$BUCKET_NAME" --query 'ServerSideEncryptionConfiguration.Rules[0].ApplyServerSideEncryptionByDefault.SSEAlgorithm' --output text 2>/dev/null || echo "")
-          if [ "$ENCRYPTION" = "AES256" ]; then
-            echo "✅ S3 bucket encryption (AES256) is enabled"
+          KMS_KEY_ID=$(aws s3api get-bucket-encryption --bucket "$BUCKET_NAME" --query 'ServerSideEncryptionConfiguration.Rules[0].ApplyServerSideEncryptionByDefault.KMSMasterKeyID' --output text 2>/dev/null || echo "")
+          if [ "$ENCRYPTION" = "aws:kms" ]; then
+            if [ -n "$KMS_KEY_ID" ] && [ "$KMS_KEY_ID" != "None" ]; then
+              echo "✅ S3 bucket encryption (aws:kms) is enabled with KMS key: ${KMS_KEY_ID}"
+            else
+              echo "✅ S3 bucket encryption (aws:kms) is enabled"
+            fi
           else
             echo "⚠️  WARNING: S3 bucket encryption status: ${ENCRYPTION}"
           fi

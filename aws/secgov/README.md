@@ -14,7 +14,7 @@ aws/secgov/
 ├── locals.tf            # Naming conventions, common tags, SSM-derived values
 ├── variables.tf         # Feature flags, environment config, tagging variables
 ├── outputs.tf           # Aggregated outputs from sub-modules
-├── versions.tf          # Required providers (aws, kubernetes, kubectl)
+├── versions.tf          # Required providers (aws, kubernetes)
 ├── rai_specific.tf      # Backend config (S3 backend, configured via CLI)
 ├── ssm-inputs.tf        # Read upstream SSM params (EKS, OIDC)
 ├── ssm-outputs.tf       # Write SSM params for downstream consumption
