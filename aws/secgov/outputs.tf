@@ -40,9 +40,11 @@ output "keycloak_realm_name" {
 output "keycloak_url" {
   description = "Keycloak external URL for the Evidence API (null when enable_tenant_setup = false)"
   value       = var.enable_tenant_setup ? local.keycloak_external_url : null
+  sensitive   = true
 }
 
 output "keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL for Evidence API token validation (null when enable_tenant_setup = false)"
   value       = var.enable_tenant_setup ? "${local.keycloak_external_url}/realms/${module.keycloak_tenant[0].realm_name}" : null
+  sensitive   = true
 }
