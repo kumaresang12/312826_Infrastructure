@@ -65,20 +65,6 @@ resource "keycloak_openid_client" "marketplace_web_core" {
   admin_url           = "http://example.com/admin"
   valid_redirect_uris = ["http://example.com/*"]
   web_origins         = ["http://example.com"]
-
-  # Inline region claim mapper — avoids duplicate-creation errors on re-runs
-  protocol_mappers {
-    name            = "region-claim"
-    protocol        = "openid-connect"
-    protocol_mapper = "oidc-hardcoded-claim-mapper"
-    config = {
-      "claim.name"         = "region"
-      "claim.value"        = var.region
-      "jsonType.label"     = "String"
-      "access.token.claim" = "true"
-      "id.token.claim"     = "true"
-    }
-  }
 }
 
 # canvas-backend-core: confidential service-account client with
@@ -126,20 +112,6 @@ resource "keycloak_openid_client" "canvas_web_core" {
   admin_url           = "http://example.com/admin"
   valid_redirect_uris = ["http://example.com/*"]
   web_origins         = ["http://example.com"]
-
-  # Inline region claim mapper — avoids duplicate-creation errors on re-runs
-  protocol_mappers {
-    name            = "region-claim"
-    protocol        = "openid-connect"
-    protocol_mapper = "oidc-hardcoded-claim-mapper"
-    config = {
-      "claim.name"         = "region"
-      "claim.value"        = var.region
-      "jsonType.label"     = "String"
-      "access.token.claim" = "true"
-      "id.token.claim"     = "true"
-    }
-  }
 }
 
 # =============================================================================
@@ -391,6 +363,104 @@ resource "keycloak_user_roles" "contributor_roles" {
     keycloak_role.mwc_contributor.id,
     keycloak_role.mbc_contributor.id,
   ]
+}
+
+# =============================================================================
+# Region Claim Protocol Mappers (web clients only)
+# Matches Bruno collection 05-CreateOIDCClient protocolMappers[region-claim]
+#
+# The keycloak provider v5 does not support protocol_mappers inline blocks on
+# keycloak_openid_client. These are applied via the Keycloak Admin REST API.
+# A 409 response (mapper already exists) is treated as success for idempotency.
+# The admin password is passed as an environment variable to avoid exposure.
+# =============================================================================
+
+resource "null_resource" "mwc_region_mapper" {
+  triggers = {
+    client_id = keycloak_openid_client.marketplace_web_core.id
+    region    = var.region
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    environment = {
+      KC_ADMIN_PASSWORD = var.keycloak_admin_password
+    }
+    command = <<-EOT
+      set -e
+      KC_URL="${var.keycloak_url}"
+      REALM="${var.realm_name}"
+      CLIENT_UUID="${keycloak_openid_client.marketplace_web_core.id}"
+      REGION="${var.region}"
+
+      TOKEN=$(curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
+        -H "Content-Type: application/x-www-form-urlencoded" \
+        -d "client_id=admin-cli&username=${var.keycloak_admin_user}&password=$KC_ADMIN_PASSWORD&grant_type=password" \
+        | jq -r '.access_token')
+
+      PAYLOAD=$(jq -n \
+        --arg region "$REGION" \
+        '{name:"region-claim",protocol:"openid-connect",protocolMapper:"oidc-hardcoded-claim-mapper",config:{"claim.name":"region","claim.value":$region,"jsonType.label":"String","access.token.claim":"true","id.token.claim":"true"}}')
+
+      HTTP_STATUS=$(curl -s -o /dev/null -w "%%{http_code}" -X POST \
+        -H "Authorization: Bearer $TOKEN" \
+        -H "Content-Type: application/json" \
+        "$KC_URL/admin/realms/$REALM/clients/$CLIENT_UUID/protocol-mappers/models" \
+        -d "$PAYLOAD")
+
+      if [ "$HTTP_STATUS" != "201" ] && [ "$HTTP_STATUS" != "409" ]; then
+        echo "Failed to upsert region-claim mapper for MWC: HTTP $HTTP_STATUS"
+        exit 1
+      fi
+      echo "region-claim mapper for MWC: HTTP $HTTP_STATUS (201=created, 409=already exists)"
+    EOT
+  }
+
+  depends_on = [keycloak_openid_client.marketplace_web_core]
+}
+
+resource "null_resource" "cwc_region_mapper" {
+  triggers = {
+    client_id = keycloak_openid_client.canvas_web_core.id
+    region    = var.region
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    environment = {
+      KC_ADMIN_PASSWORD = var.keycloak_admin_password
+    }
+    command = <<-EOT
+      set -e
+      KC_URL="${var.keycloak_url}"
+      REALM="${var.realm_name}"
+      CLIENT_UUID="${keycloak_openid_client.canvas_web_core.id}"
+      REGION="${var.region}"
+
+      TOKEN=$(curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
+        -H "Content-Type: application/x-www-form-urlencoded" \
+        -d "client_id=admin-cli&username=${var.keycloak_admin_user}&password=$KC_ADMIN_PASSWORD&grant_type=password" \
+        | jq -r '.access_token')
+
+      PAYLOAD=$(jq -n \
+        --arg region "$REGION" \
+        '{name:"region-claim",protocol:"openid-connect",protocolMapper:"oidc-hardcoded-claim-mapper",config:{"claim.name":"region","claim.value":$region,"jsonType.label":"String","access.token.claim":"true","id.token.claim":"true"}}')
+
+      HTTP_STATUS=$(curl -s -o /dev/null -w "%%{http_code}" -X POST \
+        -H "Authorization: Bearer $TOKEN" \
+        -H "Content-Type: application/json" \
+        "$KC_URL/admin/realms/$REALM/clients/$CLIENT_UUID/protocol-mappers/models" \
+        -d "$PAYLOAD")
+
+      if [ "$HTTP_STATUS" != "201" ] && [ "$HTTP_STATUS" != "409" ]; then
+        echo "Failed to upsert region-claim mapper for CWC: HTTP $HTTP_STATUS"
+        exit 1
+      fi
+      echo "region-claim mapper for CWC: HTTP $HTTP_STATUS (201=created, 409=already exists)"
+    EOT
+  }
+
+  depends_on = [keycloak_openid_client.canvas_web_core]
 }
 
 # =============================================================================
