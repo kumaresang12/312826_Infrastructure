@@ -42,6 +42,12 @@ variable "temporal_release_name" {
   default     = "temporal"
 }
 
+variable "temporal_chart_version" {
+  description = "Version of the Temporal Helm chart to deploy"
+  type        = string
+  default     = "0.74.0"
+}
+
 variable "temporal_frontend_port" {
   description = "Temporal frontend service port"
   type        = number
