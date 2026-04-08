@@ -11,6 +11,9 @@
 
 name: Setup Artifact Registry
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
