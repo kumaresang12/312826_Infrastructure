@@ -94,24 +94,3 @@ s3://riai-deployment-artifacts/
     └── ...
 ```
 
-## Required GitHub Repository Variables
-
-Set these in the 312826_ci-cd repository settings:
-
-| Variable | Description |
-|----------|-------------|
-| `MASTER_ACCOUNT_ID` | AWS Account ID for the master environment (artifact source) |
-| `SECONDARY_ACCOUNT_IDS` | Comma-separated list of secondary account IDs |
-
-## Outputs
-
-| Output | Description |
-|--------|-------------|
-| `master_account_id` | AWS Account ID of the master account |
-| `secondary_account_ids` | List of secondary account IDs with cross-account access |
-| `artifacts_bucket_name` | Name of the S3 bucket |
-| `artifacts_bucket_arn` | ARN of the S3 bucket |
-| `github_actions_s3_read_role_arn` | Role ARN for reading from S3 |
-| `github_actions_s3_write_role_arn` | Role ARN for writing to S3 |
-| `github_actions_ecr_read_role_arn` | Role ARN for reading from ECR |
-| `github_actions_ecr_push_role_arn` | Role ARN for pushing to ECR (secondary accounts) |

@@ -47,20 +47,16 @@ on:
         required: false
         type: string
         default: 'sre-devops/*,reinvention-ai/*'
-      terraform_version:
-        description: 'Terraform version to use'
-        required: false
-        type: string
-        default: '1.5.0'
       dry_run:
-        description: 'Run terraform plan only (no apply)'
+        description: 'Run tofu plan only (no apply)'
         required: false
         type: boolean
         default: true
 
 env:
-  TF_IN_AUTOMATION: true
-  TF_INPUT: false
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'artifact-registry'
+  WORKING_DIRECTORY: 'aws/artifact-registry'
 
 jobs:
   # ===========================================================================
@@ -113,6 +109,8 @@ jobs:
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
 
       - name: Configure AWS credentials for master account
         uses: aws-actions/configure-aws-credentials@v4
@@ -166,10 +164,10 @@ jobs:
           AWS_DEV_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
           AWS_ENGINEERING_ACCOUNT_ID: ${{ secrets.AWS_ENGINEERING_ACCOUNT_ID }}
 
-      - name: Create Terraform variables file
-        working-directory: aws/artifact-registry
+      - name: Create OpenTofu variables file
+        working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
-          # Parse secondary account IDs into Terraform list format
+          # Parse secondary account IDs into OpenTofu list format
           SECONDARY_IDS="${{ steps.secondary-accounts.outputs.account_ids }}"
           TF_SECONDARY_IDS=$(echo "$SECONDARY_IDS" | tr ',' '\n' | sed 's/^/"/;s/$/"/' | tr '\n' ',' | sed 's/,$//')
           
@@ -183,52 +181,52 @@ jobs:
           
           tags = {
             Project     = "${{ inputs.project_name }}"
-            ManagedBy   = "terraform"
+            ManagedBy   = "opentofu"
             DeployedBy  = "github-actions"
             Repository  = "${{ github.repository }}"
             RunId       = "${{ github.run_id }}"
           }
           EOF
           
-          echo "### Terraform Variables (Master)" >> $GITHUB_STEP_SUMMARY
+          echo "### OpenTofu Variables (Master)" >> $GITHUB_STEP_SUMMARY
           echo '```hcl' >> $GITHUB_STEP_SUMMARY
           cat terraform.tfvars >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
-      - name: Terraform Init
-        working-directory: aws/artifact-registry
+      - name: OpenTofu Init
+        working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
-          terraform init \
+          tofu init \
             -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', needs.prepare.outputs.master_alias)] }}" \
             -backend-config="key=artifact-registry/master/terraform.tfstate" \
             -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', needs.prepare.outputs.master_alias)] || 'eu-west-1' }}"
 
-      - name: Terraform Plan
-        working-directory: aws/artifact-registry
+      - name: OpenTofu Plan
+        working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
-          terraform plan -out=tfplan -no-color 2>&1 | tee plan-output.txt
+          tofu plan -out=tfplan -no-color 2>&1 | tee plan-output.txt
           
-          echo "### Terraform Plan (Master Account)" >> $GITHUB_STEP_SUMMARY
+          echo "### OpenTofu Plan (Master Account)" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           tail -50 plan-output.txt >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
-      - name: Terraform Apply
+      - name: OpenTofu Apply
         if: ${{ inputs.dry_run == false }}
-        working-directory: aws/artifact-registry
+        working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
-          terraform apply -auto-approve tfplan
+          tofu apply -auto-approve tfplan
           
-          echo "### Terraform Apply (Master Account) - SUCCESS" >> $GITHUB_STEP_SUMMARY
+          echo "### OpenTofu Apply (Master Account) - SUCCESS" >> $GITHUB_STEP_SUMMARY
           echo "✅ Master account infrastructure deployed successfully" >> $GITHUB_STEP_SUMMARY
 
-      - name: Output Terraform values
+      - name: Output OpenTofu values
         if: ${{ inputs.dry_run == false }}
-        working-directory: aws/artifact-registry
+        working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           echo "### Outputs" >> $GITHUB_STEP_SUMMARY
           echo '```json' >> $GITHUB_STEP_SUMMARY
-          terraform output -json >> $GITHUB_STEP_SUMMARY
+          tofu output -json >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
   # ===========================================================================
@@ -247,10 +245,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
         with:
-          terraform_version: ${{ inputs.terraform_version }}
+          version: ${{ env.TOFU_VERSION }}
 
       - name: Configure AWS credentials for ${{ matrix.alias }}
         uses: aws-actions/configure-aws-credentials@v4
@@ -268,13 +266,13 @@ jobs:
 
       - name: Create working directory for ECR push role
         run: |
-          mkdir -p aws/artifact-registry/secondary-${{ matrix.alias }}
-          cp aws/artifact-registry/ecr-push-role.tf aws/artifact-registry/secondary-${{ matrix.alias }}/main.tf
+          mkdir -p ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
+          cp ${{ env.WORKING_DIRECTORY }}/ecr-push-role.tf ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}/main.tf
 
-      - name: Create Terraform variables file
-        working-directory: aws/artifact-registry/secondary-${{ matrix.alias }}
+      - name: Create OpenTofu variables file
+        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
         run: |
-          # Parse ECR prefixes into Terraform list format
+          # Parse ECR prefixes into OpenTofu list format
           ECR_PREFIXES="${{ inputs.ecr_repository_prefixes }}"
           TF_ECR_PREFIXES=$(echo "$ECR_PREFIXES" | tr ',' '\n' | sed 's/^/"/;s/$/"/' | tr '\n' ',' | sed 's/,$//')
           
@@ -285,7 +283,7 @@ jobs:
           
           tags = {
             Project     = "${{ inputs.project_name }}"
-            ManagedBy   = "terraform"
+            ManagedBy   = "opentofu"
             DeployedBy  = "github-actions"
             Repository  = "${{ github.repository }}"
             RunId       = "${{ github.run_id }}"
@@ -293,45 +291,45 @@ jobs:
           }
           EOF
           
-          echo "### Terraform Variables (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
+          echo "### OpenTofu Variables (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
           echo '```hcl' >> $GITHUB_STEP_SUMMARY
           cat terraform.tfvars >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
-      - name: Terraform Init
-        working-directory: aws/artifact-registry/secondary-${{ matrix.alias }}
+      - name: OpenTofu Init
+        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
         run: |
-          terraform init \
+          tofu init \
             -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', matrix.alias)] }}" \
             -backend-config="key=artifact-registry/secondary-${{ matrix.alias }}/terraform.tfstate" \
             -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', matrix.alias)] || 'eu-west-1' }}"
 
-      - name: Terraform Plan
-        working-directory: aws/artifact-registry/secondary-${{ matrix.alias }}
+      - name: OpenTofu Plan
+        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
         run: |
-          terraform plan -out=tfplan -no-color 2>&1 | tee plan-output.txt
+          tofu plan -out=tfplan -no-color 2>&1 | tee plan-output.txt
           
-          echo "### Terraform Plan (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
+          echo "### OpenTofu Plan (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           tail -50 plan-output.txt >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
-      - name: Terraform Apply
+      - name: OpenTofu Apply
         if: ${{ inputs.dry_run == false }}
-        working-directory: aws/artifact-registry/secondary-${{ matrix.alias }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
         run: |
-          terraform apply -auto-approve tfplan
+          tofu apply -auto-approve tfplan
           
-          echo "### Terraform Apply (${{ matrix.alias }}) - SUCCESS" >> $GITHUB_STEP_SUMMARY
+          echo "### OpenTofu Apply (${{ matrix.alias }}) - SUCCESS" >> $GITHUB_STEP_SUMMARY
           echo "✅ Secondary account ${{ matrix.alias }} infrastructure deployed successfully" >> $GITHUB_STEP_SUMMARY
 
-      - name: Output Terraform values
+      - name: Output OpenTofu values
         if: ${{ inputs.dry_run == false }}
-        working-directory: aws/artifact-registry/secondary-${{ matrix.alias }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
         run: |
           echo "### Outputs (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
           echo '```json' >> $GITHUB_STEP_SUMMARY
-          terraform output -json >> $GITHUB_STEP_SUMMARY
+          tofu output -json >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
   # ===========================================================================
