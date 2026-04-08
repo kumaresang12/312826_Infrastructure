@@ -27,25 +27,9 @@ resource "keycloak_group_roles" "tools_admin" {
   realm_id = local.keycloak_realm_name
   group_id = keycloak_group.tools_admin[0].id
   role_ids = [
-    keycloak_role.tools_admin[0].id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "tools_admin" {
-  count                   = var.enable_tools && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                   = local.keycloak_realm_name
-  name                    = "${local.tools_admin_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.tools_admin_role
-  claim_name              = "roles"
-  claim_value             = local.tools_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.tools_admin
+    keycloak_role.tools_admin[0].id,
+    keycloak_role.tools_manager[0].id,
+    keycloak_role.tools_backend_manager[0].id
   ]
 }
 
@@ -91,25 +75,9 @@ resource "keycloak_group_roles" "tools_executor" {
   realm_id = local.keycloak_realm_name
   group_id = keycloak_group.tools_executor[0].id
   role_ids = [
-    keycloak_role.tools_executor[0].id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "tools_executor" {
-  count                   = var.enable_tools && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                   = local.keycloak_realm_name
-  name                    = "${local.tools_executor_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.tools_executor_role
-  claim_name              = "roles"
-  claim_value             = local.tools_executor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.tools_executor
+    keycloak_role.tools_executor[0].id,
+    keycloak_role.tools_viewer[0].id,
+    keycloak_role.tools_backend_viewer[0].id
   ]
 }
 

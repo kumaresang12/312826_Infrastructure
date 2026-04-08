@@ -27,25 +27,9 @@ resource "keycloak_group_roles" "connector_admin" {
   realm_id = local.keycloak_realm_name
   group_id = keycloak_group.connector_admin[0].id
   role_ids = [
-    keycloak_role.connector_admin[0].id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "connector_admin" {
-  count                   = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                   = local.keycloak_realm_name
-  name                    = "${local.connector_admin_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.connector_admin_role
-  claim_name              = "roles"
-  claim_value             = local.connector_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.connector_admin
+    keycloak_role.connector_admin[0].id,
+    keycloak_role.connector_manager[0].id,
+    keycloak_role.connector_backend_manager[0].id
   ]
 }
 
@@ -91,25 +75,9 @@ resource "keycloak_group_roles" "connector_executor" {
   realm_id = local.keycloak_realm_name
   group_id = keycloak_group.connector_executor[0].id
   role_ids = [
-    keycloak_role.connector_executor[0].id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "connector_executor" {
-  count                   = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                   = local.keycloak_realm_name
-  name                    = "${local.connector_executor_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.connector_executor_role
-  claim_name              = "roles"
-  claim_value             = local.connector_executor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.connector_executor
+    keycloak_role.connector_executor[0].id,
+    keycloak_role.connector_viewer[0].id,
+    keycloak_role.connector_backend_viewer[0].id
   ]
 }
 
