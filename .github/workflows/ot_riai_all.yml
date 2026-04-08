@@ -97,6 +97,11 @@ on:
         required: false
         type: boolean
         default: true
+      deploy_secgov:
+        description: 'SecGov (S3 + IRSA for Evidence API)'
+        required: false
+        type: boolean
+        default: true
         
 # =============================================================================
 # Required Permissions for GITHUB_TOKEN
@@ -152,6 +157,7 @@ jobs:
           echo "  Redis: ${{ inputs.deploy_redis }}"
           echo "  LiteLLM: ${{ inputs.deploy_litellm }}"
           echo "  Kafka: ${{ inputs.deploy_kafka }}"
+          echo "  SecGov: ${{ inputs.deploy_secgov }}"
 
   # ==========================================================================
   # PHASE 0: NETWORK INFRASTRUCTURE
@@ -425,6 +431,31 @@ jobs:
       environment: ${{ inputs.environment }}
       stage: ${{ inputs.stage }}
     secrets: inherit
+
+  # --------------------------------------------------------------------------
+  # SecGov: Security & Governance Infrastructure (S3 + IRSA for Evidence API)
+  # Depends on: Foundation (EKS) + Kafka (event streaming) + DNS approval
+  # Runs after Kafka to ensure event streaming infrastructure is ready
+  # --------------------------------------------------------------------------
+  secgov:
+    name: SecGov
+    needs: [foundation, dns-approval, kafka]
+    if: |
+      always() &&
+      inputs.deploy_secgov &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (
+        inputs.stage == 'destroy' ||
+        !inputs.deploy_kafka ||
+        needs.kafka.result == 'success' ||
+        needs.kafka.result == 'skipped'
+      )
+    uses: ./.github/workflows/ot_secgov_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
     
   # ==========================================================================
   # SUMMARY: Deployment Status Report
@@ -434,7 +465,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov]
     if: always()
     steps:
       - name: Calculate Duration
@@ -633,20 +664,33 @@ jobs:
             cancelled) echo "| Kafka | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Kafka | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
+
+          # SecGov status
+          SECGOV_STATUS="${{ needs.secgov.result }}"
+          SECGOV_PLAN="${{ needs.secgov.outputs.plan_summary }}"
+          [ -z "$SECGOV_PLAN" ] && SECGOV_PLAN="-"
+          case "$SECGOV_STATUS" in
+            success) echo "| SecGov | ✅ Success | $SECGOV_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| SecGov | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| SecGov | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| SecGov | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| SecGov | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
           
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "Phase 0:              Phase 1 (Parallel):           Approval:              Phase 2:" >> $GITHUB_STEP_SUMMARY
-          echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak ──┐" >> $GITHUB_STEP_SUMMARY
-          echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus     │" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │     │ (Manual Step)   │    ├── OPA        │" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │     └─────────────────┘    ├── MinIO      │" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            ├── Redis      │" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            ├── Kafka      │" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            ├── LiteLLM    │" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            └── Temporal   │" >> $GITHUB_STEP_SUMMARY
+          echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak" >> $GITHUB_STEP_SUMMARY
+          echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     │ (Manual Step)   │    ├── OPA" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     └─────────────────┘    ├── MinIO" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── Redis" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── LiteLLM" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── Kafka" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── SecGov (after Kafka)" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            └── Temporal" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Check for Failures
@@ -686,6 +730,9 @@ jobs:
           fi
           if [ "${{ needs.kafka.result }}" == "failure" ]; then
             FAILURES="${FAILURES}Kafka, "
+          fi
+          if [ "${{ needs.secgov.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}SecGov, "
           fi
           
           if [ -n "$FAILURES" ]; then
