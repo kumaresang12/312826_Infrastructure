@@ -1,0 +1,461 @@
+# =============================================================================
+# Build-Once-Deploy-Many Infrastructure
+# =============================================================================
+# This Terraform module creates the infrastructure needed for the
+# build-once-deploy-many strategy:
+#
+# 1. S3 bucket for storing deployment artifacts (manifests, Helm charts)
+# 2. IAM roles for cross-account access
+#
+# Deploy this in the DEV account (which serves as the artifact source).
+# =============================================================================
+
+terraform {
+  required_version = ">= 1.5.0"
+  
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+# =============================================================================
+# VARIABLES
+# =============================================================================
+
+variable "environment" {
+  description = "Environment name"
+  type        = string
+  default     = "dev"
+}
+
+variable "project_name" {
+  description = "Project name for resource naming"
+  type        = string
+  default     = "riai"
+}
+
+variable "master_account_id" {
+  description = "AWS Account ID for the master account (where ECR and S3 reside). Defaults to current account."
+  type        = string
+  default     = null
+}
+
+variable "secondary_account_ids" {
+  description = "List of AWS Account IDs that need cross-account access to artifacts"
+  type        = list(string)
+  default     = []
+}
+
+variable "github_org" {
+  description = "GitHub organization name"
+  type        = string
+  default     = "Accenture-NEU"
+}
+
+variable "github_repo_cicd" {
+  description = "GitHub repository for CI/CD (centralized deployments)"
+  type        = string
+  default     = "312826_ci-cd"
+}
+
+variable "github_repos_build" {
+  description = "List of GitHub repositories allowed to build and publish artifacts"
+  type        = list(string)
+  default     = [
+    "312826_architecture_blueprints",
+    "312826_*"  # Wildcard for application repos
+  ]
+}
+
+variable "tags" {
+  description = "Tags to apply to all resources"
+  type        = map(string)
+  default     = {}
+}
+
+locals {
+  bucket_name = "${var.project_name}-deployment-artifacts"
+  
+  # Use provided master account or default to current account
+  master_account_id = coalesce(var.master_account_id, data.aws_caller_identity.current.account_id)
+  
+  # Filter out the master account from secondary accounts to avoid duplicates
+  cross_account_ids = [
+    for id in var.secondary_account_ids : id
+    if id != local.master_account_id
+  ]
+  
+  common_tags = merge(var.tags, {
+    Project     = var.project_name
+    Environment = var.environment
+    ManagedBy   = "terraform"
+    Purpose     = "build-once-deploy-many"
+  })
+}
+
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
+# =============================================================================
+# S3 BUCKET FOR ARTIFACTS
+# =============================================================================
+
+resource "aws_s3_bucket" "artifacts" {
+  bucket = local.bucket_name
+  
+  tags = merge(local.common_tags, {
+    Name = local.bucket_name
+  })
+}
+
+resource "aws_s3_bucket_versioning" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+    bucket_key_enabled = true
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  
+  rule {
+    id     = "cleanup-old-versions"
+    status = "Enabled"
+    
+    # Keep non-current versions for 90 days (for rollback)
+    noncurrent_version_expiration {
+      noncurrent_days = 90
+    }
+    
+    # Clean up incomplete multipart uploads
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+  
+  rule {
+    id     = "transition-old-artifacts"
+    status = "Enabled"
+    
+    filter {
+      prefix = "applications/"
+    }
+    
+    # Move old artifacts to cheaper storage after 180 days
+    transition {
+      days          = 180
+      storage_class = "STANDARD_IA"
+    }
+    
+    # Archive very old artifacts
+    transition {
+      days          = 365
+      storage_class = "GLACIER"
+    }
+  }
+}
+
+# =============================================================================
+# S3 BUCKET POLICY - Cross-Account Access
+# =============================================================================
+
+resource "aws_s3_bucket_policy" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      # Cross-account read access (only if secondary accounts exist)
+      length(local.cross_account_ids) > 0 ? [
+        {
+          Sid    = "AllowCrossAccountRead"
+          Effect = "Allow"
+          Principal = {
+            AWS = [for id in local.cross_account_ids : "arn:aws:iam::${id}:root"]
+          }
+          Action = [
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "s3:ListBucket",
+            "s3:GetBucketLocation"
+          ]
+          Resource = [
+            aws_s3_bucket.artifacts.arn,
+            "${aws_s3_bucket.artifacts.arn}/*"
+          ]
+        }
+      ] : [],
+      # Always deny insecure transport
+      [
+        {
+          Sid    = "DenyInsecureTransport"
+          Effect = "Deny"
+          Principal = "*"
+          Action = "s3:*"
+          Resource = [
+            aws_s3_bucket.artifacts.arn,
+            "${aws_s3_bucket.artifacts.arn}/*"
+          ]
+          Condition = {
+            Bool = {
+              "aws:SecureTransport" = "false"
+            }
+          }
+        }
+      ]
+    )
+  })
+}
+
+# =============================================================================
+# GITHUB OIDC PROVIDER
+# =============================================================================
+
+data "aws_iam_openid_connect_provider" "github" {
+  url = "https://token.actions.githubusercontent.com"
+}
+
+# Create if not exists (uncomment if needed)
+# resource "aws_iam_openid_connect_provider" "github" {
+#   url             = "https://token.actions.githubusercontent.com"
+#   client_id_list  = ["sts.amazonaws.com"]
+#   thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
+# }
+
+# =============================================================================
+# IAM ROLE - GitHub Actions S3 Read
+# =============================================================================
+
+resource "aws_iam_role" "github_actions_s3_read" {
+  name = "github-actions-s3-read"
+  
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          }
+          StringLike = {
+            "token.actions.githubusercontent.com:sub" = "repo:${var.github_org}/${var.github_repo_cicd}:*"
+          }
+        }
+      }
+    ]
+  })
+  
+  tags = local.common_tags
+}
+
+resource "aws_iam_role_policy" "github_actions_s3_read" {
+  name = "s3-read"
+  role = aws_iam_role.github_actions_s3_read.id
+  
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:GetObjectVersion",
+          "s3:ListBucket",
+          "s3:GetBucketLocation"
+        ]
+        Resource = [
+          aws_s3_bucket.artifacts.arn,
+          "${aws_s3_bucket.artifacts.arn}/*"
+        ]
+      }
+    ]
+  })
+}
+
+# =============================================================================
+# IAM ROLE - GitHub Actions S3 Write (for build workflows)
+# =============================================================================
+
+resource "aws_iam_role" "github_actions_s3_write" {
+  name = "github-actions-s3-write"
+  
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          }
+          StringLike = {
+            "token.actions.githubusercontent.com:sub" = [
+              for repo in var.github_repos_build : "repo:${var.github_org}/${repo}:*"
+            ]
+          }
+        }
+      }
+    ]
+  })
+  
+  tags = local.common_tags
+}
+
+resource "aws_iam_role_policy" "github_actions_s3_write" {
+  name = "s3-write"
+  role = aws_iam_role.github_actions_s3_write.id
+  
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:GetObjectVersion",
+          "s3:ListBucket",
+          "s3:GetBucketLocation",
+          "s3:PutObject",
+          "s3:DeleteObject"
+        ]
+        Resource = [
+          aws_s3_bucket.artifacts.arn,
+          "${aws_s3_bucket.artifacts.arn}/*"
+        ]
+      }
+    ]
+  })
+}
+
+# =============================================================================
+# IAM ROLE - GitHub Actions ECR Read (for promote workflow)
+# =============================================================================
+
+resource "aws_iam_role" "github_actions_ecr_read" {
+  name = "github-actions-ecr-read"
+  
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          }
+          StringLike = {
+            "token.actions.githubusercontent.com:sub" = "repo:${var.github_org}/${var.github_repo_cicd}:*"
+          }
+        }
+      }
+    ]
+  })
+  
+  tags = local.common_tags
+}
+
+resource "aws_iam_role_policy" "github_actions_ecr_read" {
+  name = "ecr-read"
+  role = aws_iam_role.github_actions_ecr_read.id
+  
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:GetAuthorizationToken"
+        ]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchGetImage",
+          "ecr:DescribeRepositories",
+          "ecr:DescribeImages",
+          "ecr:ListImages"
+        ]
+        Resource = "arn:aws:ecr:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:repository/*"
+      }
+    ]
+  })
+}
+
+# =============================================================================
+# OUTPUTS
+# =============================================================================
+
+output "master_account_id" {
+  description = "AWS Account ID of the master account (where artifacts reside)"
+  value       = local.master_account_id
+}
+
+output "secondary_account_ids" {
+  description = "List of secondary AWS Account IDs with cross-account access"
+  value       = local.cross_account_ids
+}
+
+output "artifacts_bucket_name" {
+  description = "Name of the S3 bucket for deployment artifacts"
+  value       = aws_s3_bucket.artifacts.id
+}
+
+output "artifacts_bucket_arn" {
+  description = "ARN of the S3 bucket for deployment artifacts"
+  value       = aws_s3_bucket.artifacts.arn
+}
+
+output "github_actions_s3_read_role_arn" {
+  description = "ARN of the IAM role for GitHub Actions S3 read access"
+  value       = aws_iam_role.github_actions_s3_read.arn
+}
+
+output "github_actions_s3_write_role_arn" {
+  description = "ARN of the IAM role for GitHub Actions S3 write access"
+  value       = aws_iam_role.github_actions_s3_write.arn
+}
+
+output "github_actions_ecr_read_role_arn" {
+  description = "ARN of the IAM role for GitHub Actions ECR read access"
+  value       = aws_iam_role.github_actions_ecr_read.arn
+}
