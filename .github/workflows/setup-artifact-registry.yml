@@ -111,10 +111,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ inputs.terraform_version }}
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
 
       - name: Configure AWS credentials for master account
         uses: aws-actions/configure-aws-credentials@v4
