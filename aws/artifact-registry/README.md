@@ -13,7 +13,7 @@ The build-once-deploy-many pattern ensures:
 ## Components Created
 
 ### In Master Account (main.tf)
-- **S3 Bucket** (`riai-deployment-artifacts`) - Stores K8s manifests, Helm charts, artifact metadata
+- **S3 Bucket** (`312826-riai-deployment-artifacts`) - Stores K8s manifests, Helm charts, artifact metadata
 - **IAM Roles**:
   - `github-actions-s3-read` - For CI/CD repo to read artifacts during deployment
   - `github-actions-s3-write` - For application repos to publish artifacts after build
