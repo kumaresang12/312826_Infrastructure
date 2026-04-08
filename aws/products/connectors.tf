@@ -28,8 +28,7 @@ resource "keycloak_group_roles" "connector_admin" {
   group_id = keycloak_group.connector_admin[0].id
   role_ids = [
     keycloak_role.connector_admin[0].id,
-    keycloak_role.connector_manager[0].id,
-    keycloak_role.connector_backend_manager[0].id
+    keycloak_role.connectors_backend_manager[0].id
   ]
 }
 
@@ -76,8 +75,7 @@ resource "keycloak_group_roles" "connector_executor" {
   group_id = keycloak_group.connector_executor[0].id
   role_ids = [
     keycloak_role.connector_executor[0].id,
-    keycloak_role.connector_viewer[0].id,
-    keycloak_role.connector_backend_viewer[0].id
+    keycloak_role.connectors_backend_viewer[0].id
   ]
 }
 
@@ -150,46 +148,6 @@ resource "keycloak_role" "connectors_backend_viewer" {
   client_id   = keycloak_openid_client.connectors_backend[0].id
   name        = "viewer"
   description = "Viewer role for Connectors Backend application"
-}
-
-# =============================================================================
-# Backend Client Identity Provider Mappers
-# =============================================================================
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "connector_admin_backend" {
-  count                   = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                   = local.keycloak_realm_name
-  name                    = "${local.connector_admin_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.connectors_backend[0].client_id}.${keycloak_role.connectors_backend_manager[0].name}"
-  claim_name              = "roles"
-  claim_value             = local.connector_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.connectors_backend_manager
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "connector_executor_backend" {
-  count                   = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                   = local.keycloak_realm_name
-  name                    = "${local.connector_executor_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.connectors_backend[0].client_id}.${keycloak_role.connectors_backend_viewer[0].name}"
-  claim_name              = "roles"
-  claim_value             = local.connector_executor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.connectors_backend_viewer
-  ]
 }
 
 # =============================================================================

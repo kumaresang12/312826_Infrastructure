@@ -28,7 +28,6 @@ resource "keycloak_group_roles" "tools_admin" {
   group_id = keycloak_group.tools_admin[0].id
   role_ids = [
     keycloak_role.tools_admin[0].id,
-    keycloak_role.tools_manager[0].id,
     keycloak_role.tools_backend_manager[0].id
   ]
 }
@@ -76,7 +75,6 @@ resource "keycloak_group_roles" "tools_executor" {
   group_id = keycloak_group.tools_executor[0].id
   role_ids = [
     keycloak_role.tools_executor[0].id,
-    keycloak_role.tools_viewer[0].id,
     keycloak_role.tools_backend_viewer[0].id
   ]
 }
@@ -150,46 +148,6 @@ resource "keycloak_role" "tools_backend_viewer" {
   client_id   = keycloak_openid_client.tools_backend[0].id
   name        = "viewer"
   description = "Viewer role for Tools Backend application"
-}
-
-# =============================================================================
-# Backend Client Identity Provider Mappers
-# =============================================================================
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "tools_admin_backend" {
-  count                   = var.enable_tools && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                   = local.keycloak_realm_name
-  name                    = "${local.tools_admin_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.tools_backend[0].client_id}.${keycloak_role.tools_backend_manager[0].name}"
-  claim_name              = "roles"
-  claim_value             = local.tools_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.tools_backend_manager
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "tools_executor_backend" {
-  count                   = var.enable_tools && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                   = local.keycloak_realm_name
-  name                    = "${local.tools_executor_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.tools_backend[0].client_id}.${keycloak_role.tools_backend_viewer[0].name}"
-  claim_name              = "roles"
-  claim_value             = local.tools_executor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.tools_backend_viewer
-  ]
 }
 
 # =============================================================================
