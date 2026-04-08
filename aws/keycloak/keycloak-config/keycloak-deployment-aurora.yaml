@@ -154,7 +154,14 @@ spec:
             runAsUser: 1000
             runAsGroup: 3000      
             seccompProfile:
-              type: RuntimeDefault             
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "1920Mi"
+            limits:
+              cpu: "100m"
+              memory: "1984Mi"
           volumeMounts:
             - name: realm-config
               mountPath: /opt/keycloak/data/import

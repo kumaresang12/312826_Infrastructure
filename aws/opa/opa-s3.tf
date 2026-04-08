@@ -187,6 +187,10 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
     SYNC_INTERVAL_SECONDS = var.opa_sync_interval_seconds
     bucket_name           = aws_s3_bucket.opa_s3_configmap.bucket
     region                = var.aws_region
+    opa_requests_cpu      = var.opa_requests_cpu
+    opa_requests_memory   = var.opa_requests_memory
+    opa_limits_cpu        = var.opa_limits_cpu
+    opa_limits_memory     = var.opa_limits_memory
   })
   wait_for_rollout = false
   depends_on = [

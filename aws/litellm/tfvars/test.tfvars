@@ -13,12 +13,12 @@ litellm_replicas = 2
 # Resource Configuration - Production-like
 litellm_resources = {
   requests = {
-    memory = "512Mi"
-    cpu    = "500m"
+    memory = "2048Mi"
+    cpu    = "25m"
   }
   limits = {
-    memory = "2Gi"
-    cpu    = "2000m"
+    memory = "2304Mi"
+    cpu    = "2"
   }
 }
 
