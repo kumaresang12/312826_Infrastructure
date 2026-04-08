@@ -264,13 +264,8 @@ jobs:
           echo "account_id=${ACCOUNT_ID}" >> $GITHUB_OUTPUT
           echo "Secondary Account (${{ matrix.alias }}) ID: ${ACCOUNT_ID}"
 
-      - name: Create working directory for ECR push role
-        run: |
-          mkdir -p ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
-          cp ${{ env.WORKING_DIRECTORY }}/ecr-push-role.tf ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}/main.tf
-
       - name: Create OpenTofu variables file
-        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
         run: |
           # Parse ECR prefixes into OpenTofu list format
           ECR_PREFIXES="${{ inputs.ecr_repository_prefixes }}"
@@ -297,7 +292,7 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: OpenTofu Init
-        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
         run: |
           tofu init \
             -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', matrix.alias)] }}" \
@@ -305,7 +300,7 @@ jobs:
             -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', matrix.alias)] || 'eu-west-1' }}"
 
       - name: OpenTofu Plan
-        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
         run: |
           tofu plan -out=tfplan -no-color 2>&1 | tee plan-output.txt
           
@@ -316,7 +311,7 @@ jobs:
 
       - name: OpenTofu Apply
         if: ${{ inputs.dry_run == false }}
-        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
         run: |
           tofu apply -auto-approve tfplan
           
@@ -325,7 +320,7 @@ jobs:
 
       - name: Output OpenTofu values
         if: ${{ inputs.dry_run == false }}
-        working-directory: ${{ env.WORKING_DIRECTORY }}/secondary-${{ matrix.alias }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
         run: |
           echo "### Outputs (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
           echo '```json' >> $GITHUB_STEP_SUMMARY

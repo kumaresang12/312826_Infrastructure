@@ -1,11 +1,11 @@
 # =============================================================================
-# ECR Push Role for Image Replication (Target Account)
+# ECR Push Role for Image Replication (Secondary Account)
 # =============================================================================
-# Deploy this module in each TARGET account (staging, production) to allow
+# Deploy this module in each SECONDARY account (staging, production) to allow
 # the CI/CD repository to push replicated images during promotion.
 #
 # This is part of the build-once-deploy-many strategy where images are
-# replicated from the source account to each target account.
+# replicated from the master account to each secondary account.
 # =============================================================================
 
 terraform {
@@ -17,6 +17,8 @@ terraform {
       version = "~> 5.0"
     }
   }
+  
+  backend "s3" {}
 }
 
 # =============================================================================

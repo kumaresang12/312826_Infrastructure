@@ -19,8 +19,18 @@ The build-once-deploy-many pattern ensures:
   - `github-actions-s3-write` - For application repos to publish artifacts after build
   - `github-actions-ecr-read` - For CI/CD repo to read images during promotion
 
-### In Secondary Accounts (ecr-push-role.tf)
+### In Secondary Accounts (ecr-push-role/)
 - **IAM Role** `github-actions-ecr-push` - For CI/CD repo to push replicated images
+
+## Directory Structure
+
+```
+aws/artifact-registry/
+├── main.tf              # Master account infrastructure (S3, IAM roles)
+├── README.md
+└── ecr-push-role/       # Separate module for secondary accounts
+    └── main.tf          # ECR push role
+```
 
 ## Usage
 
@@ -59,11 +69,11 @@ module "artifact_registry" {
 
 ### 2. Deploy ECR Push Role to Secondary Accounts
 
-Deploy `ecr-push-role.tf` separately in each secondary account (staging, production, etc.):
+Deploy `ecr-push-role/` module separately in each secondary account (staging, production, etc.):
 
 ```hcl
 module "ecr_push_role" {
-  source = "./ecr-push-role"
+  source = "./artifact-registry/ecr-push-role"
   
   github_org       = "Accenture-NEU"
   github_repo_cicd = "312826_ci-cd"
