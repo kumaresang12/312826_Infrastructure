@@ -8,12 +8,14 @@ Behavior:
 Optional event fields:
 - environment_name: override ENVIRONMENT_NAME for logs.
 - region_name: override REGION_NAME for logs.
-- use_cloudwatch_logs: bool, defaults to True in Lambda.
-- send_email: bool, defaults to True.
+- simulated_failure: optional simulated failure switch for testing.
+- source: optional sender email override for downstream email action.
+- recipient: optional recipient email override for downstream email action.
+- reply_to: optional reply-to email override for downstream email action.
 - sns_topic_arn: override SNS topic ARN for this invocation.
 
 Optional environment variables:
-- SANITY_RESULTS_SNS_TOPIC_ARN: default SNS topic ARN for summary emails.
+- DEFAULT_SNS_TOPIC_ARN: default SNS topic ARN for summary emails.
 """
 
 from __future__ import annotations
@@ -366,6 +368,16 @@ def _apply_event_overrides(event: dict[str, Any]) -> None:
         os.environ["SIMULATED_FAILURE"] = str(event["simulated_failure"])
 
 
+def _collect_optional_email_overrides(event: dict[str, Any]) -> dict[str, Any]:
+    """Collect optional email routing fields only when explicitly provided in event."""
+    email_fields = ("source", "recipient", "reply_to")
+    return {
+        field: event[field]
+        for field in email_fields
+        if field in event and event[field] not in (None, "")
+    }
+
+
 def _build_sns_message(response: dict[str, Any]) -> str:
     """Helper function: Build a human-readable summary body for SNS email delivery."""
     results = response.get("results", {})
@@ -472,10 +484,15 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
     _ensure_monitoring_logger_stream_handler(run_id=run_id)
 
     mem_handler, run_id_filter, attached_loggers = _attach_runtime_logging(run_id)
-    logger.info("Starting monitor run with run_id=%s", run_id)
+    logger.info("Starting env monitor run with run_id=%s (event items: %d)", run_id, len(event))
+
+    for key in sorted(event.keys()):
+        value = event.get(key)
+        logger.debug("Lambda event payload: '%s'='%s'", key, _make_json_safe(value))
 
     try:
         _apply_event_overrides(event)
+        optional_email_overrides = _collect_optional_email_overrides(event)
 
         # Load once on cold start, reload on warm starts so env overrides still apply.
         module_name = "monitoring_lambda.sanity_monitor"
@@ -501,9 +518,9 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
             return_code = int(sanity_results.get_return_code())
             sanity_results_dict = sanity_results.to_dict()
         
-            duration_seconds = round(time.time() - start_time, 2)
+            duration_seconds: float = round(time.time() - start_time, 2)
 
-            overall_status = "success" if return_code == 0 else "failed"
+            overall_status: str = sanity_results.get_overall_status()
             response = {
                 "component": MODULE_NAME,
                 "environment": env,
@@ -514,6 +531,8 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                 "results": sanity_results_dict,
                 "run_id": run_id
             }
+            if optional_email_overrides:
+                response.update(optional_email_overrides)
 
 
             notification_activated = not DEFAULT_SEND_REPORT_ONLY_ON_FAILURE or return_code != 0
@@ -564,6 +583,8 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                     "failure_logs": failure_logs,
                     "results": sanity_results_dict,
                 }
+                if optional_email_overrides:
+                    bedrock_input_payload.update(optional_email_overrides)
 
                 input_text, dropped_log_lines, was_truncated = _build_agent_input_with_guard(
                     bedrock_input_payload,
