@@ -1,0 +1,363 @@
+# =============================================================================
+# Setup Artifact Registry Infrastructure
+# =============================================================================
+# This workflow deploys the build-once-deploy-many infrastructure:
+# - Master account: S3 bucket + IAM roles for artifact storage
+# - Secondary accounts: ECR push roles for image replication
+#
+# Credentials are derived from account alias:
+#   Alias "ENGINEERING" -> AWS_ENGINEERING_ACCESS_KEY_ID / AWS_ENGINEERING_SECRET_ACCESS_KEY
+# =============================================================================
+
+name: Setup Artifact Registry
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      master_account_alias:
+        description: 'Master account alias (e.g., DEV, ENGINEERING)'
+        required: true
+        type: string
+        default: 'ENGINEERING'
+      secondary_account_aliases:
+        description: 'Comma-separated secondary account aliases (e.g., STAGING,PRODUCTION)'
+        required: true
+        type: string
+        default: 'SANDBOX,STAGING'
+      project_name:
+        description: 'Project name for resource naming'
+        required: false
+        type: string
+        default: '312826-riai'
+      github_org:
+        description: 'GitHub organization name'
+        required: false
+        type: string
+        default: 'Accenture-NEU'
+      github_repo_cicd:
+        description: 'CI/CD repository name'
+        required: false
+        type: string
+        default: '312826_ci-cd'
+      ecr_repository_prefixes:
+        description: 'Comma-separated ECR repository prefixes'
+        required: false
+        type: string
+        default: 'sre-devops/*,reinvention-ai/*'
+      dry_run:
+        description: 'Run tofu plan only (no apply)'
+        required: false
+        type: boolean
+        default: true
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'artifact-registry'
+  WORKING_DIRECTORY: 'aws/artifact-registry'
+
+jobs:
+  # ===========================================================================
+  # Prepare - Parse inputs and gather account information
+  # ===========================================================================
+  prepare:
+    name: Prepare Deployment
+    runs-on: ubuntu-latest
+    outputs:
+      master_alias: ${{ steps.parse.outputs.master_alias }}
+      secondary_aliases: ${{ steps.parse.outputs.secondary_aliases }}
+      secondary_aliases_json: ${{ steps.parse.outputs.secondary_aliases_json }}
+    steps:
+      - name: Parse inputs
+        id: parse
+        run: |
+          # Normalize master alias to uppercase
+          MASTER_ALIAS=$(echo "${{ inputs.master_account_alias }}" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
+          echo "master_alias=${MASTER_ALIAS}" >> $GITHUB_OUTPUT
+          
+          # Parse and normalize secondary aliases
+          SECONDARY_RAW="${{ inputs.secondary_account_aliases }}"
+          SECONDARY_ALIASES=$(echo "$SECONDARY_RAW" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
+          echo "secondary_aliases=${SECONDARY_ALIASES}" >> $GITHUB_OUTPUT
+          
+          # Convert to JSON array for matrix
+          SECONDARY_JSON=$(echo "$SECONDARY_ALIASES" | tr ',' '\n' | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          echo "secondary_aliases_json=${SECONDARY_JSON}" >> $GITHUB_OUTPUT
+          
+          echo "### Deployment Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Master Account | ${MASTER_ALIAS} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Secondary Accounts | ${SECONDARY_ALIASES} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Project Name | ${{ inputs.project_name }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Dry Run | ${{ inputs.dry_run }} |" >> $GITHUB_STEP_SUMMARY
+
+  # ===========================================================================
+  # Deploy Master Account - S3 bucket and IAM roles
+  # ===========================================================================
+  deploy-master:
+    name: Deploy Master Account
+    runs-on: ubuntu-latest
+    needs: prepare
+    env:
+      MASTER_ALIAS: ${{ needs.prepare.outputs.master_alias }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Configure AWS credentials for master account
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
+          aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', needs.prepare.outputs.master_alias)] }}
+          aws-region: eu-west-1
+
+      - name: Get AWS Account ID
+        id: aws-account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=${ACCOUNT_ID}" >> $GITHUB_OUTPUT
+          echo "Master Account ID: ${ACCOUNT_ID}"
+
+      - name: Get Secondary Account IDs
+        id: secondary-accounts
+        run: |
+          SECONDARY_ALIASES="${{ needs.prepare.outputs.secondary_aliases }}"
+          ACCOUNT_IDS=""
+          
+          for ALIAS in $(echo "$SECONDARY_ALIASES" | tr ',' ' '); do
+            # Get credentials from secrets
+            ACCESS_KEY_VAR="AWS_${ALIAS}_ACCESS_KEY_ID"
+            SECRET_KEY_VAR="AWS_${ALIAS}_SECRET_ACCESS_KEY"
+            
+            # We need to fetch the account ID for each secondary account
+            # This is done by assuming we have a script or the IDs are in secrets
+            ACCOUNT_ID_VAR="AWS_${ALIAS}_ACCOUNT_ID"
+            
+            # If account ID is stored as a secret
+            ACCOUNT_ID="${!ACCOUNT_ID_VAR:-}"
+            
+            if [ -n "$ACCOUNT_ID" ]; then
+              if [ -n "$ACCOUNT_IDS" ]; then
+                ACCOUNT_IDS="${ACCOUNT_IDS},${ACCOUNT_ID}"
+              else
+                ACCOUNT_IDS="${ACCOUNT_ID}"
+              fi
+            fi
+          done
+          
+          echo "account_ids=${ACCOUNT_IDS}" >> $GITHUB_OUTPUT
+          echo "Secondary Account IDs: ${ACCOUNT_IDS}"
+        env:
+          # Dynamically reference secrets - this requires the account IDs to be stored as secrets
+          # Format: AWS_<ALIAS>_ACCOUNT_ID
+          AWS_STAGING_ACCOUNT_ID: ${{ secrets.AWS_STAGING_ACCOUNT_ID }}
+          AWS_PRODUCTION_ACCOUNT_ID: ${{ secrets.AWS_PRODUCTION_ACCOUNT_ID }}
+          AWS_SANDBOX_ACCOUNT_ID: ${{ secrets.AWS_SANDBOX_ACCOUNT_ID }}
+          AWS_DEV_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
+          AWS_ENGINEERING_ACCOUNT_ID: ${{ secrets.AWS_ENGINEERING_ACCOUNT_ID }}
+
+      - name: Create OpenTofu variables file
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          # Parse secondary account IDs into OpenTofu list format
+          SECONDARY_IDS="${{ steps.secondary-accounts.outputs.account_ids }}"
+          TF_SECONDARY_IDS=$(echo "$SECONDARY_IDS" | tr ',' '\n' | sed 's/^/"/;s/$/"/' | tr '\n' ',' | sed 's/,$//')
+          
+          cat > terraform.tfvars <<EOF
+          environment       = "master"
+          project_name      = "${{ inputs.project_name }}"
+          master_account_id = "${{ steps.aws-account.outputs.account_id }}"
+          secondary_account_ids = [${TF_SECONDARY_IDS}]
+          github_org        = "${{ inputs.github_org }}"
+          github_repo_cicd  = "${{ inputs.github_repo_cicd }}"
+          
+          tags = {
+            Project     = "${{ inputs.project_name }}"
+            ManagedBy   = "opentofu"
+            DeployedBy  = "github-actions"
+            Repository  = "${{ github.repository }}"
+            RunId       = "${{ github.run_id }}"
+          }
+          EOF
+          
+          echo "### OpenTofu Variables (Master)" >> $GITHUB_STEP_SUMMARY
+          echo '```hcl' >> $GITHUB_STEP_SUMMARY
+          cat terraform.tfvars >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: OpenTofu Init
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          tofu init \
+            -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', needs.prepare.outputs.master_alias)] }}" \
+            -backend-config="key=artifact-registry/master/terraform.tfstate" \
+            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', needs.prepare.outputs.master_alias)] || 'eu-west-1' }}"
+
+      - name: OpenTofu Plan
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          tofu plan -out=tfplan -no-color 2>&1 | tee plan-output.txt
+          
+          echo "### OpenTofu Plan (Master Account)" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          tail -50 plan-output.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: OpenTofu Apply
+        if: ${{ inputs.dry_run == false }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          tofu apply -auto-approve tfplan
+          
+          echo "### OpenTofu Apply (Master Account) - SUCCESS" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Master account infrastructure deployed successfully" >> $GITHUB_STEP_SUMMARY
+
+      - name: Output OpenTofu values
+        if: ${{ inputs.dry_run == false }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "### Outputs" >> $GITHUB_STEP_SUMMARY
+          echo '```json' >> $GITHUB_STEP_SUMMARY
+          tofu output -json >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+  # ===========================================================================
+  # Deploy Secondary Accounts - ECR push roles
+  # ===========================================================================
+  deploy-secondary:
+    name: Deploy Secondary - ${{ matrix.alias }}
+    runs-on: ubuntu-latest
+    needs: [prepare, deploy-master]
+    if: ${{ needs.prepare.outputs.secondary_aliases != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        alias: ${{ fromJson(needs.prepare.outputs.secondary_aliases_json) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Configure AWS credentials for ${{ matrix.alias }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', matrix.alias)] }}
+          aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', matrix.alias)] }}
+          aws-region: eu-west-1
+
+      - name: Get AWS Account ID
+        id: aws-account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=${ACCOUNT_ID}" >> $GITHUB_OUTPUT
+          echo "Secondary Account (${{ matrix.alias }}) ID: ${ACCOUNT_ID}"
+
+      - name: Create OpenTofu variables file
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
+        run: |
+          # Parse ECR prefixes into OpenTofu list format
+          ECR_PREFIXES="${{ inputs.ecr_repository_prefixes }}"
+          TF_ECR_PREFIXES=$(echo "$ECR_PREFIXES" | tr ',' '\n' | sed 's/^/"/;s/$/"/' | tr '\n' ',' | sed 's/,$//')
+          
+          cat > terraform.tfvars <<EOF
+          github_org       = "${{ inputs.github_org }}"
+          github_repo_cicd = "${{ inputs.github_repo_cicd }}"
+          ecr_repository_prefixes = [${TF_ECR_PREFIXES}]
+          
+          tags = {
+            Project     = "${{ inputs.project_name }}"
+            ManagedBy   = "opentofu"
+            DeployedBy  = "github-actions"
+            Repository  = "${{ github.repository }}"
+            RunId       = "${{ github.run_id }}"
+            AccountRole = "secondary"
+          }
+          EOF
+          
+          echo "### OpenTofu Variables (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
+          echo '```hcl' >> $GITHUB_STEP_SUMMARY
+          cat terraform.tfvars >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: OpenTofu Init
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
+        run: |
+          tofu init \
+            -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', matrix.alias)] }}" \
+            -backend-config="key=artifact-registry/secondary-${{ matrix.alias }}/terraform.tfstate" \
+            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', matrix.alias)] || 'eu-west-1' }}"
+
+      - name: OpenTofu Plan
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
+        run: |
+          tofu plan -out=tfplan -no-color 2>&1 | tee plan-output.txt
+          
+          echo "### OpenTofu Plan (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          tail -50 plan-output.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: OpenTofu Apply
+        if: ${{ inputs.dry_run == false }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
+        run: |
+          tofu apply -auto-approve tfplan
+          
+          echo "### OpenTofu Apply (${{ matrix.alias }}) - SUCCESS" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Secondary account ${{ matrix.alias }} infrastructure deployed successfully" >> $GITHUB_STEP_SUMMARY
+
+      - name: Output OpenTofu values
+        if: ${{ inputs.dry_run == false }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role
+        run: |
+          echo "### Outputs (${{ matrix.alias }})" >> $GITHUB_STEP_SUMMARY
+          echo '```json' >> $GITHUB_STEP_SUMMARY
+          tofu output -json >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+  # ===========================================================================
+  # Summary
+  # ===========================================================================
+  summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    needs: [prepare, deploy-master, deploy-secondary]
+    if: always()
+    steps:
+      - name: Generate Summary
+        run: |
+          echo "## Artifact Registry Setup Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Account | Alias | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|--------|" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "${{ needs.deploy-master.result }}" == "success" ]; then
+            echo "| Master | ${{ needs.prepare.outputs.master_alias }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Master | ${{ needs.prepare.outputs.master_alias }} | ❌ ${{ needs.deploy-master.result }} |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.deploy-secondary.result }}" == "success" ]; then
+            echo "| Secondary | ${{ needs.prepare.outputs.secondary_aliases }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
+          elif [ "${{ needs.deploy-secondary.result }}" == "skipped" ]; then
+            echo "| Secondary | N/A | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Secondary | ${{ needs.prepare.outputs.secondary_aliases }} | ❌ ${{ needs.deploy-secondary.result }} |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ inputs.dry_run }}" == "true" ]; then
+            echo "ℹ️ **This was a dry run** - no changes were applied" >> $GITHUB_STEP_SUMMARY
+          fi
