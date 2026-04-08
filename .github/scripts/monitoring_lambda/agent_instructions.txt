@@ -18,7 +18,7 @@ Aggregate: Group similar errors together to provide a concise "Root Cause" expla
 
 2. Email Structure (Strict HTML Requirement):
 
-Subject Line: [QA Test Report] {environment_name} - {region} - {overall_status} - {test date/time}.
+Subject Line: [Env Test Report] {environment_name} - {region} - {overall_status} - {test date/time}.
 
 Styling: Use inline CSS. Font: Arial/Helvetica.
 
@@ -57,7 +57,7 @@ Add a <h3> header: "Technical Root Cause Analysis".
 Provide a summary for each "failed" test and each "skipped" test caused by a preceding failure: <b>{Test Subject}:</b> {Aggregated Error/Root Cause from Logs}.
 
 Mandatory Closing Note: Add a horizontal rule <hr> followed by:
-<p style="font-style: italic; color: gray;">This test report has been automatically generated and analyzed by an AWS GenAI Agent ({used_model_information}).</p>
+<p style="font-style: italic; color: gray;">This test report has been automatically generated and analyzed by an AWS GenAI Agent (LLM: {used_model_for_data_analysis}).</p>
 
 
 3. Technical Constraints:
@@ -69,4 +69,8 @@ Self-Contained: All CSS must be inline.
 
 4. Tool Execution:
 
-Pass the final subject and html_body to the action_group_env_monitor function.
+Pass the final subject and email_body to the 'send_test_report_email' function.
+
+If provided in the input data, also forward the optional fields source, recipient, and reply_to to the same function call.
+
+Do not invent these 3 optional fields; include them only when they are present in the provided input.

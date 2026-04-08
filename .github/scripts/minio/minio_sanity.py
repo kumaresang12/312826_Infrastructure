@@ -38,12 +38,6 @@ MINIO_CONSOLE_ENDPOINT: Final[str] = os.getenv("MINIO_CONSOLE_ENDPOINT", "http:/
 MINIO_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("MINIO_CONNECTION_TIMEOUT", "15"))
 REGION_NAME: Final[str] = os.getenv("REGION_NAME", "us-east-1") # Used for AWS Signature V4 when signing S3 API requests; does not affect MinIO behavior
 
-# Public endpoint for external access
-MINIO_PUBLIC_ENDPOINT: Final[str] = os.getenv(
-    "MINIO_PUBLIC_ENDPOINT",
-    f"http://{SanityBase.ENVIRONMENT_NAME}-minio.riai-le.accenture.com",
-)
-
 # MinIO S3 credentials — used for authenticated S3 API check (list buckets)
 # If either value is empty or unset, the S3 API check falls back to an
 # unauthenticated request (expects HTTP 403 to confirm the API is alive).
@@ -59,6 +53,11 @@ COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
 
+# Public endpoint for external access (init after _base to ensure ENVIRONMENT_NAME is loaded)
+MINIO_PUBLIC_ENDPOINT: Final[str] = os.getenv(
+    "MINIO_PUBLIC_ENDPOINT",
+    f"http://{_base.ENVIRONMENT_NAME}-minio.riai-le.accenture.com",
+)
 
 def check_health_live(
     minio_endpoint: str = MINIO_ENDPOINT,

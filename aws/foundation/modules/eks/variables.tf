@@ -210,8 +210,14 @@ variable "enable_efs_csi_driver" {
   default     = false
 }
 
+variable "enable_cloudwatch_observability" {
+  description = "Enable Amazon CloudWatch Observability add-on for container insights, metrics, and logs"
+  type        = bool
+  default     = false
+}
+
 variable "addons_versions" {
-  description = "Map of add-on versions. If not specified, uses latest compatible version"
+  description = "Map of add-on versions. Always pin versions explicitly - using latest can break app pods (e.g., CloudWatch Observability OTel injection)"
   type        = map(string)
   default     = {}
 }
