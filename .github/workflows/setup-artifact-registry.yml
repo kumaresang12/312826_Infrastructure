@@ -117,7 +117,7 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
           aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', needs.prepare.outputs.master_alias)] }}
-          aws-region: eu-west-1
+          aws-region: us-east-1
 
       - name: Get AWS Account ID
         id: aws-account
@@ -158,18 +158,24 @@ jobs:
         env:
           # Dynamically reference secrets - this requires the account IDs to be stored as secrets
           # Format: AWS_<ALIAS>_ACCOUNT_ID
-          AWS_STAGING_ACCOUNT_ID: ${{ secrets.AWS_STAGING_ACCOUNT_ID }}
-          AWS_PRODUCTION_ACCOUNT_ID: ${{ secrets.AWS_PRODUCTION_ACCOUNT_ID }}
-          AWS_SANDBOX_ACCOUNT_ID: ${{ secrets.AWS_SANDBOX_ACCOUNT_ID }}
-          AWS_DEV_ACCOUNT_ID: ${{ secrets.AWS_DEV_ACCOUNT_ID }}
-          AWS_ENGINEERING_ACCOUNT_ID: ${{ secrets.AWS_ENGINEERING_ACCOUNT_ID }}
+          AWS_STAGING_ACCOUNT_ID: ${{ vars.AWS_STAGING_ACCOUNT_ID }}
+          AWS_PRODUCTION_ACCOUNT_ID: ${{ vars.AWS_PRODUCTION_ACCOUNT_ID }}
+          AWS_SANDBOX_ACCOUNT_ID: ${{ vars.AWS_SANDBOX_ACCOUNT_ID }}
+          AWS_ENGINEERING_ACCOUNT_ID: ${{ vars.AWS_ENGINEERING_ACCOUNT_ID }}
 
       - name: Create OpenTofu variables file
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           # Parse secondary account IDs into OpenTofu list format
           SECONDARY_IDS="${{ steps.secondary-accounts.outputs.account_ids }}"
-          TF_SECONDARY_IDS=$(echo "$SECONDARY_IDS" | tr ',' '\n' | sed 's/^/"/;s/$/"/' | tr '\n' ',' | sed 's/,$//')
+          
+          # Handle empty or missing account IDs
+          if [ -z "$SECONDARY_IDS" ]; then
+            TF_SECONDARY_IDS=""
+            echo "⚠️ No secondary account IDs found - S3 cross-account access will not be configured"
+          else
+            TF_SECONDARY_IDS=$(echo "$SECONDARY_IDS" | tr ',' '\n' | grep -E '^[0-9]{12}$' | sed 's/^/"/;s/$/"/' | tr '\n' ',' | sed 's/,$//')
+          fi
           
           cat > terraform.tfvars <<EOF
           environment       = "master"
@@ -199,7 +205,7 @@ jobs:
           tofu init \
             -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', needs.prepare.outputs.master_alias)] }}" \
             -backend-config="key=artifact-registry/master/terraform.tfstate" \
-            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', needs.prepare.outputs.master_alias)] || 'eu-west-1' }}"
+            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', needs.prepare.outputs.master_alias)] || 'us-east-1' }}"
 
       - name: OpenTofu Plan
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -255,7 +261,7 @@ jobs:
         with:
           aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', matrix.alias)] }}
           aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', matrix.alias)] }}
-          aws-region: eu-west-1
+          aws-region: us-east-1
 
       - name: Get AWS Account ID
         id: aws-account
@@ -297,7 +303,7 @@ jobs:
           tofu init \
             -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', matrix.alias)] }}" \
             -backend-config="key=artifact-registry/secondary-${{ matrix.alias }}/terraform.tfstate" \
-            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', matrix.alias)] || 'eu-west-1' }}"
+            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', matrix.alias)] || 'us-east-1' }}"
 
       - name: OpenTofu Plan
         working-directory: ${{ env.WORKING_DIRECTORY }}/ecr-push-role

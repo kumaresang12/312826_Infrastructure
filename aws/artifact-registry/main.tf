@@ -84,10 +84,10 @@ locals {
   # Use provided master account or default to current account
   master_account_id = coalesce(var.master_account_id, data.aws_caller_identity.current.account_id)
   
-  # Filter out the master account from secondary accounts to avoid duplicates
+  # Filter out the master account and empty/invalid account IDs
   cross_account_ids = [
     for id in var.secondary_account_ids : id
-    if id != local.master_account_id
+    if id != local.master_account_id && id != "" && length(id) == 12 && can(regex("^[0-9]+$", id))
   ]
   
   common_tags = merge(var.tags, {
@@ -147,6 +147,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
   rule {
     id     = "cleanup-old-versions"
     status = "Enabled"
+    
+    # Apply to all objects
+    filter {}
     
     # Keep non-current versions for 90 days (for rollback)
     noncurrent_version_expiration {
