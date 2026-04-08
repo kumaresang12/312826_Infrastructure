@@ -13,12 +13,12 @@ litellm_replicas = 3
 # Resource Configuration - Higher limits for performance testing
 litellm_resources = {
   requests = {
-    memory = "1Gi"
-    cpu    = "500m"
+    memory = "2048Mi"
+    cpu    = "25m"
   }
   limits = {
-    memory = "2Gi"
-    cpu    = "2000m"
+    memory = "2304Mi"
+    cpu    = "2"
   }
 }
 

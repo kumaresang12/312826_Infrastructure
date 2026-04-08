@@ -92,76 +92,212 @@ variable "grafana_enabled" {
 # Temporal Resource Configuration
 # =============================================================================
 
-variable "temporal_server_cpu_request" {
-  description = "CPU request for Temporal server pods"
-  type        = string
-  default     = "500m"
-}
-
-variable "temporal_server_cpu_limit" {
-  description = "CPU limit for Temporal server pods"
-  type        = string
-  default     = "2"
-}
-
-variable "temporal_server_memory_request" {
-  description = "Memory request for Temporal server pods"
-  type        = string
-  default     = "1Gi"
-}
-
-variable "temporal_server_memory_limit" {
-  description = "Memory limit for Temporal server pods"
-  type        = string
-  default     = "2Gi"
-}
-
-variable "temporal_web_cpu_request" {
-  description = "CPU request for Temporal web pods"
-  type        = string
-  default     = "250m"
-}
-
-variable "temporal_web_cpu_limit" {
-  description = "CPU limit for Temporal web pods"
-  type        = string
-  default     = "1"
-}
-
-variable "temporal_web_memory_request" {
-  description = "Memory request for Temporal web pods"
-  type        = string
-  default     = "512Mi"
-}
-
-variable "temporal_web_memory_limit" {
-  description = "Memory limit for Temporal web pods"
-  type        = string
-  default     = "1Gi"
-}
+# --- Elasticsearch ---
 
 variable "elasticsearch_cpu_request" {
   description = "CPU request for Elasticsearch pods"
   type        = string
-  default     = "500m"
+  default     = "10m"
 }
 
 variable "elasticsearch_cpu_limit" {
   description = "CPU limit for Elasticsearch pods"
   type        = string
-  default     = "1"
+  default     = "250m"
 }
 
 variable "elasticsearch_memory_request" {
   description = "Memory request for Elasticsearch pods"
   type        = string
-  default     = "1Gi"
+  default     = "2304Mi"
 }
 
 variable "elasticsearch_memory_limit" {
   description = "Memory limit for Elasticsearch pods"
   type        = string
-  default     = "2Gi"
+  default     = "2368Mi"
+}
+
+# --- Temporal History ---
+
+variable "temporal_history_cpu_request" {
+  description = "CPU request for Temporal history pods"
+  type        = string
+  default     = "100m"
+}
+
+variable "temporal_history_cpu_limit" {
+  description = "CPU limit for Temporal history pods"
+  type        = string
+  default     = "100m"
+}
+
+variable "temporal_history_memory_request" {
+  description = "Memory request for Temporal history pods"
+  type        = string
+  default     = "512Mi"
+}
+
+variable "temporal_history_memory_limit" {
+  description = "Memory limit for Temporal history pods"
+  type        = string
+  default     = "512Mi"
+}
+
+# --- Temporal Frontend ---
+
+variable "temporal_frontend_cpu_request" {
+  description = "CPU request for Temporal frontend pods"
+  type        = string
+  default     = "10m"
+}
+
+variable "temporal_frontend_cpu_limit" {
+  description = "CPU limit for Temporal frontend pods"
+  type        = string
+  default     = "50m"
+}
+
+variable "temporal_frontend_memory_request" {
+  description = "Memory request for Temporal frontend pods"
+  type        = string
+  default     = "128Mi"
+}
+
+variable "temporal_frontend_memory_limit" {
+  description = "Memory limit for Temporal frontend pods"
+  type        = string
+  default     = "128Mi"
+}
+
+# --- Temporal Matching ---
+
+variable "temporal_matching_cpu_request" {
+  description = "CPU request for Temporal matching pods"
+  type        = string
+  default     = "25m"
+}
+
+variable "temporal_matching_cpu_limit" {
+  description = "CPU limit for Temporal matching pods"
+  type        = string
+  default     = "50m"
+}
+
+variable "temporal_matching_memory_request" {
+  description = "Memory request for Temporal matching pods"
+  type        = string
+  default     = "128Mi"
+}
+
+variable "temporal_matching_memory_limit" {
+  description = "Memory limit for Temporal matching pods"
+  type        = string
+  default     = "192Mi"
+}
+
+# --- Temporal Worker ---
+
+variable "temporal_worker_cpu_request" {
+  description = "CPU request for Temporal worker pods"
+  type        = string
+  default     = "10m"
+}
+
+variable "temporal_worker_cpu_limit" {
+  description = "CPU limit for Temporal worker pods"
+  type        = string
+  default     = "25m"
+}
+
+variable "temporal_worker_memory_request" {
+  description = "Memory request for Temporal worker pods"
+  type        = string
+  default     = "128Mi"
+}
+
+variable "temporal_worker_memory_limit" {
+  description = "Memory limit for Temporal worker pods"
+  type        = string
+  default     = "128Mi"
+}
+
+# --- Temporal Web ---
+
+variable "temporal_web_cpu_request" {
+  description = "CPU request for Temporal web pods"
+  type        = string
+  default     = "10m"
+}
+
+variable "temporal_web_cpu_limit" {
+  description = "CPU limit for Temporal web pods"
+  type        = string
+  default     = "10m"
+}
+
+variable "temporal_web_memory_request" {
+  description = "Memory request for Temporal web pods"
+  type        = string
+  default     = "64Mi"
+}
+
+variable "temporal_web_memory_limit" {
+  description = "Memory limit for Temporal web pods"
+  type        = string
+  default     = "64Mi"
+}
+
+# --- Temporal Admin Tools ---
+
+variable "temporal_admintools_cpu_request" {
+  description = "CPU request for Temporal admin tools pods"
+  type        = string
+  default     = "10m"
+}
+
+variable "temporal_admintools_cpu_limit" {
+  description = "CPU limit for Temporal admin tools pods"
+  type        = string
+  default     = "10m"
+}
+
+variable "temporal_admintools_memory_request" {
+  description = "Memory request for Temporal admin tools pods"
+  type        = string
+  default     = "64Mi"
+}
+
+variable "temporal_admintools_memory_limit" {
+  description = "Memory limit for Temporal admin tools pods"
+  type        = string
+  default     = "64Mi"
+}
+
+# --- Legacy server-level variables (kept for backward compatibility) ---
+
+variable "temporal_server_cpu_request" {
+  description = "DEPRECATED: Use per-component variables instead. CPU request for Temporal server pods."
+  type        = string
+  default     = "100m"
+}
+
+variable "temporal_server_cpu_limit" {
+  description = "DEPRECATED: Use per-component variables instead. CPU limit for Temporal server pods."
+  type        = string
+  default     = "100m"
+}
+
+variable "temporal_server_memory_request" {
+  description = "DEPRECATED: Use per-component variables instead. Memory request for Temporal server pods."
+  type        = string
+  default     = "512Mi"
+}
+
+variable "temporal_server_memory_limit" {
+  description = "DEPRECATED: Use per-component variables instead. Memory limit for Temporal server pods."
+  type        = string
+  default     = "512Mi"
 }
 
 variable "temporal_default_retention" {
