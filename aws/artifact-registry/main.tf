@@ -10,7 +10,7 @@
 #    - github-actions-s3-write: Write artifacts to S3
 #    - github-actions-ecr-read: Read images from ECR (for promotions)
 #    - github-actions-ecr-push: Push images to ECR (for promotions)
-#    - github-actions-deploy: Deploy to EKS clusters
+#    - github-actions-deploy-eks: Deploy to EKS clusters
 #
 # Deploy this module in EACH account that participates in the CI/CD pipeline.
 # The role names are standardized so workflows can derive ARNs from account IDs.
@@ -501,7 +501,7 @@ resource "aws_iam_role_policy" "github_actions_ecr_push" {
 # =============================================================================
 
 resource "aws_iam_role" "github_actions_deploy" {
-  name = "github-actions-deploy"
+  name = "github-actions-deploy-eks"
   
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -604,6 +604,6 @@ output "standard_role_names" {
     s3_write  = "github-actions-s3-write"
     ecr_read  = "github-actions-ecr-read"
     ecr_push  = "github-actions-ecr-push"
-    deploy    = "github-actions-deploy"
+    deploy    = "github-actions-deploy-eks"
   }
 }
