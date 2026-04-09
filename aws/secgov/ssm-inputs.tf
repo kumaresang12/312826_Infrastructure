@@ -16,3 +16,24 @@ data "aws_ssm_parameter" "eks_oidc_provider_arn" {
 data "aws_ssm_parameter" "eks_oidc_provider_url" {
   name = "${local.ssm_prefix}/eks/oidc_provider_url"
 }
+
+# -----------------------------------------------------------------------------
+# Kafka Cluster Configuration (from Kafka pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "kafka_bootstrap_servers" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/bootstrap_servers"
+}
+
+data "aws_ssm_parameter" "kafka_security_protocol" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/security_protocol"
+}
+
+# Optional Kafka SSM settings (for parameters that may not exist in all envs)
+data "aws_ssm_parameters_by_path" "kafka_optional_settings" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  path      = "${local.ssm_prefix}/kafka"
+  recursive = false
+}

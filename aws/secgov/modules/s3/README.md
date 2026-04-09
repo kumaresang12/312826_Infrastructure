@@ -5,9 +5,9 @@ Provisions an S3 bucket for Evidence API file storage and an IRSA role for EKS p
 ## Resources Created
 
 ### S3 Bucket
-- Bucket name: `{lower(client_id)}-{environment_name}-secgov-evidence`
+- Bucket name: `{client_id}-{environment_name}-secgov-evidence`
 - Versioning enabled
-- Server-side encryption (SSE-KMS; customer-managed key or AWS managed key `aws/s3`)
+- Server-side encryption (AES-256)
 - All public access blocked
 - Lifecycle rules: noncurrent versions → STANDARD_IA (30d) → expire (90d)
 
