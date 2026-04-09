@@ -5,9 +5,17 @@
 # build-once-deploy-many strategy:
 #
 # 1. S3 bucket for storing deployment artifacts (manifests, Helm charts)
-# 2. IAM roles for cross-account access
+# 2. IAM roles for GitHub Actions with standard names:
+#    - github-actions-s3-read: Read artifacts from S3
+#    - github-actions-s3-write: Write artifacts to S3
+#    - github-actions-ecr-read: Read images from ECR (for promotions)
+#    - github-actions-ecr-push: Push images to ECR (for promotions)
+#    - github-actions-deploy-eks: Deploy to EKS clusters
 #
-# Deploy this in the DEV account (which serves as the artifact source).
+# Deploy this module in the master/artifact-source account that hosts the
+# shared S3 artifact bucket and ECR repositories. Other participating accounts
+# access these resources cross-account, and the standardized role names allow
+# workflows to derive ARNs from account IDs.
 # =============================================================================
 
 terraform {
@@ -427,6 +435,129 @@ resource "aws_iam_role_policy" "github_actions_ecr_read" {
 }
 
 # =============================================================================
+# IAM ROLE - GitHub Actions ECR Push (for build workflows)
+# =============================================================================
+
+resource "aws_iam_role" "github_actions_ecr_push" {
+  name = "github-actions-ecr-push"
+  
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          }
+          StringLike = {
+            "token.actions.githubusercontent.com:sub" = [
+              for repo in var.github_repos_build : "repo:${var.github_org}/${repo}:*"
+            ]
+          }
+        }
+      }
+    ]
+  })
+  
+  tags = local.common_tags
+}
+
+resource "aws_iam_role_policy" "github_actions_ecr_push" {
+  name = "ecr-push"
+  role = aws_iam_role.github_actions_ecr_push.id
+  
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:GetAuthorizationToken"
+        ]
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchGetImage",
+          "ecr:PutImage",
+          "ecr:InitiateLayerUpload",
+          "ecr:UploadLayerPart",
+          "ecr:CompleteLayerUpload",
+          "ecr:DescribeRepositories"
+        ]
+        Resource = "arn:aws:ecr:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:repository/*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:CreateRepository"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# =============================================================================
+# IAM ROLE - GitHub Actions Deploy (for EKS deployments)
+# =============================================================================
+
+resource "aws_iam_role" "github_actions_deploy" {
+  name = "github-actions-deploy-eks"
+  
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          }
+          StringLike = {
+            # Allow any environment from the ci-cd repo
+            "token.actions.githubusercontent.com:sub" = "repo:${var.github_org}/${var.github_repo_cicd}:environment:*"
+          }
+        }
+      }
+    ]
+  })
+  
+  tags = local.common_tags
+}
+
+resource "aws_iam_role_policy" "github_actions_deploy" {
+  name = "eks-deploy"
+  role = aws_iam_role.github_actions_deploy.id
+  
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "eks:DescribeCluster",
+          "eks:ListClusters"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# =============================================================================
 # OUTPUTS
 # =============================================================================
 
@@ -463,4 +594,26 @@ output "github_actions_s3_write_role_arn" {
 output "github_actions_ecr_read_role_arn" {
   description = "ARN of the IAM role for GitHub Actions ECR read access"
   value       = aws_iam_role.github_actions_ecr_read.arn
+}
+
+output "github_actions_ecr_push_role_arn" {
+  description = "ARN of the IAM role for GitHub Actions ECR push access"
+  value       = aws_iam_role.github_actions_ecr_push.arn
+}
+
+output "github_actions_deploy_role_arn" {
+  description = "ARN of the IAM role for GitHub Actions EKS deployment"
+  value       = aws_iam_role.github_actions_deploy.arn
+}
+
+# Standard role names (for reference in CI/CD workflows)
+output "standard_role_names" {
+  description = "Standard IAM role names used by CI/CD workflows"
+  value = {
+    s3_read   = "github-actions-s3-read"
+    s3_write  = "github-actions-s3-write"
+    ecr_read  = "github-actions-ecr-read"
+    ecr_push  = "github-actions-ecr-push"
+    deploy    = "github-actions-deploy-eks"
+  }
 }
