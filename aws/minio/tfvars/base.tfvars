@@ -8,7 +8,7 @@
 # MinIO Configuration
 minio_namespace    = "minio"
 minio_release_name = "minio"
-# minio_chart_version = ""  # Leave empty for latest version
+minio_chart_version = "5.4.0"  # Pinned 2026-04-09 (app: RELEASE.2024-12-18T13-15-44Z)
 
 # Deployment Mode
 minio_mode = "standalone"

@@ -64,6 +64,10 @@ eks_enable_efs_csi_driver = true
 # versions can cause IMDS 403 errors that crash Python apps on startup.
 eks_addons_versions = {
   "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
+  "coredns"                         = "v1.12.3-eksbuild.1"
+  "kube-proxy"                      = "v1.34.0-eksbuild.2"
+  "vpc-cni"                         = "v1.20.4-eksbuild.2"
+  "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
 }
 
 # =============================================================================
