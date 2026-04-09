@@ -70,43 +70,8 @@ resource "keycloak_group_roles" "integration_hub_admin" {
   group_id = keycloak_group.integration_hub_admin.id
   role_ids = [
     keycloak_role.integration_hub_admin.id,
-    data.keycloak_role.broker_read_token.id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_admin" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.integration_hub_admin_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.integration_hub.client_id}.${keycloak_role.integration_hub_manager.name}"
-  claim_name              = "roles"
-  claim_value             = local.integration_hub_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.integration_hub_manager
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_admin_backend" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.integration_hub_admin_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.integration_hub_backend.client_id}.${keycloak_role.integration_hub_backend_manager.name}"
-  claim_name              = "roles"
-  claim_value             = local.integration_hub_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.integration_hub_backend_manager
+    keycloak_role.integration_hub_manager.id,
+    keycloak_role.integration_hub_backend_manager.id
   ]
 }
 
@@ -126,43 +91,8 @@ resource "keycloak_group_roles" "integration_hub_executor" {
   group_id = keycloak_group.integration_hub_executor.id
   role_ids = [
     keycloak_role.integration_hub_executor.id,
-    data.keycloak_role.broker_read_token.id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_executor" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.integration_hub_executor_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.integration_hub.client_id}.${keycloak_role.integration_hub_viewer.name}"
-  claim_name              = "roles"
-  claim_value             = local.integration_hub_executor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.integration_hub_viewer
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "integration_hub_executor_backend" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.integration_hub_executor_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.integration_hub_backend.client_id}.${keycloak_role.integration_hub_backend_viewer.name}"
-  claim_name              = "roles"
-  claim_value             = local.integration_hub_executor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.integration_hub_backend_viewer
+    keycloak_role.integration_hub_viewer.id,
+    keycloak_role.integration_hub_backend_viewer.id
   ]
 }
 

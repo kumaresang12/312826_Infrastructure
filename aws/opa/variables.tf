@@ -124,3 +124,31 @@ variable "enable_https" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# OPA Resource Configuration
+# =============================================================================
+
+variable "opa_requests_cpu" {
+  description = "CPU request for OPA container"
+  type        = string
+  default     = "50m"
+}
+
+variable "opa_requests_memory" {
+  description = "Memory request for OPA container"
+  type        = string
+  default     = "320Mi"
+}
+
+variable "opa_limits_cpu" {
+  description = "CPU limit for OPA container"
+  type        = string
+  default     = "100m"
+}
+
+variable "opa_limits_memory" {
+  description = "Memory limit for OPA container"
+  type        = string
+  default     = "384Mi"
+}
