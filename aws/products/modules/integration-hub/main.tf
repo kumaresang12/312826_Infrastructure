@@ -71,7 +71,8 @@ resource "keycloak_group_roles" "integration_hub_admin" {
   role_ids = [
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
-    keycloak_role.integration_hub_backend_manager.id
+    keycloak_role.integration_hub_backend_manager.id,
+    data.keycloak_role.broker_read_token.id
   ]
 }
 
@@ -92,7 +93,8 @@ resource "keycloak_group_roles" "integration_hub_executor" {
   role_ids = [
     keycloak_role.integration_hub_executor.id,
     keycloak_role.integration_hub_viewer.id,
-    keycloak_role.integration_hub_backend_viewer.id
+    keycloak_role.integration_hub_backend_viewer.id,
+    data.keycloak_role.broker_read_token.id
   ]
 }
 
