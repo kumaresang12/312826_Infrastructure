@@ -19,6 +19,21 @@ terraform {
 }
 
 # =============================================================================
+# Data Sources - Broker Client
+# =============================================================================
+
+data "keycloak_openid_client" "broker" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "broker"
+}
+
+data "keycloak_role" "broker_read_token" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.broker.id
+  name      = "read-token"
+}
+
+# =============================================================================
 # Local Values
 # =============================================================================
 
@@ -56,7 +71,8 @@ resource "keycloak_group_roles" "integration_hub_admin" {
   role_ids = [
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
-    keycloak_role.integration_hub_backend_manager.id
+    keycloak_role.integration_hub_backend_manager.id,
+    data.keycloak_role.broker_read_token.id
   ]
 }
 
@@ -77,7 +93,8 @@ resource "keycloak_group_roles" "integration_hub_executor" {
   role_ids = [
     keycloak_role.integration_hub_executor.id,
     keycloak_role.integration_hub_viewer.id,
-    keycloak_role.integration_hub_backend_viewer.id
+    keycloak_role.integration_hub_backend_viewer.id,
+    data.keycloak_role.broker_read_token.id
   ]
 }
 
@@ -253,6 +270,9 @@ resource "keycloak_openid_client" "integration_hub_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
+  # Disable full scope; roles are explicitly mapped via keycloak_generic_role_mapper
+  full_scope_allowed = false
+
   valid_redirect_uris = []
   web_origins         = []
 }
@@ -307,6 +327,13 @@ resource "keycloak_generic_role_mapper" "integration_hub_web_backend_viewer" {
   realm_id  = var.keycloak_realm_name
   client_id = keycloak_openid_client.integration_hub.id
   role_id   = keycloak_role.integration_hub_backend_viewer.id
+}
+
+# Add broker read-token role to the integration-hub-backend-core client scope
+resource "keycloak_generic_role_mapper" "integration_hub_backend_broker_read_token" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.integration_hub_backend.id
+  role_id   = data.keycloak_role.broker_read_token.id
 }
 
 # =============================================================================
