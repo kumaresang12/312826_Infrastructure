@@ -491,10 +491,16 @@ resource "aws_iam_role_policy" "github_actions_ecr_push" {
           "ecr:InitiateLayerUpload",
           "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload",
-          "ecr:CreateRepository",
           "ecr:DescribeRepositories"
         ]
         Resource = "arn:aws:ecr:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:repository/*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:CreateRepository"
+        ]
+        Resource = "*"
       }
     ]
   })
