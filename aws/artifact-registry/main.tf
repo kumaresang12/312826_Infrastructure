@@ -12,8 +12,10 @@
 #    - github-actions-ecr-push: Push images to ECR (for promotions)
 #    - github-actions-deploy-eks: Deploy to EKS clusters
 #
-# Deploy this module in EACH account that participates in the CI/CD pipeline.
-# The role names are standardized so workflows can derive ARNs from account IDs.
+# Deploy this module in the master/artifact-source account that hosts the
+# shared S3 artifact bucket and ECR repositories. Other participating accounts
+# access these resources cross-account, and the standardized role names allow
+# workflows to derive ARNs from account IDs.
 # =============================================================================
 
 terraform {
