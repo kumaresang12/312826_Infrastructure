@@ -286,7 +286,10 @@ resource "keycloak_default_roles" "default_roles" {
     "uma_authorization", 
     keycloak_role.viewer.name,
     "account/manage-account",
-    "account/view-profile"
+    "account/view-profile",
+    "realm-management/query-groups",
+    "realm-management/query-users",
+    "realm-management/view-users"
   ]
 }
 
