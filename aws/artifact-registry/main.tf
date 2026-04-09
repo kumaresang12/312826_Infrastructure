@@ -433,7 +433,7 @@ resource "aws_iam_role_policy" "github_actions_ecr_read" {
 }
 
 # =============================================================================
-# IAM ROLE - GitHub Actions ECR Push (for promote workflow - target accounts)
+# IAM ROLE - GitHub Actions ECR Push (for build workflows)
 # =============================================================================
 
 resource "aws_iam_role" "github_actions_ecr_push" {
@@ -453,7 +453,9 @@ resource "aws_iam_role" "github_actions_ecr_push" {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           }
           StringLike = {
-            "token.actions.githubusercontent.com:sub" = "repo:${var.github_org}/${var.github_repo_cicd}:*"
+            "token.actions.githubusercontent.com:sub" = [
+              for repo in var.github_repos_build : "repo:${var.github_org}/${repo}:*"
+            ]
           }
         }
       }
