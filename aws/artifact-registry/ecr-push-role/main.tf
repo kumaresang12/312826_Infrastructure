@@ -176,7 +176,8 @@ resource "aws_iam_role_policy" "github_actions_deploy_eks" {
         Effect = "Allow"
         Action = [
           "eks:DescribeCluster",
-          "eks:ListClusters"
+          "eks:ListClusters",
+          "eks:UpdateClusterConfig"
         ]
         Resource = "*"
       },
