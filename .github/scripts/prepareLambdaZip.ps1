@@ -17,6 +17,7 @@ New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 # Copy component checks from sibling script folders.
 $componentFolders = @(
   "aurora",
+  "canvas",
   "kafka",
   "keycloak",
   "litellm",

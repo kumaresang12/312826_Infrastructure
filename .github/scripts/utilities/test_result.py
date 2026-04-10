@@ -21,22 +21,23 @@ class TestResult:
 
     # --- Public convenience methods -------------------------------------------
 
-    def add_passed(self, check_name: str, details: str = "") -> None:
-        self.add_result(check_name, TestStatus.PASSED, details)
+    def add_passed(self, check_name: str, details: str = "", test_case: str | None = None) -> None:
+        self.add_result(check_name, TestStatus.PASSED, details, test_case)
 
-    def add_failed(self, check_name: str, details: str) -> None:
-        self.add_result(check_name, TestStatus.FAILED, details)
+    def add_failed(self, check_name: str, details: str, test_case: str | None = None) -> None:
+        self.add_result(check_name, TestStatus.FAILED, details, test_case)
 
-    def add_skipped(self, check_name: str, details: str) -> None:
+    def add_skipped(self, check_name: str, details: str, test_case: str | None = None) -> None:
         """Record a check as intentionally skipped (e.g. missing credentials)."""
-        self.add_result(check_name, TestStatus.SKIPPED, details or None)
+        self.add_result(check_name, TestStatus.SKIPPED, details, test_case)
 
     # --- Core recording -------------------------------------------------------
 
-    def add_result(self, check_name: str, status: TestStatus, details: str | None = None) -> None:
+    def add_result(self, check_name: str, status: TestStatus, details: str | None = None, test_case: str | None = None) -> None:
         self.__results[check_name] = {
             "status": status,
             "details": details,
+            "test_case": test_case,
         }
 
         if details:
@@ -44,7 +45,9 @@ class TestResult:
         else:           
             display = status.value
 
-        self.__logger.debug("Recorded result for check '%s': %s", check_name, display)
+        test_case_info = f"--> [{test_case}] : " if test_case else ""
+
+        self.__logger.debug("%s Recorded result for check '%s': %s", test_case_info, check_name, display)
 
     # --- Reporting ------------------------------------------------------------
 
@@ -54,14 +57,26 @@ class TestResult:
 
         check_column_width = 30  # Default width if no checks recorded
         
-        # Dynamically adjust column width based on longest check name
+        # Dynamically adjust column width based on longest rendered check label.
+        # If a test_case is set, render as: "<test_case> : <check_name>" to improve readability of results with multiple test cases.
+        # Else render as: "<check_name>" for simplicity when test_case is not used.
         if self.__results:
-            check_column_width = max(len(check_name) for check_name in self.__results)
+            rendered_check_names: list[str] = []
+            for check_name, result in self.__results.items():
+                test_case = result.get("test_case")
+                test_case_value = str(test_case) if test_case is not None else ""
+                if test_case_value and test_case_value != "None":
+                    rendered_check_names.append(f"{test_case_value} : {check_name}")
+                else:
+                    rendered_check_names.append(check_name)
+            check_column_width = max(len(check_name) for check_name in rendered_check_names)
 
         for check, result in self.__results.items():
-           
+            test_case = result.get("test_case")
+            test_case_value = str(test_case) if test_case is not None else ""
             status: TestStatus = result["status"]  # type: ignore[assignment]
-            formatted_check = f"{check:<{check_column_width}}"
+            rendered_check = f"{test_case_value} : {check}" if test_case_value and test_case_value != "None" else check
+            formatted_check = f"{rendered_check:<{check_column_width}}"
 
             if status == TestStatus.PASSED:
                 details = result["details"]
@@ -92,11 +107,13 @@ class TestResult:
         for check_name, result in self.__results.items():
             status: TestStatus = result["status"]  # type: ignore[assignment]
             details = result["details"]
+            test_case = result["test_case"]
             checks.append(
                 {
+                    "test_case": str(test_case) if test_case is not None else None,
                     "check_name": check_name,
                     "status": status.value,
-                    "details": str(details) if details is not None else None,
+                    "details": str(details) if details is not None else None
                 }
             )
 

@@ -16,13 +16,13 @@ This architecture separates test execution, AI analysis, and notification delive
 
 ```mermaid
 flowchart LR
-    A[EventBridge Scheduler\n(devops11_env_monitor_scheduler)] -->|Invoke| B[Monitor Lambda\n(env_monitor_prod)]
-    B -->|bedrock:InvokeAgent| C[Bedrock Agent\n(env_monitor_agent_prod)]
-    C -->|Action Group: action_send_email| D[Email Lambda\n(env_email_prod)]
+    A[EventBridge Scheduler] -->|Invoke| B[Monitor Lambda]
+    B -->|bedrock:InvokeAgent| C[Bedrock Agent]
+    C -->|Action Group: action_send_email| D[Email Lambda]
     D -->|ses:SendEmail| E[Amazon SES]
     E --> F[Recipients]
 
-    B -. Optional fallback .-> G[SNS Topic\n(env_monitor)]
+    B -. Optional fallback .-> G[SNS Topic]
 
     B --> H[CloudWatch Logs]
     D --> H
