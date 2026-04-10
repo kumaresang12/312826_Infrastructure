@@ -38,6 +38,11 @@ output "cluster_autoscaler_status" {
   value       = var.enable_cluster_autoscaler ? helm_release.cluster_autoscaler[0].status : "not_installed"
 }
 
+output "metrics_server_status" {
+  description = "Status of Metrics Server Helm release"
+  value       = var.enable_metrics_server ? helm_release.metrics_server[0].status : "not_installed"
+}
+
 output "default_storage_class" {
   description = "Name of the default encrypted storage class"
   value       = var.create_default_storage_class ? kubernetes_storage_class_v1.gp3_encrypted[0].metadata[0].name : "gp2"
