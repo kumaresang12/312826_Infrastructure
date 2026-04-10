@@ -82,6 +82,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "evidence" {
     id     = "noncurrent-version-management"
     status = "Enabled"
 
+    # Apply this lifecycle rule to all objects in the bucket.
+    filter {}
+
     noncurrent_version_transition {
       noncurrent_days = var.noncurrent_transition_days
       storage_class   = "STANDARD_IA"

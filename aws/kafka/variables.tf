@@ -217,6 +217,22 @@ variable "kafka_service_port" {
 }
 
 # =============================================================================
+# Kafka Security Configuration
+# =============================================================================
+
+variable "kafka_security_protocol" {
+  description = "Security protocol for Kafka clients (e.g., PLAINTEXT, SASL_SSL, SSL)"
+  type        = string
+  default     = "SASL_SSL"
+}
+
+variable "kafka_ssl_ca_location" {
+  description = "Path to SSL CA certificate file for Kafka clients (optional, leave empty if not using SSL)"
+  type        = string
+  default     = ""
+}
+
+# =============================================================================
 # Monitoring Configuration
 # =============================================================================
 
