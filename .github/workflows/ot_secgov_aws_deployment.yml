@@ -335,6 +335,108 @@ jobs:
           echo "   IRSA Role: ${ROLE_ARN}"
           echo "============================================"
 
+      - name: Verify Kafka Topics Provisioning
+        run: |
+          ENV="${{ inputs.environment }}"
+          KAFKA_NAMESPACE="kafka"
+          
+          echo "=> Verifying Kafka topic provisioning for environment: ${ENV}"
+          
+          # Check if Kafka is enabled via SSM
+          KAFKA_ENABLED=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/enable_kafka_topics" --query 'Parameter.Value' --output text 2>/dev/null || echo "false")
+          
+          if [ "$KAFKA_ENABLED" != "true" ]; then
+            echo "⚠️  Kafka topics disabled for this environment. Skipping Kafka verification."
+            exit 0
+          fi
+          
+          echo "=> Kafka provisioning is enabled"
+          
+          # Get Kafka cluster bootstrap servers
+          BOOTSTRAP_SERVERS=$(aws ssm get-parameter --name "/${ENV}/riai/kafka/bootstrap_servers" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -z "$BOOTSTRAP_SERVERS" ]; then
+            echo "⚠️  WARNING: Kafka bootstrap servers not configured. Kafka cluster may not be running."
+            exit 0
+          fi
+          echo "✅ Kafka bootstrap servers: ${BOOTSTRAP_SERVERS}"
+          
+          # Verify Kafka topics exist in cluster
+          echo "=> Checking for KafkaTopic CRDs in ${KAFKA_NAMESPACE} namespace:"
+          TOPICS=$(kubectl get kafkatopic -n "$KAFKA_NAMESPACE" -o json 2>/dev/null || echo "{}")
+          
+          AUDIT_EVENTS_TOPIC=$(echo "$TOPICS" | jq -r '.items[] | select(.metadata.name | startswith("secgov")) | .metadata.name' 2>/dev/null | head -1 || echo "")
+          if [ -n "$AUDIT_EVENTS_TOPIC" ]; then
+            echo "✅ Found KafkaTopic: ${AUDIT_EVENTS_TOPIC}"
+            
+            # Get topic details
+            TOPIC_PARTITIONS=$(kubectl get kafkatopic "$AUDIT_EVENTS_TOPIC" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.partitions}' 2>/dev/null || echo "N/A")
+            TOPIC_REPLICAS=$(kubectl get kafkatopic "$AUDIT_EVENTS_TOPIC" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "N/A")
+            TOPIC_RETENTION=$(kubectl get kafkatopic "$AUDIT_EVENTS_TOPIC" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.config.retention\.ms}' 2>/dev/null || echo "N/A")
+            
+            echo "   Partitions: ${TOPIC_PARTITIONS}"
+            echo "   Replicas: ${TOPIC_REPLICAS}"
+            echo "   Retention (ms): ${TOPIC_RETENTION}"
+          else
+            echo "⚠️  WARNING: No SecGov KafkaTopics found in cluster"
+          fi
+          
+          # Verify KafkaUser exists
+          KAFKA_USER=$(kubectl get kafkauser -n "$KAFKA_NAMESPACE" -o json 2>/dev/null | jq -r '.items[] | select(.metadata.name | contains("secgov")) | .metadata.name' 2>/dev/null | head -1 || echo "")
+          if [ -n "$KAFKA_USER" ]; then
+            echo "✅ Found KafkaUser: ${KAFKA_USER}"
+            
+            # Check authentication method
+            AUTH_TYPE=$(kubectl get kafkauser "$KAFKA_USER" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.authentication.type}' 2>/dev/null || echo "N/A")
+            ACLS=$(kubectl get kafkauser "$KAFKA_USER" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.authorization.acls[*].resource.name}' 2>/dev/null | wc -w || echo "0")
+            
+            echo "   Authentication: ${AUTH_TYPE}"
+            echo "   ACL Rules Count: ${ACLS}"
+          else
+            echo "⚠️  WARNING: No SecGov KafkaUser found in cluster"
+          fi
+          
+          # Verify SSM parameters for Kafka credentials
+          echo "=> Checking SSM parameters for Kafka credentials:"
+          
+          SASL_USERNAME=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/kafka/sasl_username" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -n "$SASL_USERNAME" ]; then
+            echo "✅ SASL username parameter found: ${SASL_USERNAME}"
+          else
+            echo "⚠️  WARNING: SSM parameter /${ENV}/riai/secgov/kafka/sasl_username not found"
+          fi
+          
+          SASL_PASSWORD=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/kafka/sasl_password" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -n "$SASL_PASSWORD" ]; then
+            echo "✅ SASL password parameter found (encrypted)"
+          else
+            echo "⚠️  WARNING: SSM parameter /${ENV}/riai/secgov/kafka/sasl_password not found"
+          fi
+          
+          # Verify topic name parameters
+          echo "=> Checking SSM parameters for topic names:"
+          
+          AUDIT_TOPIC=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/kafka_topic_name" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -n "$AUDIT_TOPIC" ]; then
+            echo "✅ Audit topic name parameter: ${AUDIT_TOPIC}"
+          else
+            echo "⚠️  WARNING: SSM parameter /${ENV}/riai/secgov/kafka_topic_name not found"
+          fi
+          
+          DECISION_TOPIC=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/decision_kafka_topic_name" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -n "$DECISION_TOPIC" ]; then
+            echo "✅ Decision audit topic name parameter: ${DECISION_TOPIC}"
+          else
+            echo "⚠️  WARNING: SSM parameter /${ENV}/riai/secgov/decision_kafka_topic_name not found"
+          fi
+          
+          echo ""
+          echo "============================================"
+          echo "✅ Kafka provisioning verification completed!"
+          echo "   Bootstrap Servers: ${BOOTSTRAP_SERVERS}"
+          echo "   SASL Username: ${SASL_USERNAME}"
+          echo "   Topic Names: ${AUDIT_TOPIC}, ${DECISION_TOPIC}"
+          echo "============================================"
+
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |

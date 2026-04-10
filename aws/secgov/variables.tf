@@ -183,3 +183,13 @@ variable "kafka_topic_segment_bytes" {
   type        = number
   default     = 1073741824
 }
+
+# =============================================================================
+# Audit Database Configuration
+# =============================================================================
+
+variable "audit_database_schema" {
+  description = "PostgreSQL schema name for audit database"
+  type        = string
+  default     = "secgov_audit"
+}

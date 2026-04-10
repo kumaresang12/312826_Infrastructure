@@ -30,6 +30,11 @@ data "aws_ssm_parameter" "kafka_security_protocol" {
   name  = "${local.ssm_prefix}/kafka/security_protocol"
 }
 
+data "aws_ssm_parameter" "kafka_ssl_ca_location" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/ssl_ca_location"
+}
+
 # Optional Kafka SSM settings (for parameters that may not exist in all envs)
 data "aws_ssm_parameters_by_path" "kafka_optional_settings" {
   count = var.enable_kafka_topics ? 1 : 0
