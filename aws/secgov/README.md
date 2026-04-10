@@ -5,6 +5,13 @@ This module provisions the Security & Governance (SecGov) infrastructure for the
 ## Current Sub-Modules
 
 - **`modules/s3/`** — S3 bucket + IRSA role for Evidence API file storage
+- **`modules/kafka-topic/`** — Strimzi `KafkaTopic` CRDs for SecGov audit topics
+
+## Additional Managed Resources
+
+- **Kafka topics** (via Strimzi `KafkaTopic` CRDs):
+    - `secgov.audit.events`
+    - `secgov.decision.audit.events`
 
 ## Structure
 
@@ -22,9 +29,13 @@ aws/secgov/
 │   ├── base.tfvars
 │   ├── sandbox.tfvars
 │   ├── development.tfvars
+│   ├── test.tfvars
+│   ├── staging.tfvars
+│   ├── performance.tfvars
 │   └── production.tfvars
 └── modules/
-    └── s3/              # Sub-module: S3 bucket + IRSA for Evidence API
+    ├── s3/              # Sub-module: S3 bucket + IRSA for Evidence API
+    └── kafka-topic/     # Sub-module: KafkaTopic resources for SecGov
 ```
 
 ## Feature Flags
@@ -32,6 +43,7 @@ aws/secgov/
 | Flag | Default | Description |
 |------|---------|-------------|
 | `enable_s3` | `true` | S3 bucket + IRSA role for Evidence API file storage |
+| `enable_kafka_topics` | `true` | Provision SecGov Kafka topics |
 
 ## SSM Parameters Written
 
@@ -42,6 +54,34 @@ aws/secgov/
 | `/{env}/riai/secgov/iam_role_arn` | IRSA role ARN for pod access |
 | `/{env}/riai/secgov/service_account_name` | Kubernetes ServiceAccount name (written when `enable_s3` is `true`) |
 | `/{env}/riai/secgov/namespace` | Kubernetes namespace (written when `enable_s3` is `true`) |
+| `/{env}/riai/secgov/kafka_topic_name` | Primary SecGov Kafka topic (`secgov.audit.events`) |
+| `/{env}/riai/secgov/decision_kafka_topic_name` | Decision audit Kafka topic (`secgov.decision.audit.events`) |
+| `/{env}/riai/secgov/kafka/sasl_username` | Kafka SASL username for SecGov producers/consumers |
+| `/{env}/riai/secgov/kafka/sasl_password` | Kafka SASL password (SecureString, SCRAM-SHA-512) |
+
+## Kafka Topic Policy
+
+- `secgov.audit.events`: minimum 3 partitions (validated, default 3)
+- `secgov.decision.audit.events`: minimum 3 partitions (validated, default 3)
+- **Authentication**: SCRAM-SHA-512 via Strimzi `KafkaUser`
+- **Consumer Groups** (with Read/Describe ACLs):
+  - `domain-event-router-group`
+  - `audit-events-consumer-group`
+  - `decision-audit-consumer-group`
+- Replication defaults by environment type:
+    - `sandbox`: `1`
+    - `development`: `1`
+    - `test`: `2`
+    - `staging`: `2`
+    - `performance`: `3`
+    - `production`: `3`
+- Retention defaults by environment type:
+    - `sandbox`: 7 days
+    - `development`: 14 days
+    - `test`: 14 days
+    - `staging`: 14 days
+    - `performance`: 14 days
+    - `production`: 30 days
 
 ## SSM Parameters Read (Dependencies)
 
@@ -50,6 +90,9 @@ aws/secgov/
 | `/{env}/riai/eks/cluster_name` | Foundation pipeline |
 | `/{env}/riai/eks/oidc_provider_arn` | Foundation pipeline |
 | `/{env}/riai/eks/oidc_provider_url` | Foundation pipeline |
+| `/{env}/riai/kafka/bootstrap_servers` | Kafka pipeline |
+| `/{env}/riai/kafka/security_protocol` | Kafka pipeline |
+| `/{env}/riai/kafka/ssl_ca_location` | Kafka pipeline (optional) |
 
 ## Pipeline
 
