@@ -20,7 +20,9 @@ The build-once-deploy-many pattern ensures:
   - `github-actions-ecr-read` - For CI/CD repo to read images during promotion
 
 ### In Secondary Accounts (ecr-push-role/)
-- **IAM Role** `github-actions-ecr-push` - For CI/CD repo to push replicated images
+- **IAM Roles**:
+  - `github-actions-ecr-push` - For CI/CD repo to push replicated images
+  - `github-actions-deploy-eks` - For CI/CD repo to deploy to EKS clusters
 
 ## Directory Structure
 
@@ -29,7 +31,7 @@ aws/artifact-registry/
 ├── main.tf              # Master account infrastructure (S3, IAM roles)
 ├── README.md
 └── ecr-push-role/       # Separate module for secondary accounts
-    └── main.tf          # ECR push role
+    └── main.tf          # ECR push role + EKS deploy role
 ```
 
 ## Usage

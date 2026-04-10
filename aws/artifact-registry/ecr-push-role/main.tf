@@ -1,8 +1,9 @@
 # =============================================================================
-# ECR Push Role for Image Replication (Secondary Account)
+# Secondary Account Roles for Build-Once-Deploy-Many
 # =============================================================================
-# Deploy this module in each SECONDARY account (staging, production) to allow
-# the CI/CD repository to push replicated images during promotion.
+# Deploy this module in each SECONDARY account (staging, production) to create:
+#   - github-actions-ecr-push: Push replicated images during promotion
+#   - github-actions-deploy-eks: Deploy to EKS clusters
 #
 # This is part of the build-once-deploy-many strategy where images are
 # replicated from the master account to each secondary account.
@@ -132,10 +133,66 @@ resource "aws_iam_role_policy" "github_actions_ecr_push" {
 }
 
 # =============================================================================
+# IAM ROLE - GitHub Actions Deploy EKS
+# =============================================================================
+
+resource "aws_iam_role" "github_actions_deploy_eks" {
+  name = "github-actions-deploy-eks"
+  
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          }
+          StringLike = {
+            # Allow any environment from the ci-cd repo
+            "token.actions.githubusercontent.com:sub" = "repo:${var.github_org}/${var.github_repo_cicd}:environment:*"
+          }
+        }
+      }
+    ]
+  })
+  
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy" "github_actions_deploy_eks" {
+  name = "eks-deploy"
+  role = aws_iam_role.github_actions_deploy_eks.id
+  
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "eks:DescribeCluster",
+          "eks:ListClusters"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# =============================================================================
 # OUTPUTS
 # =============================================================================
 
 output "github_actions_ecr_push_role_arn" {
   description = "ARN of the IAM role for GitHub Actions ECR push access"
   value       = aws_iam_role.github_actions_ecr_push.arn
+}
+
+output "github_actions_deploy_eks_role_arn" {
+  description = "ARN of the IAM role for GitHub Actions EKS deployment"
+  value       = aws_iam_role.github_actions_deploy_eks.arn
 }
