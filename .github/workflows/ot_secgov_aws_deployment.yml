@@ -74,7 +74,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate Environment Exists
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@v1.0.0
         with:
           environment: ${{ inputs.environment }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -117,7 +117,7 @@ jobs:
           echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Configure AWS Credentials (OIDC)
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@v1.0.0
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -125,7 +125,7 @@ jobs:
 
       - name: Setup EKS Access
         id: eks-access
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@v1.0.0
         with:
           environment: ${{ inputs.environment }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -133,14 +133,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@v1.0.0
         with:
           action: add
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@v1.0.0
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -179,7 +179,7 @@ jobs:
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@v1.0.0
         with:
           action: remove
           eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
@@ -222,7 +222,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
       - name: Configure AWS Credentials (OIDC)
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@v1.0.0
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -236,14 +236,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip-apply
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@v1.0.0
         with:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@v1.0.0
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -335,6 +335,108 @@ jobs:
           echo "   IRSA Role: ${ROLE_ARN}"
           echo "============================================"
 
+      - name: Verify Kafka Topics Provisioning
+        run: |
+          ENV="${{ inputs.environment }}"
+          KAFKA_NAMESPACE="kafka"
+          
+          echo "=> Verifying Kafka topic provisioning for environment: ${ENV}"
+          
+          # Check if Kafka is enabled via SSM
+          KAFKA_ENABLED=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/enable_kafka_topics" --query 'Parameter.Value' --output text 2>/dev/null || echo "false")
+          
+          if [ "$KAFKA_ENABLED" != "true" ]; then
+            echo "⚠️  Kafka topics disabled for this environment. Skipping Kafka verification."
+            exit 0
+          fi
+          
+          echo "=> Kafka provisioning is enabled"
+          
+          # Get Kafka cluster bootstrap servers
+          BOOTSTRAP_SERVERS=$(aws ssm get-parameter --name "/${ENV}/riai/kafka/bootstrap_servers" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -z "$BOOTSTRAP_SERVERS" ]; then
+            echo "⚠️  WARNING: Kafka bootstrap servers not configured. Kafka cluster may not be running."
+            exit 0
+          fi
+          echo "✅ Kafka bootstrap servers: ${BOOTSTRAP_SERVERS}"
+          
+          # Verify Kafka topics exist in cluster
+          echo "=> Checking for KafkaTopic CRDs in ${KAFKA_NAMESPACE} namespace:"
+          TOPICS=$(kubectl get kafkatopic -n "$KAFKA_NAMESPACE" -o json 2>/dev/null || echo "{}")
+          
+          AUDIT_EVENTS_TOPIC=$(echo "$TOPICS" | jq -r '.items[] | select(.metadata.name | startswith("secgov")) | .metadata.name' 2>/dev/null | head -1 || echo "")
+          if [ -n "$AUDIT_EVENTS_TOPIC" ]; then
+            echo "✅ Found KafkaTopic: ${AUDIT_EVENTS_TOPIC}"
+            
+            # Get topic details
+            TOPIC_PARTITIONS=$(kubectl get kafkatopic "$AUDIT_EVENTS_TOPIC" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.partitions}' 2>/dev/null || echo "N/A")
+            TOPIC_REPLICAS=$(kubectl get kafkatopic "$AUDIT_EVENTS_TOPIC" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "N/A")
+            TOPIC_RETENTION=$(kubectl get kafkatopic "$AUDIT_EVENTS_TOPIC" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.config.retention\.ms}' 2>/dev/null || echo "N/A")
+            
+            echo "   Partitions: ${TOPIC_PARTITIONS}"
+            echo "   Replicas: ${TOPIC_REPLICAS}"
+            echo "   Retention (ms): ${TOPIC_RETENTION}"
+          else
+            echo "⚠️  WARNING: No SecGov KafkaTopics found in cluster"
+          fi
+          
+          # Verify KafkaUser exists
+          KAFKA_USER=$(kubectl get kafkauser -n "$KAFKA_NAMESPACE" -o json 2>/dev/null | jq -r '.items[] | select(.metadata.name | contains("secgov")) | .metadata.name' 2>/dev/null | head -1 || echo "")
+          if [ -n "$KAFKA_USER" ]; then
+            echo "✅ Found KafkaUser: ${KAFKA_USER}"
+            
+            # Check authentication method
+            AUTH_TYPE=$(kubectl get kafkauser "$KAFKA_USER" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.authentication.type}' 2>/dev/null || echo "N/A")
+            ACLS=$(kubectl get kafkauser "$KAFKA_USER" -n "$KAFKA_NAMESPACE" -o jsonpath='{.spec.authorization.acls[*].resource.name}' 2>/dev/null | wc -w || echo "0")
+            
+            echo "   Authentication: ${AUTH_TYPE}"
+            echo "   ACL Rules Count: ${ACLS}"
+          else
+            echo "⚠️  WARNING: No SecGov KafkaUser found in cluster"
+          fi
+          
+          # Verify SSM parameters for Kafka credentials
+          echo "=> Checking SSM parameters for Kafka credentials:"
+          
+          SASL_USERNAME=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/kafka/sasl_username" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -n "$SASL_USERNAME" ]; then
+            echo "✅ SASL username parameter found: ${SASL_USERNAME}"
+          else
+            echo "⚠️  WARNING: SSM parameter /${ENV}/riai/secgov/kafka/sasl_username not found"
+          fi
+          
+          SASL_PASSWORD=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/kafka/sasl_password" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -n "$SASL_PASSWORD" ]; then
+            echo "✅ SASL password parameter found (encrypted)"
+          else
+            echo "⚠️  WARNING: SSM parameter /${ENV}/riai/secgov/kafka/sasl_password not found"
+          fi
+          
+          # Verify topic name parameters
+          echo "=> Checking SSM parameters for topic names:"
+          
+          AUDIT_TOPIC=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/kafka_topic_name" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -n "$AUDIT_TOPIC" ]; then
+            echo "✅ Audit topic name parameter: ${AUDIT_TOPIC}"
+          else
+            echo "⚠️  WARNING: SSM parameter /${ENV}/riai/secgov/kafka_topic_name not found"
+          fi
+          
+          DECISION_TOPIC=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/decision_kafka_topic_name" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          if [ -n "$DECISION_TOPIC" ]; then
+            echo "✅ Decision audit topic name parameter: ${DECISION_TOPIC}"
+          else
+            echo "⚠️  WARNING: SSM parameter /${ENV}/riai/secgov/decision_kafka_topic_name not found"
+          fi
+          
+          echo ""
+          echo "============================================"
+          echo "✅ Kafka provisioning verification completed!"
+          echo "   Bootstrap Servers: ${BOOTSTRAP_SERVERS}"
+          echo "   SASL Username: ${SASL_USERNAME}"
+          echo "   Topic Names: ${AUDIT_TOPIC}, ${DECISION_TOPIC}"
+          echo "============================================"
+
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
@@ -361,7 +463,7 @@ jobs:
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@v1.0.0
         with:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
@@ -404,7 +506,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
       - name: Configure AWS Credentials (OIDC)
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@v1.0.0
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -418,14 +520,14 @@ jobs:
 
       - name: Add runner IP to EKS whitelist
         id: whitelist-ip-destroy
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@v1.0.0
         with:
           action: add
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@v1.0.0
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -449,7 +551,7 @@ jobs:
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@v1.0.0
         with:
           action: remove
           eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}

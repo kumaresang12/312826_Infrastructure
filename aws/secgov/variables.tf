@@ -82,3 +82,114 @@ variable "create_namespace" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# Kafka Configuration
+# =============================================================================
+
+variable "enable_kafka_topics" {
+  description = "Enable provisioning of SecGov Kafka topics and credentials"
+  type        = bool
+  default     = true
+}
+
+variable "kafka_sasl_username" {
+  description = "SASL username for SecGov Kafka access"
+  type        = string
+  default     = "secgov-app"
+}
+
+variable "kafka_namespace" {
+  description = "Kubernetes namespace where Kafka is deployed"
+  type        = string
+  default     = "kafka"
+}
+
+variable "kafka_cluster_name" {
+  description = "Strimzi Kafka cluster name"
+  type        = string
+  default     = "kafka-cluster"
+}
+
+variable "kafka_topic_partitions" {
+  description = "Partition count per SecGov topic"
+  type = object({
+    audit_events          = number
+    decision_audit_events = number
+  })
+  default = {
+    audit_events          = 3
+    decision_audit_events = 3
+  }
+
+  validation {
+    condition = (
+      var.kafka_topic_partitions.audit_events >= 3 &&
+      var.kafka_topic_partitions.decision_audit_events >= 3
+    )
+    error_message = "Both SecGov topics must use at least 3 partitions."
+  }
+}
+
+variable "kafka_topic_replication_factor" {
+  description = "Replication factor for SecGov topics. If null, inferred from environment_type."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.kafka_topic_replication_factor == null || var.kafka_topic_replication_factor >= 1
+    error_message = "kafka_topic_replication_factor must be null or >= 1."
+  }
+}
+
+variable "kafka_topic_retention_ms" {
+  description = "Retention in milliseconds for SecGov topics. If null, inferred from environment_type."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.kafka_topic_retention_ms == null || var.kafka_topic_retention_ms > 0
+    error_message = "kafka_topic_retention_ms must be null or > 0."
+  }
+}
+
+variable "kafka_topic_min_insync_replicas" {
+  description = "Minimum in-sync replicas for SecGov topics. If null, inferred from environment_type."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.kafka_topic_min_insync_replicas == null || var.kafka_topic_min_insync_replicas >= 1
+    error_message = "kafka_topic_min_insync_replicas must be null or >= 1."
+  }
+
+  validation {
+    condition     = var.kafka_topic_min_insync_replicas == null || var.kafka_topic_replication_factor != null
+    error_message = "If kafka_topic_min_insync_replicas is set, kafka_topic_replication_factor must also be set."
+  }
+
+  validation {
+    condition = (
+      var.kafka_topic_min_insync_replicas == null ||
+      var.kafka_topic_replication_factor == null ||
+      var.kafka_topic_min_insync_replicas <= var.kafka_topic_replication_factor
+    )
+    error_message = "kafka_topic_min_insync_replicas must be <= kafka_topic_replication_factor."
+  }
+}
+
+variable "kafka_topic_segment_bytes" {
+  description = "Log segment size in bytes for SecGov topics"
+  type        = number
+  default     = 1073741824
+}
+
+# =============================================================================
+# Audit Database Configuration
+# =============================================================================
+
+variable "audit_database_schema" {
+  description = "PostgreSQL schema name for audit database"
+  type        = string
+  default     = "secgov_audit"
+}

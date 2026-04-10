@@ -27,8 +27,8 @@ class SanityBase:
     UNKNOWN_REGION_NAME: Final[str] = "unknown-region"
     UNKNOWN_ENVIRONMENT_NAME: Final[str] = "unknown-environment"
 
-    REGION_NAME: Final[str] = os.getenv("REGION_NAME", UNKNOWN_REGION_NAME)
-    ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", UNKNOWN_ENVIRONMENT_NAME)
+    REGION_NAME: str
+    ENVIRONMENT_NAME: str
 
     SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 
@@ -40,6 +40,11 @@ class SanityBase:
         use_cloudwatch_logs: bool | None = None,
         cloud_provider: CloudProvider | None = None,
     ) -> None:
+
+        # Resolve per instance to prevent warm-runtime reuse of stale env values.
+        self.REGION_NAME: Final[str] = os.getenv("REGION_NAME", self.UNKNOWN_REGION_NAME)
+        self.ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", self.UNKNOWN_ENVIRONMENT_NAME)
+
         self.component_name: str = component_name
         self.component_name_friendly: str = component_name.upper()
         self.test_target: str = test_target

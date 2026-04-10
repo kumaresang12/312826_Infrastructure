@@ -68,15 +68,21 @@ def check_public_model_hub_info(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
+    test_case: str = "TC-PUB-LITELLM-001",
 ) -> None:
     """Validate LiteLLM public model hub info endpoint payload contract."""
     function_name: Final[str] = f"{component_name_friendly} [Public Model Hub Info]"
     expected_docs_title: Final[str] = "LiteLLM API"
     version_pattern: Final[re.Pattern[str]] = re.compile(r"^\d+\.\d+\.\d+$")
 
-    litellm_public_model_hub_info_url: str = f"{litellm_endpoint}/litellm/public/model_hub/info"
+    litellm_public_model_hub_info_url: str = f"{litellm_endpoint}/public/model_hub/info"
 
-    run_logger.info("===> Checking %s public model hub info at %s <===", component_name_friendly, litellm_public_model_hub_info_url)
+    run_logger.info(
+        "===> [%s] Checking %s public model hub info at %s <===",
+        test_case,
+        component_name_friendly,
+        litellm_public_model_hub_info_url,
+    )
 
     try:
         req = Request(litellm_public_model_hub_info_url, method="GET")
@@ -91,6 +97,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"expected HTTP 200, got HTTP {status_code}"
                 ),
+                test_case=test_case,
             )
             return
 
@@ -109,6 +116,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"missing required keys: {missing_keys}"
                 ),
+                test_case=test_case,
             )
             return
 
@@ -119,6 +127,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"unexpected docs_title: {payload.get('docs_title')}"
                 ),
+                test_case=test_case,
             )
             return
 
@@ -129,6 +138,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     "custom_docs_description must be null"
                 ),
+                test_case=test_case,
             )
             return
 
@@ -139,6 +149,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"unexpected useful_links: {payload.get('useful_links')}"
                 ),
+                test_case=test_case,
             )
             return
 
@@ -150,10 +161,11 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"litellm_version does not match pattern x.y.z: {litellm_version}"
                 ),
+                test_case=test_case,
             )
             return
 
-        run_results.add_passed(function_name, f"endpoint={litellm_public_model_hub_info_url}")
+        run_results.add_passed(function_name, f"endpoint={litellm_public_model_hub_info_url}", test_case=test_case)
 
     except HTTPError as e:
         run_logger.error("--> %s public model hub info check failed with HTTPError: %s", component_name_friendly, e)
@@ -161,12 +173,20 @@ def check_public_model_hub_info(
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(function_name, f"endpoint={litellm_public_model_hub_info_url}; HTTPError: {e}")
+        run_results.add_failed(
+            function_name,
+            f"endpoint={litellm_public_model_hub_info_url}; HTTPError: {e}",
+            test_case=test_case,
+        )
 
     except URLError as e:
         run_logger.error("--> %s public model hub info check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(function_name, f"endpoint={litellm_public_model_hub_info_url}; URLError: {e.reason}")
+        run_results.add_failed(
+            function_name,
+            f"endpoint={litellm_public_model_hub_info_url}; URLError: {e.reason}",
+            test_case=test_case,
+        )
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
         run_logger.error("--> %s public model hub info check failed with %s: %s", component_name_friendly, type(e).__name__, e)
@@ -174,6 +194,7 @@ def check_public_model_hub_info(
         run_results.add_failed(
             function_name,
             f"endpoint={litellm_public_model_hub_info_url}; {type(e).__name__}: {e}",
+            test_case=test_case,
         )
 
 def check_health(
@@ -182,6 +203,7 @@ def check_health(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
+    test_case: str = "TC-PUB-LITELLM-002",
 ) -> None:
     """Check LiteLLM health via its /health/liveliness endpoint.
 
@@ -196,7 +218,12 @@ def check_health(
     liveliness_url: str = f"{litellm_endpoint}/health/liveliness"
     readiness_url: str = f"{litellm_endpoint}/health/readiness"
 
-    run_logger.info("===> Checking %s health at %s <===", component_name_friendly, liveliness_url)
+    run_logger.info(
+        "===> [%s] Checking %s health at %s <===",
+        test_case,
+        component_name_friendly,
+        liveliness_url,
+    )
 
     try:
         # Liveliness check
@@ -208,7 +235,11 @@ def check_health(
 
             if status_code != 200:
                 run_logger.error("--> %s liveliness check returned non-200 status: %d", component_name_friendly, status_code)
-                run_results.add_failed(FUNCTION_NAME, f"endpoint={liveliness_url}; liveliness check returned HTTP {status_code}")
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={liveliness_url}; liveliness check returned HTTP {status_code}",
+                    test_case=test_case,
+                )
                 return
 
         # Readiness check
@@ -221,11 +252,19 @@ def check_health(
 
             if status_code != 200:
                 run_logger.error("--> %s readiness check returned non-200 status: %d", component_name_friendly, status_code)
-                run_results.add_failed(FUNCTION_NAME, f"endpoint={readiness_url}; readiness check returned HTTP {status_code}")
+                run_results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={readiness_url}; readiness check returned HTTP {status_code}",
+                    test_case=test_case,
+                )
                 return
 
             run_logger.debug("--> %s health checks passed!", component_name_friendly)
-            run_results.add_passed(FUNCTION_NAME, f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}")
+            run_results.add_passed(
+                FUNCTION_NAME,
+                f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}",
+                test_case=test_case,
+            )
 
     except HTTPError as e:
         run_logger.error("--> %s health check failed with HTTPError: %s", component_name_friendly, e)
@@ -233,17 +272,29 @@ def check_health(
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; HTTPError: {e}")
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; HTTPError: {e}",
+            test_case=test_case,
+        )
 
     except URLError as e:
         run_logger.error("--> %s health check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; URLError: {e.reason}")
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; URLError: {e.reason}",
+            test_case=test_case,
+        )
 
     except (OSError, ValueError) as e:
         run_logger.error("--> %s health check failed with %s: %s", component_name_friendly, type(e).__name__, e)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; {type(e).__name__}: {e}")
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; {type(e).__name__}: {e}",
+            test_case=test_case,
+        )
 
 
 def check_models_endpoint(
