@@ -147,9 +147,9 @@ variable "x_frame_options_header" {
 }
 
 variable "content_security_policy_header" {
-  description = "Value for the Content-Security-Policy header. Leave empty to skip. Set per-application for strict policies."
+  description = "Value for the Content-Security-Policy header. This baseline is intentionally permissive to avoid breaking UIs. Applications should override with stricter policies via NGINX annotations or app-level config."
   type        = string
-  default     = ""
+  default     = "default-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src * data: blob:; font-src * data:; connect-src *; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'"
 }
 
 variable "server_header_enabled" {
