@@ -23,8 +23,8 @@ kafka_cluster_name  = "kafka-cluster"
 kafka_sasl_username = "secgov-app"
 
 kafka_topic_partitions = {
-	audit_events          = 3
-	decision_audit_events = 3
+  audit_events          = 3
+  decision_audit_events = 3
 }
 
 # Keep null to use environment-based defaults in the module.
