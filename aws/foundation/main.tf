@@ -294,6 +294,10 @@ module "helm_addons" {
   cluster_autoscaler_chart_version  = var.cluster_autoscaler_chart_version
   cluster_autoscaler_image_tag      = var.cluster_autoscaler_image_tag
 
+  # Metrics Server
+  enable_metrics_server         = var.enable_metrics_server
+  metrics_server_chart_version  = var.metrics_server_chart_version
+
   tags = local.common_tags
 
   depends_on = [
