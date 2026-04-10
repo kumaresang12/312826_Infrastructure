@@ -223,7 +223,7 @@ variable "kafka_service_port" {
 variable "kafka_security_protocol" {
   description = "Security protocol for Kafka clients (e.g., PLAINTEXT, SASL_SSL, SSL)"
   type        = string
-  default     = "SASL_SSL"
+  default     = "PLAINTEXT"
 }
 
 variable "kafka_ssl_ca_location" {
