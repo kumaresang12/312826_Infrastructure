@@ -112,7 +112,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
 
   name        = "${local.ssm_prefix}/secgov/kafka/sasl_password"
   type        = "SecureString"
-  value       = data.kubernetes_secret_v1.secgov_kafka_user_credentials[0].data["password"]
+  value       = random_password.secgov_kafka_sasl_password[0].result
   description = "Kafka SASL password for SecGov producers/consumers (SCRAM-SHA-512)"
   overwrite   = true
 
