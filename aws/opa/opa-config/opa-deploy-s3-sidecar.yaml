@@ -73,6 +73,13 @@ spec:
           ports:
             - containerPort: 8181
               name: http
+          resources:
+            requests:
+              cpu: "${opa_requests_cpu}"
+              memory: "${opa_requests_memory}"
+            limits:
+              cpu: "${opa_limits_cpu}"
+              memory: "${opa_limits_memory}"
           readinessProbe:
             httpGet:
               path: /health

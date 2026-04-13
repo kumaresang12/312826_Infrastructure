@@ -23,15 +23,30 @@ from utilities.test_result import TestResult            # noqa: E402  # pylint: 
 from keycloak.keycloak_sanity import check_health as keycloak_check_health  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from keycloak.keycloak_sanity import check_openid_configuration as keycloak_check_openid_configuration  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from keycloak.keycloak_sanity import check_realm_info as keycloak_check_realm_info  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from canvas.canvas_backend_sanity import check_canvas_backend_root_endpoint as canvas_check_root_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from canvas.canvas_backend_sanity import check_canvas_backend_simple_health_endpoint as canvas_check_simple_health_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from canvas.canvas_backend_sanity import check_canvas_backend_health_endpoint as canvas_check_health_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from canvas.canvas_backend_sanity import check_canvas_backend_health_db_endpoint as canvas_check_health_db_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from canvas.canvas_backend_sanity import check_canvas_backend_health_ready_endpoint as canvas_check_health_ready_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from litellm.litellm_sanity import check_public_model_hub_info as litellm_check_public_model_hub_info  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from litellm.litellm_sanity import check_health as litellm_check_health  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from minio.minio_sanity import check_console as minio_check_console  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from minio.minio_sanity import check_health_cluster as minio_check_health_cluster  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from minio.minio_sanity import check_health_live as minio_check_health_live  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from minio.minio_sanity import check_public_console_redirect as minio_check_public_console_redirect  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 
 COMPONENT_NAME: Final[str] = "public_api_sanity"
 
 _base: SanityBase = SanityBase(COMPONENT_NAME, "DNS resolution and public APIs", use_cloudwatch_logs=True, cloud_provider=CloudProvider.AWS)
 logger = _base.logger
 results = _base.results
+
+
+CANVAS_BACKEND_PUBLIC_ENDPOINT: Final[str] = os.getenv(
+    "CANVAS_BACKEND_PUBLIC_ENDPOINT",
+    f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/riai/canvas-backend",
+).strip()
+
 
 OPA_PUBLIC_HEALTH_ENDPOINT: Final[str] = os.getenv(
     "OPA_PUBLIC_HEALTH_ENDPOINT",
@@ -44,8 +59,24 @@ OPA_EXPECTED_DEPENDENCIES: Final[dict[str, str]] = {"opa": "up", "jwt_mapper": "
 
 MINIO_PUBLIC_BASE_ENDPOINT: Final[str] = os.getenv(
     "MINIO_PUBLIC_BASE_ENDPOINT",
-    f"http://{_base.ENVIRONMENT_NAME}-minio.riai-le.accenture.com",
+    f"https://{_base.ENVIRONMENT_NAME}-minio.riai-le.accenture.com",
 ).strip()
+
+MINIO_PUBLIC_CONSOLE_ENDPOINT: Final[str] = os.getenv(
+    "MINIO_PUBLIC_CONSOLE_ENDPOINT",
+    f"{MINIO_PUBLIC_BASE_ENDPOINT}/minio-console/login",
+).strip()
+
+MINIO_PUBLIC_CONSOLE_REDIRECT_SOURCE_ENDPOINT: Final[str] = os.getenv(
+    "MINIO_PUBLIC_CONSOLE_REDIRECT_SOURCE_ENDPOINT",
+    f"{MINIO_PUBLIC_BASE_ENDPOINT}/minio",
+).strip()
+
+MINIO_PUBLIC_CONSOLE_REDIRECT_TARGET_ENDPOINT: Final[str] = os.getenv(
+    "MINIO_PUBLIC_CONSOLE_REDIRECT_TARGET_ENDPOINT",
+    f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/minio-console",
+).strip()
+
 
 
 KEYCLOAK_PUBLIC_BASE_URL: Final[str] = os.getenv(
@@ -57,7 +88,13 @@ KEYCLOAK_REALM: Final[str] = os.getenv("KEYCLOAK_REALM", "riai-sec").strip()
 
 LITELLM_PUBLIC_BASE_ENDPOINT: Final[str] = os.getenv(
     "LITELLM_PUBLIC_BASE_ENDPOINT",
-    f"http://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com",
+    f"http://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/litellm",
+).strip()
+
+
+TEMPORAL_PUBLIC_BASE_URL: Final[str] = os.getenv(
+    "TEMPORAL_PUBLIC_BASE_URL",
+    f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/temporal",
 ).strip()
 
 
@@ -67,16 +104,79 @@ SIMULATED_FAILURE: Final[bool] = parse_bool_env("SIMULATED_FAILURE", default=Fal
 
 
 # Use the same connection timeout for both OPA and MinIO checks since they are expected to be similarly responsive.
-REQUEST_TIMEOUT_SECONDS: Final[int] = int(
-    os.getenv("PUBLIC_API_CONNECTION_TIMEOUT", os.getenv("CONNECTION_TIMEOUT", "15"))
-)
+REQUEST_TIMEOUT_SECONDS: Final[int] = int(os.getenv("CONNECTION_TIMEOUT", "15"))
 
 
-def check_opa_public_health_endpoint() -> None:
+BROWSER_LIKE_REQUEST_HEADERS: Final[dict[str, str]] = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/123.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+def check_canvas_backend_public_endpoints() -> None:
+    """Validate Canvas backend public endpoints using reusable Canvas checks."""
+
+    COMPONENT_NAME_FRIENDLY: Final[str] = "CANVAS"
+
+    # TC-PUB-CANVAS-001 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/
+    canvas_check_root_endpoint(
+        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results
+    )
+
+    # TC-PUB-CANVAS-002 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/health
+    canvas_check_simple_health_endpoint(
+        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results
+    )
+
+    # TC-PUB-CANVAS-003 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/
+    canvas_check_health_endpoint(
+        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results
+    )
+
+    # TC-PUB-CANVAS-004 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/db
+    canvas_check_health_db_endpoint(
+        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results
+    )
+
+    # TC-PUB-CANVAS-005 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/ready
+    canvas_check_health_ready_endpoint(
+        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results
+    )
+
+
+def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
     """Call the OPA public health endpoint and validate response code and payload."""
-    function_name: Final[str] = "OPA [Public Health Endpoint]"
+    FUNCTION_NAME: Final[str] = "OPA [Public Health Endpoint]"
 
-    logger.info("===> Checking OPA public endpoint health at %s <===", OPA_PUBLIC_HEALTH_ENDPOINT)
+    logger.info(
+        "===> [%s] Checking OPA public endpoint health at %s <===",
+        test_case,
+        OPA_PUBLIC_HEALTH_ENDPOINT,
+    )
 
     try:
         request = Request(OPA_PUBLIC_HEALTH_ENDPOINT, method="GET")
@@ -86,8 +186,9 @@ def check_opa_public_health_endpoint() -> None:
 
         if status_code != 200:
             results.add_failed(
-                function_name,
+                FUNCTION_NAME,
                 f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; expected HTTP 200, got HTTP {status_code}",
+                test_case=test_case,
             )
             return
 
@@ -99,107 +200,205 @@ def check_opa_public_health_endpoint() -> None:
 
         if status_value != OPA_EXPECTED_STATUS:
             results.add_failed(
-                function_name,
+                FUNCTION_NAME,
                 f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected status value: {status_value}",
+                test_case=test_case,
             )
             return
 
         if not isinstance(timestamp_value, int) or timestamp_value <= 0:
             results.add_failed(
-                function_name,
+                FUNCTION_NAME,
                 f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected timestamp value: {timestamp_value}",
+                test_case=test_case,
             )
             return
 
         if dependencies_value != OPA_EXPECTED_DEPENDENCIES:
             results.add_failed(
-                function_name,
+                FUNCTION_NAME,
                 f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected dependencies value: {dependencies_value}",
+                test_case=test_case,
             )
             return
 
         logger.debug("--> OPA public endpoint payload is valid: %s", payload)
-        results.add_passed(function_name, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}")
+        results.add_passed(FUNCTION_NAME, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}", test_case=test_case)
 
     except HTTPError as exc:
-        results.add_failed(function_name, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; HTTPError: {exc}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; HTTPError: {exc}", test_case=test_case)
         logger.debug("Traceback details:", exc_info=True)
     except URLError as exc:
-        results.add_failed(function_name, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; URLError: {exc.reason}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; URLError: {exc.reason}", test_case=test_case)
         logger.debug("Traceback details:", exc_info=True)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         results.add_failed(
-            function_name,
+            FUNCTION_NAME,
             f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; {type(exc).__name__}: {exc}",
+            test_case=test_case,
         )
         logger.debug("Traceback details:", exc_info=True)
 
 
 def check_minio_public_health_endpoint() -> None:
-    """Validate MinIO public liveness and cluster health using reusable MinIO checks."""
+    """Validate MinIO public health and console reachability using reusable MinIO checks."""
+    
+    COMPONENT_NAME_FRIENDLY: Final[str] = "MinIO"
+    
+    # TC-PUB-MINIO-001 - Endpoint: {MINIO_PUBLIC_BASE_ENDPOINT}/minio/health/live
     minio_check_health_live(
         minio_endpoint=MINIO_PUBLIC_BASE_ENDPOINT,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
-        component_name_friendly="MINIO",
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results,
     )
 
+    # TC-PUB-MINIO-002 - Endpoint: {MINIO_PUBLIC_BASE_ENDPOINT}/minio/health/cluster
     minio_check_health_cluster(
         minio_endpoint=MINIO_PUBLIC_BASE_ENDPOINT,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
-        component_name_friendly="MINIO",
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results,
+    )
+
+    # TC-PUB-MINIO-003 - Endpoint: {MINIO_PUBLIC_CONSOLE_ENDPOINT}
+    minio_check_console(
+        minio_console_endpoint=MINIO_PUBLIC_CONSOLE_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results,
+    )
+
+    # Additional check to validate that the /minio/ path correctly redirects to the public console login page
+    # and that the login page loads successfully.
+    # TC-PUB-MINIO-004 - Endpoint: {MINIO_PUBLIC_CONSOLE_REDIRECT_SOURCE_ENDPOINT} -> {MINIO_PUBLIC_CONSOLE_REDIRECT_TARGET_ENDPOINT}
+    minio_check_public_console_redirect(
+        minio_console_redirect_source_endpoint=MINIO_PUBLIC_CONSOLE_REDIRECT_SOURCE_ENDPOINT,
+        minio_console_redirect_target_endpoint=MINIO_PUBLIC_CONSOLE_REDIRECT_TARGET_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results,
+        request_headers=BROWSER_LIKE_REQUEST_HEADERS,
     )
 
 
 def check_keycloak_public_endpoints() -> None:
     """Validate Keycloak public endpoints using reusable keycloak_sanity checks."""
+    
+    COMPONENT_NAME_FRIENDLY: Final[str] = "KeyCloak"
+    
+    # TC-PUB-KEYCLOAK-001 - Endpoint: {KEYCLOAK_PUBLIC_BASE_URL}/health/ready and /health/live
     keycloak_check_health(
         keycloak_base_url=KEYCLOAK_PUBLIC_BASE_URL,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
-        component_name_friendly="KeyCloak",
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
-        run_results=results
+        run_results=results,
     )
 
+    # TC-PUB-KEYCLOAK-002 - Endpoint: {KEYCLOAK_PUBLIC_BASE_URL}/realms/{KEYCLOAK_REALM}/.well-known/openid-configuration
     keycloak_check_openid_configuration(
         keycloak_base_url=KEYCLOAK_PUBLIC_BASE_URL,
         keycloak_realm=KEYCLOAK_REALM,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
-        component_name_friendly="KeyCloak",
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results,
         expected_issuer_suffix=f"/realms/{KEYCLOAK_REALM}",
     )
 
+    # TC-PUB-KEYCLOAK-003 - Endpoint: {KEYCLOAK_PUBLIC_BASE_URL}/admin/realms/{KEYCLOAK_REALM}
     keycloak_check_realm_info(
         keycloak_base_url=KEYCLOAK_PUBLIC_BASE_URL,
         keycloak_realm=KEYCLOAK_REALM,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
-        component_name_friendly="KeyCloak",
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results,
     )
 
 
-def check_litellm_public_model_hub_info() -> None:
-    """Validate LiteLLM public model hub info endpoint using reusable LiteLLM sanity check."""
+def check_litellm_public_endpoints() -> None:
+    """Validate LiteLLM public endpoints using reusable LiteLLM sanity checks."""
+    
+    COMPONENT_NAME_FRIENDLY: Final[str] = "LiteLLM"
+    
+    # TC-PUB-LITELLM-001 - Endpoint: {LITELLM_PUBLIC_BASE_ENDPOINT}/litellm/public/model_hub/info
     litellm_check_public_model_hub_info(
         litellm_endpoint=LITELLM_PUBLIC_BASE_ENDPOINT,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
-        component_name_friendly="LITELLM",
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results,
+    )
+
+    # TC-PUB-LITELLM-002 - Endpoint: {LITELLM_PUBLIC_BASE_ENDPOINT}/litellm/health/liveliness and /litellm/health/readiness
+    litellm_check_health(
+        litellm_endpoint=LITELLM_PUBLIC_BASE_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results,
     )
 
 
-def check_simulated_failure() -> None:
-    """Simulate a failure case for testing purposes."""
-    function_name: Final[str] = "Simulated Failure [Only Test]"
+def check_temporal_public_endpoint(test_case: str = "TC-PUB-TEMPORAL-001") -> None:
+    """Validate that the Temporal public login endpoint is reachable and returns HTTP 200."""
+    FUNCTION_NAME: Final[str] = "Temporal [Login Endpoint]"
 
-    logger.info("===> Running simulated failure check <===")
+    logger.info("===> [%s] Checking Temporal public login endpoint at %s <===", test_case, TEMPORAL_PUBLIC_BASE_URL)
+
+    try:
+        request = Request(TEMPORAL_PUBLIC_BASE_URL, method="GET", headers=BROWSER_LIKE_REQUEST_HEADERS)
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            status_code = response.status
+
+        if status_code != 200:
+            results.add_failed(
+                FUNCTION_NAME,
+                f"endpoint={TEMPORAL_PUBLIC_BASE_URL}; expected HTTP 200, got HTTP {status_code}",
+                test_case=test_case,
+            )
+            return
+
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={TEMPORAL_PUBLIC_BASE_URL}",
+            test_case=test_case,
+        )
+
+    except HTTPError as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={TEMPORAL_PUBLIC_BASE_URL}; HTTPError: {exc}",
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except URLError as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={TEMPORAL_PUBLIC_BASE_URL}; URLError: {exc.reason}",
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except (OSError, ValueError) as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={TEMPORAL_PUBLIC_BASE_URL}; {type(exc).__name__}: {exc}",
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+
+
+def check_simulated_failure(test_case: str = "TC-SIM-FAIL-001") -> None:
+    """Simulate a failure case for testing purposes."""
+    FUNCTION_NAME: Final[str] = "Simulated Failure [Only Test]"
+
+    logger.info("===> [%s] Running simulated failure check <===", test_case)
 
     errors: list[tuple[str, str]] = [
         ("Simulated failure #1", "Status Code error: Endpoint returned unexpected status code 511 instead of 200"),
@@ -214,17 +413,19 @@ def check_simulated_failure() -> None:
 
     logger.error("Simulated failure occurred: %s, details: %s", errors[error_idx][0], errors[error_idx][1])
 
-    results.add_failed(function_name, f"Simulated failure for testing purposes: {errors[error_idx][0]}")
-    results.add_skipped("Simulated Dependent Check [Only Test]", f"Dependent check skipped due to {errors[error_idx][0]}")
+    results.add_failed(FUNCTION_NAME, f"Simulated failure for testing purposes: {errors[error_idx][0]}", test_case=test_case)
+    results.add_skipped("Simulated Dependent Check [Only Test]", f"Dependent check skipped due to {errors[error_idx][0]}", test_case=test_case)
 
 
 def sanity_monitor_main(simulated_failure: bool = SIMULATED_FAILURE) -> None:
     """Run monitor sanity checks and print summary results."""
     _base.context_info()
+    check_canvas_backend_public_endpoints()
     check_opa_public_health_endpoint()
     check_minio_public_health_endpoint()
     check_keycloak_public_endpoints()
-    check_litellm_public_model_hub_info()
+    check_litellm_public_endpoints()
+    check_temporal_public_endpoint()
 
     # Optionally run a simulated failure to validate alerting and downstream processing.
     logger.info("Simulated failure flag is set to: %s", simulated_failure)

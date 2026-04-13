@@ -412,6 +412,178 @@ variable "streaming_node_memory_request" {
   default     = "128Mi"
 }
 
+variable "streaming_node_cpu_limit" {
+  description = "CPU limit for streaming node"
+  type        = string
+  default     = "250m"
+}
+
+variable "streaming_node_memory_limit" {
+  description = "Memory limit for streaming node"
+  type        = string
+  default     = "896Mi"
+}
+
+# =============================================================================
+# Pulsar Zookeeper Limits
+# =============================================================================
+
+variable "pulsar_zookeeper_cpu_limit" {
+  description = "CPU limit for Pulsar Zookeeper"
+  type        = string
+  default     = "100m"
+}
+
+variable "pulsar_zookeeper_memory_limit" {
+  description = "Memory limit for Pulsar Zookeeper"
+  type        = string
+  default     = "1408Mi"
+}
+
+# =============================================================================
+# Pulsar Autorecovery Limits
+# =============================================================================
+
+variable "pulsar_autorecovery_cpu_limit" {
+  description = "CPU limit for Pulsar autorecovery"
+  type        = string
+  default     = "250m"
+}
+
+variable "pulsar_autorecovery_memory_limit" {
+  description = "Memory limit for Pulsar autorecovery"
+  type        = string
+  default     = "576Mi"
+}
+
+# =============================================================================
+# Data Node Resource Configuration
+# =============================================================================
+
+variable "datanode_cpu_request" {
+  description = "CPU request for data node"
+  type        = string
+  default     = "10m"
+}
+
+variable "datanode_memory_request" {
+  description = "Memory request for data node"
+  type        = string
+  default     = "384Mi"
+}
+
+variable "datanode_cpu_limit" {
+  description = "CPU limit for data node"
+  type        = string
+  default     = "100m"
+}
+
+variable "datanode_memory_limit" {
+  description = "Memory limit for data node"
+  type        = string
+  default     = "768Mi"
+}
+
+# =============================================================================
+# etcd Resource Configuration
+# =============================================================================
+
+variable "etcd_cpu_request" {
+  description = "CPU request for etcd"
+  type        = string
+  default     = "25m"
+}
+
+variable "etcd_memory_request" {
+  description = "Memory request for etcd"
+  type        = string
+  default     = "192Mi"
+}
+
+variable "etcd_cpu_limit" {
+  description = "CPU limit for etcd"
+  type        = string
+  default     = "25m"
+}
+
+variable "etcd_memory_limit" {
+  description = "Memory limit for etcd"
+  type        = string
+  default     = "256Mi"
+}
+
+# =============================================================================
+# MixCoord Resource Configuration
+# =============================================================================
+
+variable "mixcoord_cpu_request" {
+  description = "CPU request for mix coordinator"
+  type        = string
+  default     = "100m"
+}
+
+variable "mixcoord_memory_request" {
+  description = "Memory request for mix coordinator"
+  type        = string
+  default     = "384Mi"
+}
+
+variable "mixcoord_cpu_limit" {
+  description = "CPU limit for mix coordinator"
+  type        = string
+  default     = "100m"
+}
+
+variable "mixcoord_memory_limit" {
+  description = "Memory limit for mix coordinator"
+  type        = string
+  default     = "448Mi"
+}
+
+# =============================================================================
+# Proxy Resource Configuration (requests)
+# =============================================================================
+
+variable "proxy_cpu_request" {
+  description = "CPU request for proxy"
+  type        = string
+  default     = "10m"
+}
+
+variable "proxy_memory_request" {
+  description = "Memory request for proxy"
+  type        = string
+  default     = "192Mi"
+}
+
+# =============================================================================
+# Query Node Resource Configuration
+# =============================================================================
+
+variable "querynode_cpu_request" {
+  description = "CPU request for query node"
+  type        = string
+  default     = "10m"
+}
+
+variable "querynode_memory_request" {
+  description = "Memory request for query node"
+  type        = string
+  default     = "448Mi"
+}
+
+variable "querynode_cpu_limit" {
+  description = "CPU limit for query node"
+  type        = string
+  default     = "50m"
+}
+
+variable "querynode_memory_limit" {
+  description = "Memory limit for query node"
+  type        = string
+  default     = "512Mi"
+}
+
 # =============================================================================
 # ALB Integration (optional)
 # =============================================================================

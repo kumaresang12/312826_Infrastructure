@@ -1,0 +1,817 @@
+{
+  "widgets": [
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 0,
+      "width": 5,
+      "height": 3,
+      "properties": {
+        "title": "ALB Latency p95",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "p95", "period": 300 }
+          ]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 5,
+      "y": 0,
+      "width": 5,
+      "height": 3,
+      "properties": {
+        "title": "Aurora CPU %",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "CPUUtilization",
+            "DBInstanceIdentifier",
+            "devops11-riai-sql-01",
+            { "stat": "Average", "period": 300 }
+          ]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 10,
+      "y": 0,
+      "width": 5,
+      "height": 3,
+      "properties": {
+        "title": "Pod Restarts",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "pod_number_of_container_restarts",
+            "ClusterName",
+            "devops11-riai-eks",
+            { "stat": "Sum", "period": 300 }
+          ]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 15,
+      "y": 0,
+      "width": 5,
+      "height": 3,
+      "properties": {
+        "title": "Node CPU %",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "node_cpu_utilization",
+            "ClusterName",
+            "devops11-riai-eks",
+            { "stat": "Average", "period": 300 }
+          ]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 20,
+      "y": 0,
+      "width": 4,
+      "height": 3,
+      "properties": {
+        "title": "Node Mem %",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "node_memory_utilization",
+            "ClusterName",
+            "devops11-riai-eks",
+            { "stat": "Average", "period": 300 }
+          ]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 3,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## ALB devops11-riai-alb" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 4,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ALB Request Count",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "RequestCount",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 4,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ALB Target Response Time (p50/p95/p99)",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "p50", "period": 60 }
+          ],
+          ["...", { "stat": "p95", "period": 60 }],
+          ["...", { "stat": "p99", "period": 60 }]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 10,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ALB HTTP 4xx Errors",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_ELB_4XX_Count",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60 }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_Target_4XX_Count",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 10,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ALB HTTP 5xx Errors",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_ELB_5XX_Count",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60 }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_Target_5XX_Count",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 16,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## Target Groups" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 17,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "Target Group Response Time (p95)",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "TargetGroup",
+            "targetgroup/devops11-riai-nginx-tg/ea14147a1b4de45f",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "p95", "period": 60, "label": "nginx" }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "TargetGroup",
+            "targetgroup/keycloak-devops11-tg/3cd20c340f17156f",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "p95", "period": 60, "label": "keycloak" }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "TargetGroup",
+            "targetgroup/litellm-devops11-tg/be477270fad4fb5c",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "p95", "period": 60, "label": "litellm" }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "TargetGroup",
+            "targetgroup/temporal-devops11-web-tg/9f60b4f97b2407c8",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "p95", "period": 60, "label": "temporal" }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "TargetResponseTime",
+            "TargetGroup",
+            "targetgroup/devops11-minio-api-tg/7836c01ce659851e",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "p95", "period": 60, "label": "minio" }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 17,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "Target Group 5xx Errors",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_Target_5XX_Count",
+            "TargetGroup",
+            "targetgroup/devops11-riai-nginx-tg/ea14147a1b4de45f",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60, "label": "nginx" }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_Target_5XX_Count",
+            "TargetGroup",
+            "targetgroup/keycloak-devops11-tg/3cd20c340f17156f",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60, "label": "keycloak" }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_Target_5XX_Count",
+            "TargetGroup",
+            "targetgroup/litellm-devops11-tg/be477270fad4fb5c",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60, "label": "litellm" }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_Target_5XX_Count",
+            "TargetGroup",
+            "targetgroup/temporal-devops11-web-tg/9f60b4f97b2407c8",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60, "label": "temporal" }
+          ],
+          [
+            "AWS/ApplicationELB",
+            "HTTPCode_Target_5XX_Count",
+            "TargetGroup",
+            "targetgroup/devops11-minio-api-tg/7836c01ce659851e",
+            "LoadBalancer",
+            "app/devops11-riai-alb/4b4a05436cc73817",
+            { "stat": "Sum", "period": 60, "label": "minio" }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 23,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## EKS devops11-riai-eks (Node Level)" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 24,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Node CPU Utilization",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "node_cpu_utilization",
+            "ClusterName",
+            "devops11-riai-eks",
+            { "stat": "Average", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 24,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Node Memory Utilization",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "node_memory_utilization",
+            "ClusterName",
+            "devops11-riai-eks",
+            { "stat": "Average", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 24,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Node Count",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "cluster_node_count",
+            "ClusterName",
+            "devops11-riai-eks",
+            { "stat": "Average", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 30,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "Node CPU Reserved Capacity (%)",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "node_cpu_reserved_capacity",
+            "ClusterName",
+            "devops11-riai-eks",
+            { "stat": "Average", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 30,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "Node Memory Reserved Capacity (%)",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "ContainerInsights",
+            "node_memory_reserved_capacity",
+            "ClusterName",
+            "devops11-riai-eks",
+            { "stat": "Average", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 36,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## EKS Pod CPU/Memory by Namespace" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 37,
+      "width": 12,
+      "height": 8,
+      "properties": {
+        "title": "Pod CPU Utilization by Namespace",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"canvas\"','Average',60)",
+              "id": "canvas",
+              "label": "canvas"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"enterprise-memory\"','Average',60)",
+              "id": "em",
+              "label": "enterprise-memory"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"integration-hub\"','Average',60)",
+              "id": "ih",
+              "label": "integration-hub"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"marketplace\"','Average',60)",
+              "id": "mp",
+              "label": "marketplace"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"keycloak\"','Average',60)",
+              "id": "kc",
+              "label": "keycloak"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"temporal\"','Average',60)",
+              "id": "tmp",
+              "label": "temporal"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"litellm\"','Average',60)",
+              "id": "llm",
+              "label": "litellm"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"milvus\"','Average',60)",
+              "id": "mlv",
+              "label": "milvus"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"minio\"','Average',60)",
+              "id": "mio",
+              "label": "minio"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"kafka\"','Average',60)",
+              "id": "kfk",
+              "label": "kafka"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"redis\"','Average',60)",
+              "id": "rds",
+              "label": "redis"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"ingress-nginx\"','Average',60)",
+              "id": "ngx",
+              "label": "ingress-nginx"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_cpu_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"opa\"','Average',60)",
+              "id": "opa",
+              "label": "opa"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 37,
+      "width": 12,
+      "height": 8,
+      "properties": {
+        "title": "Pod Memory Utilization by Namespace",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"canvas\"','Average',60)",
+              "id": "canvas",
+              "label": "canvas"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"enterprise-memory\"','Average',60)",
+              "id": "em",
+              "label": "enterprise-memory"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"integration-hub\"','Average',60)",
+              "id": "ih",
+              "label": "integration-hub"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"marketplace\"','Average',60)",
+              "id": "mp",
+              "label": "marketplace"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"keycloak\"','Average',60)",
+              "id": "kc",
+              "label": "keycloak"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"temporal\"','Average',60)",
+              "id": "tmp",
+              "label": "temporal"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"litellm\"','Average',60)",
+              "id": "llm",
+              "label": "litellm"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"milvus\"','Average',60)",
+              "id": "mlv",
+              "label": "milvus"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"minio\"','Average',60)",
+              "id": "mio",
+              "label": "minio"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"kafka\"','Average',60)",
+              "id": "kfk",
+              "label": "kafka"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"redis\"','Average',60)",
+              "id": "rds",
+              "label": "redis"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"ingress-nginx\"','Average',60)",
+              "id": "ngx",
+              "label": "ingress-nginx"
+            }
+          ],
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,Namespace} MetricName=\"pod_memory_utilization\" ClusterName=\"devops11-riai-eks\" Namespace=\"opa\"','Average',60)",
+              "id": "opa",
+              "label": "opa"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 45,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## EKS Pod Restarts" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 46,
+      "width": 24,
+      "height": 8,
+      "properties": {
+        "title": "Pod Container Restarts (by Pod)",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            {
+              "expression": "SEARCH('{ContainerInsights,ClusterName,PodName,Namespace} MetricName=\"pod_number_of_container_restarts\" ClusterName=\"devops11-riai-eks\"','Sum',60)",
+              "id": "restarts"
+            }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 54,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## Aurora PostgreSQL devops11-riai-sql" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 55,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Aurora CPU Utilization",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "CPUUtilization",
+            "DBInstanceIdentifier",
+            "devops11-riai-sql-01",
+            { "stat": "Average", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 55,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Aurora Database Connections",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "DatabaseConnections",
+            "DBInstanceIdentifier",
+            "devops11-riai-sql-01",
+            { "stat": "Average", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 55,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Aurora Freeable Memory",
+        "region": "us-east-1",
+        "metrics": [
+          [
+            "AWS/RDS",
+            "FreeableMemory",
+            "DBInstanceIdentifier",
+            "devops11-riai-sql-01",
+            { "stat": "Average", "period": 60 }
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 60
+      }
+    }
+  ]
+}

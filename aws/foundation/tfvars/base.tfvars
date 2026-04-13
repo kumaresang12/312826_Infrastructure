@@ -64,6 +64,10 @@ eks_enable_efs_csi_driver = true
 # versions can cause IMDS 403 errors that crash Python apps on startup.
 eks_addons_versions = {
   "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
+  "coredns"                         = "v1.12.3-eksbuild.1"
+  "kube-proxy"                      = "v1.34.0-eksbuild.2"
+  "vpc-cni"                         = "v1.20.4-eksbuild.2"
+  "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
 }
 
 # =============================================================================
@@ -145,7 +149,7 @@ nginx_ingress_alb_rule_priority = 200
 # Note: Services like MinIO create their own listener rules that forward to nginx-ingress
 nginx_ingress_alb_path_patterns = ["/api", "/api/*", "/riai", "/riai/*"]
 nginx_ingress_replica_count     = 1        # Sandbox: single replica (scale up for prod)
-nginx_ingress_requests_cpu      = "200m"
-nginx_ingress_requests_memory   = "256Mi"
-nginx_ingress_limits_cpu        = "1000m"
-nginx_ingress_limits_memory     = "512Mi"
+nginx_ingress_requests_cpu      = "10m"
+nginx_ingress_requests_memory   = "256Mi"   # Right-sized at ~49% avg util
+nginx_ingress_limits_cpu        = "100m"
+nginx_ingress_limits_memory     = "320Mi"

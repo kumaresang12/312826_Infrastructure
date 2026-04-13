@@ -246,6 +246,7 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
   store_token           = false
   backchannel_supported = false
   sync_mode             = var.oidc_identity_provider_sync_mode
+  default_scopes        = "openid offline_access"
   extra_config = {
     clientAuthMethod    = var.oidc_identity_provider_client_auth_method
   }
@@ -286,7 +287,10 @@ resource "keycloak_default_roles" "default_roles" {
     "uma_authorization", 
     keycloak_role.viewer.name,
     "account/manage-account",
-    "account/view-profile"
+    "account/view-profile",
+    "realm-management/query-groups",
+    "realm-management/query-users",
+    "realm-management/view-users"
   ]
 }
 

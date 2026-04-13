@@ -285,6 +285,136 @@ resource "helm_release" "temporal" {
     }
   }
 
+  # =============================================================================
+  # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
+  # =============================================================================
+
+  # --- Elasticsearch ---
+  set {
+    name  = "elasticsearch.resources.requests.cpu"
+    value = var.elasticsearch_cpu_request
+  }
+  set {
+    name  = "elasticsearch.resources.requests.memory"
+    value = var.elasticsearch_memory_request
+  }
+  set {
+    name  = "elasticsearch.resources.limits.cpu"
+    value = var.elasticsearch_cpu_limit
+  }
+  set {
+    name  = "elasticsearch.resources.limits.memory"
+    value = var.elasticsearch_memory_limit
+  }
+
+  # --- Temporal History ---
+  set {
+    name  = "server.history.resources.requests.cpu"
+    value = var.temporal_history_cpu_request
+  }
+  set {
+    name  = "server.history.resources.requests.memory"
+    value = var.temporal_history_memory_request
+  }
+  set {
+    name  = "server.history.resources.limits.cpu"
+    value = var.temporal_history_cpu_limit
+  }
+  set {
+    name  = "server.history.resources.limits.memory"
+    value = var.temporal_history_memory_limit
+  }
+
+  # --- Temporal Frontend ---
+  set {
+    name  = "server.frontend.resources.requests.cpu"
+    value = var.temporal_frontend_cpu_request
+  }
+  set {
+    name  = "server.frontend.resources.requests.memory"
+    value = var.temporal_frontend_memory_request
+  }
+  set {
+    name  = "server.frontend.resources.limits.cpu"
+    value = var.temporal_frontend_cpu_limit
+  }
+  set {
+    name  = "server.frontend.resources.limits.memory"
+    value = var.temporal_frontend_memory_limit
+  }
+
+  # --- Temporal Matching ---
+  set {
+    name  = "server.matching.resources.requests.cpu"
+    value = var.temporal_matching_cpu_request
+  }
+  set {
+    name  = "server.matching.resources.requests.memory"
+    value = var.temporal_matching_memory_request
+  }
+  set {
+    name  = "server.matching.resources.limits.cpu"
+    value = var.temporal_matching_cpu_limit
+  }
+  set {
+    name  = "server.matching.resources.limits.memory"
+    value = var.temporal_matching_memory_limit
+  }
+
+  # --- Temporal Worker ---
+  set {
+    name  = "server.worker.resources.requests.cpu"
+    value = var.temporal_worker_cpu_request
+  }
+  set {
+    name  = "server.worker.resources.requests.memory"
+    value = var.temporal_worker_memory_request
+  }
+  set {
+    name  = "server.worker.resources.limits.cpu"
+    value = var.temporal_worker_cpu_limit
+  }
+  set {
+    name  = "server.worker.resources.limits.memory"
+    value = var.temporal_worker_memory_limit
+  }
+
+  # --- Temporal Web ---
+  set {
+    name  = "web.resources.requests.cpu"
+    value = var.temporal_web_cpu_request
+  }
+  set {
+    name  = "web.resources.requests.memory"
+    value = var.temporal_web_memory_request
+  }
+  set {
+    name  = "web.resources.limits.cpu"
+    value = var.temporal_web_cpu_limit
+  }
+  set {
+    name  = "web.resources.limits.memory"
+    value = var.temporal_web_memory_limit
+  }
+
+  # --- Temporal Admin Tools ---
+  set {
+    name  = "admintools.resources.requests.cpu"
+    value = var.temporal_admintools_cpu_request
+  }
+  set {
+    name  = "admintools.resources.requests.memory"
+    value = var.temporal_admintools_memory_request
+  }
+  set {
+    name  = "admintools.resources.limits.cpu"
+    value = var.temporal_admintools_cpu_limit
+  }
+  set {
+    name  = "admintools.resources.limits.memory"
+    value = var.temporal_admintools_memory_limit
+  }
+
   depends_on = [
     kubernetes_namespace.temporal
   ]
