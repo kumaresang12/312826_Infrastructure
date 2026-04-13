@@ -1,0 +1,54 @@
+# =============================================================================
+# Network Module - Example tfvars for Sandbox Environment
+# =============================================================================
+# Copy this file to create environment-specific configurations
+# =============================================================================
+
+# AWS Configuration
+aws_region = "eu-central-1"
+
+# Environment Configuration
+environment_name = "devops03"
+environment_type = "sandbox"
+client_id        = "riai"
+product          = "network"
+owner            = "SRE"
+managed_by       = "SRE IAC DevOps"
+
+# VPC Configuration
+vpc_cidr = "10.112.0.0/21"
+
+# Subnet CIDRs (calculated from VPC block)
+public_subnet_cidrs = [
+  "10.112.0.0/24",  # Public Subnet 1 (AZ1)
+  "10.112.1.0/24"   # Public Subnet 2 (AZ2)
+]
+
+private_subnet_cidrs = [
+  "10.112.2.0/24",  # Private EKS Subnet 1 (AZ1)
+  "10.112.3.0/24",  # Private EKS Subnet 2 (AZ2)
+  "10.112.4.0/24",  # Private SQL Subnet 1 (AZ1)
+  "10.112.5.0/24"   # Private SQL Subnet 2 (AZ2)
+]
+
+# NAT Gateway Configuration
+enable_nat_gateway = true
+single_nat_gateway = false  # Set to true for cost optimization (less HA)
+
+# VPC Flow Logs
+enable_flow_logs        = true
+flow_log_retention_days = 14
+
+# Transit Gateway
+create_transit_gateway = true
+transit_gateway_asn    = 64512
+
+# Hub Peering (set to true if connecting to a Hub account)
+enable_hub_peering     = false
+hub_transit_gateway_id = ""
+hub_account_id         = ""
+hub_aws_region         = ""
+hub_vpc_cidr           = ""
+
+# Security Groups
+create_eks_security_group = true

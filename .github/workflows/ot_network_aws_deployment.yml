@@ -1,0 +1,538 @@
+# =============================================================================
+# GitHub Actions Workflow for Network Deployment (OpenTofu)
+# =============================================================================
+# Deploys VPC, Subnets, NAT Gateways, Transit Gateway using OpenTofu
+# Writes outputs to SSM Parameter Store for downstream pipelines (Foundation/EKS)
+#
+# Replaces CLI/CloudFormation approach in cli_network_aws_deployment.yml
+# See .github/docs/reusable-actions.md for action documentation.
+# =============================================================================
+
+name: OT Network AWS Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops03, prod01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      enable_hub_peering:
+        description: 'Enable Transit Gateway peering to Hub account'
+        required: false
+        type: boolean
+        default: false
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  # Enable calling from ot_riai_all master workflow
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      enable_hub_peering:
+        description: 'Enable Transit Gateway peering to Hub account'
+        required: false
+        type: boolean
+        default: false
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+      vpc_id:
+        description: 'VPC ID (after apply)'
+        value: ${{ jobs.opentofu-apply.outputs.vpc_id }}
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'network'
+  WORKING_DIRECTORY: 'aws/network-tofu'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'network'
+          # Network is the first module - no SSM dependencies from previous pipelines
+          required-ssm-parameters: ''
+
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Calculate Subnet CIDRs from VPC Block
+        id: subnet-calc
+        run: |
+          VPC_BLOCK="${{ vars.VPC_BLOCK }}"
+          
+          if [ -z "$VPC_BLOCK" ]; then
+            echo "❌ ERROR: VPC_BLOCK environment variable is not set"
+            exit 1
+          fi
+          
+          # Extract base (e.g., "10.112" from "10.112.0.0/21")
+          VPC_BASE=$(echo "$VPC_BLOCK" | cut -d'.' -f1-2)
+          
+          # Calculate subnet CIDRs
+          PUBLIC_SUBNETS="[\\\"${VPC_BASE}.0.0/24\\\",\\\"${VPC_BASE}.1.0/24\\\"]"
+          PRIVATE_SUBNETS="[\\\"${VPC_BASE}.2.0/24\\\",\\\"${VPC_BASE}.3.0/24\\\",\\\"${VPC_BASE}.4.0/24\\\",\\\"${VPC_BASE}.5.0/24\\\"]"
+          
+          echo "VPC Block: $VPC_BLOCK"
+          echo "Public Subnets: $PUBLIC_SUBNETS"
+          echo "Private Subnets: $PRIVATE_SUBNETS"
+          
+          echo "public_subnets=$PUBLIC_SUBNETS" >> $GITHUB_OUTPUT
+          echo "private_subnets=$PRIVATE_SUBNETS" >> $GITHUB_OUTPUT
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # VPC CIDR from environment
+          if [ -n "${{ vars.VPC_BLOCK }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}vpc_cidr=${{ vars.VPC_BLOCK }}"$'\n'
+          fi
+          
+          # Subnet CIDRs (calculated)
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}public_subnet_cidrs=${{ steps.subnet-calc.outputs.public_subnets }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}private_subnet_cidrs=${{ steps.subnet-calc.outputs.private_subnets }}"$'\n'
+          
+          # Optional managed_by variable
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # NAT Gateway configuration (default: HA with 2 NAT GWs)
+          if [ -n "${{ vars.SINGLE_NAT_GATEWAY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}single_nat_gateway=${{ vars.SINGLE_NAT_GATEWAY }}"$'\n'
+          fi
+          
+          # Hub peering configuration
+          if [ "${{ inputs.enable_hub_peering }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_hub_peering=true"$'\n'
+            
+            if [ -n "${{ vars.HUB_TRANSIT_GATEWAY_ID }}" ]; then
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_transit_gateway_id=${{ vars.HUB_TRANSIT_GATEWAY_ID }}"$'\n'
+            fi
+            if [ -n "${{ vars.HUB_ACCOUNT_ID }}" ]; then
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_account_id=${{ vars.HUB_ACCOUNT_ID }}"$'\n'
+            fi
+            if [ -n "${{ vars.HUB_AWS_REGION }}" ]; then
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_aws_region=${{ vars.HUB_AWS_REGION }}"$'\n'
+            fi
+            if [ -n "${{ vars.HUB_VPC_CIDR }}" ]; then
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_vpc_cidr=${{ vars.HUB_VPC_CIDR }}"$'\n'
+            fi
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+          
+          echo "📋 Additional variables configured:"
+          echo "$ADDITIONAL_VARS"
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: network
+          owner: ${{ vars.OWNER }}
+          stage: ${{ inputs.stage }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/vpc
+    permissions:
+      id-token: write
+      contents: write
+    outputs:
+      vpc_id: ${{ steps.outputs.outputs.vpc_id }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Calculate Subnet CIDRs from VPC Block
+        id: subnet-calc
+        run: |
+          VPC_BLOCK="${{ vars.VPC_BLOCK }}"
+          VPC_BASE=$(echo "$VPC_BLOCK" | cut -d'.' -f1-2)
+          
+          PUBLIC_SUBNETS="[\\\"${VPC_BASE}.0.0/24\\\",\\\"${VPC_BASE}.1.0/24\\\"]"
+          PRIVATE_SUBNETS="[\\\"${VPC_BASE}.2.0/24\\\",\\\"${VPC_BASE}.3.0/24\\\",\\\"${VPC_BASE}.4.0/24\\\",\\\"${VPC_BASE}.5.0/24\\\"]"
+          
+          echo "public_subnets=$PUBLIC_SUBNETS" >> $GITHUB_OUTPUT
+          echo "private_subnets=$PRIVATE_SUBNETS" >> $GITHUB_OUTPUT
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # VPC CIDR from environment
+          if [ -n "${{ vars.VPC_BLOCK }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}vpc_cidr=${{ vars.VPC_BLOCK }}"$'\n'
+          fi
+          
+          # Subnet CIDRs (calculated)
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}public_subnet_cidrs=${{ steps.subnet-calc.outputs.public_subnets }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}private_subnet_cidrs=${{ steps.subnet-calc.outputs.private_subnets }}"$'\n'
+          
+          # Optional managed_by variable
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # NAT Gateway configuration
+          if [ -n "${{ vars.SINGLE_NAT_GATEWAY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}single_nat_gateway=${{ vars.SINGLE_NAT_GATEWAY }}"$'\n'
+          fi
+          
+          # Hub peering configuration
+          if [ "${{ inputs.enable_hub_peering }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_hub_peering=true"$'\n'
+            
+            if [ -n "${{ vars.HUB_TRANSIT_GATEWAY_ID }}" ]; then
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_transit_gateway_id=${{ vars.HUB_TRANSIT_GATEWAY_ID }}"$'\n'
+            fi
+            if [ -n "${{ vars.HUB_ACCOUNT_ID }}" ]; then
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_account_id=${{ vars.HUB_ACCOUNT_ID }}"$'\n'
+            fi
+            if [ -n "${{ vars.HUB_AWS_REGION }}" ]; then
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_aws_region=${{ vars.HUB_AWS_REGION }}"$'\n'
+            fi
+            if [ -n "${{ vars.HUB_VPC_CIDR }}" ]; then
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_vpc_cidr=${{ vars.HUB_VPC_CIDR }}"$'\n'
+            fi
+          fi
+          
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: network
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Capture Outputs
+        id: outputs
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          VPC_ID=$(tofu output -raw vpc_id 2>/dev/null || echo "")
+          echo "vpc_id=$VPC_ID" >> $GITHUB_OUTPUT
+          echo "✅ VPC ID: $VPC_ID"
+
+      - name: Verify Network Resources
+        run: |
+          echo "=> Verifying network resources..."
+          
+          VPC_ID="${{ steps.outputs.outputs.vpc_id }}"
+          if [ -z "$VPC_ID" ]; then
+            echo "❌ ERROR: VPC ID not found in outputs"
+            exit 1
+          fi
+          
+          # Verify VPC exists and is available
+          VPC_STATE=$(aws ec2 describe-vpcs --vpc-ids "$VPC_ID" --query 'Vpcs[0].State' --output text 2>/dev/null || echo "not-found")
+          
+          if [ "$VPC_STATE" != "available" ]; then
+            echo "❌ ERROR: VPC is not available (state: $VPC_STATE)"
+            exit 1
+          fi
+          
+          echo "✅ VPC is available: $VPC_ID"
+          
+          # Count subnets
+          SUBNET_COUNT=$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" --query 'length(Subnets)' --output text)
+          echo "✅ Subnets created: $SUBNET_COUNT"
+          
+          # Verify NAT Gateways
+          NAT_COUNT=$(aws ec2 describe-nat-gateways --filter "Name=vpc-id,Values=$VPC_ID" "Name=state,Values=available" --query 'length(NatGateways)' --output text)
+          echo "✅ NAT Gateways available: $NAT_COUNT"
+
+      - name: Export outputs to YAML
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          OUTPUT_DIR="../../environments/${ENV_NAME}/outputs"
+          
+          mkdir -p "$OUTPUT_DIR"
+          
+          # Generate YAML output file
+          echo "# Network Deployment Outputs" > "$OUTPUT_DIR/network.yaml"
+          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/network.yaml"
+          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/network.yaml"
+          echo "" >> "$OUTPUT_DIR/network.yaml"
+          
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/network.yaml"
+          
+          echo "📄 Outputs exported to $OUTPUT_DIR/network.yaml"
+          cat "$OUTPUT_DIR/network.yaml"
+
+      - name: Commit outputs to repository
+        uses: ./.github/actions/commit-outputs
+        with:
+          commit_message: "chore: Update network outputs for ${{ inputs.environment }} [skip ci]"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/network.yaml"
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
+  opentofu-destroy:
+    name: OpenTofu Destroy - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'destroy'
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/vpc
+    permissions:
+      id-token: write
+      contents: write
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Calculate Subnet CIDRs from VPC Block
+        id: subnet-calc
+        run: |
+          VPC_BLOCK="${{ vars.VPC_BLOCK }}"
+          VPC_BASE=$(echo "$VPC_BLOCK" | cut -d'.' -f1-2)
+          
+          PUBLIC_SUBNETS="[\\\"${VPC_BASE}.0.0/24\\\",\\\"${VPC_BASE}.1.0/24\\\"]"
+          PRIVATE_SUBNETS="[\\\"${VPC_BASE}.2.0/24\\\",\\\"${VPC_BASE}.3.0/24\\\",\\\"${VPC_BASE}.4.0/24\\\",\\\"${VPC_BASE}.5.0/24\\\"]"
+          
+          echo "public_subnets=$PUBLIC_SUBNETS" >> $GITHUB_OUTPUT
+          echo "private_subnets=$PRIVATE_SUBNETS" >> $GITHUB_OUTPUT
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          if [ -n "${{ vars.VPC_BLOCK }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}vpc_cidr=${{ vars.VPC_BLOCK }}"$'\n'
+          fi
+          
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}public_subnet_cidrs=${{ steps.subnet-calc.outputs.public_subnets }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}private_subnet_cidrs=${{ steps.subnet-calc.outputs.private_subnets }}"$'\n'
+          
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Destroy
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "⚠️  WARNING: Destroying network infrastructure for ${{ inputs.environment }}"
+          echo "This will delete VPC, subnets, NAT gateways, and Transit Gateway!"
+          echo ""
+          
+          # Build variable arguments
+          VAR_ARGS=""
+          VAR_ARGS="$VAR_ARGS -var=environment_name=${{ inputs.environment }}"
+          VAR_ARGS="$VAR_ARGS -var=environment_type=${{ vars.ENVIRONMENT_TYPE }}"
+          VAR_ARGS="$VAR_ARGS -var=aws_region=${{ vars.AWS_REGION }}"
+          VAR_ARGS="$VAR_ARGS -var=client_id=${{ vars.CLIENT_ID }}"
+          VAR_ARGS="$VAR_ARGS -var=product=network"
+          VAR_ARGS="$VAR_ARGS -var=owner=${{ vars.OWNER }}"
+          
+          # Add additional vars
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then
+              VAR_ARGS="$VAR_ARGS -var=$line"
+            fi
+          done <<< "$ADDITIONAL_VARS"
+          
+          # Execute destroy
+          tofu destroy -auto-approve $VAR_ARGS ${{ inputs.ot_command_arguments }}
+          
+          echo "✅ Network infrastructure destroyed"
+
+      - name: Remove outputs file
+        continue-on-error: true
+        run: |
+          OUTPUT_FILE="environments/${{ inputs.environment }}/outputs/network.yaml"
+          if [ -f "$OUTPUT_FILE" ]; then
+            rm -f "$OUTPUT_FILE"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add "$OUTPUT_FILE" || true
+            git commit -m "chore: Remove network outputs for ${{ inputs.environment }} [skip ci]" || true
+            git push || true
+          fi

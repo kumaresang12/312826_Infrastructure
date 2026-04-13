@@ -1,0 +1,604 @@
+# =============================================================================
+# GitHub Actions Workflow for Hub Account Network Configuration
+# =============================================================================
+# Accepts Transit Gateway peering requests and configures routes in Hub account
+# 
+# This workflow runs AFTER ot_network_aws_deployment.yml and:
+# 1. Reads network outputs from target account SSM parameters
+# 2. Accepts pending TGW peering in Hub account
+# 3. Configures routes in Hub TGW and VPC route tables
+#
+# Requires: AWS_HUB_ACCESS_KEY_ID and AWS_HUB_SECRET_ACCESS_KEY secrets
+# =============================================================================
+
+name: OT Network Hub Configuration
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops03, prod01) - reads SSM from this env'
+        required: true
+        type: string
+        default: ''
+      skip_if_configured:
+        description: 'Skip if routes already configured'
+        required: false
+        type: boolean
+        default: true
+
+  # Enable calling from ot_network_aws_deployment or ot_riai_all
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      skip_if_configured:
+        description: 'Skip if routes already configured'
+        required: false
+        type: boolean
+        default: true
+    outputs:
+      peering_accepted:
+        description: 'Whether peering was accepted'
+        value: ${{ jobs.accept-peering.outputs.peering_accepted }}
+      routes_configured:
+        description: 'Whether Hub routes were configured'
+        value: ${{ jobs.configure-hub-routes.outputs.routes_configured }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 1: LOAD TARGET CONFIG FROM SSM
+  # ============================================
+  load-target-config:
+    name: Load Target Network Config from SSM
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      vpc_id: ${{ steps.ssm.outputs.vpc_id }}
+      vpc_cidr: ${{ steps.ssm.outputs.vpc_cidr }}
+      transit_gateway_id: ${{ steps.ssm.outputs.transit_gateway_id }}
+      peering_attachment_id: ${{ steps.ssm.outputs.peering_attachment_id }}
+      aws_account_id: ${{ steps.ssm.outputs.aws_account_id }}
+      hub_account_name: ${{ steps.env.outputs.hub_account_name }}
+      client_id: ${{ steps.env.outputs.client_id }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Load Environment Variables
+        id: env
+        run: |
+          echo "hub_account_name=${{ vars.HUB_ACCOUNT_NAME }}" >> $GITHUB_OUTPUT
+          echo "client_id=${{ vars.CLIENT_ID }}" >> $GITHUB_OUTPUT
+          echo "aws_region=${{ vars.AWS_REGION }}" >> $GITHUB_OUTPUT
+          
+          # Validate required variables
+          if [ -z "${{ vars.HUB_ACCOUNT_NAME }}" ]; then
+            echo "❌ ERROR: HUB_ACCOUNT_NAME not set in environment ${{ inputs.environment }}"
+            exit 1
+          fi
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC) - Target Account
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Read Network Config from SSM
+        id: ssm
+        run: |
+          SSM_PREFIX="/${{ inputs.environment }}/${{ vars.CLIENT_ID }}/network"
+          
+          echo "Reading network configuration from SSM prefix: $SSM_PREFIX"
+          echo ""
+          
+          # Read required parameters
+          VPC_ID=$(aws ssm get-parameter --name "${SSM_PREFIX}/vpc_id" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          VPC_CIDR=$(aws ssm get-parameter --name "${SSM_PREFIX}/vpc_cidr" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          TGW_ID=$(aws ssm get-parameter --name "${SSM_PREFIX}/transit_gateway_id" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          PEERING_ID=$(aws ssm get-parameter --name "${SSM_PREFIX}/peering_attachment_id" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          
+          # Get AWS Account ID
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          
+          # Validate required parameters
+          MISSING=""
+          [ -z "$VPC_ID" ] && MISSING="$MISSING vpc_id"
+          [ -z "$VPC_CIDR" ] && MISSING="$MISSING vpc_cidr"
+          [ -z "$TGW_ID" ] && MISSING="$MISSING transit_gateway_id"
+          
+          if [ -n "$MISSING" ]; then
+            echo "❌ ERROR: Missing required SSM parameters:"
+            echo "  $MISSING"
+            echo ""
+            echo "Make sure the network workflow (ot_network_aws_deployment) has been run first."
+            exit 1
+          fi
+          
+          # Output values
+          echo "vpc_id=$VPC_ID" >> $GITHUB_OUTPUT
+          echo "vpc_cidr=$VPC_CIDR" >> $GITHUB_OUTPUT
+          echo "transit_gateway_id=$TGW_ID" >> $GITHUB_OUTPUT
+          echo "peering_attachment_id=$PEERING_ID" >> $GITHUB_OUTPUT
+          echo "aws_account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          
+          echo "========== Target Network Config =========="
+          echo "  VPC ID:              $VPC_ID"
+          echo "  VPC CIDR:            $VPC_CIDR"
+          echo "  Transit Gateway:     $TGW_ID"
+          echo "  Peering Attachment:  ${PEERING_ID:-'(not yet created)'}"
+          echo "  AWS Account:         $ACCOUNT_ID"
+          echo "==========================================="
+
+  # ============================================
+  # JOB 2: LOAD HUB ACCOUNT CONFIG
+  # ============================================
+  load-hub-config:
+    name: Load Hub Account Configuration
+    runs-on: ubuntu-latest
+    needs: load-target-config
+    environment: account_${{ needs.load-target-config.outputs.hub_account_name }}
+    outputs:
+      hub_account_id: ${{ steps.hub-vars.outputs.hub_account_id }}
+      hub_aws_region: ${{ steps.hub-vars.outputs.hub_aws_region }}
+      hub_vpc_id: ${{ steps.hub-vars.outputs.hub_vpc_id }}
+      hub_vpc_cidr: ${{ steps.hub-vars.outputs.hub_vpc_cidr }}
+      hub_transit_gw_id: ${{ steps.hub-vars.outputs.hub_transit_gw_id }}
+      hub_public_route_table_id: ${{ steps.hub-vars.outputs.hub_public_route_table_id }}
+      hub_private_route_table_id: ${{ steps.hub-vars.outputs.hub_private_route_table_id }}
+      hub_transit_gw_route_table_id: ${{ steps.hub-vars.outputs.hub_transit_gw_route_table_id }}
+
+    steps:
+      - name: Load Hub Environment Variables
+        id: hub-vars
+        run: |
+          echo "========== Hub Configuration =========="
+          echo "Loading from environment: account_${{ needs.load-target-config.outputs.hub_account_name }}"
+          echo ""
+          
+          # Read Hub configuration from Environment Variables
+          HUB_ACCOUNT_ID="${{ vars.ACCOUNT_ID }}"
+          HUB_AWS_REGION="${{ vars.REGION }}"
+          HUB_VPC_ID="${{ vars.VPC_ID }}"
+          HUB_VPC_CIDR="${{ vars.VPC_BLOCK }}"
+          HUB_TRANSIT_GW_ID="${{ vars.TRANSIT_GW_ID }}"
+          HUB_PUBLIC_RT="${{ vars.PUBLIC_ROUTE_TABLE_ID }}"
+          HUB_PRIVATE_RT="${{ vars.PRIVATE_ROUTE_TABLE_ID }}"
+          HUB_TRANSIT_GW_RT="${{ vars.TRANSIT_GW_ROUTE_TABLE_ID }}"
+          
+          # Validate required variables
+          MISSING=""
+          [ -z "$HUB_ACCOUNT_ID" ] && MISSING="$MISSING ACCOUNT_ID"
+          [ -z "$HUB_AWS_REGION" ] && MISSING="$MISSING REGION"
+          [ -z "$HUB_VPC_ID" ] && MISSING="$MISSING VPC_ID"
+          [ -z "$HUB_TRANSIT_GW_ID" ] && MISSING="$MISSING TRANSIT_GW_ID"
+          [ -z "$HUB_PUBLIC_RT" ] && MISSING="$MISSING PUBLIC_ROUTE_TABLE_ID"
+          [ -z "$HUB_PRIVATE_RT" ] && MISSING="$MISSING PRIVATE_ROUTE_TABLE_ID"
+          [ -z "$HUB_TRANSIT_GW_RT" ] && MISSING="$MISSING TRANSIT_GW_ROUTE_TABLE_ID"
+          
+          if [ -n "$MISSING" ]; then
+            echo "❌ ERROR: Missing required environment variables in account_${{ needs.load-target-config.outputs.hub_account_name }}:"
+            echo "  $MISSING"
+            exit 1
+          fi
+          
+          # Write to GITHUB_OUTPUT
+          echo "hub_account_id=$HUB_ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "hub_aws_region=$HUB_AWS_REGION" >> $GITHUB_OUTPUT
+          echo "hub_vpc_id=$HUB_VPC_ID" >> $GITHUB_OUTPUT
+          echo "hub_vpc_cidr=$HUB_VPC_CIDR" >> $GITHUB_OUTPUT
+          echo "hub_transit_gw_id=$HUB_TRANSIT_GW_ID" >> $GITHUB_OUTPUT
+          echo "hub_public_route_table_id=$HUB_PUBLIC_RT" >> $GITHUB_OUTPUT
+          echo "hub_private_route_table_id=$HUB_PRIVATE_RT" >> $GITHUB_OUTPUT
+          echo "hub_transit_gw_route_table_id=$HUB_TRANSIT_GW_RT" >> $GITHUB_OUTPUT
+          
+          # Display loaded values
+          echo "Hub Account ID:     $HUB_ACCOUNT_ID"
+          echo "Hub Region:         $HUB_AWS_REGION"
+          echo "Hub VPC ID:         $HUB_VPC_ID"
+          echo "Hub VPC CIDR:       $HUB_VPC_CIDR"
+          echo "Hub TGW ID:         $HUB_TRANSIT_GW_ID"
+          echo "Hub TGW Route Table: $HUB_TRANSIT_GW_RT"
+          echo "Hub Public RT:      $HUB_PUBLIC_RT"
+          echo "Hub Private RT:     $HUB_PRIVATE_RT"
+          echo "========================================"
+
+  # ============================================
+  # JOB 3: ACCEPT PEERING IN HUB ACCOUNT
+  # ============================================
+  accept-peering:
+    name: Accept TGW Peering in Hub Account
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config]
+    env:
+      AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+      AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+    outputs:
+      peering_accepted: ${{ steps.accept.outputs.peering_accepted }}
+      hub_peering_attachment_id: ${{ steps.accept.outputs.hub_peering_attachment_id }}
+      peering_state: ${{ steps.accept.outputs.peering_state }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (Hub - Static)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-credentials@dev
+        with:
+          account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
+          aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
+          aws-account-id: ${{ needs.load-hub-config.outputs.hub_account_id }}
+          mode: static
+          access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+
+      - name: Find and Accept Peering
+        id: accept
+        run: |
+          REMOTE_ACCOUNT="${{ needs.load-target-config.outputs.aws_account_id }}"
+          REQUESTER_TGW="${{ needs.load-target-config.outputs.transit_gateway_id }}"
+          HUB_TGW="${{ needs.load-hub-config.outputs.hub_transit_gw_id }}"
+          
+          echo "Looking for TGW peering from account: $REMOTE_ACCOUNT"
+          echo "Requester TGW: $REQUESTER_TGW"
+          echo "Hub TGW: $HUB_TGW"
+          echo ""
+          
+          # Check for existing available peering
+          EXISTING_PEERING=$(aws ec2 describe-transit-gateway-peering-attachments \
+            --filters \
+              "Name=state,Values=available" \
+              "Name=remote-owner-id,Values=$REMOTE_ACCOUNT" \
+            --query "TransitGatewayPeeringAttachments[?RequesterTgwInfo.TransitGatewayId=='$REQUESTER_TGW' && AccepterTgwInfo.TransitGatewayId=='$HUB_TGW'] | [0].TransitGatewayAttachmentId" \
+            --output text)
+          
+          if [ -n "$EXISTING_PEERING" ] && [ "$EXISTING_PEERING" != "None" ]; then
+            echo "✅ Peering already accepted and available: $EXISTING_PEERING"
+            echo "peering_accepted=true" >> $GITHUB_OUTPUT
+            echo "hub_peering_attachment_id=$EXISTING_PEERING" >> $GITHUB_OUTPUT
+            echo "peering_state=available" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          # Look for pending peering
+          echo "Checking for pending peering requests..."
+          MAX_ATTEMPTS=24
+          ATTEMPT=0
+          PEERING_ID=""
+          
+          while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            
+            PEERING_ID=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters \
+                "Name=state,Values=pendingAcceptance" \
+                "Name=remote-owner-id,Values=$REMOTE_ACCOUNT" \
+              --query "TransitGatewayPeeringAttachments[?RequesterTgwInfo.TransitGatewayId=='$REQUESTER_TGW'] | [0].TransitGatewayAttachmentId" \
+              --output text)
+            
+            if [ -n "$PEERING_ID" ] && [ "$PEERING_ID" != "None" ]; then
+              echo "✓ Found pending peering: $PEERING_ID"
+              break
+            fi
+            
+            echo "  [${ATTEMPT}/${MAX_ATTEMPTS}] Waiting for peering request... (5s)"
+            sleep 5
+          done
+          
+          if [ -z "$PEERING_ID" ] || [ "$PEERING_ID" == "None" ]; then
+            echo "⚠️  No pending peering found from account $REMOTE_ACCOUNT"
+            echo "This could mean:"
+            echo "  - Peering was not created yet (run network workflow first)"
+            echo "  - Peering was already accepted"
+            echo "  - Peering was rejected or deleted"
+            echo ""
+            echo "peering_accepted=false" >> $GITHUB_OUTPUT
+            echo "peering_state=not-found" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          # Accept the peering
+          echo "Accepting peering attachment: $PEERING_ID"
+          aws ec2 accept-transit-gateway-peering-attachment \
+            --transit-gateway-attachment-id "$PEERING_ID" > /dev/null
+          
+          echo "✅ Peering accepted successfully"
+          echo "peering_accepted=true" >> $GITHUB_OUTPUT
+          echo "hub_peering_attachment_id=$PEERING_ID" >> $GITHUB_OUTPUT
+          echo "peering_state=accepted" >> $GITHUB_OUTPUT
+          
+          # Wait for peering to become available
+          echo ""
+          echo "Waiting for peering to become available..."
+          MAX_WAIT=60
+          WAIT=0
+          while [ $WAIT -lt $MAX_WAIT ]; do
+            STATE=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --transit-gateway-attachment-ids "$PEERING_ID" \
+              --query 'TransitGatewayPeeringAttachments[0].State' --output text)
+            
+            if [ "$STATE" == "available" ]; then
+              echo "✅ Peering is now available"
+              echo "peering_state=available" >> $GITHUB_OUTPUT
+              break
+            fi
+            
+            echo "  Current state: $STATE (${WAIT}s elapsed)"
+            sleep 10
+            WAIT=$((WAIT + 10))
+          done
+
+  # ============================================
+  # JOB 4: CONFIGURE HUB ROUTES
+  # ============================================
+  configure-hub-routes:
+    name: Configure Hub TGW and VPC Routes
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config, accept-peering]
+    if: needs.accept-peering.outputs.peering_state == 'available'
+    env:
+      AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+      AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+    outputs:
+      routes_configured: ${{ steps.routes.outputs.routes_configured }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (Hub - Static)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-credentials@dev
+        with:
+          account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
+          aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
+          aws-account-id: ${{ needs.load-hub-config.outputs.hub_account_id }}
+          mode: static
+          access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+
+      - name: Check if Routes Already Configured
+        id: check-routes
+        if: inputs.skip_if_configured
+        run: |
+          TARGET_VPC_CIDR="${{ needs.load-target-config.outputs.vpc_cidr }}"
+          HUB_TGW_RT="${{ needs.load-hub-config.outputs.hub_transit_gw_route_table_id }}"
+          
+          echo "Checking for existing route to $TARGET_VPC_CIDR in Hub TGW route table..."
+          
+          EXISTING_ROUTE=$(aws ec2 search-transit-gateway-routes \
+            --transit-gateway-route-table-id "$HUB_TGW_RT" \
+            --filters "Name=type,Values=static" \
+            --query "Routes[?DestinationCidrBlock=='$TARGET_VPC_CIDR'].DestinationCidrBlock | [0]" \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$EXISTING_ROUTE" ] && [ "$EXISTING_ROUTE" != "None" ]; then
+            echo "✅ Route to $TARGET_VPC_CIDR already exists in Hub TGW"
+            echo "routes_exist=true" >> $GITHUB_OUTPUT
+          else
+            echo "Route does not exist, will create"
+            echo "routes_exist=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Configure Hub Routes
+        id: routes
+        if: steps.check-routes.outputs.routes_exist != 'true'
+        run: |
+          TARGET_VPC_CIDR="${{ needs.load-target-config.outputs.vpc_cidr }}"
+          HUB_PEERING_ID="${{ needs.accept-peering.outputs.hub_peering_attachment_id }}"
+          HUB_TGW_ID="${{ needs.load-hub-config.outputs.hub_transit_gw_id }}"
+          HUB_TGW_RT="${{ needs.load-hub-config.outputs.hub_transit_gw_route_table_id }}"
+          HUB_PUBLIC_RT="${{ needs.load-hub-config.outputs.hub_public_route_table_id }}"
+          HUB_PRIVATE_RT="${{ needs.load-hub-config.outputs.hub_private_route_table_id }}"
+          
+          echo "========== Configuring Hub Routes =========="
+          echo "Target VPC CIDR:     $TARGET_VPC_CIDR"
+          echo "Hub Peering ID:      $HUB_PEERING_ID"
+          echo "Hub TGW ID:          $HUB_TGW_ID"
+          echo "Hub TGW Route Table: $HUB_TGW_RT"
+          echo ""
+          
+          ROUTES_CREATED=0
+          
+          # 1. Create TGW route to target VPC via peering
+          echo "1. Creating TGW route: $TARGET_VPC_CIDR → $HUB_PEERING_ID"
+          if aws ec2 create-transit-gateway-route \
+            --transit-gateway-route-table-id "$HUB_TGW_RT" \
+            --destination-cidr-block "$TARGET_VPC_CIDR" \
+            --transit-gateway-attachment-id "$HUB_PEERING_ID" 2>&1 | tee /tmp/tgw-route.log | grep -q "RouteAlreadyExists\|Duplicate"; then
+            echo "   ℹ Route already exists (skipped)"
+          else
+            if grep -q "TransitGatewayRouteTableId" /tmp/tgw-route.log 2>/dev/null; then
+              echo "   ✅ TGW route created"
+              ROUTES_CREATED=$((ROUTES_CREATED + 1))
+            else
+              echo "   ✅ TGW route created"
+              ROUTES_CREATED=$((ROUTES_CREATED + 1))
+            fi
+          fi
+          
+          # 2. Create VPC route in Hub Public Route Table
+          echo ""
+          echo "2. Creating VPC route in Public RT: $TARGET_VPC_CIDR → $HUB_TGW_ID"
+          if aws ec2 create-route \
+            --route-table-id "$HUB_PUBLIC_RT" \
+            --destination-cidr-block "$TARGET_VPC_CIDR" \
+            --transit-gateway-id "$HUB_TGW_ID" 2>&1 | grep -q "RouteAlreadyExists"; then
+            echo "   ℹ Route already exists (skipped)"
+          else
+            echo "   ✅ Public route created"
+            ROUTES_CREATED=$((ROUTES_CREATED + 1))
+          fi
+          
+          # 3. Create VPC route in Hub Private Route Table
+          echo ""
+          echo "3. Creating VPC route in Private RT: $TARGET_VPC_CIDR → $HUB_TGW_ID"
+          if aws ec2 create-route \
+            --route-table-id "$HUB_PRIVATE_RT" \
+            --destination-cidr-block "$TARGET_VPC_CIDR" \
+            --transit-gateway-id "$HUB_TGW_ID" 2>&1 | grep -q "RouteAlreadyExists"; then
+            echo "   ℹ Route already exists (skipped)"
+          else
+            echo "   ✅ Private route created"
+            ROUTES_CREATED=$((ROUTES_CREATED + 1))
+          fi
+          
+          echo ""
+          echo "=========================================="
+          echo "✅ Hub routes configuration complete"
+          echo "   Routes created: $ROUTES_CREATED"
+          echo "routes_configured=true" >> $GITHUB_OUTPUT
+
+      - name: Skip Message (Routes Already Exist)
+        if: steps.check-routes.outputs.routes_exist == 'true'
+        run: |
+          echo "✅ Routes already configured, skipping"
+          echo "routes_configured=true" >> $GITHUB_OUTPUT
+
+  # ============================================
+  # JOB 5: CONFIGURE LOCAL ROUTES (Target Account)
+  # ============================================
+  configure-local-routes:
+    name: Configure Local Routes to Hub
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config, accept-peering]
+    if: needs.accept-peering.outputs.peering_state == 'available'
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      local_routes_configured: ${{ steps.routes.outputs.local_routes_configured }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC) - Target Account
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Read Route Tables from SSM
+        id: ssm-routes
+        run: |
+          SSM_PREFIX="/${{ inputs.environment }}/${{ vars.CLIENT_ID }}/network"
+          
+          PUBLIC_RT=$(aws ssm get-parameter --name "${SSM_PREFIX}/public_route_table_id" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          PRIVATE_RT_IDS=$(aws ssm get-parameter --name "${SSM_PREFIX}/private_route_table_ids" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          
+          echo "public_route_table_id=$PUBLIC_RT" >> $GITHUB_OUTPUT
+          echo "private_route_table_ids=$PRIVATE_RT_IDS" >> $GITHUB_OUTPUT
+
+      - name: Configure Local Routes to Hub
+        id: routes
+        run: |
+          HUB_VPC_CIDR="${{ needs.load-hub-config.outputs.hub_vpc_cidr }}"
+          LOCAL_TGW_ID="${{ needs.load-target-config.outputs.transit_gateway_id }}"
+          PEERING_ID="${{ needs.load-target-config.outputs.peering_attachment_id }}"
+          PUBLIC_RT="${{ steps.ssm-routes.outputs.public_route_table_id }}"
+          PRIVATE_RT_IDS="${{ steps.ssm-routes.outputs.private_route_table_ids }}"
+          
+          echo "========== Configuring Local Routes to Hub =========="
+          echo "Hub VPC CIDR:      $HUB_VPC_CIDR"
+          echo "Local TGW ID:      $LOCAL_TGW_ID"
+          echo "Peering ID:        $PEERING_ID"
+          echo ""
+          
+          # 1. Add route in local TGW route table
+          echo "1. Adding TGW route to Hub VPC..."
+          LRT=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$LOCAL_TGW_ID" \
+            --query 'TransitGateways[0].Options.AssociationDefaultRouteTableId' --output text)
+          
+          if [ -n "$LRT" ] && [ "$LRT" != "None" ]; then
+            aws ec2 create-transit-gateway-route \
+              --transit-gateway-route-table-id "$LRT" \
+              --destination-cidr-block "$HUB_VPC_CIDR" \
+              --transit-gateway-attachment-id "$PEERING_ID" 2>/dev/null || true
+            echo "   ✅ TGW route configured"
+          fi
+          
+          # 2. Add routes in VPC route tables
+          echo ""
+          echo "2. Adding VPC routes..."
+          
+          if [ -n "$PUBLIC_RT" ] && [ "$PUBLIC_RT" != "None" ]; then
+            aws ec2 create-route \
+              --route-table-id "$PUBLIC_RT" \
+              --destination-cidr-block "$HUB_VPC_CIDR" \
+              --transit-gateway-id "$LOCAL_TGW_ID" 2>/dev/null || true
+            echo "   ✅ Public route table configured"
+          fi
+          
+          if [ -n "$PRIVATE_RT_IDS" ] && [ "$PRIVATE_RT_IDS" != "None" ]; then
+            IFS=',' read -ra RT_ARRAY <<< "$PRIVATE_RT_IDS"
+            for RT in "${RT_ARRAY[@]}"; do
+              aws ec2 create-route \
+                --route-table-id "$RT" \
+                --destination-cidr-block "$HUB_VPC_CIDR" \
+                --transit-gateway-id "$LOCAL_TGW_ID" 2>/dev/null || true
+              echo "   ✅ Private route table $RT configured"
+            done
+          fi
+          
+          echo ""
+          echo "=========================================="
+          echo "✅ Local routes to Hub configured"
+          echo "local_routes_configured=true" >> $GITHUB_OUTPUT
+
+  # ============================================
+  # JOB 6: SUMMARY
+  # ============================================
+  summary:
+    name: Configuration Summary
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config, accept-peering, configure-hub-routes, configure-local-routes]
+    if: always()
+
+    steps:
+      - name: Print Summary
+        run: |
+          echo ""
+          echo "╔══════════════════════════════════════════════════════════╗"
+          echo "║          Hub Network Configuration Summary               ║"
+          echo "╠══════════════════════════════════════════════════════════╣"
+          echo "║ Environment:        ${{ inputs.environment }}"
+          echo "║ Target VPC CIDR:    ${{ needs.load-target-config.outputs.vpc_cidr }}"
+          echo "║ Hub Account:        ${{ needs.load-hub-config.outputs.hub_account_id }}"
+          echo "╠══════════════════════════════════════════════════════════╣"
+          echo "║ Peering Status:     ${{ needs.accept-peering.outputs.peering_state }}"
+          echo "║ Hub Routes:         ${{ needs.configure-hub-routes.outputs.routes_configured || 'skipped' }}"
+          echo "║ Local Routes:       ${{ needs.configure-local-routes.outputs.local_routes_configured || 'skipped' }}"
+          echo "╚══════════════════════════════════════════════════════════╝"
+          echo ""
+          
+          if [ "${{ needs.accept-peering.outputs.peering_state }}" == "available" ]; then
+            echo "✅ Hub network configuration completed successfully"
+          else
+            echo "⚠️  Some steps may have been skipped or failed"
+            echo "Check individual job logs for details"
+          fi

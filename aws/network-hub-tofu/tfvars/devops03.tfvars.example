@@ -1,0 +1,40 @@
+# =============================================================================
+# Example tfvars for Hub Network Configuration
+# =============================================================================
+# Copy to devops03.tfvars and adjust values
+# =============================================================================
+
+# ============================================
+# ENVIRONMENT
+# ============================================
+environment = "devops03"
+client_id   = "riai"
+
+# ============================================
+# SPOKE CONFIGURATION (from SSM)
+# ============================================
+spoke_vpc_cidr                  = "10.3.0.0/16"
+spoke_transit_gateway_id        = "tgw-0123456789abcdef0"
+spoke_peering_attachment_id     = "tgw-attach-0123456789abcdef0"
+spoke_public_route_table_id     = "rtb-0123456789abcdef0"
+spoke_private_route_table_ids   = ["rtb-1111111111111111", "rtb-2222222222222222"]
+
+# ============================================
+# HUB CONFIGURATION (from environment vars)
+# ============================================
+hub_vpc_cidr                        = "10.0.0.0/16"
+hub_transit_gateway_id              = "tgw-hub123456789abcdef"
+hub_transit_gateway_route_table_id  = "tgw-rtb-hub123456789"
+hub_public_route_table_id           = "rtb-hub111111111111"
+hub_private_route_table_id          = "rtb-hub222222222222"
+
+# ============================================
+# OPTIONS
+# ============================================
+create_spoke_routes = true
+
+tags = {
+  Project     = "RIAI"
+  CostCenter  = "IT-Infrastructure"
+  Terraform   = "true"
+}

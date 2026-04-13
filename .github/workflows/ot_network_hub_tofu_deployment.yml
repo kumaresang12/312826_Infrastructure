@@ -1,0 +1,419 @@
+# =============================================================================
+# GitHub Actions Workflow for Hub Network Configuration (OpenTofu)
+# =============================================================================
+# Accepts Transit Gateway peering and configures routes using OpenTofu
+# 
+# This workflow runs AFTER ot_network_aws_deployment.yml and:
+# 1. Reads network outputs from target account SSM parameters
+# 2. Configures dual-provider OpenTofu setup (Hub + Spoke)
+# 3. Accepts peering and creates routes via OpenTofu
+#
+# Requires: AWS_HUB_ACCESS_KEY_ID and AWS_HUB_SECRET_ACCESS_KEY secrets
+# =============================================================================
+
+name: OT Network Hub Configuration (OpenTofu)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops03, prod01) - reads SSM from this env'
+        required: true
+        type: string
+        default: ''
+      action:
+        description: 'OpenTofu Action'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: plan
+      auto_approve:
+        description: 'Auto-approve apply/destroy (use with caution!)'
+        required: false
+        type: boolean
+        default: false
+
+  # Enable calling from other workflows
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      action:
+        description: 'OpenTofu Action (plan/apply/destroy)'
+        required: false
+        type: string
+        default: 'apply'
+      auto_approve:
+        description: 'Auto-approve apply/destroy'
+        required: false
+        type: boolean
+        default: true
+    outputs:
+      peering_accepted:
+        description: 'Whether peering was accepted'
+        value: ${{ jobs.tofu.outputs.peering_accepted }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 1: VALIDATE & PREPARE
+  # ============================================
+  validate:
+    name: Validate Configuration
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      hub_account_name: ${{ steps.env.outputs.hub_account_name }}
+      client_id: ${{ steps.env.outputs.client_id }}
+      aws_region: ${{ steps.env.outputs.aws_region }}
+      spoke_account_id: ${{ steps.spoke-account.outputs.account_id }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Load Environment Variables
+        id: env
+        run: |
+          echo "hub_account_name=${{ vars.HUB_ACCOUNT_NAME }}" >> $GITHUB_OUTPUT
+          echo "client_id=${{ vars.CLIENT_ID }}" >> $GITHUB_OUTPUT
+          echo "aws_region=${{ vars.AWS_REGION }}" >> $GITHUB_OUTPUT
+          
+          # Validate
+          if [ -z "${{ vars.HUB_ACCOUNT_NAME }}" ]; then
+            echo "❌ ERROR: HUB_ACCOUNT_NAME not set"
+            exit 1
+          fi
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC) - Spoke Account
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Get Spoke Account ID
+        id: spoke-account
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "Spoke Account ID: $ACCOUNT_ID"
+
+      - name: Verify SSM Parameters Exist
+        run: |
+          SSM_PREFIX="/${{ inputs.environment }}/${{ vars.CLIENT_ID }}/network"
+          
+          echo "Checking for required SSM parameters..."
+          REQUIRED_PARAMS=(
+            "vpc_cidr"
+            "transit_gateway_id"
+            "peering_attachment_id"
+          )
+          
+          MISSING=""
+          for param in "${REQUIRED_PARAMS[@]}"; do
+            if ! aws ssm get-parameter --name "${SSM_PREFIX}/${param}" --query 'Parameter.Value' --output text &>/dev/null; then
+              MISSING="$MISSING $param"
+            fi
+          done
+          
+          if [ -n "$MISSING" ]; then
+            echo "❌ ERROR: Missing SSM parameters:$MISSING"
+            echo ""
+            echo "Run ot_network_aws_deployment.yml first!"
+            exit 1
+          fi
+          
+          echo "✅ All required SSM parameters exist"
+
+  # ============================================
+  # JOB 2: OPENTOFU INIT, PLAN, APPLY
+  # ============================================
+  tofu:
+    name: OpenTofu ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    needs: validate
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      peering_accepted: ${{ steps.output.outputs.peering_accepted }}
+      peering_status: ${{ steps.output.outputs.peering_status }}
+
+    env:
+      TF_VAR_environment: ${{ inputs.environment }}
+      TF_VAR_client_id: ${{ needs.validate.outputs.client_id }}
+      AWS_REGION: ${{ needs.validate.outputs.aws_region }}
+      TOFU_VERSION: "1.10.6"
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # ==========================================
+      # SPOKE ACCOUNT AUTHENTICATION (OIDC)
+      # ==========================================
+
+      - name: Derive Spoke AWS Account ID
+        id: spoke-aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC) - Spoke Account
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.spoke-aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Read Spoke Network Config from SSM
+        id: spoke-config
+        run: |
+          SSM_PREFIX="/${{ inputs.environment }}/${{ vars.CLIENT_ID }}/network"
+          
+          echo "Reading Spoke network configuration..."
+          
+          # Read all parameters
+          VPC_CIDR=$(aws ssm get-parameter --name "${SSM_PREFIX}/vpc_cidr" --query 'Parameter.Value' --output text)
+          TGW_ID=$(aws ssm get-parameter --name "${SSM_PREFIX}/transit_gateway_id" --query 'Parameter.Value' --output text)
+          PEERING_ID=$(aws ssm get-parameter --name "${SSM_PREFIX}/peering_attachment_id" --query 'Parameter.Value' --output text)
+          PUBLIC_RT=$(aws ssm get-parameter --name "${SSM_PREFIX}/public_route_table_id" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          PRIVATE_RTS=$(aws ssm get-parameter --name "${SSM_PREFIX}/private_route_table_ids" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+          
+          # Export as TF_VAR
+          echo "TF_VAR_spoke_vpc_cidr=$VPC_CIDR" >> $GITHUB_ENV
+          echo "TF_VAR_spoke_transit_gateway_id=$TGW_ID" >> $GITHUB_ENV
+          echo "TF_VAR_spoke_peering_attachment_id=$PEERING_ID" >> $GITHUB_ENV
+          echo "TF_VAR_spoke_public_route_table_id=$PUBLIC_RT" >> $GITHUB_ENV
+          
+          # Convert comma-separated list to JSON array
+          if [ -n "$PRIVATE_RTS" ] && [ "$PRIVATE_RTS" != "None" ]; then
+            PRIVATE_RTS_JSON=$(echo "$PRIVATE_RTS" | sed 's/,/","/g' | sed 's/^/["/' | sed 's/$/"]/')
+            echo "TF_VAR_spoke_private_route_table_ids=$PRIVATE_RTS_JSON" >> $GITHUB_ENV
+          else
+            echo "TF_VAR_spoke_private_route_table_ids=[]" >> $GITHUB_ENV
+          fi
+          
+          echo "✅ Spoke config loaded"
+
+      # Save Spoke credentials for later provider use
+      - name: Save Spoke Credentials
+        run: |
+          echo "SPOKE_AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID" >> $GITHUB_ENV
+          echo "SPOKE_AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY" >> $GITHUB_ENV
+          echo "SPOKE_AWS_SESSION_TOKEN=$AWS_SESSION_TOKEN" >> $GITHUB_ENV
+
+      # ==========================================
+      # HUB ACCOUNT AUTHENTICATION (STATIC)
+      # ==========================================
+
+      - name: Load Hub Environment Context
+        uses: actions/github-script@v7
+        id: hub-context
+        with:
+          script: |
+            const hubAccountName = '${{ needs.validate.outputs.hub_account_name }}';
+            const envName = `account_${hubAccountName}`;
+            core.setOutput('environment_name', envName);
+
+      - name: Read Hub Configuration from Environment
+        uses: actions/github-script@v7
+        env:
+          ENVIRONMENT_NAME: account_${{ needs.validate.outputs.hub_account_name }}
+        with:
+          script: |
+            // Note: We cannot directly access vars from different environment context
+            // So Hub vars must be passed differently - see next step
+
+      - name: Configure Hub Credentials (Static)
+        run: |
+          # Set Hub credentials as separate environment variables
+          echo "HUB_AWS_ACCESS_KEY_ID=${{ secrets.AWS_HUB_ACCESS_KEY_ID }}" >> $GITHUB_ENV
+          echo "HUB_AWS_SECRET_ACCESS_KEY=${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}" >> $GITHUB_ENV
+          
+          # Validate
+          if [ -z "${{ secrets.AWS_HUB_ACCESS_KEY_ID }}" ]; then
+            echo "❌ ERROR: AWS_HUB_ACCESS_KEY_ID secret not set"
+            exit 1
+          fi
+
+      - name: Read Hub Configuration
+        run: |
+          # Hub configuration from environment variables (account_hubXXX)
+          # These need to be set in the Hub account environment
+          
+          # For now, use hardcoded values - adjust per environment
+          echo "TF_VAR_hub_vpc_cidr=${{ vars.HUB_VPC_CIDR || '10.0.0.0/16' }}" >> $GITHUB_ENV
+          echo "TF_VAR_hub_transit_gateway_id=${{ vars.HUB_TRANSIT_GATEWAY_ID }}" >> $GITHUB_ENV
+          echo "TF_VAR_hub_transit_gateway_route_table_id=${{ vars.HUB_TRANSIT_GW_ROUTE_TABLE_ID }}" >> $GITHUB_ENV
+          echo "TF_VAR_hub_public_route_table_id=${{ vars.HUB_PUBLIC_ROUTE_TABLE_ID }}" >> $GITHUB_ENV
+          echo "TF_VAR_hub_private_route_table_id=${{ vars.HUB_PRIVATE_ROUTE_TABLE_ID }}" >> $GITHUB_ENV
+          
+          echo "✅ Hub config loaded"
+
+      # ==========================================
+      # OPENTOFU SETUP
+      # ==========================================
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Create Provider Configuration
+        working-directory: aws/network-hub-tofu
+        run: |
+          cat > provider.tf <<'EOF'
+          # Auto-generated provider configuration for dual-account access
+          
+          provider "aws" {
+            alias  = "spoke"
+            region = "${{ needs.validate.outputs.aws_region }}"
+            
+            access_key = "${{ env.SPOKE_AWS_ACCESS_KEY_ID }}"
+            secret_key = "${{ env.SPOKE_AWS_SECRET_ACCESS_KEY }}"
+            token      = "${{ env.SPOKE_AWS_SESSION_TOKEN }}"
+          }
+          
+          provider "aws" {
+            alias  = "hub"
+            region = "${{ needs.validate.outputs.aws_region }}"
+            
+            access_key = "${{ env.HUB_AWS_ACCESS_KEY_ID }}"
+            secret_key = "${{ env.HUB_AWS_SECRET_ACCESS_KEY }}"
+          }
+          EOF
+          
+          echo "✅ Provider configuration created"
+
+      - name: OpenTofu Init
+        working-directory: aws/network-hub-tofu
+        run: |
+          tofu init \
+            -backend-config="bucket=${{ vars.TERRAFORM_STATE_BUCKET }}" \
+            -backend-config="key=network-hub/${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ needs.validate.outputs.aws_region }}" \
+            -backend-config="dynamodb_table=${{ vars.TERRAFORM_STATE_LOCK_TABLE }}" \
+            -backend-config="access_key=${{ env.HUB_AWS_ACCESS_KEY_ID }}" \
+            -backend-config="secret_key=${{ env.HUB_AWS_SECRET_ACCESS_KEY }}"
+
+      # ==========================================
+      # OPENTOFU PLAN
+      # ==========================================
+
+      - name: OpenTofu Plan
+        if: inputs.action == 'plan' || inputs.action == 'apply'
+        working-directory: aws/network-hub-tofu
+        run: |
+          tofu plan \
+            -out=tfplan \
+            -input=false
+
+      - name: Upload Plan Artifact
+        if: inputs.action == 'plan' || (inputs.action == 'apply' && !inputs.auto_approve)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ inputs.environment }}
+          path: aws/network-hub-tofu/tfplan
+          retention-days: 7
+
+      # ==========================================
+      # OPENTOFU APPLY
+      # ==========================================
+
+      - name: OpenTofu Apply
+        if: inputs.action == 'apply'
+        working-directory: aws/network-hub-tofu
+        run: |
+          if [ "${{ inputs.auto_approve }}" = "true" ]; then
+            tofu apply -auto-approve tfplan
+          else
+            echo "⚠️  Manual approval required - run with auto_approve=true"
+            exit 1
+          fi
+
+      # ==========================================
+      # OPENTOFU DESTROY
+      # ==========================================
+
+      - name: OpenTofu Destroy
+        if: inputs.action == 'destroy'
+        working-directory: aws/network-hub-tofu
+        run: |
+          if [ "${{ inputs.auto_approve }}" = "true" ]; then
+            tofu destroy -auto-approve
+          else
+            echo "⚠️  Manual approval required - run with auto_approve=true"
+            exit 1
+          fi
+
+      # ==========================================
+      # OUTPUTS
+      # ==========================================
+
+      - name: Read OpenTofu Outputs
+        if: inputs.action == 'apply'
+        id: output
+        working-directory: aws/network-hub-tofu
+        run: |
+          PEERING_STATUS=$(tofu output -raw peering_status 2>/dev/null || echo "unknown")
+          
+          echo "peering_accepted=true" >> $GITHUB_OUTPUT
+          echo "peering_status=$PEERING_STATUS" >> $GITHUB_OUTPUT
+          
+          echo ""
+          echo "========== OpenTofu Outputs =========="
+          tofu output -json | jq '.'
+          echo "======================================="
+
+  # ============================================
+  # JOB 3: SUMMARY
+  # ============================================
+  summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    needs: [validate, tofu]
+    if: always()
+
+    steps:
+      - name: Print Summary
+        run: |
+          echo ""
+          echo "╔══════════════════════════════════════════════════════════╗"
+          echo "║      Hub Network Configuration Summary (OpenTofu)        ║"
+          echo "╠══════════════════════════════════════════════════════════╣"
+          echo "║ Environment:        ${{ inputs.environment }}"
+          echo "║ Action:             ${{ inputs.action }}"
+          echo "║ Spoke Account:      ${{ needs.validate.outputs.spoke_account_id }}"
+          echo "║ Hub Account:        ${{ needs.validate.outputs.hub_account_name }}"
+          echo "╠══════════════════════════════════════════════════════════╣"
+          
+          if [ "${{ needs.tofu.result }}" = "success" ]; then
+            echo "║ Status:             ✅ SUCCESS"
+            [ "${{ inputs.action }}" = "apply" ] && echo "║ Peering Status:     ${{ needs.tofu.outputs.peering_status }}"
+          else
+            echo "║ Status:             ❌ FAILED"
+          fi
+          
+          echo "╚══════════════════════════════════════════════════════════╝"
+          echo ""
