@@ -119,18 +119,6 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "secgov_kafka_ssl_ca_location" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/kafka/ssl_ca_location"
-  type        = "String"
-  value       = try(data.aws_ssm_parameter.kafka_ssl_ca_location[0].value, "")
-  description = "Kafka SSL CA certificate location (if applicable)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
 # -------------------------------------------------------------------------
 # Audit Database Schema
 # -------------------------------------------------------------------------
