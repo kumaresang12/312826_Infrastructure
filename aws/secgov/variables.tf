@@ -82,6 +82,11 @@ variable "keycloak_admin_password" {
   type        = string
   sensitive   = true
   default     = ""
+
+  validation {
+    condition     = !var.enable_tenant_setup || trimspace(var.keycloak_admin_password) != ""
+    error_message = "keycloak_admin_password must be set to a non-empty value when enable_tenant_setup is true."
+  }
 }
 
 variable "tenant_realm_name" {
@@ -101,6 +106,11 @@ variable "tenant_users_password" {
   type        = string
   sensitive   = true
   default     = ""
+
+  validation {
+    condition     = !var.enable_tenant_setup || trimspace(var.tenant_users_password) != ""
+    error_message = "tenant_users_password must be set to a non-empty value when enable_tenant_setup is true."
+  }
 }
 
 variable "tenant_marketplace_backend_core_client_id" {

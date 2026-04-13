@@ -32,7 +32,7 @@ aws/secgov/
 | Flag | Default | Description |
 |------|---------|-------------|
 | `enable_s3` | `true` | S3 bucket + IRSA role for Evidence API file storage |
-| `enable_keycloak_config` | `false` | Read Keycloak realm config from SSM and re-publish under the secgov prefix. Set `true` for sandbox and development environments running the `tenant_a` testing realm. Requires the `ot_keycloak_aws_deployment` pipeline to have been applied first with `keycloak_realm_name = "tenant_a"`. |
+| `enable_tenant_setup` | `false` | Create the `tenant_a` Keycloak realm, 4 OIDC clients, 6 test users, client roles, and OBO scope mappings on the existing Keycloak instance. Set `true` for sandbox and development environments. Requires the `ot_keycloak_aws_deployment` pipeline to have run first so the external URL is available in SSM. |
 
 ## SSM Parameters Written
 
@@ -43,9 +43,9 @@ aws/secgov/
 | `/{env}/riai/secgov/iam_role_arn` | IRSA role ARN for pod access |
 | `/{env}/riai/secgov/service_account_name` | Kubernetes ServiceAccount name (written when `enable_s3` is `true`) |
 | `/{env}/riai/secgov/namespace` | Kubernetes namespace (written when `enable_s3` is `true`) |
-| `/{env}/riai/secgov/keycloak_realm_name` | Active Keycloak realm name for JWT validation (written when `enable_keycloak_config` is `true`) |
-| `/{env}/riai/secgov/keycloak_url` | Keycloak external URL (written when `enable_keycloak_config` is `true`) |
-| `/{env}/riai/secgov/keycloak_issuer_url` | Keycloak OIDC issuer URL (written when `enable_keycloak_config` is `true`) |
+| `/{env}/riai/secgov/keycloak_realm_name` | Active Keycloak realm name for JWT validation (written when `enable_tenant_setup` is `true`) |
+| `/{env}/riai/secgov/keycloak_url` | Keycloak external URL (written when `enable_tenant_setup` is `true`) |
+| `/{env}/riai/secgov/keycloak_issuer_url` | Keycloak OIDC issuer URL (written when `enable_tenant_setup` is `true`) |
 
 ## SSM Parameters Read (Dependencies)
 
@@ -54,9 +54,7 @@ aws/secgov/
 | `/{env}/riai/eks/cluster_name` | Foundation pipeline |
 | `/{env}/riai/eks/oidc_provider_arn` | Foundation pipeline |
 | `/{env}/riai/eks/oidc_provider_url` | Foundation pipeline |
-| `/{env}/riai/keycloak/realm_name` | Keycloak pipeline (`enable_keycloak_config = true` only) |
-| `/{env}/riai/keycloak/external_url` | Keycloak pipeline (`enable_keycloak_config = true` only) |
-| `/{env}/riai/keycloak/oidc/issuer_url` | Keycloak pipeline (`enable_keycloak_config = true` only) |
+| `/{env}/riai/keycloak/external_url` | Keycloak pipeline (`enable_tenant_setup = true` only) |
 
 ## Pipeline
 
@@ -71,11 +69,12 @@ For sandbox environments with the `tenant_a` testing realm (e.g., devops17), the
 # 1. Run keycloak pipeline with tenant_a realm
 tofu apply -var="keycloak_realm_name=tenant_a" ...
 
-# 2. Create the 6 test users manually (see Bruno collection: 00-SetupKeycloak/Tenant_X)
-#    Users: admin, user, manager, viewer, invalid, contributor
-#    Each user receives a different set of client roles.
-
-# 3. Run secgov pipeline (sandbox.tfvars has enable_keycloak_config = true)
+# 2. Run secgov pipeline (sandbox.tfvars has enable_tenant_setup = true)
+#    This automatically creates the tenant_a realm, 4 OIDC clients, 6 test users
+#    (admin, user, manager, viewer, invalid, contributor), their client roles,
+#    and OBO scope mappings via the keycloak-tenant sub-module.
+#    Only create users manually (see Bruno collection: 00-SetupKeycloak/Tenant_X)
+#    if the keycloak-tenant provisioning is not enabled or has not been applied.
 tofu apply -var-file=tfvars/base.tfvars -var-file=tfvars/sandbox.tfvars ...
 ```
 

@@ -393,9 +393,12 @@ resource "null_resource" "mwc_region_mapper" {
       CLIENT_UUID="${keycloak_openid_client.marketplace_web_core.id}"
       REGION="${var.region}"
 
-      TOKEN=$(curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
+      TOKEN=$(printf '%s' "$KC_ADMIN_PASSWORD" | curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "client_id=admin-cli&username=${var.keycloak_admin_user}&password=$KC_ADMIN_PASSWORD&grant_type=password" \
+        --data-urlencode "client_id=admin-cli" \
+        --data-urlencode "username=${var.keycloak_admin_user}" \
+        --data-urlencode "grant_type=password" \
+        --data-urlencode "password@-" \
         | jq -r '.access_token')
 
       PAYLOAD=$(jq -n \
@@ -437,14 +440,17 @@ resource "null_resource" "cwc_region_mapper" {
       CLIENT_UUID="${keycloak_openid_client.canvas_web_core.id}"
       REGION="${var.region}"
 
-      TOKEN=$(curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
+      TOKEN=$(printf '%s' "$KC_ADMIN_PASSWORD" | curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "client_id=admin-cli&username=${var.keycloak_admin_user}&password=$KC_ADMIN_PASSWORD&grant_type=password" \
+        --data-urlencode "client_id=admin-cli" \
+        --data-urlencode "username=${var.keycloak_admin_user}" \
+        --data-urlencode "grant_type=password" \
+        --data-urlencode "password@-" \
         | jq -r '.access_token')
 
       PAYLOAD=$(jq -n \
         --arg region "$REGION" \
-        '{name:"region-claim",protocol:"openid-connect",protocolMapper:"oidc-hardcoded-claim-mapper",config:{"claim.name":"region","claim.value":$region,"jsonType.label":"String","access.token.claim":"true","id.token.claim":"true"}}')
+        '{name:"region-claim",protocol:"openid-connect",protocolMapper:"oidc-hardcoded-claim-mapper",config:{"claim.name":"region","claim.value":$region,"jsonType.label":"String","access.token.claim":"true","id.token.claim":"true"}}'))
 
       HTTP_STATUS=$(curl -s -o /dev/null -w "%%{http_code}" -X POST \
         -H "Authorization: Bearer $TOKEN" \
@@ -501,9 +507,12 @@ resource "null_resource" "mbc_roles_to_cbc_scope" {
       MBC_ADMIN_ROLE_ID="${keycloak_role.mbc_admin.id}"
       MBC_USER_ROLE_ID="${keycloak_role.mbc_user.id}"
 
-      TOKEN=$(curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
+      TOKEN=$(printf '%s' "$KC_ADMIN_PASSWORD" | curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "client_id=admin-cli&username=${var.keycloak_admin_user}&password=$KC_ADMIN_PASSWORD&grant_type=password" \
+        --data-urlencode "client_id=admin-cli" \
+        --data-urlencode "username=${var.keycloak_admin_user}" \
+        --data-urlencode "grant_type=password" \
+        --data-urlencode "password@-" \
         | jq -r '.access_token')
 
       echo "Applying OBO scope mapping: MBC roles (admin, user) → CBC scope..."
@@ -546,9 +555,12 @@ resource "null_resource" "cbc_roles_to_cwc_scope" {
       CBC_MANAGER_ROLE_ID="${keycloak_role.cbc_manager.id}"
       CBC_VIEWER_ROLE_ID="${keycloak_role.cbc_viewer.id}"
 
-      TOKEN=$(curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
+      TOKEN=$(printf '%s' "$KC_ADMIN_PASSWORD" | curl -sf -X POST "$KC_URL/realms/master/protocol/openid-connect/token" \
         -H "Content-Type: application/x-www-form-urlencoded" \
-        -d "client_id=admin-cli&username=${var.keycloak_admin_user}&password=$KC_ADMIN_PASSWORD&grant_type=password" \
+        --data-urlencode "client_id=admin-cli" \
+        --data-urlencode "username=${var.keycloak_admin_user}" \
+        --data-urlencode "grant_type=password" \
+        --data-urlencode "password@-" \
         | jq -r '.access_token')
 
       echo "Applying OBO scope mapping: CBC roles (manager, viewer) → CWC scope..."
