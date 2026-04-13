@@ -139,13 +139,13 @@ litellm_model_list = [
       model           = "auto_router/complexity_router"
       complexity_router_config = {
         tiers = {
-          SIMPLE = bedrock-claude-sonnet-4-5
-          MEDIUM = bedrock-claude-sonnet-3-7
-          COMPLEX = bedrock-claude-sonnet-4-5
-          REASONING = bedrock-claude-sonnet-4-5
+          SIMPLE = "bedrock-claude-sonnet-4-5"
+          MEDIUM = "bedrock-claude-sonnet-3-7"
+          COMPLEX = "bedrock-claude-sonnet-4-5"
+          REASONING = "bedrock-claude-sonnet-4-5"
         }
         tier_boundaries = {
-          simple_medium =0.25
+          simple_medium = 0.25
           medium_complex = 0.50
           complex_reasoning = 0.75
         }
@@ -158,7 +158,7 @@ litellm_model_list = [
           multiStepPatterns = 0.02
           questionComplexity = 0.01
         }
-        complexity_router_default_model = bedrock-claude-sonnet-4-5
+        complexity_router_default_model = "bedrock-claude-sonnet-4-5"
       }
     }
   }
