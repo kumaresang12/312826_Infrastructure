@@ -29,6 +29,7 @@ import sys
 import time
 import uuid
 from collections import deque
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, Final
 from botocore.config import Config
@@ -574,7 +575,7 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                 bedrock_input_payload = {
                     "task": "Analyze sanity monitor test results and summarize key findings.",
                     "run_id": run_id,
-                    "test_date_time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "test_date_time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                     "environment": env,
                     "region": region,
                     "overall_result": overall_status,
