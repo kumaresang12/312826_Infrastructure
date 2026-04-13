@@ -81,14 +81,4 @@ locals {
     "audit-events-consumer-group",
     "decision-audit-consumer-group"
   ]
-
-  kafka_optional_ssm_map = var.enable_kafka_topics ? zipmap(
-    try(data.aws_ssm_parameters_by_path.kafka_optional_settings[0].names, []),
-    try(data.aws_ssm_parameters_by_path.kafka_optional_settings[0].values, [])
-  ) : {}
-
-  kafka_ssl_ca_location_parameter_name = contains(
-    keys(local.kafka_optional_ssm_map),
-    "${local.ssm_prefix}/kafka/ssl_ca_location"
-  ) ? "${local.ssm_prefix}/kafka/ssl_ca_location" : null
 }

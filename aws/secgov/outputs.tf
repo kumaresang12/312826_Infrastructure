@@ -52,7 +52,7 @@ output "kafka_ssm_parameters" {
   value = var.enable_kafka_topics ? {
     bootstrap_servers = try(data.aws_ssm_parameter.kafka_bootstrap_servers[0].name, null)
     security_protocol = try(data.aws_ssm_parameter.kafka_security_protocol[0].name, null)
-    ssl_ca_location   = local.kafka_ssl_ca_location_parameter_name
+    ssl_ca_location   = try(data.aws_ssm_parameter.kafka_ssl_ca_location[0].name, null)
     sasl_username     = try(aws_ssm_parameter.secgov_kafka_sasl_username[0].name, null)
     sasl_password     = try(aws_ssm_parameter.secgov_kafka_sasl_password[0].name, null)
     audit_topic       = try(aws_ssm_parameter.secgov_kafka_audit_topic_name[0].name, null)
