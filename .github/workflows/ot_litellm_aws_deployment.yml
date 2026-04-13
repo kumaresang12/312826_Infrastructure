@@ -12,6 +12,7 @@
 # =============================================================================
 
 name: OT LiteLLM AWS Deployment
+run-name: "OT LiteLLM AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

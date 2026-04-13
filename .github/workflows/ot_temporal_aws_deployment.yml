@@ -9,6 +9,7 @@
 # =============================================================================
 
 name: OT Temporal AWS Deployment
+run-name: "OT Temporal AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

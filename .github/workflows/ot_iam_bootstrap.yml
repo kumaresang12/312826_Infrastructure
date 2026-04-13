@@ -22,6 +22,7 @@
 # =============================================================================
 
 name: OT IAM Bootstrap
+run-name: "OT IAM Bootstrap [${{ inputs.account }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

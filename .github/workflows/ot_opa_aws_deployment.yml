@@ -9,6 +9,7 @@
 # =============================================================================
 
 name: OT OPA AWS Deployment
+run-name: "OT OPA AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

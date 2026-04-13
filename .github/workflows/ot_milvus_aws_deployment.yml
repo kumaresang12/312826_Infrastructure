@@ -9,6 +9,7 @@
 # =============================================================================
 
 name: OT Milvus AWS Deployment
+run-name: "OT Milvus AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:
