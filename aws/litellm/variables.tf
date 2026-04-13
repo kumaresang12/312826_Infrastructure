@@ -164,10 +164,10 @@ variable "litellm_database_url" {
 # =============================================================================
 
 variable "litellm_model_list" {
-  description = "List of LLM models to configure. litellm_params supports provider-specific fields (e.g., aws_region for Bedrock, api_version for Azure)."
+  description = "List of LLM models to configure. litellm_params supports provider-specific fields (e.g., aws_region for Bedrock, api_version for Azure, complexity_router_config for auto routing)."
   type = list(object({
     model_name     = string
-    litellm_params = map(any)
+    litellm_params = any
   }))
   default = []
 }
