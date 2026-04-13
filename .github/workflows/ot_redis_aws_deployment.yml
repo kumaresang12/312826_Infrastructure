@@ -11,6 +11,7 @@
 # =============================================================================
 
 name: OT Redis AWS Deployment
+run-name: "OT Redis AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

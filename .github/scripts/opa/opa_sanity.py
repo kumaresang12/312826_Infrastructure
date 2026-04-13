@@ -227,7 +227,7 @@ def opa_sanity_main() -> None:
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
-
+   
 
 if __name__ == "__main__":
     sys.exit(_base.execute(opa_sanity_main))

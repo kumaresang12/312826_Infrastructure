@@ -13,18 +13,18 @@ litellm_replicas = 2
 # Resource Configuration - Production-like
 litellm_resources = {
   requests = {
-    memory = "512Mi"
-    cpu    = "500m"
+    memory = "2048Mi"
+    cpu    = "25m"
   }
   limits = {
-    memory = "2Gi"
-    cpu    = "2000m"
+    memory = "2304Mi"
+    cpu    = "2"
   }
 }
 
-# Database - Disabled for test
-litellm_use_database = false
-# litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
+# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Required for teams/keys persistence
+litellm_database_mode = "embedded"
 
 # Redis - Disabled for test
 litellm_use_redis = false
@@ -123,6 +123,35 @@ litellm_model_list = [
       model           = "bedrock/cohere.embed-multilingual-v3"
       aws_region_name = "us-east-1"
     }
+  },
+  {
+    model_name = "auto"
+    litellm_params = {
+      model = "auto_router/complexity_router"
+      complexity_router_config = {
+        tiers = {
+          SIMPLE    = "bedrock-claude-sonnet-3-7"
+          MEDIUM    = "bedrock-claude-haiku-4-5"
+          COMPLEX   = "bedrock-claude-sonnet-4-5"
+          REASONING = "bedrock-claude-sonnet-4-5"
+        }
+        tier_boundaries = {
+          simple_medium    = 0.25
+          medium_complex   = 0.50
+          complex_reasoning = 0.75
+        }
+        dimension_weights = {
+          tokenCount         = 0.10
+          codePresence       = 0.30
+          reasoningMarkers   = 0.27
+          technicalTerms     = 0.25
+          simpleIndicators   = 0.05
+          multiStepPatterns  = 0.02
+          questionComplexity = 0.01
+        }
+        complexity_router_default_model = "bedrock-claude-sonnet-4-5"
+      }
+    }
   }
 ]
 
@@ -213,6 +242,55 @@ litellm_keys = [
     team_id   = "tools-tenant2"
   },
 ]
+
+# =============================================================================
+# MCP Servers Configuration
+# =============================================================================
+# MCP (Model Context Protocol) servers provide additional tools to LLMs.
+# API keys are stored in AWS Secrets Manager and injected as env vars.
+# =============================================================================
+
+litellm_mcp_secrets = {
+  POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+  TAVILY_API_KEY       = { secret_name = "riai/dev/tavily-api-key" }
+}
+
+litellm_mcp_servers = {
+  umappollination = {
+    transport = "stdio"
+    command   = "node"
+    args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+    env = {
+      POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY"
+    }
+    description = "Pollinations AI image generation MCP server"
+  }
+  umaptavily = {
+    transport = "stdio"
+    command   = "node"
+    args      = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+    env = {
+      TAVILY_API_KEY = "os.environ/TAVILY_API_KEY"
+    }
+    description = "Tavily web search MCP server"
+  }
+  umapfetch = {
+    transport = "stdio"
+    command   = "/usr/bin/python"
+    args      = ["-m", "mcp_server_fetch"]
+    env = {
+      PYTHONIOENCODING = "utf-8"
+    }
+    description = "Fetch MCP server for web content retrieval"
+  }
+  umapskills = {
+    transport = "stdio"
+    command   = "/usr/bin/skillz"
+    args      = ["/app/.skillz"]
+    env       = {}
+    description = "Skillz MCP server"
+  }
+}
 
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true

@@ -18,8 +18,22 @@ eks_cluster_name = ""
 # LiteLLM Basic Configuration
 litellm_namespace    = "litellm"
 litellm_release_name = "litellm"
-litellm_image_tag    = "main-latest"
 litellm_replicas     = 1
+
+# =============================================================================
+# Image Configuration
+# =============================================================================
+# By default, the official LiteLLM image from ghcr.io/berriai/litellm is used.
+# To use a custom image with MCP dependencies pre-installed:
+#
+# 1. Run the build_litellm_image.yml workflow to build and push to ECR
+# 2. Uncomment and set these variables:
+#
+# litellm_image_repository = "123456789.dkr.ecr.eu-west-1.amazonaws.com/reinvention-ai/litellm-custom"
+# litellm_image_tag        = "main-20240101-abc123"
+#
+# For official image, leave repository empty:
+litellm_image_tag = "main-latest"
 
 # =============================================================================
 # Authentication (all auto-generated if not set, stored in SSM)
@@ -128,11 +142,26 @@ litellm_replicas     = 1
 #   }
 # ]
 
-# Database Configuration (optional - for spend tracking)
-litellm_use_database = false
+# =============================================================================
+# Database Configuration
+# =============================================================================
+# litellm_database_mode controls how LiteLLM persists teams, keys, and spend data:
+#
+#   "none"     - No database (in-memory only, loses data on restart)
+#   "embedded" - Helm chart's built-in PostgreSQL (recommended for dev/test)
+#   "external" - External PostgreSQL (Aurora) - recommended for production
+#
+# For teams/keys to work, a database is REQUIRED. Use "embedded" for non-prod.
+litellm_database_mode = "embedded"
+
+# For external mode, the database URL is read from SSM automatically:
+#   /{environment}/riai/aurora/endpoint, /port, /master_username, /master_password, /database_name
+# Or override with:
 # litellm_database_url = "postgresql://user:pass@host:5432/litellm"
 
-# Redis Configuration (optional - for caching)
+# =============================================================================
+# Redis Configuration (optional - for caching and rate limiting)
+# =============================================================================
 litellm_use_redis = false
 
 # Namespace Configuration
@@ -173,3 +202,66 @@ litellm_hpa_enabled = false
 # PDB Configuration (optional)
 litellm_pdb_enabled = false
 # litellm_pdb_min_available = 1
+
+# =============================================================================
+# MCP Server Configuration (optional - for tool calling)
+# =============================================================================
+# MCP (Model Context Protocol) servers provide additional tools to LLMs.
+# API keys are stored in AWS Secrets Manager and injected as env vars.
+# Requires custom LiteLLM image with MCP dependencies pre-installed.
+#
+# 1. Build custom image with build_litellm_image.yml workflow
+# 2. Create secrets in AWS Secrets Manager
+# 3. Configure MCP servers below
+#
+# litellm_mcp_secrets = {
+#   POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+#   TAVILY_API_KEY       = { secret_name = "riai/dev/tavily-api-key" }
+# }
+#
+# litellm_mcp_servers = {
+#   # Stdio MCP server example (Pollinations - image/text/audio generation)
+#   umappollination = {
+#     transport   = "stdio"
+#     command     = "node"
+#     args        = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+#     env         = { POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY" }
+#     description = "Pollinations AI image generation MCP server"
+#   }
+#
+#   # Stdio MCP server example (Tavily - web search)
+#   umaptavily = {
+#     transport   = "stdio"
+#     command     = "node"
+#     args        = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+#     env         = { TAVILY_API_KEY = "os.environ/TAVILY_API_KEY" }
+#     description = "Tavily web search MCP server"
+#   }
+#
+#   # Stdio MCP server example (Fetch - web content retrieval, no API key needed)
+#   umapfetch = {
+#     transport   = "stdio"
+#     command     = "/usr/bin/python"
+#     args        = ["-m", "mcp_server_fetch"]
+#     env         = { PYTHONIOENCODING = "utf-8" }
+#     description = "Fetch MCP server for web content retrieval"
+#   }
+#
+#   # Stdio MCP server example (Skillz - no API key needed)
+#   umapskills = {
+#     transport   = "stdio"
+#     command     = "/usr/bin/skillz"
+#     args        = ["/app/.skillz"]
+#     env         = {}
+#     description = "Skillz MCP server"
+#   }
+#
+#   # HTTP MCP server example
+#   # http_example = {
+#   #   transport   = "http"
+#   #   url         = "https://mcp.example.com/mcp"
+#   #   auth_type   = "bearer_token"
+#   #   auth_value  = "os.environ/HTTP_MCP_TOKEN"
+#   #   description = "HTTP MCP server example"
+#   # }
+# }

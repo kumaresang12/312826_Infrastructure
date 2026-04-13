@@ -57,43 +57,9 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.canvas_project_owners.id
   role_ids = [
-    keycloak_role.canvas_project_owner.id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_oidc_realm_role" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.canvas_project_owner_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.canvas.client_id}.${keycloak_role.canvas_manager.name}"
-  claim_name              = "roles"
-  claim_value             = local.canvas_project_owner_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.canvas_manager
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "canvas_external_oidc_realm_role_backend" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.canvas_project_owner_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.canvas_backend.client_id}.${keycloak_role.canvas_backend_manager.name}"
-  claim_name              = "roles"
-  claim_value             = local.canvas_project_owner_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.canvas_backend_manager
+    keycloak_role.canvas_project_owner.id,
+    keycloak_role.canvas_manager.id,
+    keycloak_role.canvas_backend_manager.id
   ]
 }
 

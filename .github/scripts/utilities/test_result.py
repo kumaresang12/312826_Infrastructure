@@ -12,30 +12,32 @@ class TestStatus(Enum):
 
 
 class TestResult:
-    def __init__(self, component_name: str, component_name_friendly: str) -> None:
+    def __init__(self, component_name: str, component_name_friendly: str, test: str | None = None) -> None:
         self.__component_name: str = component_name
         self.__component_name_friendly: str = component_name_friendly
+        self.__test: str | None = test
         self.__results: dict[str, dict[str, TestStatus | str | None]] = {}
         self.__logger = logging.getLogger(self.__component_name)
 
     # --- Public convenience methods -------------------------------------------
 
-    def add_passed(self, check_name: str, details: str = "") -> None:
-        self.add_result(check_name, TestStatus.PASSED, details)
+    def add_passed(self, check_name: str, details: str = "", test_case: str | None = None) -> None:
+        self.add_result(check_name, TestStatus.PASSED, details, test_case)
 
-    def add_failed(self, check_name: str, details: str) -> None:
-        self.add_result(check_name, TestStatus.FAILED, details)
+    def add_failed(self, check_name: str, details: str, test_case: str | None = None) -> None:
+        self.add_result(check_name, TestStatus.FAILED, details, test_case)
 
-    def add_skipped(self, check_name: str, details: str) -> None:
+    def add_skipped(self, check_name: str, details: str, test_case: str | None = None) -> None:
         """Record a check as intentionally skipped (e.g. missing credentials)."""
-        self.add_result(check_name, TestStatus.SKIPPED, details or None)
+        self.add_result(check_name, TestStatus.SKIPPED, details, test_case)
 
     # --- Core recording -------------------------------------------------------
 
-    def add_result(self, check_name: str, status: TestStatus, details: str | None = None) -> None:
+    def add_result(self, check_name: str, status: TestStatus, details: str | None = None, test_case: str | None = None) -> None:
         self.__results[check_name] = {
             "status": status,
             "details": details,
+            "test_case": test_case,
         }
 
         if details:
@@ -43,24 +45,38 @@ class TestResult:
         else:           
             display = status.value
 
-        self.__logger.debug("Recorded result for check '%s': %s", check_name, display)
+        test_case_info = f"--> [{test_case}] : " if test_case else ""
+
+        self.__logger.debug("%s Recorded result for check '%s': %s", test_case_info, check_name, display)
 
     # --- Reporting ------------------------------------------------------------
 
     def print_results(self) -> None:
 
-        self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^20}", f"{'=' * 20}")
+        self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^40}", f"{'=' * 20}")
 
         check_column_width = 30  # Default width if no checks recorded
         
-        # Dynamically adjust column width based on longest check name
+        # Dynamically adjust column width based on longest rendered check label.
+        # If a test_case is set, render as: "<test_case> : <check_name>" to improve readability of results with multiple test cases.
+        # Else render as: "<check_name>" for simplicity when test_case is not used.
         if self.__results:
-            check_column_width = max(len(check_name) for check_name in self.__results)
+            rendered_check_names: list[str] = []
+            for check_name, result in self.__results.items():
+                test_case = result.get("test_case")
+                test_case_value = str(test_case) if test_case is not None else ""
+                if test_case_value and test_case_value != "None":
+                    rendered_check_names.append(f"{test_case_value} : {check_name}")
+                else:
+                    rendered_check_names.append(check_name)
+            check_column_width = max(len(check_name) for check_name in rendered_check_names)
 
         for check, result in self.__results.items():
-           
+            test_case = result.get("test_case")
+            test_case_value = str(test_case) if test_case is not None else ""
             status: TestStatus = result["status"]  # type: ignore[assignment]
-            formatted_check = f"{check:<{check_column_width}}"
+            rendered_check = f"{test_case_value} : {check}" if test_case_value and test_case_value != "None" else check
+            formatted_check = f"{rendered_check:<{check_column_width}}"
 
             if status == TestStatus.PASSED:
                 details = result["details"]
@@ -74,12 +90,41 @@ class TestResult:
         overall = self.__derive_overall_status()
         self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name_friendly, overall.value)
 
-        self.__logger.info("=" * 60)
+        self.__logger.info("=" * 80)
 
     def get_return_code(self) -> int:
         """Return 0 for PASSED/SKIPPED-only runs, 1 if any check FAILED."""
         overall = self.__derive_overall_status()
         return 0 if overall != TestStatus.FAILED else 1
+
+    def get_overall_status(self) -> str:
+        """Return overall status as a string value for integration payloads."""
+        return self.__derive_overall_status().value
+
+    def to_dict(self) -> dict[str, object]:
+        """Serialize component sanity results to a JSON-safe dictionary."""
+        checks: list[dict[str, str | None]] = []
+        for check_name, result in self.__results.items():
+            status: TestStatus = result["status"]  # type: ignore[assignment]
+            details = result["details"]
+            test_case = result["test_case"]
+            checks.append(
+                {
+                    "test_case": str(test_case) if test_case is not None else None,
+                    "check_name": check_name,
+                    "status": status.value,
+                    "details": str(details) if details is not None else None
+                }
+            )
+
+        return {
+            "component_name": self.__component_name,
+            "component_name_friendly": self.__component_name_friendly,
+            "test": self.__test,
+            "overall_status": self.__derive_overall_status().value,
+            "return_code": self.get_return_code(),
+            "checks": checks,
+        }
 
     # --- Internal helpers -----------------------------------------------------
 

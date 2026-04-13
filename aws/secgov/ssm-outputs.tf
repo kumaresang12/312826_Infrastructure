@@ -1,0 +1,135 @@
+# =============================================================================
+# SSM Parameter Store - Write Outputs for Downstream Pipelines
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# S3 + IRSA Outputs
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "s3_bucket_name" {
+  count = var.enable_s3 ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/s3_bucket_name"
+  type        = "String"
+  value       = module.s3[0].bucket_name
+  description = "S3 bucket name for Evidence API file storage"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "s3_bucket_arn" {
+  count = var.enable_s3 ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/s3_bucket_arn"
+  type        = "String"
+  value       = module.s3[0].bucket_arn
+  description = "S3 bucket ARN for Evidence API file storage"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "iam_role_arn" {
+  count = var.enable_s3 ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/iam_role_arn"
+  type        = "String"
+  value       = module.s3[0].irsa_role_arn
+  description = "IRSA role ARN for Evidence API pod S3 access"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "service_account_name" {
+  count = var.enable_s3 ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/service_account_name"
+  type        = "String"
+  value       = module.s3[0].service_account_name
+  description = "Kubernetes ServiceAccount name for Evidence API"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "namespace" {
+  count = var.enable_s3 ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/namespace"
+  type        = "String"
+  value       = module.s3[0].namespace
+  description = "Kubernetes namespace for the Evidence API"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# -----------------------------------------------------------------------------
+# Kafka Topic Outputs
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "secgov_kafka_audit_topic_name" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka_topic_name"
+  type        = "String"
+  value       = local.kafka_topic_definitions["secgov-audit-events"].topic_name
+  description = "Primary SecGov Kafka topic name"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_decision_audit_topic_name" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/decision_kafka_topic_name"
+  type        = "String"
+  value       = local.kafka_topic_definitions["secgov-decision-audit-events"].topic_name
+  description = "Decision audit Kafka topic name"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# -----------------------------------------------------------------------------
+# Kafka Connection & Authentication Outputs (SecGov-specific)
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "secgov_kafka_sasl_username" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/sasl_username"
+  type        = "String"
+  value       = var.kafka_sasl_username
+  description = "Kafka SASL username for SecGov producers/consumers"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/sasl_password"
+  type        = "SecureString"
+  value       = data.kubernetes_secret_v1.secgov_kafka_user_credentials[0].data["password"]
+  description = "Kafka SASL password for SecGov producers/consumers (SCRAM-SHA-512)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# -------------------------------------------------------------------------
+# Audit Database Schema
+# -------------------------------------------------------------------------
+resource "aws_ssm_parameter" "secgov_kafka_audit_database_schema" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/sec_gov_ctrl_plane_audit_database_schema"
+  type        = "String"
+  value       = var.audit_database_schema
+  description = "PostgreSQL schema name for SecGov audit database"
+  overwrite   = true
+
+  tags = local.common_tags
+}

@@ -11,6 +11,7 @@
 # =============================================================================
 
 name: OT Kafka AWS Deployment
+run-name: "OT Kafka AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

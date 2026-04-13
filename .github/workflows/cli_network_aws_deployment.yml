@@ -1,5 +1,7 @@
 
 name: CLI Network AWS Deployment
+run-name: "CLI Network AWS Deployment [${{ inputs.target_environment }} / ${{ inputs.execution_mode }}]"
+
 permissions:
   contents: read
 

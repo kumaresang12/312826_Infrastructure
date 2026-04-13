@@ -90,7 +90,7 @@ variable "access_logs_prefix" {
 variable "idle_timeout" {
   description = "Time in seconds that the connection is allowed to be idle"
   type        = number
-  default     = 60
+  default     = 300
 }
 
 variable "enable_deletion_protection" {
@@ -106,9 +106,9 @@ variable "enable_http2" {
 }
 
 variable "drop_invalid_header_fields" {
-  description = "Whether to drop invalid header fields"
+  description = "Whether to drop invalid header fields (recommended: true to prevent HTTP request smuggling)"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "tags" {
@@ -117,9 +117,43 @@ variable "tags" {
   default     = {}
 }
 
+# =============================================================================
 # Security Headers Configuration
+# =============================================================================
+# These headers are applied to ALL ALB responses (2XX, 3XX, 4XX, 5XX).
+# They guide the browser in enforcing security controls and mitigating risks
+# such as XSS, clickjacking, and data leakage.
+#
+# Note: Referrer-Policy and Cache-Control are NOT supported as native ALB
+# listener attributes. These must be configured at the NGINX/application layer.
+# =============================================================================
+
 variable "strict_transport_security_header" {
-  description = "Value for the Strict-Transport-Security header (HSTS). Example: 'max-age=31536000; includeSubDomains'"
+  description = "Value for the Strict-Transport-Security header (HSTS)"
   type        = string
-  default     = "max-age=31536000; includeSubDomains"
+  default     = "max-age=31536000; includeSubDomains; preload"
+}
+
+variable "x_content_type_options_header" {
+  description = "Value for the X-Content-Type-Options header. Only valid value is 'nosniff'"
+  type        = string
+  default     = "nosniff"
+}
+
+variable "x_frame_options_header" {
+  description = "Value for the X-Frame-Options header. Valid values: DENY, SAMEORIGIN, or ALLOW-FROM https://example.com"
+  type        = string
+  default     = "SAMEORIGIN"
+}
+
+variable "content_security_policy_header" {
+  description = "Value for the Content-Security-Policy header. This baseline is intentionally permissive to avoid breaking UIs. Applications should override with stricter policies via NGINX annotations or app-level config."
+  type        = string
+  default     = "default-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src * data: blob:; font-src * data:; connect-src *; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'"
+}
+
+variable "server_header_enabled" {
+  description = "Whether to include the Server header in responses. Set to false to suppress server identity."
+  type        = bool
+  default     = false
 }

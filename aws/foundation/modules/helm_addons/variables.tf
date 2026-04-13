@@ -127,3 +127,16 @@ variable "create_default_storage_class" {
   type        = bool
   default     = true
 }
+
+# Metrics Server
+variable "enable_metrics_server" {
+  description = "Enable Metrics Server for HPA and kubectl top support"
+  type        = bool
+  default     = false
+}
+
+variable "metrics_server_chart_version" {
+  description = "Version of the Metrics Server Helm chart"
+  type        = string
+  default     = "3.12.1"
+}

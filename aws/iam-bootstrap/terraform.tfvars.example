@@ -35,6 +35,23 @@ github_org   = "your-organization"
 repo_pattern = "312826_*"  # Wildcard pattern matching all 312826 repos
 
 # =============================================================================
+# Build-Only Repositories (No Environment Binding Required)
+# =============================================================================
+# Repositories that can run CI/build workflows without requiring a GitHub
+# Environment binding. These repos can authenticate using branch-based OIDC
+# subjects (refs/heads/*) instead of environment subjects.
+#
+# Use case: Build pipelines that push to ECR, run tests, etc. that are
+# not tied to a specific deployment environment.
+
+build_only_repos = [
+  "312826_Infrastructure"  # Allows image build workflows without environment
+]
+
+# Branches allowed for build-only workflows
+build_only_branches = ["main", "dev", "feat/*"]
+
+# =============================================================================
 # About Repository Patterns
 # =============================================================================
 # repo_pattern supports wildcards to match multiple repositories:
