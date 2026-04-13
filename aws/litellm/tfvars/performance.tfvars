@@ -10,14 +10,14 @@ environment_type = "performance"
 # Replicas - Multiple for load testing
 litellm_replicas = 3
 
-# Resource Configuration - Higher limits for performance testing
+# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 litellm_resources = {
   requests = {
-    memory = "2048Mi"
-    cpu    = "25m"
+    memory = "2Gi"
+    cpu    = "500m"
   }
   limits = {
-    memory = "2304Mi"
+    memory = "16Gi"
     cpu    = "2"
   }
 }

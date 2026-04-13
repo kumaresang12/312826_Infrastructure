@@ -13,7 +13,7 @@ environment_type = "performance"
 # =============================================================================
 
 engine_version  = "16.6"
-instance_class  = "db.r6g.large"
+instance_class  = "db.r6g.2xlarge"
 
 # Security and snapshot settings - strict for performance
 deletion_protection                   = true

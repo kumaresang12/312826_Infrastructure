@@ -104,10 +104,48 @@ resource "helm_release" "nginx_ingress" {
     value = var.controller_limits_memory
   }
 
-  # Replica count
+  # Replica count (ignored when HPA is enabled)
   set {
     name  = "controller.replicaCount"
     value = tostring(var.replica_count)
+  }
+
+  # HPA configuration
+  set {
+    name  = "controller.autoscaling.enabled"
+    value = tostring(var.hpa_enabled)
+  }
+
+  dynamic "set" {
+    for_each = var.hpa_enabled ? [1] : []
+    content {
+      name  = "controller.autoscaling.minReplicas"
+      value = tostring(var.hpa_min_replicas)
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.hpa_enabled ? [1] : []
+    content {
+      name  = "controller.autoscaling.maxReplicas"
+      value = tostring(var.hpa_max_replicas)
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.hpa_enabled ? [1] : []
+    content {
+      name  = "controller.autoscaling.targetCPUUtilizationPercentage"
+      value = tostring(var.hpa_target_cpu)
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.hpa_enabled ? [1] : []
+    content {
+      name  = "controller.autoscaling.targetMemoryUtilizationPercentage"
+      value = tostring(var.hpa_target_memory)
+    }
   }
 
   wait            = true

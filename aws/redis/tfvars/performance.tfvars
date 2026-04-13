@@ -7,20 +7,20 @@
 # Storage Configuration - Production-like
 redis_persistence_size = "20Gi"
 
-# Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
+# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 redis_master_resources = {
   requests = {
-    memory = "64Mi"
-    cpu    = "25m"
+    memory = "1Gi"
+    cpu    = "500m"
   }
   limits = {
-    memory = "64Mi"
-    cpu    = "25m"
+    memory = "16Gi"
+    cpu    = "1"
   }
 }
 
-# Redis Memory Limit - Higher for performance testing
-redis_maxmemory = "1gb"
+# Redis Memory Limit - High for performance testing
+redis_maxmemory = "12gb"
 
 # Persistence - AOF with high durability
 redis_appendonly  = true

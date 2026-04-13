@@ -12,11 +12,11 @@ minio_replicas = 4  # Minimum for distributed mode
 minio_storage_size  = "100Gi"
 minio_storage_class = ""  # Use default storage class
 
-# Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
-minio_requests_memory = "512Mi"
-minio_requests_cpu    = "10m"
-minio_limits_memory   = "704Mi"
-minio_limits_cpu      = "100m"
+# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
+minio_requests_memory = "2Gi"
+minio_requests_cpu    = "500m"
+minio_limits_memory   = "16Gi"
+minio_limits_cpu      = "1"
 
 # ALB Integration - Enable Console access
 enable_alb_integration = true

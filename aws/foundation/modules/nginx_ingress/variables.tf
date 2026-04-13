@@ -118,6 +118,39 @@ variable "controller_limits_memory" {
 }
 
 # -----------------------------------------------------------------------------
+# Autoscaling (HPA)
+# -----------------------------------------------------------------------------
+variable "hpa_enabled" {
+  description = "Enable Horizontal Pod Autoscaler for NGINX Ingress Controller"
+  type        = bool
+  default     = false
+}
+
+variable "hpa_min_replicas" {
+  description = "Minimum number of replicas for HPA"
+  type        = number
+  default     = 2
+}
+
+variable "hpa_max_replicas" {
+  description = "Maximum number of replicas for HPA"
+  type        = number
+  default     = 10
+}
+
+variable "hpa_target_cpu" {
+  description = "Target CPU utilization percentage for HPA"
+  type        = number
+  default     = 70
+}
+
+variable "hpa_target_memory" {
+  description = "Target memory utilization percentage for HPA"
+  type        = number
+  default     = 80
+}
+
+# -----------------------------------------------------------------------------
 # Tags
 # -----------------------------------------------------------------------------
 variable "tags" {

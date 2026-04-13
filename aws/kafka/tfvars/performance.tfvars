@@ -4,14 +4,15 @@
 
 # 5 brokers for high throughput
 kafka_broker_replicas = 5
+# Overprovisioned: r6i.2xlarge nodes (8 vCPU / 64 GiB) — let brokers breathe
 kafka_broker_resources = {
   requests = {
-    cpu    = "4000m"
+    cpu    = "2000m"
     memory = "16Gi"
   }
   limits = {
-    cpu    = "8000m"
-    memory = "32Gi"
+    cpu    = "2000m"
+    memory = "48Gi"
   }
 }
 
@@ -35,3 +36,27 @@ kafka_transaction_state_log_min_isr               = 2
 
 # Wait for deployment
 kafka_wait_for_deployment = true
+
+# Strimzi Operator - Overprovisioned
+strimzi_operator_resources = {
+  requests = {
+    cpu    = "250m"
+    memory = "1Gi"
+  }
+  limits = {
+    cpu    = "500m"
+    memory = "2Gi"
+  }
+}
+
+# Topic Operator - Overprovisioned
+kafka_topic_operator_resources = {
+  requests = {
+    cpu    = "250m"
+    memory = "1Gi"
+  }
+  limits = {
+    cpu    = "500m"
+    memory = "2Gi"
+  }
+}

@@ -53,22 +53,22 @@ resource "helm_release" "strimzi_operator" {
   # Resource limits for operator pods
   set {
     name  = "resources.requests.cpu"
-    value = "50m"
+    value = var.strimzi_operator_resources.requests.cpu
   }
 
   set {
     name  = "resources.requests.memory"
-    value = "640Mi"
+    value = var.strimzi_operator_resources.requests.memory
   }
 
   set {
     name  = "resources.limits.cpu"
-    value = "500m"
+    value = var.strimzi_operator_resources.limits.cpu
   }
 
   set {
     name  = "resources.limits.memory"
-    value = "704Mi"
+    value = var.strimzi_operator_resources.limits.memory
   }
 
   # Logging level
@@ -222,11 +222,11 @@ resource "kubectl_manifest" "kafka_cluster" {
         topicOperator:
           resources:
             requests:
-              cpu: "10m"
-              memory: "1152Mi"
+              cpu: ${var.kafka_topic_operator_resources.requests.cpu}
+              memory: ${var.kafka_topic_operator_resources.requests.memory}
             limits:
-              cpu: "25m"
-              memory: "1152Mi"
+              cpu: ${var.kafka_topic_operator_resources.limits.cpu}
+              memory: ${var.kafka_topic_operator_resources.limits.memory}
   YAML
 
   depends_on = [

@@ -281,3 +281,55 @@ variable "store_credentials_in_ssm" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# Strimzi Operator Resource Configuration
+# =============================================================================
+
+variable "strimzi_operator_resources" {
+  description = "Resource limits and requests for the Strimzi operator pod"
+  type = object({
+    requests = object({
+      cpu    = string
+      memory = string
+    })
+    limits = object({
+      cpu    = string
+      memory = string
+    })
+  })
+  default = {
+    requests = {
+      cpu    = "50m"
+      memory = "640Mi"
+    }
+    limits = {
+      cpu    = "500m"
+      memory = "704Mi"
+    }
+  }
+}
+
+variable "kafka_topic_operator_resources" {
+  description = "Resource limits and requests for the Kafka Topic Operator"
+  type = object({
+    requests = object({
+      cpu    = string
+      memory = string
+    })
+    limits = object({
+      cpu    = string
+      memory = string
+    })
+  })
+  default = {
+    requests = {
+      cpu    = "10m"
+      memory = "1152Mi"
+    }
+    limits = {
+      cpu    = "25m"
+      memory = "1152Mi"
+    }
+  }
+}
