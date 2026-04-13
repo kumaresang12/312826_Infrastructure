@@ -41,17 +41,17 @@ temporal_matching_memory_request = "128Mi"
 temporal_matching_memory_limit   = "192Mi"
 
 temporal_worker_cpu_request    = "10m"
-temporal_worker_cpu_limit      = "25m"
+temporal_worker_cpu_limit      = "50m"
 temporal_worker_memory_request = "128Mi"
 temporal_worker_memory_limit   = "128Mi"
 
 temporal_web_cpu_request    = "10m"
-temporal_web_cpu_limit      = "10m"
+temporal_web_cpu_limit      = "50m"
 temporal_web_memory_request = "64Mi"
 temporal_web_memory_limit   = "64Mi"
 
 temporal_admintools_cpu_request    = "10m"
-temporal_admintools_cpu_limit      = "10m"
+temporal_admintools_cpu_limit      = "50m"
 temporal_admintools_memory_request = "64Mi"
 temporal_admintools_memory_limit   = "64Mi"
 

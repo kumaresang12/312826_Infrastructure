@@ -157,10 +157,10 @@ spec:
               type: RuntimeDefault
           resources:
             requests:
-              cpu: "10m"
+              cpu: "100m"
               memory: "1920Mi"
             limits:
-              cpu: "100m"
+              cpu: "1000m"
               memory: "1984Mi"
           volumeMounts:
             - name: realm-config

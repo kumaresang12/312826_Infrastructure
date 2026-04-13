@@ -53,7 +53,7 @@ resource "helm_release" "strimzi_operator" {
   # Resource limits for operator pods
   set {
     name  = "resources.requests.cpu"
-    value = "10m"
+    value = "50m"
   }
 
   set {
@@ -63,7 +63,7 @@ resource "helm_release" "strimzi_operator" {
 
   set {
     name  = "resources.limits.cpu"
-    value = "25m"
+    value = "500m"
   }
 
   set {

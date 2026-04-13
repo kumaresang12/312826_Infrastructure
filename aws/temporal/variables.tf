@@ -213,7 +213,7 @@ variable "temporal_worker_cpu_request" {
 variable "temporal_worker_cpu_limit" {
   description = "CPU limit for Temporal worker pods"
   type        = string
-  default     = "25m"
+  default     = "50m"
 }
 
 variable "temporal_worker_memory_request" {
@@ -239,7 +239,7 @@ variable "temporal_web_cpu_request" {
 variable "temporal_web_cpu_limit" {
   description = "CPU limit for Temporal web pods"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "temporal_web_memory_request" {
@@ -265,7 +265,7 @@ variable "temporal_admintools_cpu_request" {
 variable "temporal_admintools_cpu_limit" {
   description = "CPU limit for Temporal admin tools pods"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "temporal_admintools_memory_request" {

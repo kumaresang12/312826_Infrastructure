@@ -431,7 +431,7 @@ variable "streaming_node_memory_limit" {
 variable "pulsar_zookeeper_cpu_limit" {
   description = "CPU limit for Pulsar Zookeeper"
   type        = string
-  default     = "100m"
+  default     = "250m"
 }
 
 variable "pulsar_zookeeper_memory_limit" {
@@ -503,7 +503,7 @@ variable "etcd_memory_request" {
 variable "etcd_cpu_limit" {
   description = "CPU limit for etcd"
   type        = string
-  default     = "25m"
+  default     = "50m"
 }
 
 variable "etcd_memory_limit" {

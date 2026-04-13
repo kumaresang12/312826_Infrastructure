@@ -54,7 +54,7 @@ pulsar_proxy_memory_limit   = "1280Mi"
 
 pulsar_zookeeper_replicas       = 3
 pulsar_zookeeper_cpu_request    = "10m"
-pulsar_zookeeper_cpu_limit      = "100m"
+pulsar_zookeeper_cpu_limit      = "250m"
 pulsar_zookeeper_memory_request = "1408Mi"
 pulsar_zookeeper_memory_limit   = "1408Mi"
 
@@ -77,7 +77,7 @@ datanode_memory_request = "384Mi"
 datanode_memory_limit   = "768Mi"
 
 etcd_cpu_request    = "25m"
-etcd_cpu_limit      = "25m"
+etcd_cpu_limit      = "50m"
 etcd_memory_request = "192Mi"
 etcd_memory_limit   = "256Mi"
 
