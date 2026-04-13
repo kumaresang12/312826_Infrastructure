@@ -119,6 +119,30 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "secgov_kafka_security_protocol" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/security_protocol"
+  type        = "String"
+  value       = var.kafka_security_protocol
+  description = "Kafka security protocol for SecGov producers/consumers"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_sasl_mechanism" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/sasl_mechanism"
+  type        = "String"
+  value       = var.kafka_sasl_mechanism
+  description = "SASL mechanism for SecGov Kafka authentication"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 # -------------------------------------------------------------------------
 # Audit Database Schema
 # -------------------------------------------------------------------------
