@@ -26,10 +26,6 @@ eks_kubernetes_labels = {
   "nodeclass" = "performance"
 }
 
-# EKS API endpoint access - Private only in performance
-eks_endpoint_private_access = true
-eks_endpoint_public_access  = false
-
 # =============================================================================
 # EFS Configuration
 # =============================================================================
@@ -41,7 +37,7 @@ efs_enable = true
 # =============================================================================
 
 enable_aws_load_balancer_controller = true
-enable_external_dns                 = true
+enable_external_dns                 = false
 enable_cert_manager                 = true
 enable_cluster_autoscaler           = true
 enable_metrics_server               = true
@@ -54,7 +50,7 @@ external_dns_domain_filters = []  # Add your domain(s) here
 
 # cert-manager configuration
 cert_manager_email           = ""  # Add your email for Let's Encrypt notifications
-cert_manager_enable_route53  = true
+cert_manager_enable_route53  = false
 
 # =============================================================================
 # ALB Configuration

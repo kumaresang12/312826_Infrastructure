@@ -324,11 +324,11 @@ variable "kafka_topic_operator_resources" {
   })
   default = {
     requests = {
-      cpu    = "10m"
+      cpu    = "50m"
       memory = "1152Mi"
     }
     limits = {
-      cpu    = "25m"
+      cpu    = "100m"
       memory = "1152Mi"
     }
   }
