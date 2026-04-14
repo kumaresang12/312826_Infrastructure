@@ -463,7 +463,7 @@ variable "pulsar_autorecovery_memory_limit" {
 variable "datanode_cpu_request" {
   description = "CPU request for data node"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "datanode_memory_request" {
@@ -491,7 +491,7 @@ variable "datanode_memory_limit" {
 variable "etcd_cpu_request" {
   description = "CPU request for etcd"
   type        = string
-  default     = "25m"
+  default     = "50m"
 }
 
 variable "etcd_memory_request" {
@@ -547,7 +547,7 @@ variable "mixcoord_memory_limit" {
 variable "proxy_cpu_request" {
   description = "CPU request for proxy"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "proxy_memory_request" {
@@ -563,7 +563,7 @@ variable "proxy_memory_request" {
 variable "querynode_cpu_request" {
   description = "CPU request for query node"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "querynode_memory_request" {
