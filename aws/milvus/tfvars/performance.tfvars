@@ -1,11 +1,11 @@
 # =============================================================================
-# Milvus Development Environment Configuration
+# Milvus Performance Environment Configuration
 # =============================================================================
 # Configuration for performance environments.
 # Pre-production configuration nearby production settings.
 # =============================================================================
 
-# HA Configuration - Single replicas for development
+# HA Configuration - Single replicas for performance
 root_coordinator_replicas  = 1
 index_coordinator_replicas = 1
 query_coordinator_replicas = 1
@@ -13,7 +13,7 @@ data_coordinator_replicas  = 1
 proxy_replicas             = 1
 coordinator_active_standby = false
 
-# Resource Configuration - Minimal for development
+# Resource Configuration - Minimal for performance
 root_coordinator_cpu_limit    = "0.5"
 root_coordinator_memory_limit = "1Gi"
 
@@ -29,11 +29,11 @@ data_coordinator_memory_limit = "256Mi"
 proxy_cpu_limit    = "25m"
 proxy_memory_limit = "320Mi"
 
-# etcd Configuration - Single replica for development
+# etcd Configuration - Single replica for performance
 etcd_replicas     = 1
 etcd_storage_size = "10Gi"
 
-# Pulsar Configuration - Minimal for development
+# Pulsar Configuration - Minimal for performance
 pulsar_bookie_replicas       = 2
 pulsar_bookie_cpu_request    = "10m"
 pulsar_bookie_cpu_limit      = "500m"

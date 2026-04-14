@@ -1,11 +1,11 @@
 # =============================================================================
-# MinIO Development Environment Configuration
+# MinIO Performance Environment Configuration
 # =============================================================================
 # Configuration for performance environments.
 # Pre-production configuration nearby production settings.
 # =============================================================================
 
-# Deployment Mode - Standalone for development
+# Deployment Mode - Standalone for performance
 minio_mode     = "standalone"
 minio_replicas = 1
 
@@ -19,5 +19,5 @@ minio_requests_cpu    = "10m"
 minio_limits_memory   = "704Mi"
 minio_limits_cpu      = "100m"
 
-# ALB Integration - Enable Console access for development
+# ALB Integration - Enable Console access for performance
 enable_alb_integration = true

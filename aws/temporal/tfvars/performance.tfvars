@@ -1,21 +1,21 @@
 # =============================================================================
-# Temporal Development Environment Configuration
+# Temporal Performance Environment Configuration
 # =============================================================================
 # Configuration for performance environments.
 # Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment Type
-environment_type = "development"
+environment_type = "performance"
 
-# Temporal Server Replicas - Minimal for development
+# Temporal Server Replicas - Minimal for performance
 temporal_server_replicas = 1
 
-# Elasticsearch Configuration - Minimal for development
+# Elasticsearch Configuration - Minimal for performance
 elasticsearch_enabled  = true
 elasticsearch_replicas = 1
 
-# Monitoring - Disabled for development
+# Monitoring - Disabled for performance
 prometheus_enabled = false
 grafana_enabled    = false
 
@@ -55,7 +55,7 @@ temporal_admintools_cpu_limit      = "50m"
 temporal_admintools_memory_request = "64Mi"
 temporal_admintools_memory_limit   = "64Mi"
 
-# Health Check - Relaxed for development
+# Health Check - Relaxed for performance
 temporal_health_check_interval = 30
 temporal_health_check_timeout  = 10
 

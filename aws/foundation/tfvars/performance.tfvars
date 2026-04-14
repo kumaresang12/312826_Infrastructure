@@ -1,15 +1,15 @@
 # =============================================================================
-# EKS Development Environment Configuration
+# EKS Performance Environment Configuration
 # =============================================================================
 # Configuration for performance environments.
 # Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type
-environment_type = "development"
+environment_type = "performance"
 
 # =============================================================================
-# EKS Node Configuration - Minimal for development
+# EKS Node Configuration - Minimal for performance
 # =============================================================================
 
 kubernetes_version = "1.34"
@@ -23,7 +23,7 @@ ami_type           = "AL2023_x86_64_STANDARD"
 
 # EKS Node Group labels
 eks_kubernetes_labels = {
-  "nodeclass" = "development"
+  "nodeclass" = "performance"
 }
 
 # =============================================================================
@@ -33,7 +33,7 @@ eks_kubernetes_labels = {
 efs_enable = true
 
 # =============================================================================
-# Helm Add-ons - Enable essential ones for development
+# Helm Add-ons - Enable essential ones for performance
 # =============================================================================
 
 enable_aws_load_balancer_controller = true
@@ -45,7 +45,7 @@ enable_metrics_server               = true
 # Cluster Autoscaler image tag (should match Kubernetes version)
 cluster_autoscaler_image_tag = "v1.34.0"
 
-# ExternalDNS configuration (disabled in development)
+# ExternalDNS configuration (disabled)
 external_dns_domain_filters = []
 
 # cert-manager configuration
@@ -56,10 +56,10 @@ cert_manager_enable_route53  = false
 # ALB Configuration
 # =============================================================================
 
-# Disable deletion protection for ALB in development
+# Disable deletion protection for ALB in performance
 alb_enable_deletion_protection = false
 
-# Disable access logs for ALB in development
+# Disable access logs for ALB in performance
 alb_enable_access_logs = false
 
 # =============================================================================

@@ -1,21 +1,21 @@
 # =============================================================================
-# Aurora PostgreSQL Development Environment Configuration
+# Aurora PostgreSQL Performance Environment Configuration
 # =============================================================================
 # Configuration for performance environments.
 # Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type
-environment_type = "development"
+environment_type = "performance"
 
 # =============================================================================
-# Aurora Configuration - Minimal for development
+# Aurora Configuration - Production sizing for performance testing
 # =============================================================================
 
 engine_version  = "16.6"
 instance_class  = "db.t4g.medium"
 
-# Security and snapshot settings - relaxed for development
+# Security and snapshot settings - for performance
 deletion_protection                   = false
 skip_final_snapshot                   = true
 apply_immediately                     = true
@@ -23,5 +23,5 @@ monitoring_interval                   = 60
 performance_insights_enabled          = true
 performance_insights_retention_period = 7
 
-# Serverless v2 - disabled for development (use fixed instance instead)
+# Serverless v2 - disabled for performance (use fixed instance instead)
 use_serverless_v2 = false

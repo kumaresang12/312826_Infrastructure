@@ -1,5 +1,5 @@
 # =============================================================================
-# Redis Development Environment Configuration
+# Redis Performance Environment Configuration
 # =============================================================================
 # Configuration for performance environments.
 # Pre-production configuration nearby production settings.
@@ -20,7 +20,7 @@ redis_master_resources = {
   }
 }
 
-# Redis Memory Limit - Higher for development
+# Redis Memory Limit - Higher for performance
 redis_maxmemory = "512mb"
 
 # Persistence - AOF enabled

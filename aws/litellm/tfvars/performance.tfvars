@@ -1,12 +1,12 @@
 # =============================================================================
-# LiteLLM Development Environment Configuration
+# LiteLLM Performance Environment Configuration
 # =============================================================================
-# Standard resources for development environment.
+# Standard resources for performance environment.
 # Balance between cost and functionality.
 # =============================================================================
 
 # Environment Type
-environment_type = "development"
+environment_type = "performance"
 
 # Replicas - 2 for basic HA
 litellm_replicas = 2
@@ -50,7 +50,7 @@ litellm_model_secrets = {
 }
 
 # =============================================================================
-# Model Configuration - Development set
+# Model Configuration - Performance set
 # =============================================================================
 litellm_model_list = [
   {
