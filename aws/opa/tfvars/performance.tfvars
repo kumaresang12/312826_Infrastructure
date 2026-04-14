@@ -1,8 +1,8 @@
 # =============================================================================
 # OPA Performance Environment Configuration
 # =============================================================================
-# Performance-focused settings with enhanced stability.
-# Prioritizes throughput and responsiveness under load.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type identifier
@@ -12,8 +12,8 @@ environment_type = "performance"
 # OPA Configuration - Performance specific
 # =============================================================================
 
-# Standard sync interval for performance environment (60 seconds)
-opa_sync_interval_seconds = 60
+# Faster sync for performance (30 seconds)
+opa_sync_interval_seconds = 30
 
 # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
 opa_requests_cpu    = "50m"

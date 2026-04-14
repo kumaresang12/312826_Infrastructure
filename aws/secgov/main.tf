@@ -70,6 +70,28 @@ module "kafka_topic" {
 # Kafka User with SASL/SSL Authentication
 # =============================================================================
 
+resource "random_password" "secgov_kafka_sasl_password" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  length  = 32
+  special = true
+}
+
+resource "kubernetes_secret_v1" "secgov_kafka_user_password" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  metadata {
+    name      = "${var.kafka_sasl_username}-password"
+    namespace = var.kafka_namespace
+  }
+
+  type = "Opaque"
+
+  data = {
+    password = random_password.secgov_kafka_sasl_password[0].result
+  }
+}
+
 resource "kubernetes_manifest" "secgov_kafka_user" {
   count = var.enable_kafka_topics ? 1 : 0
 
@@ -88,6 +110,14 @@ resource "kubernetes_manifest" "secgov_kafka_user" {
     spec = {
       authentication = {
         type = "scram-sha-512"
+        password = {
+          valueFrom = {
+            secretKeyRef = {
+              name = kubernetes_secret_v1.secgov_kafka_user_password[0].metadata[0].name
+              key  = "password"
+            }
+          }
+        }
       }
       authorization = {
         type = "simple"
@@ -117,18 +147,9 @@ resource "kubernetes_manifest" "secgov_kafka_user" {
     }
   }
 
-  depends_on = [module.kafka_topic]
-}
-
-# Read generated SASL password from Kubernetes secret
-data "kubernetes_secret_v1" "secgov_kafka_user_credentials" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  metadata {
-    name      = var.kafka_sasl_username
-    namespace = var.kafka_namespace
-  }
-
-  depends_on = [kubernetes_manifest.secgov_kafka_user]
+  depends_on = [
+    module.kafka_topic,
+    kubernetes_secret_v1.secgov_kafka_user_password
+  ]
 }
 

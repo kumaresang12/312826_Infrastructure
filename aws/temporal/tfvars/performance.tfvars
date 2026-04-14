@@ -1,23 +1,23 @@
 # =============================================================================
 # Temporal Performance Environment Configuration
 # =============================================================================
-# High availability configuration with proper resource allocation.
-# Prioritizes reliability and performance.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment Type
 environment_type = "performance"
 
-# Temporal Server Replicas - HA for production
-temporal_server_replicas = 3
+# Temporal Server Replicas - Minimal for performance
+temporal_server_replicas = 1
 
-# Elasticsearch Configuration - HA for production
+# Elasticsearch Configuration - Minimal for performance
 elasticsearch_enabled  = true
-elasticsearch_replicas = 3
+elasticsearch_replicas = 1
 
-# Monitoring - Enabled for production
-prometheus_enabled = true
-grafana_enabled    = true
+# Monitoring - Disabled for performance
+prometheus_enabled = false
+grafana_enabled    = false
 
 # Resource Limits - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 elasticsearch_cpu_request    = "500m"
@@ -55,12 +55,9 @@ temporal_admintools_cpu_limit      = "500m"
 temporal_admintools_memory_request = "256Mi"
 temporal_admintools_memory_limit   = "1Gi"
 
-# Health Check - Stricter for production
-temporal_health_check_interval = 15
-temporal_health_check_timeout  = 5
+# Health Check - Relaxed for performance
+temporal_health_check_interval = 30
+temporal_health_check_timeout  = 10
 
 # Database retention
-temporal_default_retention = "7d"
-
-# PostgreSQL SSL - Enabled for production
-postgresql_ssl_enabled = true
+temporal_default_retention = "3d"

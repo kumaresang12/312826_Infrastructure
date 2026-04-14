@@ -1,15 +1,15 @@
 # =============================================================================
 # EKS Performance Environment Configuration
 # =============================================================================
-# Configuration for performance/load testing environments.
-# Similar to production with high availability and proper resource allocation.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type
 environment_type = "performance"
 
 # =============================================================================
-# EKS Node Configuration - Production sizing for performance testing
+# EKS Node Configuration - Minimal for performance
 # =============================================================================
 
 kubernetes_version = "1.34"
@@ -33,7 +33,7 @@ eks_kubernetes_labels = {
 efs_enable = true
 
 # =============================================================================
-# Helm Add-ons - Enable all for performance
+# Helm Add-ons - Enable essential ones for performance
 # =============================================================================
 
 enable_aws_load_balancer_controller = true
@@ -45,8 +45,8 @@ enable_metrics_server               = true
 # Cluster Autoscaler image tag (should match Kubernetes version)
 cluster_autoscaler_image_tag = "v1.34.0"
 
-# ExternalDNS configuration
-external_dns_domain_filters = []  # Add your domain(s) here
+# ExternalDNS configuration (disabled)
+external_dns_domain_filters = []
 
 # cert-manager configuration
 cert_manager_email           = ""  # Add your email for Let's Encrypt notifications
@@ -56,8 +56,8 @@ cert_manager_enable_route53  = false
 # ALB Configuration
 # =============================================================================
 
-# Enable deletion protection for ALB in performance
-alb_enable_deletion_protection = true
+# Disable deletion protection for ALB in performance
+alb_enable_deletion_protection = false
 
 # =============================================================================
 # NGINX Ingress Controller - Overprovisioned + HPA

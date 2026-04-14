@@ -112,8 +112,32 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
 
   name        = "${local.ssm_prefix}/secgov/kafka/sasl_password"
   type        = "SecureString"
-  value       = data.kubernetes_secret_v1.secgov_kafka_user_credentials[0].data["password"]
+  value       = random_password.secgov_kafka_sasl_password[0].result
   description = "Kafka SASL password for SecGov producers/consumers (SCRAM-SHA-512)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_security_protocol" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/security_protocol"
+  type        = "String"
+  value       = var.kafka_security_protocol
+  description = "Kafka security protocol for SecGov producers/consumers"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_sasl_mechanism" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/sasl_mechanism"
+  type        = "String"
+  value       = var.kafka_sasl_mechanism
+  description = "SASL mechanism for SecGov Kafka authentication"
   overwrite   = true
 
   tags = local.common_tags
@@ -125,7 +149,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
 resource "aws_ssm_parameter" "secgov_kafka_audit_database_schema" {
   count = var.enable_kafka_topics ? 1 : 0
 
-  name        = "${local.ssm_prefix}/secgov/kafka/sec_gov_ctrl_plane_audit_database_schema"
+  name        = "${local.ssm_prefix}/secgov/sec_gov_ctrl_plane_audit_database_schema"
   type        = "String"
   value       = var.audit_database_schema
   description = "PostgreSQL schema name for SecGov audit database"

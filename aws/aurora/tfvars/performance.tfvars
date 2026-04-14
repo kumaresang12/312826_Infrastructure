@@ -1,8 +1,8 @@
 # =============================================================================
 # Aurora PostgreSQL Performance Environment Configuration
 # =============================================================================
-# Configuration for performance/load testing environments.
-# Similar to production with high availability and proper resource allocation.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type
@@ -15,17 +15,13 @@ environment_type = "performance"
 engine_version  = "16.6"
 instance_class  = "db.r6g.2xlarge"
 
-# Security and snapshot settings - strict for performance
-deletion_protection                   = true
-skip_final_snapshot                   = false
-apply_immediately                     = false
+# Security and snapshot settings - for performance
+deletion_protection                   = false
+skip_final_snapshot                   = true
+apply_immediately                     = true
 monitoring_interval                   = 60
 performance_insights_enabled          = true
-performance_insights_retention_period = 31
+performance_insights_retention_period = 7
 
-# Serverless v2 - optional for performance
+# Serverless v2 - disabled for performance (use fixed instance instead)
 use_serverless_v2 = false
-serverless_v2_scaling_configuration = {
-  max_capacity = 4.0
-  min_capacity = 1.0
-}

@@ -6,13 +6,13 @@
 # Memory limits kept high — memory is the critical resource for Milvus.
 # =============================================================================
 
-# HA Configuration - Multiple replicas for performance
-root_coordinator_replicas  = 2
-index_coordinator_replicas = 2
-query_coordinator_replicas = 2
-data_coordinator_replicas  = 2
-proxy_replicas             = 3
-coordinator_active_standby = true
+# HA Configuration - Single replicas for performance
+root_coordinator_replicas  = 1
+index_coordinator_replicas = 1
+query_coordinator_replicas = 1
+data_coordinator_replicas  = 1
+proxy_replicas             = 1
+coordinator_active_standby = false
 
 # Resource Configuration - Tuned (r6i.2xlarge = 8 vCPU / 64 GiB)
 root_coordinator_cpu_limit    = "1"
@@ -30,9 +30,9 @@ data_coordinator_memory_limit = "8Gi"
 proxy_cpu_limit    = "1"
 proxy_memory_limit = "8Gi"
 
-# etcd Configuration - HA for performance
-etcd_replicas     = 3
-etcd_storage_size = "50Gi"
+# etcd Configuration - Single replica for performance
+etcd_replicas     = 1
+etcd_storage_size = "10Gi"
 
 # Pulsar Configuration - Tuned
 pulsar_bookie_replicas       = 3
