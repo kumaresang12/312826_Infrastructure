@@ -42,7 +42,8 @@ resource "helm_release" "strimzi_operator" {
   # Wait for operator to be ready
   wait          = true
   wait_for_jobs = true
-  timeout       = 300  # 5 minutes
+  # Was: 300
+  timeout = 900 # 15 minutes (adjust to 600–1200 depending on cluster speed)
 
   # Do not watch other namespaces, only this one
   set {
