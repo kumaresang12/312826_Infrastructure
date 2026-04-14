@@ -127,7 +127,11 @@ resource "aws_lb_target_group" "keycloak" {
 
   lifecycle {
     create_before_destroy = true
+    # Ignore port changes during plan when the data source value is computed
+    # The NodePort doesn't change unless the Kubernetes service is recreated
+    ignore_changes = [port]
   }
+
 }
 
 # ALB Listener Rule for /keycloak path
