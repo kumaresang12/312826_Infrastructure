@@ -184,6 +184,18 @@ variable "kafka_topic_segment_bytes" {
   default     = 1073741824
 }
 
+variable "kafka_security_protocol" {
+  description = "Kafka security protocol for SecGov producers/consumers"
+  type        = string
+  default     = "SASL_PLAINTEXT"
+}
+
+variable "kafka_sasl_mechanism" {
+  description = "SASL mechanism for SecGov Kafka authentication"
+  type        = string
+  default     = "PLAIN"
+}
+
 # =============================================================================
 # Audit Database Configuration
 # =============================================================================
