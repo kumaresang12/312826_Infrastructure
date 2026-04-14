@@ -3,6 +3,7 @@
 # Pre-production configuration nearby production settings.
 # =============================================================================
 
+environment_type = "performance"
 # 2 brokers
 kafka_broker_replicas = 2
 
