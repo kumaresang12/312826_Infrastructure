@@ -1,34 +1,30 @@
 # =============================================================================
-# EKS Performance Environment Configuration
+# EKS Development Environment Configuration
 # =============================================================================
-# Configuration for performance/load testing environments.
-# Similar to production with high availability and proper resource allocation.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type
-environment_type = "performance"
+environment_type = "development"
 
 # =============================================================================
-# EKS Node Configuration - Production sizing for performance testing
+# EKS Node Configuration - Minimal for development
 # =============================================================================
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
 eks_desired_size   = 3
-eks_max_size       = 10
-eks_min_size       = 2
-eks_disk_size      = 100
+eks_max_size       = 4
+eks_min_size       = 3
+eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
 
 # EKS Node Group labels
 eks_kubernetes_labels = {
-  "nodeclass" = "performance"
+  "nodeclass" = "development"
 }
-
-# EKS API endpoint access - Private only in performance
-eks_endpoint_private_access = true
-eks_endpoint_public_access  = false
 
 # =============================================================================
 # EFS Configuration
@@ -37,11 +33,11 @@ eks_endpoint_public_access  = false
 efs_enable = true
 
 # =============================================================================
-# Helm Add-ons - Enable all for performance
+# Helm Add-ons - Enable essential ones for development
 # =============================================================================
 
 enable_aws_load_balancer_controller = true
-enable_external_dns                 = true
+enable_external_dns                 = false
 enable_cert_manager                 = true
 enable_cluster_autoscaler           = true
 enable_metrics_server               = true
@@ -49,24 +45,22 @@ enable_metrics_server               = true
 # Cluster Autoscaler image tag (should match Kubernetes version)
 cluster_autoscaler_image_tag = "v1.34.0"
 
-# ExternalDNS configuration
-external_dns_domain_filters = []  # Add your domain(s) here
+# ExternalDNS configuration (disabled in development)
+external_dns_domain_filters = []
 
 # cert-manager configuration
-cert_manager_email           = ""  # Add your email for Let's Encrypt notifications
-cert_manager_enable_route53  = true
+cert_manager_email           = ""
+cert_manager_enable_route53  = false
 
 # =============================================================================
 # ALB Configuration
 # =============================================================================
 
-# Enable deletion protection for ALB in performance
-alb_enable_deletion_protection = true
+# Disable deletion protection for ALB in development
+alb_enable_deletion_protection = false
 
-# Enable access logs for ALB in performance
-# S3 bucket is automatically created: {environment}-{client_id}-alb-logs-s3
-alb_enable_access_logs   = true
-alb_access_logs_prefix   = "alb-logs"
+# Disable access logs for ALB in development
+alb_enable_access_logs = false
 
 # =============================================================================
 # Prisma Cloud Defender Configuration

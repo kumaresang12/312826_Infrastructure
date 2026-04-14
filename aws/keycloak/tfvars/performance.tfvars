@@ -1,25 +1,25 @@
 # =============================================================================
-# Keycloak Performance Environment Configuration
+# Keycloak Development Environment Configuration
 # =============================================================================
-# Configuration for performance/load testing environments.
-# Similar to production with high availability and proper resource allocation.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment Type
-environment_type = "performance"
+environment_type = "development"
 
-# Keycloak Replicas - Multiple replicas for HA
-keycloak_replicas = 3
+# Keycloak Replicas - Single replica for development
+keycloak_replicas = 1
 
-# Resource Configuration - Production sizing
-keycloak_cpu_request    = "1"
-keycloak_cpu_limit      = "4"
-keycloak_memory_request = "2Gi"
-keycloak_memory_limit   = "4Gi"
+# Resource Configuration - Minimal for development
+keycloak_cpu_request    = "250m"
+keycloak_cpu_limit      = "1"
+keycloak_memory_request = "512Mi"
+keycloak_memory_limit   = "1Gi"
 
-# Health Check - Stricter for performance
-keycloak_health_check_interval = 15
-keycloak_health_check_timeout  = 5
+# Health Check - Relaxed for development
+keycloak_health_check_interval = 30
+keycloak_health_check_timeout  = 10
 
-# Logging - Less verbose for performance
-keycloak_log_level = "INFO"
+# Logging - More verbose for development
+keycloak_log_level = "DEBUG"

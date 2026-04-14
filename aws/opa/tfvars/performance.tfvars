@@ -1,19 +1,19 @@
 # =============================================================================
-# OPA Performance Environment Configuration
+# OPA Sandbox/Development Environment Configuration
 # =============================================================================
-# Performance-focused settings with enhanced stability.
-# Prioritizes throughput and responsiveness under load.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type identifier
-environment_type = "performance"
+environment_type = "development"
 
 # =============================================================================
-# OPA Configuration - Performance specific
+# OPA Configuration - Development specific
 # =============================================================================
 
-# Standard sync interval for performance environment (60 seconds)
-opa_sync_interval_seconds = 60
+# Faster sync for development (30 seconds)
+opa_sync_interval_seconds = 30
 
 # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
 opa_requests_cpu    = "50m"

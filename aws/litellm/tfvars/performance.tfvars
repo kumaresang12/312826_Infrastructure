@@ -1,16 +1,17 @@
 # =============================================================================
-# LiteLLM Performance Environment Configuration
+# LiteLLM Development Environment Configuration
 # =============================================================================
-# Higher resources for performance testing and load testing.
+# Standard resources for development environment.
+# Balance between cost and functionality.
 # =============================================================================
 
 # Environment Type
-environment_type = "performance"
+environment_type = "development"
 
-# Replicas - Multiple for load testing
-litellm_replicas = 3
+# Replicas - 2 for basic HA
+litellm_replicas = 2
 
-# Resource Configuration - Higher limits for performance testing
+# Resource Configuration
 litellm_resources = {
   requests = {
     memory = "2048Mi"
@@ -22,36 +23,34 @@ litellm_resources = {
   }
 }
 
-# Database - External Aurora PostgreSQL
-# Database URL is read from SSM: /{environment}/riai/aurora/*
-litellm_database_mode = "external"
+# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Required for teams/keys persistence
+litellm_database_mode = "embedded"
 
-# Redis - Enabled for performance testing
-litellm_use_redis = true
+# Redis - Disabled for development
+litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"
 
-# HPA - Aggressive scaling for performance testing
+# HPA - Basic autoscaling
 litellm_hpa_enabled       = true
-litellm_hpa_min_replicas  = 3
-litellm_hpa_max_replicas  = 15
+litellm_hpa_min_replicas  = 2
+litellm_hpa_max_replicas  = 5
 litellm_hpa_target_cpu    = 70
-litellm_hpa_target_memory = 75
+litellm_hpa_target_memory = 80
 
-# PDB - Enabled for HA
-litellm_pdb_enabled       = true
-litellm_pdb_min_available = 2
+# PDB - Disabled for development (not critical)
+litellm_pdb_enabled = false
 
 # =============================================================================
 # Model Secrets from AWS Secrets Manager
 # =============================================================================
 litellm_model_secrets = {
-  AZURE_OPENAI_API_KEY  = { secret_name = "riai/perf/azure-openai", secret_key = "api_key" }
-  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-openai", secret_key = "endpoint" }
-  ANTHROPIC_API_KEY     = { secret_name = "riai/perf/anthropic-api-key" }
+  AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
+  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
 }
 
 # =============================================================================
-# Model Configuration - Same as production for load benchmarking
+# Model Configuration - Development set
 # =============================================================================
 litellm_model_list = [
   {
@@ -252,8 +251,8 @@ litellm_keys = [
 # =============================================================================
 
 litellm_mcp_secrets = {
-  POLLINATIONS_API_KEY = { secret_name = "riai/perf/pollinations-api-key" }
-  TAVILY_API_KEY       = { secret_name = "riai/perf/tavily-api-key" }
+  POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+  TAVILY_API_KEY       = { secret_name = "riai/dev/tavily-api-key" }
 }
 
 litellm_mcp_servers = {

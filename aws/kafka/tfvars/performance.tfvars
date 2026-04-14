@@ -1,37 +1,40 @@
 # =============================================================================
-# Performance Environment - High-Throughput Configuration (KRaft Mode)
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
-# 5 brokers for high throughput
-kafka_broker_replicas = 5
+# 2 brokers
+kafka_broker_replicas = 2
+
+# 2-broker setup: replication factor 2, min.isr 1 (isr=2 would block on single failure)
+kafka_default_replication_factor                  = 2
+kafka_min_insync_replicas                         = 1
+kafka_offsets_topic_replication_factor            = 2
+kafka_transaction_state_log_replication_factor    = 2
+kafka_transaction_state_log_min_isr               = 1
 kafka_broker_resources = {
   requests = {
-    cpu    = "4000m"
-    memory = "16Gi"
+    cpu    = "1000m"
+    memory = "4Gi"
   }
   limits = {
-    cpu    = "8000m"
-    memory = "32Gi"
+    cpu    = "2000m"
+    memory = "8Gi"
   }
 }
 
-# Large heap for brokers
-kafka_broker_heap_min = "8192m"
-kafka_broker_heap_max = "8192m"
+# Moderate heap for brokers
+kafka_broker_heap_min = "3072m"
+kafka_broker_heap_max = "3072m"
 
-# Large storage
-kafka_broker_storage_size = "200Gi"
+# Medium storage
+kafka_broker_storage_size = "50Gi"
 
-# Longer retention
-kafka_log_retention_hours = 336
+# Standard retention
+kafka_log_retention_hours = 72
 
-# High-throughput partition/replica settings
-kafka_num_partitions                              = 12
-kafka_default_replication_factor                  = 3
-kafka_min_insync_replicas                         = 2
-kafka_offsets_topic_replication_factor            = 3
-kafka_transaction_state_log_replication_factor    = 3
-kafka_transaction_state_log_min_isr               = 2
+# Development partition/replica settings
+kafka_num_partitions             = 3
 
-# Wait for deployment
+# Wait for deployment in dev
 kafka_wait_for_deployment = true
