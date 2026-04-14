@@ -83,6 +83,7 @@ jobs:
             /${{ inputs.environment }}/riai/eks/cluster_name
             /${{ inputs.environment }}/riai/eks/oidc_provider_arn
             /${{ inputs.environment }}/riai/eks/oidc_provider_url
+            /${{ inputs.environment }}/riai/aurora/cluster_endpoint
 
   # ============================================
   # JOB 2: OPENTOFU PLAN
@@ -155,6 +156,26 @@ jobs:
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Build Additional Variables
+        id: build-vars
+        run: |
+          ADDITIONAL_VARS=""
+
+          # Aurora admin password (required when enable_audit is true)
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          fi
+
+          # Optional: Audit DB password (auto-generated if not provided)
+          if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+          fi
+
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
       - name: OpenTofu Plan
         id: plan
         uses: ./.github/actions/opentofu-plan
@@ -168,6 +189,7 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: ${{ inputs.stage }}
           managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Upload Plan Artifact
@@ -248,6 +270,26 @@ jobs:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
       
+      - name: Build Additional Variables
+        id: build-vars
+        run: |
+          ADDITIONAL_VARS=""
+
+          # Aurora admin password (required when enable_audit is true)
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          fi
+
+          # Optional: Audit DB password (auto-generated if not provided)
+          if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+          fi
+
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
@@ -263,6 +305,7 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: apply
           managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Verify SecGov Deployment
@@ -521,6 +564,26 @@ jobs:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Build Additional Variables
+        id: build-vars
+        run: |
+          ADDITIONAL_VARS=""
+
+          # Aurora admin password (required for state consistency)
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          fi
+
+          # Optional: Audit DB password
+          if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+          fi
+
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
       - name: OpenTofu Apply (Destroy)
         uses: ./.github/actions/opentofu-apply
         with:
@@ -536,6 +599,7 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: destroy
           managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)

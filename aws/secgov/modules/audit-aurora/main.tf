@@ -1,9 +1,9 @@
 # =============================================================================
-# Audit Core Infrastructure
+# Audit Sub-Module — Database Infrastructure
 # =============================================================================
-# This file creates the core audit infrastructure:
-# - Kubernetes namespace
-# - Database initialization job (creates DB, user, tables)
+# This sub-module creates the audit database infrastructure:
+# - Kubernetes namespace for audit
+# - Database initialization job (creates database, user, tables via Flyway)
 # =============================================================================
 
 # =============================================================================
@@ -83,7 +83,7 @@ resource "kubectl_manifest" "audit_db_admin_secret" {
     namespace              = kubernetes_namespace.audit.metadata[0].name
     postgresql_admin_user  = base64encode(var.postgresql_admin_user)
     postgresql_admin_pass  = base64encode(var.postgresql_admin_password)
-    aurora_endpoint        = base64encode(local.aurora_endpoint)
+    aurora_endpoint        = base64encode(var.aurora_endpoint)
     postgresql_port        = base64encode(tostring(var.postgresql_port))
   })
 

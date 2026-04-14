@@ -28,6 +28,13 @@ provider "kubernetes" {
   token                  = data.aws_eks_cluster_auth.cluster.token
 }
 
+provider "kubectl" {
+  host                   = data.aws_eks_cluster.cluster.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
+  token                  = data.aws_eks_cluster_auth.cluster.token
+  load_config_file       = false
+}
+
 # =============================================================================
 # Sub-Module: S3 + IRSA
 # =============================================================================
@@ -151,5 +158,37 @@ resource "kubernetes_manifest" "secgov_kafka_user" {
     module.kafka_topic,
     kubernetes_secret_v1.secgov_kafka_user_password
   ]
+}
+
+# =============================================================================
+# Sub-Module: Audit Aurora Database
+# =============================================================================
+
+module "audit_aurora" {
+  count  = var.enable_audit ? 1 : 0
+  source = "./modules/audit-aurora"
+
+  environment_name = var.environment_name
+
+  # Audit Configuration
+  audit_namespace     = var.audit_namespace
+  audit_database_name = var.audit_database_name
+  audit_db_user       = var.audit_db_user
+  audit_db_password   = var.audit_db_password
+
+  # Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  flyway_image            = var.flyway_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+  flyway_baseline_version = var.flyway_baseline_version
+
+  tags = local.common_tags
 }
 

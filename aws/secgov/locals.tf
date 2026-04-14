@@ -11,6 +11,9 @@ locals {
   eks_oidc_provider_arn = data.aws_ssm_parameter.eks_oidc_provider_arn.value
   eks_oidc_provider_url = data.aws_ssm_parameter.eks_oidc_provider_url.value
 
+  # Aurora Configuration (optional SSM override)
+  aurora_endpoint = var.enable_audit && var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint[0].value : var.aurora_endpoint
+
   # Common tags for all resources
   common_tags = merge(var.tags, {
     EnvironmentName = var.environment_name
