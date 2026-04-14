@@ -25,4 +25,64 @@ locals {
     ManagedBy       = var.managed_by
     Application     = "secgov"
   })
+
+  kafka_topic_replication_factor_by_environment = {
+    sandbox     = 1
+    development = 1
+    test        = 2
+    staging     = 2
+    performance = 3
+    production  = 3
+  }
+
+  kafka_topic_retention_ms_by_environment = {
+    sandbox     = 604800000
+    development = 1209600000
+    test        = 1209600000
+    staging     = 1209600000
+    performance = 1209600000
+    production  = 2592000000
+  }
+
+  kafka_topic_min_insync_replicas_by_environment = {
+    sandbox     = 1
+    development = 1
+    test        = 1
+    staging     = 1
+    performance = 2
+    production  = 2
+  }
+
+  kafka_effective_replication_factor = coalesce(
+    var.kafka_topic_replication_factor,
+    lookup(local.kafka_topic_replication_factor_by_environment, var.environment_type, 1)
+  )
+
+  kafka_effective_retention_ms = coalesce(
+    var.kafka_topic_retention_ms,
+    lookup(local.kafka_topic_retention_ms_by_environment, var.environment_type, 1209600000)
+  )
+
+  kafka_effective_min_insync_replicas = coalesce(
+    var.kafka_topic_min_insync_replicas,
+    lookup(local.kafka_topic_min_insync_replicas_by_environment, var.environment_type, 1)
+  )
+
+  kafka_topic_definitions = {
+    "secgov-audit-events" = {
+      topic_name = "secgov.audit.events"
+      partitions = var.kafka_topic_partitions.audit_events
+    }
+    "secgov-decision-audit-events" = {
+      topic_name = "secgov.decision.audit.events"
+      partitions = var.kafka_topic_partitions.decision_audit_events
+    }
+  }
+
+  # Consumer groups for ACL configuration
+  secgov_consumer_groups = [
+    "domain-event-router-group",
+    "audit-events-consumer-group",
+    "decision-audit-consumer-group"
+  ]
 }

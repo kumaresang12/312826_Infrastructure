@@ -27,6 +27,7 @@
 # =============================================================================
 
 name: Reinvention.AI - Product Infrastructure Deployment
+run-name: "Reinvention.AI - Product Infrastructure Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

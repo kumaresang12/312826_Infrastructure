@@ -80,12 +80,13 @@ module "eks" {
   disk_size           = var.eks_disk_size
 
   # EKS Add-ons configuration
-  enable_coredns         = var.eks_enable_coredns
-  enable_kube_proxy      = var.eks_enable_kube_proxy
-  enable_vpc_cni         = var.eks_enable_vpc_cni
-  enable_ebs_csi_driver  = var.eks_enable_ebs_csi_driver
-  enable_efs_csi_driver  = var.eks_enable_efs_csi_driver
-  addons_versions        = var.eks_addons_versions
+  enable_coredns                  = var.eks_enable_coredns
+  enable_kube_proxy               = var.eks_enable_kube_proxy
+  enable_vpc_cni                  = var.eks_enable_vpc_cni
+  enable_ebs_csi_driver           = var.eks_enable_ebs_csi_driver
+  enable_efs_csi_driver           = var.eks_enable_efs_csi_driver
+  enable_cloudwatch_observability = var.eks_enable_cloudwatch_observability
+  addons_versions                 = var.eks_addons_versions
 
   tags = local.common_tags
 }
@@ -292,6 +293,10 @@ module "helm_addons" {
   enable_cluster_autoscaler         = var.enable_cluster_autoscaler
   cluster_autoscaler_chart_version  = var.cluster_autoscaler_chart_version
   cluster_autoscaler_image_tag      = var.cluster_autoscaler_image_tag
+
+  # Metrics Server
+  enable_metrics_server         = var.enable_metrics_server
+  metrics_server_chart_version  = var.metrics_server_chart_version
 
   tags = local.common_tags
 

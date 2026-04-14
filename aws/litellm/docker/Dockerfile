@@ -39,7 +39,12 @@ RUN npm install -g \
 
 # Install Python MCP packages
 # The base image already has pip installed
+# Note: litellm-proxy-extras must be upgraded to match the litellm package's
+# Prisma schema. The base image may ship an older proxy-extras whose schema
+# is missing columns (e.g., source_url on LiteLLM_MCPServerTable), causing
+# runtime errors when the Prisma client expects them.
 RUN pip install --no-cache-dir \
+    "litellm-proxy-extras>=0.4.57" \
     mcp-server-fetch \
     skillz
 

@@ -27,3 +27,21 @@ data "aws_ssm_parameter" "keycloak_external_url" {
   count = var.enable_tenant_setup ? 1 : 0
   name  = "${local.ssm_prefix}/keycloak/external_url"
 }
+
+# -----------------------------------------------------------------------------
+# Kafka Cluster Configuration (from Kafka pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "kafka_bootstrap_servers" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/bootstrap_servers"
+}
+
+data "aws_ssm_parameter" "kafka_security_protocol" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/security_protocol"
+}
+
+data "aws_ssm_parameter" "kafka_ssl_ca_location" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/ssl_ca_location"
+}

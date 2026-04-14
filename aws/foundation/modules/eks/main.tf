@@ -447,6 +447,59 @@ resource "aws_eks_addon" "efs_csi_driver" {
   tags = var.tags
 }
 
+resource "aws_eks_addon" "cloudwatch_observability" {
+  count = var.enable_cloudwatch_observability ? 1 : 0
+
+  cluster_name                    = aws_eks_cluster.main.name
+  addon_name                      = "amazon-cloudwatch-observability"
+  addon_version                   = lookup(var.addons_versions, "amazon-cloudwatch-observability", null)
+  resolve_conflicts_on_create     = "OVERWRITE"
+  resolve_conflicts_on_update     = "OVERWRITE"
+  service_account_role_arn        = aws_iam_role.cloudwatch_observability[0].arn
+
+  depends_on = [
+    aws_iam_role_policy_attachment.cloudwatch_observability,
+    aws_eks_node_group.main
+  ]
+
+  tags = var.tags
+}
+
+# IAM Role for CloudWatch Observability
+resource "aws_iam_role" "cloudwatch_observability" {
+  count = var.enable_cloudwatch_observability ? 1 : 0
+
+  name = "${var.cluster_name}-cloudwatch-observability-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Effect = "Allow"
+        Condition = {
+          StringEquals = {
+            "${replace(aws_eks_cluster.main.identity[0].oidc[0].issuer, "https://", "")}:sub" = "system:serviceaccount:amazon-cloudwatch:cloudwatch-agent"
+            "${replace(aws_eks_cluster.main.identity[0].oidc[0].issuer, "https://", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.eks.arn
+        }
+      }
+    ]
+  })
+
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "cloudwatch_observability" {
+  count = var.enable_cloudwatch_observability ? 1 : 0
+
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+  role       = aws_iam_role.cloudwatch_observability[0].name
+}
+
 # IAM Role for EBS CSI Driver
 resource "aws_iam_role" "ebs_csi_driver" {
   count = var.enable_ebs_csi_driver ? 1 : 0

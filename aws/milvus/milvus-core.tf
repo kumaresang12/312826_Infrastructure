@@ -291,6 +291,16 @@ resource "helm_release" "milvus" {
     value = var.proxy_memory_limit
   }
 
+  set {
+    name  = "proxy.resources.requests.cpu"
+    value = var.proxy_cpu_request
+  }
+
+  set {
+    name  = "proxy.resources.requests.memory"
+    value = var.proxy_memory_request
+  }
+
   # =============================================================================
   # etcd Configuration
   # =============================================================================
@@ -403,6 +413,16 @@ resource "helm_release" "milvus" {
     value = var.pulsar_zookeeper_memory_request
   }
 
+  set {
+    name  = "pulsar.zookeeper.resources.limits.cpu"
+    value = var.pulsar_zookeeper_cpu_limit
+  }
+
+  set {
+    name  = "pulsar.zookeeper.resources.limits.memory"
+    value = var.pulsar_zookeeper_memory_limit
+  }
+
   # Pulsar Autorecovery resources
   set {
     name  = "pulsar.autorecovery.resources.requests.cpu"
@@ -412,6 +432,16 @@ resource "helm_release" "milvus" {
   set {
     name  = "pulsar.autorecovery.resources.requests.memory"
     value = var.pulsar_autorecovery_memory_request
+  }
+
+  set {
+    name  = "pulsar.autorecovery.resources.limits.cpu"
+    value = var.pulsar_autorecovery_cpu_limit
+  }
+
+  set {
+    name  = "pulsar.autorecovery.resources.limits.memory"
+    value = var.pulsar_autorecovery_memory_limit
   }
 
   # Pulsar Broker replicas
@@ -452,6 +482,112 @@ resource "helm_release" "milvus" {
   set {
     name  = "streamingNode.resources.requests.memory"
     value = var.streaming_node_memory_request
+  }
+
+  set {
+    name  = "streamingNode.resources.limits.cpu"
+    value = var.streaming_node_cpu_limit
+  }
+
+  set {
+    name  = "streamingNode.resources.limits.memory"
+    value = var.streaming_node_memory_limit
+  }
+
+  # =============================================================================
+  # Data Node Configuration
+  # =============================================================================
+
+  set {
+    name  = "dataNode.resources.requests.cpu"
+    value = var.datanode_cpu_request
+  }
+
+  set {
+    name  = "dataNode.resources.requests.memory"
+    value = var.datanode_memory_request
+  }
+
+  set {
+    name  = "dataNode.resources.limits.cpu"
+    value = var.datanode_cpu_limit
+  }
+
+  set {
+    name  = "dataNode.resources.limits.memory"
+    value = var.datanode_memory_limit
+  }
+
+  # =============================================================================
+  # etcd Resource Configuration
+  # =============================================================================
+
+  set {
+    name  = "etcd.resources.requests.cpu"
+    value = var.etcd_cpu_request
+  }
+
+  set {
+    name  = "etcd.resources.requests.memory"
+    value = var.etcd_memory_request
+  }
+
+  set {
+    name  = "etcd.resources.limits.cpu"
+    value = var.etcd_cpu_limit
+  }
+
+  set {
+    name  = "etcd.resources.limits.memory"
+    value = var.etcd_memory_limit
+  }
+
+  # =============================================================================
+  # MixCoord Configuration
+  # =============================================================================
+
+  set {
+    name  = "mixCoordinator.resources.requests.cpu"
+    value = var.mixcoord_cpu_request
+  }
+
+  set {
+    name  = "mixCoordinator.resources.requests.memory"
+    value = var.mixcoord_memory_request
+  }
+
+  set {
+    name  = "mixCoordinator.resources.limits.cpu"
+    value = var.mixcoord_cpu_limit
+  }
+
+  set {
+    name  = "mixCoordinator.resources.limits.memory"
+    value = var.mixcoord_memory_limit
+  }
+
+  # =============================================================================
+  # Query Node Configuration
+  # =============================================================================
+
+  set {
+    name  = "queryNode.resources.requests.cpu"
+    value = var.querynode_cpu_request
+  }
+
+  set {
+    name  = "queryNode.resources.requests.memory"
+    value = var.querynode_memory_request
+  }
+
+  set {
+    name  = "queryNode.resources.limits.cpu"
+    value = var.querynode_cpu_limit
+  }
+
+  set {
+    name  = "queryNode.resources.limits.memory"
+    value = var.querynode_memory_limit
   }
 
   depends_on = [

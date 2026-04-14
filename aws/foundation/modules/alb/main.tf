@@ -109,9 +109,14 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
 
-
-  # Security Headers
+  # Security Headers (applied to all responses including redirects)
   routing_http_response_strict_transport_security_header_value = var.strict_transport_security_header
+  routing_http_response_x_content_type_options_header_value    = var.x_content_type_options_header
+  routing_http_response_x_frame_options_header_value           = var.x_frame_options_header
+  routing_http_response_server_enabled                         = var.server_header_enabled
+
+  # CSP - only set if a value is provided (empty string = skip)
+  routing_http_response_content_security_policy_header_value = var.content_security_policy_header != "" ? var.content_security_policy_header : null
 
   default_action {
     type = "redirect"
@@ -136,8 +141,14 @@ resource "aws_lb_listener" "https" {
   ssl_policy        = var.ssl_policy
   certificate_arn   = var.certificate_arn
 
-  # Security Headers
+  # Security Headers (applied to all responses including 4XX/5XX)
   routing_http_response_strict_transport_security_header_value = var.strict_transport_security_header
+  routing_http_response_x_content_type_options_header_value    = var.x_content_type_options_header
+  routing_http_response_x_frame_options_header_value           = var.x_frame_options_header
+  routing_http_response_server_enabled                         = var.server_header_enabled
+
+  # CSP - only set if a value is provided (empty string = skip)
+  routing_http_response_content_security_policy_header_value = var.content_security_policy_header != "" ? var.content_security_policy_header : null
 
   default_action {
     type = "fixed-response"

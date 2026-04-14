@@ -39,6 +39,9 @@ locals {
   })
 }
 
+# =============================================================================
+# Control Tower Realm Role, Group, and External OIDC Mappers
+# =============================================================================
 resource "keycloak_role" "control_tower_admin" {
   realm_id    = var.keycloak_realm_name
   name        = local.control_tower_admin_role
@@ -54,43 +57,9 @@ resource "keycloak_group_roles" "control_tower_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_tower_admin.id
   role_ids = [
-    keycloak_role.control_tower_admin.id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_admin" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.control_tower_admin_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.control_tower.client_id}.${keycloak_role.control_tower_manager.name}"
-  claim_name              = "roles"
-  claim_value             = local.control_tower_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.control_tower_manager
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_admin_backend" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.control_tower_admin_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.control_tower_backend.client_id}.${keycloak_role.control_tower_backend_manager.name}"
-  claim_name              = "roles"
-  claim_value             = local.control_tower_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.control_tower_backend_manager
+    keycloak_role.control_tower_admin.id,
+    keycloak_role.control_tower_manager.id,
+    keycloak_role.control_tower_backend_manager.id
   ]
 }
 
@@ -109,43 +78,9 @@ resource "keycloak_group_roles" "control_tower_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_tower_executor.id
   role_ids = [
-    keycloak_role.control_tower_executor.id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_executor" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.control_tower_executor_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.control_tower.client_id}.${keycloak_role.control_tower_viewer.name}"
-  claim_name              = "roles"
-  claim_value             = local.control_tower_executor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.control_tower_viewer
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "control_tower_executor_backend" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.control_tower_executor_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.control_tower_backend.client_id}.${keycloak_role.control_tower_backend_viewer.name}"
-  claim_name              = "roles"
-  claim_value             = local.control_tower_executor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.control_tower_backend_viewer
+    keycloak_role.control_tower_executor.id,
+    keycloak_role.control_tower_viewer.id,
+    keycloak_role.control_tower_backend_viewer.id
   ]
 }
 
