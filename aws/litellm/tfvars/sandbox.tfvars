@@ -300,9 +300,11 @@ litellm_mcp_servers = {
     description = "Skillz MCP server"
   }
   umappinkfish = {
-    transport = "http"
-    url       = "https://$${environment_name}.$${domain_name}/riai/integration-hub-v3-pinkfish/v2/_pinkfish_mcp/mcp"
-    env       = {}
+    transport  = "http"
+    url        = "https://$${environment_name}.$${domain_name}/riai/integration-hub-v3-pinkfish/v2/_pinkfish_mcp/mcp"
+    auth_type  = "none"
+    auth_value = ""
+    env        = {}
     description = "Pinkfish MCP server"
   }
 }
