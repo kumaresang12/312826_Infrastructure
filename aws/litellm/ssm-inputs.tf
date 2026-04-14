@@ -72,3 +72,11 @@ data "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
   count = var.enable_alb_integration && var.use_nginx_ingress ? 1 : 0
   name  = "${local.ssm_prefix}/nginx_ingress/target_group_arn"
 }
+
+# -----------------------------------------------------------------------------
+# Domain Name (from Foundation pipeline - for MCP URL construction)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "domain_name" {
+  count = var.domain_name == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/domain_name"
+}

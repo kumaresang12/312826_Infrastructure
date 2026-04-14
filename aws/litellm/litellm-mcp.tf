@@ -54,11 +54,12 @@ locals {
   }
 
   # http/sse servers: transport + url with optional auth
+  # Supports ${environment_name} and ${domain_name} placeholders in URLs for environment-specific endpoints
   mcp_servers_http = {
     for name, config in var.litellm_mcp_servers :
     name => {
       transport   = config.transport
-      url         = config.url
+      url         = replace(replace(config.url, "$${environment_name}", var.environment_name), "$${domain_name}", local.domain_name)
       auth_type   = config.auth_type
       auth_value  = config.auth_value
       description = config.description

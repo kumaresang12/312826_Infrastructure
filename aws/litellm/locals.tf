@@ -9,6 +9,9 @@ locals {
   # EKS cluster name from variable or SSM
   eks_cluster_name = var.eks_cluster_name != "" ? var.eks_cluster_name : data.aws_ssm_parameter.eks_cluster_name[0].value
 
+  # Domain name from variable or SSM
+  domain_name = var.domain_name != "" ? var.domain_name : try(data.aws_ssm_parameter.domain_name[0].value, "")
+
   # Common tags for all resources
   common_tags = merge(
     {
