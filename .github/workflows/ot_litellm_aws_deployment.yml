@@ -405,6 +405,22 @@ jobs:
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
+      - name: Restart LiteLLM Deployment
+        run: |
+          NAMESPACE="litellm"
+          DEPLOYMENT_NAME="litellm"
+          
+          echo "=> Restarting LiteLLM deployment to pick up ConfigMap changes..."
+          
+          # Check if deployment exists
+          if kubectl get deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" >/dev/null 2>&1; then
+            echo "Rolling out restart for deployment: $DEPLOYMENT_NAME"
+            kubectl rollout restart deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE"
+            echo "✅ Deployment restart initiated"
+          else
+            echo "⚠️ Deployment '$DEPLOYMENT_NAME' not found in namespace '$NAMESPACE' - skipping restart (new deployment)"
+          fi
+
       - name: Verify LiteLLM Deployment
         run: |
           NAMESPACE="litellm"
