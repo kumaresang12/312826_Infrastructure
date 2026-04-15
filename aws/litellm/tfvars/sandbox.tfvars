@@ -260,10 +260,11 @@ litellm_keys = [
 # =============================================================================
 
 litellm_mcp_secrets = {
-  POLLINATIONS_API_KEY = { secret_name = "riai/sandbox/pollinations-api-key" }
-  TAVILY_API_KEY       = { secret_name = "riai/sandbox/tavily-api-key" }
-  PINKFISH_CLIENT_ID       = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_id"  }
-  PINKFISH_CLIENT_SECRET       = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_secret"  }
+  POLLINATIONS_API_KEY     = { secret_name = "riai/sandbox/pollinations-api-key" }
+  TAVILY_API_KEY           = { secret_name = "riai/sandbox/tavily-api-key" }
+  PINKFISH_CLIENT_ID       = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_id" }
+  PINKFISH_CLIENT_SECRET   = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_secret" }
+  PINKFISH_ORG_ID          = { secret_name = "riai/sandbox/pinkfish", secret_key = "org_id" }
 }
 
 litellm_mcp_servers = {
@@ -306,16 +307,17 @@ litellm_mcp_servers = {
     description = "Skillz MCP server"
   }
   pinkfish = {
-    alias         = "pinkfish"
-    transport     = "http"
-    url           = "https://mcp.app.pinkfish.ai"
-    auth_type     = "oauth2"
-    client_id     = "os.environ/PINKFISH_CLIENT_ID"
-    client_secret = "os.environ/PINKFISH_CLIENT_SECRET"
-    token_url     = "https://app-api.app.pinkfish.ai/oauth/token"
+    alias             = "pinkfish"
+    transport         = "http"
+    url               = "https://mcp.app.pinkfish.ai"
+    auth_type         = "oauth2"
+    client_id         = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret     = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url         = "https://app-api.app.pinkfish.ai/oauth/token"
     authorization_url = "https://app-api.app.pinkfish.ai"
-    env           = {}
-    description   = "Pinkfish MCP server"
+    scope             = "org:os.environ/PINKFISH_ORG_ID"
+    env               = {}
+    description       = "Pinkfish MCP server"
   }
 }
 

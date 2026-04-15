@@ -652,6 +652,7 @@ variable "litellm_mcp_servers" {
     - client_secret: OAuth2 client secret (can reference os.environ/VAR_NAME) — for oauth2
     - token_url: OAuth2 token endpoint URL — for oauth2
     - authorization_url: OAuth2 authorization endpoint URL — for oauth2
+    - scope: OAuth2 scope parameter (e.g., 'org:YOUR_ORG_ID') — for oauth2
 
     NOTE: MCP server names must comply with SEP-986 (alphanumeric + underscores).
     Starting with LiteLLM v1.80.18, non-compliant names are rejected.
@@ -691,6 +692,7 @@ variable "litellm_mcp_servers" {
         client_secret     = "os.environ/PINKFISH_CLIENT_SECRET"
         token_url         = "https://app-api.app.pinkfish.ai/oauth/token"
         authorization_url = "https://app-api.app.pinkfish.ai"
+        scope             = "org:YOUR_ORG_ID"
         description       = "Pinkfish MCP server"
       }
     }
@@ -708,6 +710,7 @@ variable "litellm_mcp_servers" {
     client_secret     = optional(string, "")
     token_url         = optional(string, "")
     authorization_url = optional(string, "")
+    scope             = optional(string, "")
     description       = optional(string, "")
   }))
   default = {}

@@ -77,7 +77,8 @@ locals {
           client_secret = config.client_secret
         },
         config.token_url != "" ? { token_url = config.token_url } : {},
-        config.authorization_url != "" ? { authorization_url = config.authorization_url } : {}
+        config.authorization_url != "" ? { authorization_url = config.authorization_url } : {},
+        config.scope != "" ? { scope = config.scope } : {}
       ) : {}
     )
     if contains(["http", "sse"], config.transport)
