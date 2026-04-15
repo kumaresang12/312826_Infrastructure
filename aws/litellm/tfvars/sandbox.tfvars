@@ -319,9 +319,9 @@ litellm_mcp_servers = {
     client_id      = "os.environ/PINKFISH_CLIENT_ID"
     client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
     token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
-    scopes         = ["os.environ/PINKFISH_SCOPE"]
+    scopes         = ["org:133738997602"]
     static_headers = {
-      "X-Selected-Org" = "os.environ/PINKFISH_ORG_ID"
+      "X-Selected-Org" = "133738997602"
     }
     mcp_info = {
       "allow_all_keys" = true
