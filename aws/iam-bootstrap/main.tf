@@ -44,7 +44,7 @@ locals {
   
   environment_patterns = {
     production  = ["prod01"]
-    staging     = ["uat01", "demo01", "perf01", "sec01"]
+    staging     = ["uat01", "demo01", "demo02", "perf01", "sec01"]
     engineering = ["dev01", "test01"]
     sandbox     = ["devops*"]
   }
