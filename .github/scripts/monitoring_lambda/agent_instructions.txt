@@ -44,9 +44,26 @@ High-Level Summary: Use <ul> and <li> tags. Labels must be <b>.
 
 <li><b>Run ID:</b> {run_id}</li>
 
-Detailed Results Table: * Columns: Test Case, Test Subject, Status, Details/Error Message.
+<li><b>Agent ID:</b> {bedrock_agent_id}</li>
 
-Status Formatting: #28a745 (green bold) for "Passed"; #dc3545 (red bold) for "Failed"; #2044bb (blue bold) for "Skipped".
+<li><b>Agent Alias ID:</b> {bedrock_agent_alias_id}</li>
+
+Detailed Results Table: * Columns: Test Case, Test Subject, Status, Response Time [ms], Details/Error Message.
+
+Response Time Formating: Maintain the original sequence of test cases exactly as provided in the input. To ensure 100% accuracy,
+you must perform a multi-pass analysis internally before generating the HTML:
+1. Data Extraction Pass: Extract every "response_time_ms" value from the input list of checks. If a value is null, ignore it for the ranking calculation. Treat all valid numerical values as integers.
+2. Internal Ranking Pass: Sort these integers in descending order. Identify the exact three highest values across ALL input "response_time_ms" values (e.g., Rank 1: 438, Rank 2: 145, Rank 3: 130).
+3. Color Assignment Logic:
+   - Threshold Rule: If Value > 2000, use background-color: #f8d7da; (This overrides all yellow ranks).
+   - Rank 1 (The absolute highest): Use background-color: #ffff00; (Bright Yellow).
+   - Rank 2 (The second highest): Use background-color: #ffff99; (Medium Yellow).
+   - Rank 3 (The third highest): Use background-color: #ffffcc; (Light Yellow).
+4. Strict Construction: As you generate the HTML rows in their original sequence, compare the current row's "response_time_ms" against your Rank 1, 2, and 3 values from previous internal ranking step. Do not assign Rank 1 (#ffff00) to any value unless it is the mathematical maximum of the entire set.
+Strict Construction & Null Handling: While building the HTML table in the original sequence:
+   - If response_time_ms is null, display the value as "-" and apply no background color.
+   - If response_time_ms is a number, display the integer and apply the background color based on the pre-calculated Rank 1, 2, 3, or Threshold rules.
+   - Crucial: Do not begin the <html> output until you have filtered out the null values and identified the top 3 integers for the entire dataset.
 
 Table styling: width: 100%; border-collapse: collapse;. Zebra-stripe even rows with #f2f2f2.
 

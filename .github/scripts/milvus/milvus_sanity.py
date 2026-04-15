@@ -100,7 +100,7 @@ def _urlopen_with_retry(req: Request,
     raise last_exc  # type: ignore[misc]
 
 
-def check_db_connection() -> None:
+def check_db_connection(test_case: str = "TC-PRIVATE-MILVUS-001") -> None:
     """Check the ability to connect to the Milvus database and perform basic operations.
 
     This verifies that the Milvus service is reachable and responsive on the configured endpoint,
@@ -110,6 +110,7 @@ def check_db_connection() -> None:
     """
     FUNCTION_NAME: Final[str] = "Milvus DB"
     client: MilvusClient | None = None
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking Milvus DB connection at %s <===", MILVUS_ENDPOINT)
 
@@ -133,13 +134,15 @@ def check_db_connection() -> None:
         logger.debug("List all databases: %s", client.list_databases())
         logger.debug("'%s' database details: %s", MILVUS_DB_NAME, client.describe_database(db_name=MILVUS_DB_NAME))
         logger.debug("List collections: %s (empty for newly created database)", client.list_collections())
-        logger.debug("--> %s db sanity checks passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)        
+        logger.debug("--> %s db sanity checks passed successfully (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={MILVUS_ENDPOINT}; database={MILVUS_DB_NAME}", response_time_ms, test_case=test_case)
 
     except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError) as e:
         logger.error("--> %s db sanity checks failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
     finally:
         if client is not None:
@@ -148,7 +151,7 @@ def check_db_connection() -> None:
             logger.debug("%s client connection closed.", COMPONENT_NAME_FRIENDLY)
 
 
-def check_streamingnode() -> None:
+def check_streamingnode(test_case: str = "TC-PRIVATE-MILVUS-002") -> None:
     """Check the health of the Milvus streaming node via its HTTP health endpoint.
 
     Security note: Only connects to the configured internal endpoint.
@@ -156,6 +159,7 @@ def check_streamingnode() -> None:
     health_url: str = f"{MILVUS_STREAMINGNODE_ENDPOINT}/healthz"
     metrics_url: str = f"{MILVUS_STREAMINGNODE_ENDPOINT}/metrics"
     FUNCTION_NAME: Final[str] = "StreamingNode"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking Milvus StreamingNode health at %s <===", health_url)
 
@@ -169,7 +173,13 @@ def check_streamingnode() -> None:
 
             if status_code != 200:
                 logger.error("--> StreamingNode health check returned non-200 status: %d", status_code)
-                results.add_failed(FUNCTION_NAME, f"health check returned non-200 status: {status_code}")
+                response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={health_url}; health check returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
         # Check /metrics endpoint (Prometheus format) to verify the node is exporting metrics
@@ -181,8 +191,14 @@ def check_streamingnode() -> None:
             metric_lines: int = sum(1 for line in metrics_body.splitlines() if line and not line.startswith("#"))
             logger.debug("StreamingNode /metrics responded with HTTP %d (%d metric samples)", metrics_status, metric_lines)
 
-        logger.debug("--> StreamingNode sanity checks passed successfully!")
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> StreamingNode sanity checks passed successfully (Response time: %d ms)!", response_time_ms)
+        results.add_passed(
+            FUNCTION_NAME,
+            f"health_endpoint={health_url}; metrics_endpoint={metrics_url}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except HTTPError as e:
         logger.error("--> %s StreamingNode health check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
@@ -190,20 +206,23 @@ def check_streamingnode() -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
         logger.error("--> %s StreamingNode health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
         logger.error("--> %s StreamingNode health check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def _check_healthz_metrics(service_name: str, endpoint: str) -> None:
+def _check_healthz_metrics(service_name: str, endpoint: str, test_case: str) -> None:
     """Generic health check for Milvus internal services exposing /healthz and /metrics.
 
     Args:
@@ -214,6 +233,7 @@ def _check_healthz_metrics(service_name: str, endpoint: str) -> None:
     """
     health_url: str = f"{endpoint}/healthz"
     metrics_url: str = f"{endpoint}/metrics"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking %s health at %s <===", service_name, health_url)
 
@@ -227,7 +247,13 @@ def _check_healthz_metrics(service_name: str, endpoint: str) -> None:
 
             if status_code != 200:
                 logger.error("--> %s health check returned non-200 status: %d", service_name, status_code)
-                results.add_failed(service_name, f"health check returned non-200 status: {status_code}")
+                response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    service_name,
+                    f"endpoint={health_url}; health check returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
         # Check /metrics endpoint (Prometheus format)
@@ -238,8 +264,14 @@ def _check_healthz_metrics(service_name: str, endpoint: str) -> None:
             metric_lines: int = sum(1 for line in metrics_body.splitlines() if line and not line.startswith("#"))
             logger.debug("%s /metrics responded with HTTP %d (%d metric samples)", service_name, metrics_status, metric_lines)
 
-        logger.debug("--> %s sanity checks passed successfully!", service_name)
-        results.add_passed(service_name)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s sanity checks passed successfully (Response time: %d ms)!", service_name, response_time_ms)
+        results.add_passed(
+            service_name,
+            f"health_endpoint={health_url}; metrics_endpoint={metrics_url}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except HTTPError as e:
         logger.error("--> %s health check failed with HTTPError: %s", service_name, e)
@@ -247,41 +279,45 @@ def _check_healthz_metrics(service_name: str, endpoint: str) -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(service_name, f"HTTPError: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(service_name, f"endpoint={health_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
         logger.error("--> %s health check failed: %s", service_name, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(service_name, f"URLError: {e.reason}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(service_name, f"endpoint={health_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
         logger.error("--> %s health check failed with %s: %s", service_name, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(service_name, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(service_name, f"endpoint={health_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def check_querynode() -> None:
+def check_querynode(test_case: str = "TC-PRIVATE-MILVUS-003") -> None:
     """Check the health of the Milvus query node (handles search/query execution)."""
-    _check_healthz_metrics("QueryNode", MILVUS_QUERYNODE_ENDPOINT)
+    _check_healthz_metrics("QueryNode", MILVUS_QUERYNODE_ENDPOINT, test_case)
 
 
-def check_mixcoord() -> None:
+def check_mixcoord(test_case: str = "TC-PRIVATE-MILVUS-004") -> None:
     """Check the health of the MixCoord (unified coordinator: RootCoord + DataCoord + QueryCoord + IndexCoord)."""
-    _check_healthz_metrics("MixCoord", MILVUS_MIXCOORD_ENDPOINT)
+    _check_healthz_metrics("MixCoord", MILVUS_MIXCOORD_ENDPOINT, test_case)
 
 
-def check_datanode() -> None:
+def check_datanode(test_case: str = "TC-PRIVATE-MILVUS-005") -> None:
     """Check the health of the Milvus data node (handles data insertion and segment storage)."""
-    _check_healthz_metrics("DataNode", MILVUS_DATANODE_ENDPOINT)
+    _check_healthz_metrics("DataNode", MILVUS_DATANODE_ENDPOINT, test_case)
 
 
-def check_etcd() -> None:
+def check_etcd(test_case: str = "TC-PRIVATE-MILVUS-006") -> None:
     """Check the health of the etcd metadata store via its /health endpoint.
 
     Security note: Only connects to the configured internal endpoint.
     """
     health_url: str = f"{MILVUS_ETCD_ENDPOINT}/health"
     FUNCTION_NAME: Final[str] = "etcd"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking etcd health at %s <===", health_url)
 
@@ -294,11 +330,18 @@ def check_etcd() -> None:
 
             if status_code != 200:
                 logger.error("--> etcd health check returned non-200 status: %d", status_code)
-                results.add_failed(FUNCTION_NAME, f"health check returned non-200 status: {status_code}")
+                response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={health_url}; health check returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
-        logger.debug("--> etcd sanity check passed successfully!")
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> etcd sanity check passed successfully (Response time: %d ms)!", response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={health_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
         logger.error("--> %s etcd health check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
@@ -306,20 +349,23 @@ def check_etcd() -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
         logger.error("--> %s etcd health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
         logger.error("--> %s etcd health check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def check_pulsar_zookeeper() -> None:
+def check_pulsar_zookeeper(test_case: str = "TC-PRIVATE-MILVUS-007") -> None:
     """Check ZooKeeper health via common HTTP endpoints on port 8000.
 
     Tries /commands/ruok first (admin server), then falls back to /metrics.
@@ -336,6 +382,7 @@ def check_pulsar_zookeeper() -> None:
     ]
 
     logger.info("===> Checking Pulsar ZooKeeper health at %s <===", MILVUS_PULSAR_ZOOKEEPER_ENDPOINT)
+    request_started_at: float = time.perf_counter()
 
     for url in endpoints:
         try:
@@ -348,8 +395,14 @@ def check_pulsar_zookeeper() -> None:
                     # Truncate body for logging if it's very long (e.g. metrics)
                     display_body: str = body[:200] + "..." if len(body) > 200 else body
                     logger.debug("ZooKeeper %s responded with HTTP %d: %s", url, status_code, display_body)
-                    logger.debug("--> Pulsar ZooKeeper sanity check passed successfully!")
-                    results.add_passed(FUNCTION_NAME)
+                    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+                    logger.debug("--> Pulsar ZooKeeper sanity check passed successfully (Response time: %d ms)!", response_time_ms)
+                    results.add_passed(
+                        FUNCTION_NAME,
+                        f"endpoint={MILVUS_PULSAR_ZOOKEEPER_ENDPOINT}; successful_url={url}",
+                        response_time_ms,
+                        test_case=test_case,
+                    )
                     return
     
         except URLError:
@@ -362,16 +415,23 @@ def check_pulsar_zookeeper() -> None:
 
     logger.error("--> ZooKeeper health check failed: no known endpoint responded on %s", MILVUS_PULSAR_ZOOKEEPER_ENDPOINT)
     logger.debug("Tried endpoints: %s", endpoints)
-    results.add_failed(FUNCTION_NAME, f"no known endpoint responded on {MILVUS_PULSAR_ZOOKEEPER_ENDPOINT}")
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_failed(
+        FUNCTION_NAME,
+        f"endpoint={MILVUS_PULSAR_ZOOKEEPER_ENDPOINT}; no known endpoint responded",
+        response_time_ms,
+        test_case=test_case,
+    )
 
 
-def check_pulsar_bookie() -> None:
+def check_pulsar_bookie(test_case: str = "TC-PRIVATE-MILVUS-008") -> None:
     """Check Pulsar BookKeeper bookie health via /api/v1/bookie/state (port 8000).
 
     Security note: Only connects to the configured internal endpoint.
     """
     health_url: str = f"{MILVUS_PULSAR_BOOKIE_ENDPOINT}/api/v1/bookie/state"
     FUNCTION_NAME: Final[str] = "Pulsar Bookie"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking Pulsar Bookie health at %s <===", health_url)
 
@@ -384,11 +444,18 @@ def check_pulsar_bookie() -> None:
 
             if status_code != 200:
                 logger.error("--> Pulsar Bookie health check returned non-200 status: %d", status_code)
-                results.add_failed(FUNCTION_NAME, f"health check returned non-200 status: {status_code}")
+                response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={health_url}; health check returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
-        logger.debug("--> Pulsar Bookie sanity check passed successfully!")
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> Pulsar Bookie sanity check passed successfully (Response time: %d ms)!", response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={health_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
         logger.error("--> %s Pulsar Bookie failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
@@ -396,26 +463,30 @@ def check_pulsar_bookie() -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
         logger.error("--> %s Pulsar Bookie health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
         logger.error("--> %s Pulsar Bookie health check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def check_pulsar_broker() -> None:
+def check_pulsar_broker(test_case: str = "TC-PRIVATE-MILVUS-009") -> None:
     """Check Pulsar Broker health via /admin/v2/brokers/health (port 8080).
 
     Security note: Only connects to the configured internal endpoint.
     """
     health_url: str = f"{MILVUS_PULSAR_BROKER_ENDPOINT}/admin/v2/brokers/health"
     FUNCTION_NAME: Final[str] = "Pulsar Broker"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking Pulsar Broker health at %s <===", health_url)
 
@@ -428,11 +499,18 @@ def check_pulsar_broker() -> None:
 
             if status_code != 200:
                 logger.error("--> Pulsar Broker health check returned non-200 status: %d", status_code)
-                results.add_failed(FUNCTION_NAME, f"health check returned non-200 status: {status_code}")
+                response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={health_url}; health check returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
-        logger.debug("--> Pulsar Broker sanity check passed successfully!")
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> Pulsar Broker sanity check passed successfully! (Response time: %d ms)", response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={health_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
         logger.error("--> %s Pulsar Broker failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
@@ -440,26 +518,30 @@ def check_pulsar_broker() -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
         logger.error("--> %s Pulsar Broker health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
         logger.error("--> %s Pulsar Broker health check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def check_pulsar_proxy() -> None:
+def check_pulsar_proxy(test_case: str = "TC-PRIVATE-MILVUS-010") -> None:
     """Check Pulsar Proxy health via /metrics (port 8080).
 
     Security note: Only connects to the configured internal endpoint.
     """
     metrics_url: str = f"{MILVUS_PULSAR_PROXY_ENDPOINT}/metrics"
     FUNCTION_NAME: Final[str] = "Pulsar Proxy"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking Pulsar Proxy health at %s <===", metrics_url)
 
@@ -473,11 +555,18 @@ def check_pulsar_proxy() -> None:
 
             if status_code != 200:
                 logger.error("--> Pulsar Proxy metrics returned non-200 status: %d", status_code)
-                results.add_failed(FUNCTION_NAME, f"metrics returned non-200 status: {status_code}")
+                response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={metrics_url}; metrics returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
-        logger.debug("--> Pulsar Proxy sanity check passed successfully!")
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> Pulsar Proxy sanity check passed successfully (Response time: %d ms)!", response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={metrics_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
         logger.error("--> %s Pulsar Proxy failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
@@ -485,17 +574,20 @@ def check_pulsar_proxy() -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={metrics_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
         logger.error("--> %s Pulsar Proxy health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={metrics_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
         logger.error("--> %s Pulsar Proxy health check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(FUNCTION_NAME, f"endpoint={metrics_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 def milvus_sanity_main() -> None:

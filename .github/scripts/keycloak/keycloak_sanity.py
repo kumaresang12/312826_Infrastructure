@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import json                                       # noqa: E402  # pylint: disable=wrong-import-position
 import logging                                    # noqa: E402  # pylint: disable=wrong-import-position
 import os                                         # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter                     # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                          # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request       # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError      # noqa: E402  # pylint: disable=wrong-import-position
@@ -67,6 +68,7 @@ def check_health(
         component_name_friendly,
         ready_url,
     )
+    request_started_at: float = perf_counter()
 
     try:
         # Readiness check
@@ -81,6 +83,7 @@ def check_health(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={ready_url}; readiness check returned non-200 status: {status_code}",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -97,6 +100,7 @@ def check_health(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={ready_url}; readiness status is '{status}' (expected 'UP')",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -111,6 +115,7 @@ def check_health(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={ready_url}; readiness payload missing required list field ('checks' or 'events')",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -128,6 +133,7 @@ def check_health(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={live_url}; liveness check returned non-200 status: {status_code}",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -144,6 +150,7 @@ def check_health(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={live_url}; liveness status is '{live_status}' (expected 'UP')",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -158,12 +165,19 @@ def check_health(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={live_url}; liveness payload missing required list field ('checks' or 'events')",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
 
-        run_logger.debug("--> %s health checks passed successfully!", component_name_friendly)
-        run_results.add_passed(FUNCTION_NAME, f"ready_endpoint={ready_url}; live_endpoint={live_url}", test_case=test_case)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug("--> %s health checks passed successfully (Response time: %d ms)!", component_name_friendly, response_time_ms)
+        run_results.add_passed(
+            FUNCTION_NAME,
+            f"ready_endpoint={ready_url}; live_endpoint={live_url}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except HTTPError as e:
         run_logger.error("--> %s health check failed with HTTPError: %s", component_name_friendly, e)
@@ -171,12 +185,22 @@ def check_health(
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"ready_endpoint={ready_url}; live_endpoint={live_url}; HTTPError: {e}", test_case=test_case)
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"ready_endpoint={ready_url}; live_endpoint={live_url}; HTTPError: {e}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
 
     except URLError as e:
         run_logger.error("--> %s health check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"ready_endpoint={ready_url}; live_endpoint={live_url}; URLError: {e.reason}", test_case=test_case)
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"ready_endpoint={ready_url}; live_endpoint={live_url}; URLError: {e.reason}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
         run_logger.error("--> %s health check failed with %s: %s", component_name_friendly, type(e).__name__, e)
@@ -184,6 +208,7 @@ def check_health(
         run_results.add_failed(
             FUNCTION_NAME,
             f"ready_endpoint={ready_url}; live_endpoint={live_url}; {type(e).__name__}: {e}",
+            int((perf_counter() - request_started_at) * 1000),
             test_case=test_case,
         )
 
@@ -195,7 +220,7 @@ def check_openid_configuration(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    required_fields: list[str] | None = KEYCLOAK_EXPECTED_OIDC_DISCOVERY_FIELDS,
+    required_fields: list[str] | None = None,
     expected_issuer_suffix: str | None = None,
     test_case: str = "TC-PUB-KEYCLOAK-002",
 ) -> None:
@@ -215,6 +240,7 @@ def check_openid_configuration(
         component_name_friendly,
         oidc_url,
     )
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(oidc_url, method="GET")
@@ -227,6 +253,7 @@ def check_openid_configuration(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={oidc_url}; OIDC discovery returned non-200 status: {status_code}",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -244,6 +271,7 @@ def check_openid_configuration(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={oidc_url}; OIDC configuration missing required fields: {missing_fields}",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -267,6 +295,7 @@ def check_openid_configuration(
                         f"endpoint={oidc_url}; unexpected issuer: {issuer_value}; "
                         f"expected suffix: {effective_expected_issuer_suffix}"
                     ),
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -276,8 +305,14 @@ def check_openid_configuration(
             run_logger.debug("%s OIDC supported grant_types: %s", component_name_friendly, data.get("grant_types_supported", []))
             run_logger.debug("%s OIDC full configuration: %s", component_name_friendly, json.dumps(data, indent=2))
 
-        run_logger.debug("--> %s OpenID Connect configuration check passed!", component_name_friendly)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={oidc_url}", test_case=test_case)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug("--> %s OpenID Connect configuration check passed (Response time: %d ms)!", component_name_friendly, response_time_ms)
+        run_results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={oidc_url}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except HTTPError as e:
         run_logger.error("--> %s OIDC discovery failed with HTTPError: %s", component_name_friendly, e)
@@ -285,17 +320,32 @@ def check_openid_configuration(
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={oidc_url}; HTTPError: {e}", test_case=test_case)
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={oidc_url}; HTTPError: {e}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
 
     except URLError as e:
         run_logger.error("--> %s OIDC discovery failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={oidc_url}; URLError: {e.reason}", test_case=test_case)
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={oidc_url}; URLError: {e.reason}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
         run_logger.error("--> %s OIDC discovery failed with %s: %s", component_name_friendly, type(e).__name__, e)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={oidc_url}; {type(e).__name__}: {e}", test_case=test_case)
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={oidc_url}; {type(e).__name__}: {e}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
 
 
 def check_realm_info(
@@ -322,6 +372,7 @@ def check_realm_info(
         component_name_friendly,
         realm_url,
     )
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(realm_url, method="GET")
@@ -334,6 +385,7 @@ def check_realm_info(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={realm_url}; realm endpoint returned non-200 status: {status_code}",
+                    int((perf_counter() - request_started_at) * 1000),
                     test_case=test_case,
                 )
                 return
@@ -347,8 +399,14 @@ def check_realm_info(
             run_logger.debug("%s realm public key (truncated): %s", component_name_friendly, public_key)
             run_logger.debug("%s realm token-service: %s", component_name_friendly, token_service)
 
-        run_logger.debug("--> %s realm info check passed!", component_name_friendly)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={realm_url}", test_case=test_case)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug("--> %s realm info check passed (Response time: %d ms)!", component_name_friendly, response_time_ms)
+        run_results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={realm_url}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except HTTPError as e:
         run_logger.error("--> %s realm info check failed with HTTPError: %s", component_name_friendly, e)
@@ -356,17 +414,32 @@ def check_realm_info(
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={realm_url}; HTTPError: {e}", test_case=test_case)
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={realm_url}; HTTPError: {e}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
 
     except URLError as e:
         run_logger.error("--> %s realm info check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={realm_url}; URLError: {e.reason}", test_case=test_case)
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={realm_url}; URLError: {e.reason}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
         run_logger.error("--> %s realm info check failed with %s: %s", component_name_friendly, type(e).__name__, e)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={realm_url}; {type(e).__name__}: {e}", test_case=test_case)
+        run_results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={realm_url}; {type(e).__name__}: {e}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
 
 
 def keycloak_sanity_main() -> None:

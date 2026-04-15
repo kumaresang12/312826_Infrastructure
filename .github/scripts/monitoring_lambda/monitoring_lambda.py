@@ -576,6 +576,8 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                     "task": "Analyze sanity monitor test results and summarize key findings.",
                     "run_id": run_id,
                     "test_date_time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                    "bedrock_agent_id": DEFAULT_AGENT_ID,
+                    "bedrock_agent_alias_id": DEFAULT_AGENT_ALIAS_ID,
                     "environment": env,
                     "region": region,
                     "overall_result": overall_status,

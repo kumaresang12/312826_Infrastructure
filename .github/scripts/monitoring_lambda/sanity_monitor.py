@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import json                                     # noqa: E402  # pylint: disable=wrong-import-position
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                        # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError    # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import Request, urlopen     # noqa: E402  # pylint: disable=wrong-import-position
@@ -178,16 +179,20 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
         OPA_PUBLIC_HEALTH_ENDPOINT,
     )
 
+    request_started_at: float = perf_counter()
+
     try:
         request = Request(OPA_PUBLIC_HEALTH_ENDPOINT, method="GET")
         with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             status_code = response.status
             body = response.read().decode("utf-8")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
         if status_code != 200:
             results.add_failed(
                 FUNCTION_NAME,
                 f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; expected HTTP 200, got HTTP {status_code}",
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -202,6 +207,7 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
             results.add_failed(
                 FUNCTION_NAME,
                 f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected status value: {status_value}",
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -210,6 +216,7 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
             results.add_failed(
                 FUNCTION_NAME,
                 f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected timestamp value: {timestamp_value}",
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -218,23 +225,40 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
             results.add_failed(
                 FUNCTION_NAME,
                 f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected dependencies value: {dependencies_value}",
+                response_time_ms,
                 test_case=test_case,
             )
             return
 
-        logger.debug("--> OPA public endpoint payload is valid: %s", payload)
-        results.add_passed(FUNCTION_NAME, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}", test_case=test_case)
+        logger.debug("--> OPA public endpoint payload check passed (Response time: %d ms)!", response_time_ms)
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except HTTPError as exc:
-        results.add_failed(FUNCTION_NAME, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; HTTPError: {exc}", test_case=test_case)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; HTTPError: {exc}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
         logger.debug("Traceback details:", exc_info=True)
     except URLError as exc:
-        results.add_failed(FUNCTION_NAME, f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; URLError: {exc.reason}", test_case=test_case)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; URLError: {exc.reason}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
         logger.debug("Traceback details:", exc_info=True)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         results.add_failed(
             FUNCTION_NAME,
             f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; {type(exc).__name__}: {exc}",
+            int((perf_counter() - request_started_at) * 1000),
             test_case=test_case,
         )
         logger.debug("Traceback details:", exc_info=True)
@@ -352,22 +376,28 @@ def check_temporal_public_endpoint(test_case: str = "TC-PUB-TEMPORAL-001") -> No
 
     logger.info("===> [%s] Checking Temporal public login endpoint at %s <===", test_case, TEMPORAL_PUBLIC_BASE_URL)
 
+    request_started_at: float = perf_counter()
+
     try:
         request = Request(TEMPORAL_PUBLIC_BASE_URL, method="GET", headers=BROWSER_LIKE_REQUEST_HEADERS)
         with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             status_code = response.status
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
         if status_code != 200:
             results.add_failed(
                 FUNCTION_NAME,
                 f"endpoint={TEMPORAL_PUBLIC_BASE_URL}; expected HTTP 200, got HTTP {status_code}",
+                response_time_ms,
                 test_case=test_case,
             )
             return
 
+        logger.debug("--> Temporal public login endpoint check passed (Response time: %d ms)", response_time_ms)
         results.add_passed(
             FUNCTION_NAME,
             f"endpoint={TEMPORAL_PUBLIC_BASE_URL}",
+            response_time_ms,
             test_case=test_case,
         )
 
@@ -375,6 +405,7 @@ def check_temporal_public_endpoint(test_case: str = "TC-PUB-TEMPORAL-001") -> No
         results.add_failed(
             FUNCTION_NAME,
             f"endpoint={TEMPORAL_PUBLIC_BASE_URL}; HTTPError: {exc}",
+            int((perf_counter() - request_started_at) * 1000),
             test_case=test_case,
         )
         logger.debug("Traceback details:", exc_info=True)
@@ -382,6 +413,7 @@ def check_temporal_public_endpoint(test_case: str = "TC-PUB-TEMPORAL-001") -> No
         results.add_failed(
             FUNCTION_NAME,
             f"endpoint={TEMPORAL_PUBLIC_BASE_URL}; URLError: {exc.reason}",
+            int((perf_counter() - request_started_at) * 1000),
             test_case=test_case,
         )
         logger.debug("Traceback details:", exc_info=True)
@@ -389,6 +421,7 @@ def check_temporal_public_endpoint(test_case: str = "TC-PUB-TEMPORAL-001") -> No
         results.add_failed(
             FUNCTION_NAME,
             f"endpoint={TEMPORAL_PUBLIC_BASE_URL}; {type(exc).__name__}: {exc}",
+            int((perf_counter() - request_started_at) * 1000),
             test_case=test_case,
         )
         logger.debug("Traceback details:", exc_info=True)
@@ -410,11 +443,22 @@ def check_simulated_failure(test_case: str = "TC-SIM-FAIL-001") -> None:
     ]
 
     error_idx: int = random.randint(0, len(errors) - 1)  # Randomly pick an error reason
+    response_time_ms: int = random.randint(10, 500)  # Simulate a response time between 10ms and 500ms
 
     logger.error("Simulated failure occurred: %s, details: %s", errors[error_idx][0], errors[error_idx][1])
 
-    results.add_failed(FUNCTION_NAME, f"Simulated failure for testing purposes: {errors[error_idx][0]}", test_case=test_case)
-    results.add_skipped("Simulated Dependent Check [Only Test]", f"Dependent check skipped due to {errors[error_idx][0]}", test_case=test_case)
+    results.add_failed(
+        FUNCTION_NAME,
+        f"Simulated failure for testing purposes: {errors[error_idx][0]}",
+        response_time_ms,
+        test_case=test_case,
+    )
+    results.add_skipped(
+        "Simulated Dependent Check [Only Test]",
+        f"Dependent check skipped due to {errors[error_idx][0]}",
+        response_time_ms,
+        test_case=test_case,
+    )
 
 
 def sanity_monitor_main(simulated_failure: bool = SIMULATED_FAILURE) -> None:

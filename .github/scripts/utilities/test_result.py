@@ -1,6 +1,7 @@
 """Test result tracking for component sanity scripts."""
 import logging
 from enum import Enum
+from typing import cast
 
 
 class TestStatus(Enum):
@@ -16,28 +17,29 @@ class TestResult:
         self.__component_name: str = component_name
         self.__component_name_friendly: str = component_name_friendly
         self.__test: str | None = test
-        self.__results: dict[str, dict[str, TestStatus | str | None]] = {}
+        self.__results: dict[str, dict[str, TestStatus | str | int | None]] = {}
         self.__logger = logging.getLogger(self.__component_name)
 
     # --- Public convenience methods -------------------------------------------
 
-    def add_passed(self, check_name: str, details: str = "", test_case: str | None = None) -> None:
-        self.add_result(check_name, TestStatus.PASSED, details, test_case)
+    def add_passed(self, check_name: str, details: str = "", response_time_ms: int | None = None, test_case: str | None = None) -> None:
+        self.add_result(check_name, TestStatus.PASSED, details, response_time_ms, test_case)
 
-    def add_failed(self, check_name: str, details: str, test_case: str | None = None) -> None:
-        self.add_result(check_name, TestStatus.FAILED, details, test_case)
+    def add_failed(self, check_name: str, details: str, response_time_ms: int | None = None, test_case: str | None = None) -> None:
+        self.add_result(check_name, TestStatus.FAILED, details, response_time_ms, test_case)
 
-    def add_skipped(self, check_name: str, details: str, test_case: str | None = None) -> None:
+    def add_skipped(self, check_name: str, details: str, response_time_ms: int | None = None, test_case: str | None = None) -> None:
         """Record a check as intentionally skipped (e.g. missing credentials)."""
-        self.add_result(check_name, TestStatus.SKIPPED, details, test_case)
+        self.add_result(check_name, TestStatus.SKIPPED, details, response_time_ms, test_case)
 
     # --- Core recording -------------------------------------------------------
 
-    def add_result(self, check_name: str, status: TestStatus, details: str | None = None, test_case: str | None = None) -> None:
+    def add_result(self, check_name: str, status: TestStatus, details: str | None = None, response_time_ms: int | None = None, test_case: str | None = None) -> None:
         self.__results[check_name] = {
+            "response_time_ms": response_time_ms,
             "status": status,
             "details": details,
-            "test_case": test_case,
+            "test_case": test_case
         }
 
         if details:
@@ -45,7 +47,7 @@ class TestResult:
         else:           
             display = status.value
 
-        test_case_info = f"--> [{test_case}] : " if test_case else ""
+        test_case_info = f"--> [{test_case}] :" if test_case else ""
 
         self.__logger.debug("%s Recorded result for check '%s': %s", test_case_info, check_name, display)
 
@@ -77,15 +79,10 @@ class TestResult:
             status: TestStatus = result["status"]  # type: ignore[assignment]
             rendered_check = f"{test_case_value} : {check}" if test_case_value and test_case_value != "None" else check
             formatted_check = f"{rendered_check:<{check_column_width}}"
+            formatted_response_time = f" [{result['response_time_ms']} ms]" if result["response_time_ms"] is not None else ""
+            formatted_details = f" [{result['details']}]" if result["details"] else ""
 
-            if status == TestStatus.PASSED:
-                details = result["details"]
-                if details:
-                    self.__logger.info("| %s -> %s [%s]", formatted_check, status.value, details)
-                else:
-                    self.__logger.info("| %s -> %s", formatted_check, status.value)
-            else:
-                self.__logger.info("| %s -> %s [%s]", formatted_check, status.value, result["details"])
+            self.__logger.info("| %s -> %s%s%s", formatted_check, status.value, formatted_response_time, formatted_details)
 
         overall = self.__derive_overall_status()
         self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name_friendly, overall.value)
@@ -103,15 +100,18 @@ class TestResult:
 
     def to_dict(self) -> dict[str, object]:
         """Serialize component sanity results to a JSON-safe dictionary."""
-        checks: list[dict[str, str | None]] = []
+        checks: list[dict[str, str | int | None]] = []
         for check_name, result in self.__results.items():
-            status: TestStatus = result["status"]  # type: ignore[assignment]
-            details = result["details"]
-            test_case = result["test_case"]
+            test_case = cast(str | None, result["test_case"])
+            response_time_ms = cast(int | None, result["response_time_ms"])
+            status = cast(TestStatus, result["status"])
+            details = cast(str | None, result["details"])
+
             checks.append(
                 {
                     "test_case": str(test_case) if test_case is not None else None,
                     "check_name": check_name,
+                    "response_time_ms": response_time_ms,
                     "status": status.value,
                     "details": str(details) if details is not None else None
                 }

@@ -23,6 +23,7 @@ import os                                            # noqa: E402  # pylint: dis
 import re                                            # noqa: E402  # pylint: disable=wrong-import-position
 import socket                                        # noqa: E402  # pylint: disable=wrong-import-position
 import struct                                        # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter                        # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                             # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request          # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError         # noqa: E402  # pylint: disable=wrong-import-position
@@ -83,12 +84,14 @@ def check_public_model_hub_info(
         component_name_friendly,
         litellm_public_model_hub_info_url,
     )
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(litellm_public_model_hub_info_url, method="GET")
         with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
         if status_code != 200:
             run_results.add_failed(
@@ -97,6 +100,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"expected HTTP 200, got HTTP {status_code}"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -116,6 +120,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"missing required keys: {missing_keys}"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -127,6 +132,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"unexpected docs_title: {payload.get('docs_title')}"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -138,6 +144,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     "custom_docs_description must be null"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -149,6 +156,7 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"unexpected useful_links: {payload.get('useful_links')}"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -161,13 +169,17 @@ def check_public_model_hub_info(
                     f"endpoint={litellm_public_model_hub_info_url}; "
                     f"litellm_version does not match pattern x.y.z: {litellm_version}"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
 
-        run_results.add_passed(function_name, f"endpoint={litellm_public_model_hub_info_url}", test_case=test_case)
+        run_logger.debug("--> %s LiteLLM public model hub info endpoint check passed (LiteLLM Version='%s'; Response time: %d ms)!",
+                         component_name_friendly, litellm_version, response_time_ms)
+        run_results.add_passed(function_name, f"endpoint={litellm_public_model_hub_info_url}; LiteLLM Version='{litellm_version}'", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s public model hub info check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
@@ -176,26 +188,32 @@ def check_public_model_hub_info(
         run_results.add_failed(
             function_name,
             f"endpoint={litellm_public_model_hub_info_url}; HTTPError: {e}",
+            response_time_ms,
             test_case=test_case,
         )
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s public model hub info check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
         run_results.add_failed(
             function_name,
             f"endpoint={litellm_public_model_hub_info_url}; URLError: {e.reason}",
+            response_time_ms,
             test_case=test_case,
         )
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s public model hub info check failed with %s: %s", component_name_friendly, type(e).__name__, e)
         run_logger.debug("Traceback details:", exc_info=True)
         run_results.add_failed(
             function_name,
             f"endpoint={litellm_public_model_hub_info_url}; {type(e).__name__}: {e}",
+            response_time_ms,
             test_case=test_case,
         )
+
 
 def check_health(
     litellm_endpoint: str = LITELLM_ENDPOINT,
@@ -224,6 +242,7 @@ def check_health(
         component_name_friendly,
         liveliness_url,
     )
+    request_started_at: float = perf_counter()
 
     try:
         # Liveliness check
@@ -235,9 +254,11 @@ def check_health(
 
             if status_code != 200:
                 run_logger.error("--> %s liveliness check returned non-200 status: %d", component_name_friendly, status_code)
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={liveliness_url}; liveliness check returned HTTP {status_code}",
+                    response_time_ms,
                     test_case=test_case,
                 )
                 return
@@ -252,21 +273,26 @@ def check_health(
 
             if status_code != 200:
                 run_logger.error("--> %s readiness check returned non-200 status: %d", component_name_friendly, status_code)
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={readiness_url}; readiness check returned HTTP {status_code}",
+                    response_time_ms,
                     test_case=test_case,
                 )
                 return
 
-            run_logger.debug("--> %s health checks passed!", component_name_friendly)
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug("--> %s health checks passed (Response time: %d ms)!", component_name_friendly, response_time_ms)
             run_results.add_passed(
                 FUNCTION_NAME,
                 f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}",
+                response_time_ms,
                 test_case=test_case,
             )
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s health check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
@@ -275,24 +301,29 @@ def check_health(
         run_results.add_failed(
             FUNCTION_NAME,
             f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; HTTPError: {e}",
+            response_time_ms,
             test_case=test_case,
         )
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s health check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
         run_results.add_failed(
             FUNCTION_NAME,
             f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; URLError: {e.reason}",
+            response_time_ms,
             test_case=test_case,
         )
 
     except (OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s health check failed with %s: %s", component_name_friendly, type(e).__name__, e)
         run_logger.debug("Traceback details:", exc_info=True)
         run_results.add_failed(
             FUNCTION_NAME,
             f"liveliness_endpoint={liveliness_url}; readiness_endpoint={readiness_url}; {type(e).__name__}: {e}",
+            response_time_ms,
             test_case=test_case,
         )
 
@@ -304,6 +335,7 @@ def check_models_endpoint(
         component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
         run_logger: logging.Logger = logger,
         run_results: TestResult = results,
+        test_case: str = "TC-AUTH-LITELLM-003",
     ) -> list[str]:
     """Query /v1/models (OpenAI-compatible) to verify the proxy serves model listings.
 
@@ -314,10 +346,11 @@ def check_models_endpoint(
     """
     models_url: str = f"{litellm_endpoint}/v1/models"
     FUNCTION_NAME: Final[str] = f"{component_name_friendly} [Models Endpoint (/v1/models)]"
+    request_started_at: float = perf_counter()
 
     if not litellm_api_key:
         run_logger.info("===> Skipping /v1/models check (LITELLM_API_KEY not set) <===")
-        run_results.add_skipped(FUNCTION_NAME, f"endpoint={models_url}; LITELLM_API_KEY not set")
+        run_results.add_skipped(FUNCTION_NAME, f"endpoint={models_url}; LITELLM_API_KEY not set", None, test_case=test_case)
         return []
 
     run_logger.info("===> Checking %s OpenAI-compatible models list at %s <===", component_name_friendly, models_url)
@@ -342,7 +375,8 @@ def check_models_endpoint(
 
             if status_code != 200:
                 run_logger.error("--> %s /v1/models returned non-200 status: %d", component_name_friendly, status_code)
-                run_results.add_failed(FUNCTION_NAME, f"endpoint={models_url}; /v1/models returned HTTP {status_code}")
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(FUNCTION_NAME, f"endpoint={models_url}; /v1/models returned HTTP {status_code}", response_time_ms, test_case=test_case)
                 return []
 
             data: dict = json.loads(body)
@@ -350,27 +384,31 @@ def check_models_endpoint(
             ids: list[str] = [m.get("id", "unknown") for m in model_list]
             run_logger.debug("%s /v1/models returned %d model(s): %s", component_name_friendly, len(model_list), ids)
 
-        run_logger.debug("--> %s /v1/models check passed!", component_name_friendly)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={models_url}; /v1/models returned {len(model_list)} model(s): {ids}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug("--> %s /v1/models check passed (Response time: %d ms)!", component_name_friendly, response_time_ms)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={models_url}; /v1/models returned {len(model_list)} model(s): {ids}", response_time_ms, test_case=test_case)
         return ids
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s /v1/models check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={models_url}; HTTPError: {e}")
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={models_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s /v1/models check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={models_url}; URLError: {e.reason}")
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={models_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s /v1/models check failed with %s: %s", component_name_friendly, type(e).__name__, e)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={models_url}; {type(e).__name__}: {e}")
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={models_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
     return []
 
@@ -383,6 +421,7 @@ def check_chat_completions(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
+    test_case: str = "TC-AUTH-LITELLM-004",
 ) -> None:
     """Send a minimal /v1/chat/completions request to verify end-to-end LLM routing.
 
@@ -404,18 +443,19 @@ def check_chat_completions(
 
     if not litellm_api_key:
         run_logger.info("===> Skipping chat completions check (LITELLM_API_KEY not set) <===")
-        run_results.add_skipped(BASE_FUNCTION_NAME, f"endpoint={chat_url}; LITELLM_API_KEY not set")
+        run_results.add_skipped(BASE_FUNCTION_NAME, f"endpoint={chat_url}; LITELLM_API_KEY not set", None, test_case=test_case)
         return
 
     if not available_models:
         run_logger.info("===> Skipping chat completions check (no models available) <===")
-        run_results.add_skipped(BASE_FUNCTION_NAME, f"endpoint={chat_url}; no models available from /v1/models")
+        run_results.add_skipped(BASE_FUNCTION_NAME, f"endpoint={chat_url}; no models available from /v1/models", None, test_case=test_case)
         return
 
     for model_name in available_models:
         function_name: str = f"{component_name_friendly} [Chat Completions '{model_name}']"
 
         run_logger.info("===> Checking %s chat completions at %s (model=%s) <===", component_name_friendly, chat_url, model_name)
+        request_started_at: float = perf_counter()
 
         payload: bytes = json.dumps({
             "model": model_name,
@@ -436,7 +476,8 @@ def check_chat_completions(
 
                 if status_code != 200:
                     run_logger.error("--> %s /v1/chat/completions returned non-200 status for model '%s': %d", component_name_friendly, model_name, status_code)
-                    run_results.add_failed(function_name, f"endpoint={chat_url}; /v1/chat/completions returned HTTP {status_code}")
+                    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                    run_results.add_failed(function_name, f"endpoint={chat_url}; /v1/chat/completions returned HTTP {status_code}", response_time_ms, test_case=test_case)
                     continue
 
                 data: dict = json.loads(body)
@@ -447,29 +488,34 @@ def check_chat_completions(
                                  component_name_friendly, model_name, status_code, used_model, len(choices), usage)
 
                 if not choices:
-                    run_results.add_failed(function_name, f"endpoint={chat_url}; response contained no choices")
+                    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                    run_results.add_failed(function_name, f"endpoint={chat_url}; response contained no choices", response_time_ms, test_case=test_case)
                     continue
 
-            run_logger.debug("--> %s chat completions check passed for model '%s'!", component_name_friendly, model_name)
-            run_results.add_passed(function_name, f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}")
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug("--> %s chat completions check passed for model '%s' (Response time: %d ms)!", component_name_friendly, model_name, response_time_ms)
+            run_results.add_passed(function_name, f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}", response_time_ms, test_case=test_case)
 
         except HTTPError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_logger.error("--> %s chat completions check failed for model '%s' with HTTPError: %s", component_name_friendly, model_name, e)
             response_body = e.read().decode("utf-8") if e.fp else "No response body"
             masked_body = mask_sensitive_data(response_body)
             run_logger.debug("Response details: %s", masked_body)
             run_logger.debug("Traceback details:", exc_info=True)
-            run_results.add_failed(function_name, f"endpoint={chat_url}; HTTPError: {e}")
+            run_results.add_failed(function_name, f"endpoint={chat_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
         except URLError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_logger.error("--> %s chat completions check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
             run_logger.debug("Traceback details:", exc_info=True)
-            run_results.add_failed(function_name, f"endpoint={chat_url}; URLError: {e.reason}")
+            run_results.add_failed(function_name, f"endpoint={chat_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
         except (OSError, ValueError, json.JSONDecodeError) as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_logger.error("--> %s chat completions check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
             run_logger.debug("Traceback details:", exc_info=True)
-            run_results.add_failed(function_name, f"endpoint={chat_url}; {type(e).__name__}: {e}")
+            run_results.add_failed(function_name, f"endpoint={chat_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 # ==========================================================================
@@ -483,6 +529,7 @@ def check_db_tcp_reachability(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
+    test_case: str = "TC-PRIVATE-LITELLM-005",
 ) -> None:
     """Verify that the LiteLLM PostgreSQL backend is reachable via a raw TCP socket.
 
@@ -492,6 +539,7 @@ def check_db_tcp_reachability(
     Security note: Opens and immediately closes a TCP connection. No data is sent.
     """
     FUNCTION_NAME: Final[str] = f"{component_name_friendly} [DB TCP Reachability]"
+    request_started_at: float = perf_counter()
 
     run_logger.info("===> Checking DB TCP reachability at %s:%d <===", db_host, db_port)
 
@@ -500,19 +548,22 @@ def check_db_tcp_reachability(
             peer: tuple = sock.getpeername()
             run_logger.debug("TCP connection established to %s:%d (peer: %s:%d)", db_host, db_port, peer[0], peer[1])
 
-        run_logger.debug("--> DB TCP reachability check passed!")
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; connected")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug("--> DB TCP reachability check passed (Response time: %d ms)!", response_time_ms)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; connected", response_time_ms, test_case=test_case)
 
     except socket.timeout:
         run_logger.error("--> TCP connection to %s:%d timed out after %ds", db_host, db_port, timeout_seconds)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; connection timed out after {timeout_seconds}s")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; connection timed out after {timeout_seconds}s", response_time_ms, test_case=test_case)
 
     except OSError as e:
         error_msg = mask_sensitive_data(str(e))
         run_logger.error("--> DB TCP reachability check failed: %s", error_msg)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; {type(e).__name__}: {error_msg}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; {type(e).__name__}: {error_msg}", response_time_ms, test_case=test_case)
 
 
 def check_db_ssl_probe(
@@ -522,6 +573,7 @@ def check_db_ssl_probe(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
+    test_case: str = "TC-PRIVATE-LITELLM-006",
 ) -> None:
     """Verify that the service behind the TCP port speaks PostgreSQL protocol.
 
@@ -533,6 +585,7 @@ def check_db_ssl_probe(
     authentication data is transmitted.
     """
     FUNCTION_NAME: Final[str] = f"{component_name_friendly} [DB PostgreSQL SSL Probe]"
+    request_started_at: float = perf_counter()
 
     # PostgreSQL SSLRequest: 8-byte message (length=8, code=80877103)
     ssl_request: bytes = struct.pack("!II", 8, 80877103)
@@ -546,7 +599,8 @@ def check_db_ssl_probe(
 
             if not response:
                 run_logger.error("--> PostgreSQL SSL probe: server closed connection without response")
-                run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server closed connection without response")
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server closed connection without response", response_time_ms, test_case=test_case)
                 return
 
             reply_char: str = response.decode("ascii", errors="replace")
@@ -557,22 +611,26 @@ def check_db_ssl_probe(
                 run_logger.debug("PostgreSQL server responded with 'N' (SSL not supported)")
             else:
                 run_logger.warning("Unexpected SSL probe response byte: 0x%02X ('%s')", response[0], reply_char)
-                run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; unexpected response byte: 0x{response[0]:02X}")
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; unexpected response byte: 0x{response[0]:02X}", response_time_ms, test_case=test_case)
                 return
 
-        run_logger.debug("--> PostgreSQL SSL probe passed! Service is a PostgreSQL-compatible server.")
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server responded with '{reply_char}' (SSL {'supported' if reply_char == 'S' else 'not supported'})")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug("--> PostgreSQL SSL probe passed! Service is a PostgreSQL-compatible server (Response time: %d ms)", response_time_ms)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server responded with '{reply_char}' (SSL {'supported' if reply_char == 'S' else 'not supported'})", response_time_ms, test_case=test_case)
 
     except socket.timeout:
         run_logger.error("--> PostgreSQL SSL probe timed out after %ds", timeout_seconds)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; timed out after {timeout_seconds}s")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; timed out after {timeout_seconds}s", response_time_ms, test_case=test_case)
 
     except OSError as e:
         error_msg = mask_sensitive_data(str(e))
         run_logger.error("--> PostgreSQL SSL probe failed: %s", error_msg)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; {type(e).__name__}: {error_msg}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; {type(e).__name__}: {error_msg}", response_time_ms, test_case=test_case)
 
 
 def check_db_connection(
@@ -585,6 +643,7 @@ def check_db_connection(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
+    test_case: str = "TC-PRIVATE-LITELLM-007",
 ) -> None:
     """Connect to the LiteLLM PostgreSQL backend and run basic queries.
 
@@ -595,10 +654,11 @@ def check_db_connection(
     in the finally block to prevent resource leakage.
     """
     FUNCTION_NAME: Final[str] = f"{component_name_friendly} [DB Connection]"
+    request_started_at: float = perf_counter()
 
     if not db_user or not db_password:
         run_logger.info("===> Skipping DB connection check (LITELLM_DB_USER / LITELLM_DB_PASSWORD not set) <===")
-        run_results.add_skipped(FUNCTION_NAME, f"endpoint={db_host}:{db_port}/{db_name}; LITELLM_DB_USER / LITELLM_DB_PASSWORD not set")
+        run_results.add_skipped(FUNCTION_NAME, f"endpoint={db_host}:{db_port}/{db_name}; LITELLM_DB_USER / LITELLM_DB_PASSWORD not set", None, test_case=test_case)
         return
 
     run_logger.info("===> Checking %s DB connection at %s:%d/%s <===", component_name_friendly, db_host, db_port, db_name)
@@ -609,7 +669,7 @@ def check_db_connection(
         from psycopg2 import OperationalError, DatabaseError  # pylint: disable=import-outside-toplevel
     except ImportError:
         run_logger.warning("psycopg2 not installed — skipping DB connection check")
-        run_results.add_skipped(FUNCTION_NAME, f"endpoint={db_host}:{db_port}/{db_name}; psycopg2 not installed")
+        run_results.add_skipped(FUNCTION_NAME, f"endpoint={db_host}:{db_port}/{db_name}; psycopg2 not installed", None, test_case=test_case)
         return
 
     connection = None
@@ -650,14 +710,16 @@ def check_db_connection(
                 raise ValueError("Failed to retrieve current database info: query returned no results")
             run_logger.debug("Current database: %s, user: %s, server: %s:%s", db_info[0], db_info[1], db_info[2], db_info[3])
 
-        run_logger.debug("--> %s DB connection check passed!", component_name_friendly)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}/{db_name}; current_database={db_info[0]}, current_user={db_info[1]}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug("--> %s DB connection check passed (Response time: %d ms)!", component_name_friendly, response_time_ms)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}/{db_name}; current_database={db_info[0]}, current_user={db_info[1]}", response_time_ms, test_case=test_case)
 
     except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as e:
         error_msg = mask_sensitive_data(str(e))
         run_logger.error("--> %s DB connection check failed with %s: %s", component_name_friendly, type(e).__name__, error_msg)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}/{db_name}; {type(e).__name__}: {error_msg}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}/{db_name}; {type(e).__name__}: {error_msg}", response_time_ms, test_case=test_case)
 
     finally:
         if connection is not None:

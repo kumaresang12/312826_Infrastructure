@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Standard-library imports
 import json                                     # noqa: E402  # pylint: disable=wrong-import-position
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                        # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request     # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError    # noqa: E402  # pylint: disable=wrong-import-position
@@ -36,7 +37,7 @@ logger = _base.logger
 results = _base.results
 
 
-def check_system_info() -> None:
+def check_system_info(test_case: str = "TC-PRIVATE-TEMPORAL-001") -> None:
     """Fetch Temporal cluster system information via the HTTP API.
 
     The /api/v1/system-info endpoint returns server capabilities and version information.
@@ -47,6 +48,7 @@ def check_system_info() -> None:
     FUNCTION_NAME: Final[str] = "System Info"
 
     logger.info("===> Checking %s system info at %s <===", COMPONENT_NAME_FRIENDLY, system_info_url)
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(system_info_url, method="GET")
@@ -54,10 +56,16 @@ def check_system_info() -> None:
         with urlopen(req, timeout=TEMPORAL_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
             if status_code != 200:
                 logger.error("--> %s system info returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"system info returned non-200 status: {status_code}")
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={system_info_url}; system info returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
             data: dict = json.loads(body)
@@ -68,29 +76,32 @@ def check_system_info() -> None:
             logger.debug("%s capabilities: %s", COMPONENT_NAME_FRIENDLY, capabilities)
             logger.debug("%s full system info: %s", COMPONENT_NAME_FRIENDLY, json.dumps(data, indent=2))
 
-        logger.debug("--> %s system info check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        logger.debug("--> %s system info check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={system_info_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s system info check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={system_info_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s system info check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={system_info_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s system info check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={system_info_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def check_list_namespaces() -> None:
+def check_list_namespaces(test_case: str = "TC-PRIVATE-TEMPORAL-002") -> None:
     """List all namespaces registered in the Temporal cluster.
 
     The /api/v1/namespaces endpoint returns all available namespaces.
@@ -101,6 +112,7 @@ def check_list_namespaces() -> None:
     FUNCTION_NAME: Final[str] = "Namespace Listing"
 
     logger.info("===> Listing %s namespaces at %s <===", COMPONENT_NAME_FRIENDLY, namespaces_url)
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(namespaces_url, method="GET")
@@ -108,10 +120,16 @@ def check_list_namespaces() -> None:
         with urlopen(req, timeout=TEMPORAL_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
             if status_code != 200:
                 logger.error("--> %s namespace listing returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"namespace listing returned non-200 status: {status_code}")
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={namespaces_url}; namespace listing returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
             data: dict = json.loads(body)
@@ -121,29 +139,32 @@ def check_list_namespaces() -> None:
             ]
             logger.debug("%s has %d namespace(s): %s", COMPONENT_NAME_FRIENDLY, len(namespaces), ns_names)
 
-        logger.debug("--> %s namespace listing check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        logger.debug("--> %s namespace listing check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={namespaces_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s namespace listing failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={namespaces_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s namespace listing failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={namespaces_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s namespace listing failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={namespaces_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def check_namespace() -> None:
+def check_namespace(test_case: str = "TC-PRIVATE-TEMPORAL-003") -> None:
     """Verify the configured Temporal namespace is accessible via the HTTP API.
 
     The /api/v1/namespaces/{namespace} endpoint returns namespace details.
@@ -154,6 +175,7 @@ def check_namespace() -> None:
     FUNCTION_NAME: Final[str] = "Namespace Check"
 
     logger.info("===> Checking %s namespace '%s' at %s <===", COMPONENT_NAME_FRIENDLY, TEMPORAL_NAMESPACE, namespace_url)
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(namespace_url, method="GET")
@@ -161,10 +183,16 @@ def check_namespace() -> None:
         with urlopen(req, timeout=TEMPORAL_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
             if status_code != 200:
                 logger.error("--> %s namespace check returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"namespace check returned non-200 status: {status_code}")
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={namespace_url}; namespace check returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
             data: dict = json.loads(body)
@@ -178,26 +206,29 @@ def check_namespace() -> None:
             logger.debug("%s namespace retention: %s", COMPONENT_NAME_FRIENDLY, retention)
             logger.debug("%s namespace full details: %s", COMPONENT_NAME_FRIENDLY, json.dumps(data, indent=2))
 
-        logger.debug("--> %s namespace check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        logger.debug("--> %s namespace check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={namespace_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s namespace check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={namespace_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s namespace check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={namespace_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s namespace check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={namespace_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 def temporal_sanity_main() -> None:

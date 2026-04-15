@@ -21,6 +21,7 @@ import hmac                                     # noqa: E402  # pylint: disable=
 import logging                                  # noqa: E402  # pylint: disable=wrong-import-position
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
 from datetime import datetime, timezone         # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                        # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.parse import urlparse, urljoin      # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request, build_opener, HTTPRedirectHandler  # noqa: E402  # pylint: disable=wrong-import-position
@@ -93,12 +94,14 @@ def check_health_live(
         component_name_friendly,
         health_url,
     )
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(health_url, method="GET")
         with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_logger.debug(
                 "%s /minio/health/live responded with HTTP %d: %s",
                 component_name_friendly,
@@ -115,27 +118,31 @@ def check_health_live(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={health_url}; liveness check returned non-200 status: {status_code}",
+                    response_time_ms,
                     test_case=test_case,
                 )
                 return
 
-        run_logger.debug("--> %s liveness check passed successfully!", component_name_friendly)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={health_url}", test_case=test_case)
+        run_logger.debug("--> %s liveness check passed successfully (Response time: %d ms)!", component_name_friendly, response_time_ms)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={health_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s liveness check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; HTTPError: {e}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s liveness check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; URLError: {e.reason}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error(
             "--> %s liveness check failed with %s: %s",
             component_name_friendly,
@@ -143,7 +150,7 @@ def check_health_live(
             e,
         )
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; {type(e).__name__}: {e}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 def check_health_cluster(
@@ -171,12 +178,14 @@ def check_health_cluster(
         component_name_friendly,
         cluster_url,
     )
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(cluster_url, method="GET")
         with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_logger.debug(
                 "%s /minio/health/cluster responded with HTTP %d: %s",
                 component_name_friendly,
@@ -193,27 +202,31 @@ def check_health_cluster(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={cluster_url}; cluster health check returned non-200 status: {status_code}",
+                    response_time_ms,
                     test_case=test_case,
                 )
                 return
 
-        run_logger.debug("--> %s cluster health check passed successfully!", component_name_friendly)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={cluster_url}", test_case=test_case)
+        run_logger.debug("--> %s cluster health check passed successfully (Response time: %d ms)!", component_name_friendly, response_time_ms)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={cluster_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s cluster health check failed with HTTPError: %s", component_name_friendly, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; HTTPError: {e}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s cluster health check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; URLError: {e.reason}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error(
             "--> %s cluster health check failed with %s: %s",
             component_name_friendly,
@@ -221,7 +234,7 @@ def check_health_cluster(
             e,
         )
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; {type(e).__name__}: {e}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={cluster_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 def check_console(
@@ -248,12 +261,14 @@ def check_console(
         component_name_friendly,
         console_url,
     )
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(console_url, method="GET")
         with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_logger.debug(
                 "%s Console responded with HTTP %d (length %d)",
                 component_name_friendly,
@@ -270,14 +285,16 @@ def check_console(
                 run_results.add_failed(
                     FUNCTION_NAME,
                     f"endpoint={console_url}; Console returned non-2xx/3xx status: {status_code}",
+                    response_time_ms,
                     test_case=test_case,
                 )
                 return
 
-        run_logger.debug("--> %s Console check passed successfully; Response HTTP code: %d", component_name_friendly, status_code)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={console_url}", test_case=test_case)
+        run_logger.debug("--> %s Console check passed successfully (HTTP code: %d; Response time: %d ms)!", component_name_friendly, status_code, response_time_ms)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={console_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         # Some console versions redirect or return 307/401 — still proves it's alive
         if e.code in (301, 302, 307, 308, 401):
             run_logger.debug(
@@ -289,6 +306,7 @@ def check_console(
             run_results.add_passed(
                 FUNCTION_NAME,
                 f"endpoint={console_url}; expected status in [301,302,307,308,401], got {e.code}",
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -298,14 +316,16 @@ def check_console(
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; HTTPError: {e}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s Console check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; URLError: {e.reason}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error(
             "--> %s Console check failed with %s: %s",
             component_name_friendly,
@@ -313,7 +333,7 @@ def check_console(
             e,
         )
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; {type(e).__name__}: {e}", test_case=test_case)
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={console_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 def check_public_console_redirect(
@@ -348,6 +368,7 @@ def check_public_console_redirect(
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
 
+    request_started_at: float = perf_counter()
     try:
         source_request = Request(source_url, method="GET", headers=headers_to_use)
         source_opener = build_opener(_NoRedirect())
@@ -361,20 +382,24 @@ def check_public_console_redirect(
             location_header = exc.headers.get("Location", "")
 
         if redirect_status_code not in (301, 302, 303, 307, 308):
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_results.add_failed(
                 function_name,
                 (
                     f"source={source_url}; expected redirect status [301,302,303,307,308], "
                     f"got HTTP {redirect_status_code}"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
 
         if not location_header:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_results.add_failed(
                 function_name,
                 f"source={source_url}; redirect response missing Location header",
+                response_time_ms,
                 test_case=test_case,
             )
             return
@@ -382,41 +407,52 @@ def check_public_console_redirect(
         redirected_url: str = urljoin(source_url, location_header).rstrip("/")
 
         if redirected_url != expected_target_url:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_results.add_failed(
                 function_name,
                 (
                     f"source={source_url}; expected redirect target {expected_target_url}, "
                     f"got {redirected_url}"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
 
-        target_request = Request(expected_target_url, method="GET", headers=headers_to_use)
+        # Follow the redirect manually to validate the target page loads successfully (HTTP 200).
+        # Reset the timer to measure the target page load time separately from the initial redirect response.
+        request_started_at: float = perf_counter()
+        target_request = Request(redirected_url, method="GET", headers=headers_to_use)
         with urlopen(target_request, timeout=timeout_seconds) as target_response:
             target_status_code = target_response.status
 
         if target_status_code != 200:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_results.add_failed(
                 function_name,
                 (
                     f"source={source_url}; redirect_target={redirected_url}; "
                     f"expected HTTP 200 on login page, got HTTP {target_status_code}"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
 
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug("--> %s Console redirect check passed successfully (HTTP code: %d; Response time: %d ms)!", component_name_friendly, target_status_code, response_time_ms)
         run_results.add_passed(
             function_name,
             (
                 f"source={source_url}; redirect_target={redirected_url}; "
                 f"redirect_status={redirect_status_code}; target_status={target_status_code}"
             ),
+            response_time_ms,
             test_case=test_case,
         )
 
     except HTTPError as exc:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         if exc.code in (401, 403):
             run_results.add_passed(
                 function_name,
@@ -424,26 +460,32 @@ def check_public_console_redirect(
                     f"source={source_url}; redirect_target={expected_target_url}; "
                     f"target returned HTTP {exc.code} (auth/protection enforced)"
                 ),
+                response_time_ms,
                 test_case=test_case,
             )
             return
         run_results.add_failed(
             function_name,
             f"source={source_url}; expected_target={expected_target_url}; HTTPError: {exc}",
+            response_time_ms,
             test_case=test_case,
         )
         run_logger.debug("Traceback details:", exc_info=True)
     except URLError as exc:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_results.add_failed(
             function_name,
             f"source={source_url}; expected_target={expected_target_url}; URLError: {exc.reason}",
+            response_time_ms,
             test_case=test_case,
         )
         run_logger.debug("Traceback details:", exc_info=True)
     except (OSError, ValueError) as exc:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_results.add_failed(
             function_name,
             f"source={source_url}; expected_target={expected_target_url}; {type(exc).__name__}: {exc}",
+            response_time_ms,
             test_case=test_case,
         )
         run_logger.debug("Traceback details:", exc_info=True)
@@ -542,6 +584,7 @@ def check_s3_api(
     minio_root_user: str = MINIO_ROOT_USER,
     minio_root_password: str = MINIO_ROOT_PASSWORD,
     region_name: str = REGION_NAME,
+    test_case: str = "TC-PRIVATE-MINIO-005",
 ) -> None:
     """Verify the MinIO S3-compatible API is responding on the root endpoint.
 
@@ -575,6 +618,7 @@ def check_s3_api(
             component_name_friendly,
             s3_url,
         )
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(s3_url, method="GET")
@@ -588,6 +632,7 @@ def check_s3_api(
         with urlopen(req, timeout=timeout_seconds) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             run_logger.debug(
                 "%s S3 root responded with HTTP %d (length %d)",
                 component_name_friendly,
@@ -596,10 +641,11 @@ def check_s3_api(
             )
 
         # Any 2xx/3xx response means the API is up
-        run_logger.debug("--> %s S3 API check passed (HTTP %d)!", component_name_friendly, status_code)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={s3_url}; S3 API responded with HTTP {status_code}")
+        run_logger.debug("--> %s S3 API check passed (HTTP code: %d; Response time: %d ms)!", component_name_friendly, status_code, response_time_ms)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={s3_url}; S3 API responded with HTTP {status_code}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         # HTTP 403 (AccessDenied) on an *unauthenticated* request is expected
         # and proves the S3 API is running.
         if e.code == 403 and not has_credentials:
@@ -608,7 +654,7 @@ def check_s3_api(
                 component_name_friendly,
             )
             run_logger.debug("--> %s S3 API check passed!", component_name_friendly)
-            run_results.add_passed(FUNCTION_NAME, f"endpoint={s3_url}; Unauthenticated request correctly returned HTTP 403 'AccessDenied'")
+            run_results.add_passed(FUNCTION_NAME, f"endpoint={s3_url}; Unauthenticated request correctly returned HTTP 403 'AccessDenied'", response_time_ms, test_case=test_case)
             return
 
         run_logger.error("--> %s S3 API check failed with HTTPError: %s", component_name_friendly, e)
@@ -616,14 +662,16 @@ def check_s3_api(
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; HTTPError: {e}")
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error("--> %s S3 API check failed: %s", component_name_friendly, e.reason)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; URLError: {e.reason}")
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.error(
             "--> %s S3 API check failed with %s: %s",
             component_name_friendly,
@@ -631,7 +679,7 @@ def check_s3_api(
             e,
         )
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; {type(e).__name__}: {e}")
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={s3_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 def minio_sanity_main() -> None:
@@ -658,6 +706,8 @@ def minio_sanity_main() -> None:
         results.add_failed(
             "Health Check (Liveness) [Public Endpoint]",
             "ENVIRONMENT_NAME is not set; public endpoint check requires a configured environment name",
+            response_time_ms=None,
+            test_case="TC-PUB-MINIO-001",
         )
 
     # Step 2: Cluster health check
@@ -669,6 +719,8 @@ def minio_sanity_main() -> None:
         results.add_failed(
             "Health Check (Cluster) [Public Endpoint]",
             "ENVIRONMENT_NAME is not set; public endpoint check requires a configured environment name",
+            response_time_ms=None,
+            test_case="TC-PUB-MINIO-002",
         )
 
     # Step 3: Console check
