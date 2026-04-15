@@ -66,6 +66,24 @@ resource "aws_ssm_parameter" "namespace" {
 }
 
 # -----------------------------------------------------------------------------
+# Keycloak Tenant Realm Configuration Outputs
+# Published when enable_tenant_setup = true so that the Evidence API
+# Kubernetes deployment can consume the active tenant realm settings.
+# OIDC issuer URL is derived from the Keycloak external URL + realm name.
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "keycloak_realm_name" {
+  count = var.enable_tenant_setup ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_realm_name"
+  type        = "String"
+  value       = module.keycloak_tenant[0].realm_name
+  description = "Active Keycloak realm name for Evidence API JWT validation (tenant_a)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# -----------------------------------------------------------------------------
 # Kafka Topic Outputs
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "secgov_kafka_audit_topic_name" {
@@ -80,6 +98,18 @@ resource "aws_ssm_parameter" "secgov_kafka_audit_topic_name" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "keycloak_url" {
+  count = var.enable_tenant_setup ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_url"
+  type        = "String"
+  value       = local.keycloak_external_url
+  description = "Keycloak external URL for Evidence API authentication"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "secgov_kafka_decision_audit_topic_name" {
   count = var.enable_kafka_topics ? 1 : 0
 
@@ -87,6 +117,18 @@ resource "aws_ssm_parameter" "secgov_kafka_decision_audit_topic_name" {
   type        = "String"
   value       = local.kafka_topic_definitions["secgov-decision-audit-events"].topic_name
   description = "Decision audit Kafka topic name"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "keycloak_issuer_url" {
+  count = var.enable_tenant_setup ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_issuer_url"
+  type        = "String"
+  value       = "${local.keycloak_external_url}/realms/${module.keycloak_tenant[0].realm_name}"
+  description = "Keycloak OIDC issuer URL for Evidence API token validation"
   overwrite   = true
 
   tags = local.common_tags
@@ -153,6 +195,81 @@ resource "aws_ssm_parameter" "secgov_kafka_audit_database_schema" {
   type        = "String"
   value       = var.audit_database_schema
   description = "PostgreSQL schema name for SecGov audit database"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# -----------------------------------------------------------------------------
+# Audit Database Outputs
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "audit_namespace" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/namespace"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].namespace
+  description = "Kubernetes namespace where Audit is deployed"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_name" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_name"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_name
+  description = "Audit database name"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_host" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_host"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_host
+  description = "Audit database host (Aurora endpoint)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_port" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_port"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_port
+  description = "Audit database port"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_user" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_user"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_user
+  description = "Audit database username"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_password" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_password"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_password
+  description = "Audit database password"
   overwrite   = true
 
   tags = local.common_tags

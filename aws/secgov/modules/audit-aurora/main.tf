@@ -1,9 +1,9 @@
 # =============================================================================
-# Audit Core Infrastructure
+# Audit Sub-Module — Database Infrastructure
 # =============================================================================
-# This file creates the core audit infrastructure:
-# - Kubernetes namespace
-# - Database initialization job (creates DB, user, tables)
+# This sub-module creates the audit database infrastructure:
+# - Kubernetes namespace for audit
+# - Database initialization job (creates database, user, tables via Flyway)
 # =============================================================================
 
 # =============================================================================
@@ -54,9 +54,22 @@ resource "kubectl_manifest" "audit_db_init_script" {
 # =============================================================================
 # Database Flyway Migrations ConfigMap
 # =============================================================================
+# Dynamically generated from individual SQL files in the sql/ directory.
+# To add a new migration, create a new V{N}__{description}.sql file in sql/.
+# =============================================================================
 resource "kubectl_manifest" "audit_db_flyway_migrations" {
-  yaml_body = templatefile("${path.module}/audit-config/audit-db-flyway-migrations.yaml", {
-    namespace = kubernetes_namespace.audit.metadata[0].name
+  yaml_body = yamlencode({
+    apiVersion = "v1"
+    kind       = "ConfigMap"
+    metadata = {
+      name      = "audit-db-flyway-migrations"
+      namespace = kubernetes_namespace.audit.metadata[0].name
+      labels = {
+        app       = "audit"
+        component = "db-migrations"
+      }
+    }
+    data = { for f in fileset("${path.module}/sql", "V*__*.sql") : f => file("${path.module}/sql/${f}") }
   })
 
   depends_on = [kubernetes_namespace.audit]
@@ -70,7 +83,7 @@ resource "kubectl_manifest" "audit_db_admin_secret" {
     namespace              = kubernetes_namespace.audit.metadata[0].name
     postgresql_admin_user  = base64encode(var.postgresql_admin_user)
     postgresql_admin_pass  = base64encode(var.postgresql_admin_password)
-    aurora_endpoint        = base64encode(local.aurora_endpoint)
+    aurora_endpoint        = base64encode(var.aurora_endpoint)
     postgresql_port        = base64encode(tostring(var.postgresql_port))
   })
 
@@ -88,12 +101,13 @@ resource "kubectl_manifest" "audit_db_admin_secret" {
 # =============================================================================
 resource "kubectl_manifest" "audit_db_init_job" {
   yaml_body = templatefile("${path.module}/audit-config/audit-db-init-job.yaml", {
-    namespace             = kubernetes_namespace.audit.metadata[0].name
-    database_name         = var.audit_database_name
-    db_init_image         = var.db_init_image
-    flyway_image          = var.flyway_image
-    ttl_seconds           = var.db_init_job_ttl_seconds
-    postgresql_ssl_mode   = var.postgresql_ssl_mode
+    namespace                = kubernetes_namespace.audit.metadata[0].name
+    database_name            = var.audit_database_name
+    db_init_image            = var.db_init_image
+    flyway_image             = var.flyway_image
+    ttl_seconds              = var.db_init_job_ttl_seconds
+    postgresql_ssl_mode      = var.postgresql_ssl_mode
+    flyway_baseline_version  = var.flyway_baseline_version
   })
 
   depends_on = [

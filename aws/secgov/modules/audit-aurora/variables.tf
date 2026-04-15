@@ -1,21 +1,10 @@
 # =============================================================================
-# AWS Configuration
+# Audit Sub-Module Variables
 # =============================================================================
 
-variable "aws_region" {
-  description = "AWS region"
-  type        = string
-}
-
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name (e.g., devops03, prod01)"
   type        = string
-}
-
-variable "environment_type" {
-  description = "Environment type (sandbox, development, staging, production)"
-  type        = string
-  default     = "sandbox"
 }
 
 # =============================================================================
@@ -35,7 +24,7 @@ variable "audit_database_name" {
 }
 
 variable "audit_db_user" {
-  description = "Database username for audit service (auto-generated if not provided)"
+  description = "Database username for audit service"
   type        = string
   default     = "audit_user"
 }
@@ -51,16 +40,9 @@ variable "audit_db_password" {
 # Aurora/PostgreSQL Configuration
 # =============================================================================
 
-variable "use_aurora_ssm" {
-  description = "Whether to read Aurora endpoint from SSM Parameter Store"
-  type        = bool
-  default     = true
-}
-
 variable "aurora_endpoint" {
-  description = "Aurora PostgreSQL endpoint (only used if use_aurora_ssm is false)"
+  description = "Aurora PostgreSQL endpoint"
   type        = string
-  default     = ""
 }
 
 variable "postgresql_admin_user" {
@@ -109,35 +91,18 @@ variable "db_init_job_ttl_seconds" {
   default     = 300
 }
 
+variable "flyway_baseline_version" {
+  description = "Flyway baseline version. Migrations up to and including this version are skipped. Set to 0 to run all migrations."
+  type        = number
+  default     = 0
+}
+
 # =============================================================================
-# Tagging Configuration
+# Tagging
 # =============================================================================
-
-variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
-  type        = string
-}
-
-variable "product" {
-  description = "Product name for resource tagging (e.g., common, tools, connectors)"
-  type        = string
-  default     = "common"
-}
-
-variable "owner" {
-  description = "Owner team for resource tagging (e.g., SRE, PE)"
-  type        = string
-  default     = "SRE"
-}
-
-variable "managed_by" {
-  description = "Team managing this infrastructure (optional, defaults to 'SRE IAC DevOps')"
-  type        = string
-  default     = "SRE IAC DevOps"
-}
 
 variable "tags" {
-  description = "Additional tags to apply to resources (merged with common_tags)"
+  description = "Tags to apply to resources"
   type        = map(string)
   default     = {}
 }
