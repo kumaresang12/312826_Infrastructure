@@ -32,6 +32,23 @@ output "namespace" {
   value       = var.enable_s3 ? module.s3[0].namespace : null
 }
 
+output "keycloak_realm_name" {
+  description = "Name of the created Keycloak tenant realm (null when enable_tenant_setup = false)"
+  value       = var.enable_tenant_setup ? module.keycloak_tenant[0].realm_name : null
+}
+
+output "keycloak_url" {
+  description = "Keycloak external URL for the Evidence API (null when enable_tenant_setup = false)"
+  value       = var.enable_tenant_setup ? local.keycloak_external_url : null
+  sensitive   = true
+}
+
+output "keycloak_issuer_url" {
+  description = "Keycloak OIDC issuer URL for Evidence API token validation (null when enable_tenant_setup = false)"
+  value       = var.enable_tenant_setup ? "${local.keycloak_external_url}/realms/${module.keycloak_tenant[0].realm_name}" : null
+  sensitive   = true
+}
+
 output "kafka_topics" {
   description = "Kafka topics provisioned for SecGov"
   value       = var.enable_kafka_topics ? [for topic in values(local.kafka_topic_definitions) : topic.topic_name] : []
