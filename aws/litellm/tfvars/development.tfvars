@@ -265,42 +265,143 @@ litellm_keys = [
 litellm_mcp_secrets = {
   POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
   TAVILY_API_KEY       = { secret_name = "riai/dev/tavily-api-key" }
+  PINKFISH_CLIENT_ID       = { secret_name = "riai/dev/pinkfish", secret_key = "client_id" }
+  PINKFISH_CLIENT_SECRET   = { secret_name = "riai/dev/pinkfish", secret_key = "client_secret" }
+  PINKFISH_SCOPE           = { secret_name = "riai/dev/pinkfish", secret_key = "scope" }
+  PINKFISH_ORG_ID          = { secret_name = "riai/dev/pinkfish", secret_key = "org_id" }
+  PINKFISH_SERVER          = { secret_name = "riai/dev/pinkfish", secret_key = "server" }
+  PINKFISH_SALESFORCE_PCID = { secret_name = "riai/dev/pinkfish", secret_key = "salesforce_pcid" }
+  PINKFISH_EXCEL_PCID      = { secret_name = "riai/dev/pinkfish", secret_key = "excel_pcid" }
 }
 
 litellm_mcp_servers = {
   umappollination = {
-    transport = "stdio"
-    command   = "node"
-    args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+    alias       = "umappollination"
+    transport   = "stdio"
+    command     = "node"
+    args        = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
     env = {
       POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY"
     }
     description = "Pollinations AI image generation MCP server"
   }
   umaptavily = {
-    transport = "stdio"
-    command   = "node"
-    args      = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+    alias       = "umaptavily"
+    transport   = "stdio"
+    command     = "node"
+    args        = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
     env = {
       TAVILY_API_KEY = "os.environ/TAVILY_API_KEY"
     }
     description = "Tavily web search MCP server"
   }
   umapfetch = {
-    transport = "stdio"
-    command   = "/usr/bin/python"
-    args      = ["-m", "mcp_server_fetch"]
+    alias       = "umapfetch"
+    transport   = "stdio"
+    command     = "/usr/bin/python"
+    args        = ["-m", "mcp_server_fetch"]
     env = {
       PYTHONIOENCODING = "utf-8"
     }
     description = "Fetch MCP server for web content retrieval"
   }
   umapskills = {
-    transport = "stdio"
-    command   = "/usr/bin/skillz"
-    args      = ["/app/.skillz"]
-    env       = {}
+    alias       = "umapskills"
+    transport   = "stdio"
+    command     = "/usr/bin/skillz"
+    args        = ["/app/.skillz"]
+    env         = {}
     description = "Skillz MCP server"
+  }
+  pinkfish_excel = {
+    alias          = "pinkfish_excel"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/microsoft-excel"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  },
+  pinkfish_web_search = {
+    alias          = "pinkfish_web_search"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/web-search"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  },
+  pinkfish_web_scraping = {
+    alias          = "pinkfish_web_scraping"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/web-scraping"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  },
+  pinkfish_web_scraping = {
+    alias          = "pinkfish_web_scraping"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/web-scraping"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  },
+  pinkfish_salesforce = {
+    alias          = "pinkfish_salesforce"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/salesforce"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
   }
 }
 

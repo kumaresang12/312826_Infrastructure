@@ -302,6 +302,14 @@ litellm_mcp_servers = {
     env       = {}
     description = "Skillz MCP server"
   }
+  pinkfish = {
+    transport  = "http"
+    url        = "https://$${environment_name}.$${domain_name}/riai/integration-hub-v3-pinkfish/v2/_pinkfish_mcp/mcp"
+    auth_type  = "none"
+    auth_value = ""
+    env        = {}
+    description = "Pinkfish MCP server"
+  }
 }
 
 # Ingress - Enabled with ALB

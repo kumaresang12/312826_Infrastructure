@@ -44,6 +44,7 @@ locals {
   mcp_servers_stdio = {
     for name, config in var.litellm_mcp_servers :
     name => {
+      alias       = config.alias != "" ? config.alias : name
       transport   = "stdio"
       command     = config.command
       args        = config.args
@@ -54,20 +55,47 @@ locals {
   }
 
   # http/sse servers: transport + url with optional auth
+  # Supports ${environment_name} and ${domain_name} placeholders in URLs for environment-specific endpoints
+  # auth_type defaults to "none" if not specified (LiteLLM requires explicit enum values)
+  # For OAuth2 auth_type, include client_id, client_secret, oauth2_flow, token_url, scopes, static_headers, and mcp_info
   mcp_servers_http = {
     for name, config in var.litellm_mcp_servers :
-    name => {
-      transport   = config.transport
-      url         = config.url
-      auth_type   = config.auth_type
-      auth_value  = config.auth_value
-      description = config.description
-    }
+    name => merge(
+      {
+        alias       = config.alias != "" ? config.alias : name
+        transport   = config.transport
+        url         = replace(replace(config.url, "$${environment_name}", var.environment_name), "$${domain_name}", local.domain_name)
+        auth_type   = config.auth_type != "" ? config.auth_type : "none"
+        description = config.description
+      },
+      # Include auth_value if provided
+      config.auth_value != "" ? { auth_value = config.auth_value } : {},
+      # Include OAuth2-specific fields if auth_type is oauth2 (split into separate conditionals to avoid type mismatch)
+      config.auth_type == "oauth2" ? { client_id = config.client_id } : {},
+      config.auth_type == "oauth2" ? { client_secret = config.client_secret } : {},
+      config.auth_type == "oauth2" && config.oauth2_flow != "" ? { oauth2_flow = config.oauth2_flow } : {},
+      config.auth_type == "oauth2" && config.token_url != "" ? { token_url = config.token_url } : {},
+      config.auth_type == "oauth2" && config.authorization_url != "" ? { authorization_url = config.authorization_url } : {},
+      config.auth_type == "oauth2" && config.scope != "" ? { scope = config.scope } : {},
+      config.auth_type == "oauth2" && length(config.scopes) > 0 ? { scopes = config.scopes } : {},
+      # Include static_headers if provided (for any transport type)
+      length(config.static_headers) > 0 ? { static_headers = config.static_headers } : {},
+      # Include mcp_info if provided (for any transport type)
+      length(config.mcp_info) > 0 ? { mcp_info = config.mcp_info } : {}
+    )
     if contains(["http", "sse"], config.transport)
   }
 
   # Merge both server types into single config
   mcp_servers_config = merge(local.mcp_servers_stdio, local.mcp_servers_http)
+
+  # MCP aliases mapping (alias -> server_name)
+  # LiteLLM requires aliases to be defined separately in mcp_aliases
+  # If no alias is specified, use the server name as the alias
+  mcp_aliases_config = {
+    for name, config in var.litellm_mcp_servers :
+    (config.alias != "" ? config.alias : name) => name
+  }
 }
 
 # =============================================================================

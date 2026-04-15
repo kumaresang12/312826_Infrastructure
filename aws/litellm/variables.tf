@@ -659,6 +659,10 @@ variable "litellm_mcp_servers" {
     - sse     : Server-Sent Events
     - http    : Streamable HTTP
 
+    All servers support:
+    - alias: Optional alias for the server (defaults to server name if not specified)
+             Aliases are configured separately via mcp_aliases in LiteLLM's config
+
     For stdio servers (command-based), specify:
     - command: The executable (e.g., "node", "python")
     - args: Command arguments (list of strings)
@@ -666,8 +670,17 @@ variable "litellm_mcp_servers" {
 
     For http/sse servers, specify:
     - url: The server URL
-    - auth_type: Optional authentication type (bearer_token, oauth, aws_sigv4)
-    - auth_value: The auth token/value (can reference os.environ/VAR_NAME)
+    - auth_type: Optional authentication type (bearer_token, oauth2, aws_sigv4)
+    - auth_value: The auth token/value (can reference os.environ/VAR_NAME) — for bearer_token
+    - client_id: OAuth2 client ID (can reference os.environ/VAR_NAME) — for oauth2
+    - client_secret: OAuth2 client secret (can reference os.environ/VAR_NAME) — for oauth2
+    - oauth2_flow: OAuth2 flow type (e.g., 'client_credentials') — for oauth2
+    - token_url: OAuth2 token endpoint URL — for oauth2
+    - authorization_url: OAuth2 authorization endpoint URL — for oauth2
+    - scope: OAuth2 scope parameter (single string, deprecated - use scopes) — for oauth2
+    - scopes: OAuth2 scopes array (e.g., ['org:YOUR_ORG_ID']) — for oauth2
+    - static_headers: Additional static headers (e.g., {'X-Selected-Org': 'ORG_ID'}) — for http/sse
+    - mcp_info: Additional MCP configuration (e.g., {'allow_all_keys': true}) — for http/sse
 
     NOTE: MCP server names must comply with SEP-986 (alphanumeric + underscores).
     Starting with LiteLLM v1.80.18, non-compliant names are rejected.
@@ -675,32 +688,64 @@ variable "litellm_mcp_servers" {
     Example (stdio):
     litellm_mcp_servers = {
       umappollination = {
-        transport = "stdio"
-        command   = "node"
-        args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
-        env       = { POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY" }
+        alias       = "umappollination"
+        transport   = "stdio"
+        command     = "node"
+        args        = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+        env         = { POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY" }
+        description = "Pollinations AI image generation"
       }
     }
 
-    Example (http):
+    Example (http with bearer token):
     litellm_mcp_servers = {
       tavily_search = {
-        transport  = "http"
-        url        = "https://mcp.tavily.com/mcp"
-        auth_type  = "bearer_token"
-        auth_value = "os.environ/TAVILY_API_KEY"
+        alias       = "tavily"
+        transport   = "http"
+        url         = "https://mcp.tavily.com/mcp"
+        auth_type   = "bearer_token"
+        auth_value  = "os.environ/TAVILY_API_KEY"
+        description = "Tavily web search"
+      }
+    }
+
+    Example (http with OAuth2):
+    litellm_mcp_servers = {
+      pinkfish_excel = {
+        alias          = "pinkfish_excel"
+        transport      = "http"
+        url            = "https://mcp.app.pinkfish.ai/microsoft-excel"
+        auth_type      = "oauth2"
+        oauth2_flow    = "client_credentials"
+        client_id      = "os.environ/PINKFISH_CLIENT_ID"
+        client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+        token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+        scopes         = ["os.environ/PINKFISH_SCOPE"]
+        static_headers = { "X-Selected-Org" = "os.environ/PINKFISH_ORG_ID" }
+        mcp_info       = { "allow_all_keys" = true }
+        description    = "Pinkfish Excel MCP server"
       }
     }
   EOT
   type = map(object({
-    transport   = optional(string, "stdio")
-    command     = optional(string, "")
-    args        = optional(list(string), [])
-    env         = optional(map(string), {})
-    url         = optional(string, "")
-    auth_type   = optional(string, "")
-    auth_value  = optional(string, "")
-    description = optional(string, "")
+    alias             = optional(string, "")
+    transport         = optional(string, "stdio")
+    command           = optional(string, "")
+    args              = optional(list(string), [])
+    env               = optional(map(string), {})
+    url               = optional(string, "")
+    auth_type         = optional(string, "")
+    auth_value        = optional(string, "")
+    client_id         = optional(string, "")
+    client_secret     = optional(string, "")
+    oauth2_flow       = optional(string, "")
+    token_url         = optional(string, "")
+    authorization_url = optional(string, "")
+    scope             = optional(string, "")
+    scopes            = optional(list(string), [])
+    static_headers    = optional(map(string), {})
+    mcp_info          = optional(map(any), {})
+    description       = optional(string, "")
   }))
   default = {}
 
