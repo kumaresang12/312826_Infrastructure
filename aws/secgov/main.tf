@@ -45,7 +45,6 @@ provider "keycloak" {
   url           = local.keycloak_external_url
   initial_login = false
 }
-}
 
 # =============================================================================
 # Sub-Module: S3 + IRSA
