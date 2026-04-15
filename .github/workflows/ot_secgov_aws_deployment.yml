@@ -186,17 +186,26 @@ jobs:
           # Tunnel Keycloak port 8080 to localhost through EKS API access.
           # Preserves the context path (e.g., /keycloak) that Keycloak serves on.
           kubectl port-forward svc/keycloak 8080:8080 -n "${KC_NAMESPACE}" &
+          KC_PF_PID=$!
+          echo "KC_PF_PID=${KC_PF_PID}" >> $GITHUB_ENV
 
           # Wait up to 30 seconds for the tunnel to be ready
+          PORT_FORWARD_READY=false
           for i in $(seq 1 15); do
             if curl -sf --connect-timeout 3 --max-time 5 \
                 "http://localhost:8080${KC_PATH}/health/ready" > /dev/null 2>&1; then
               echo "✅ Keycloak port-forward is ready"
+              PORT_FORWARD_READY=true
               break
             fi
             echo "Waiting for port-forward... (attempt $i/15)"
             sleep 2
           done
+
+          if [ "$PORT_FORWARD_READY" != "true" ]; then
+            echo "❌ Keycloak port-forward did not become ready within timeout"
+            exit 1
+          fi
 
           echo "TF_VAR_keycloak_url_override=http://localhost:8080${KC_PATH}" >> $GITHUB_ENV
 
@@ -228,7 +237,8 @@ jobs:
             | awk -F'"' '{print $2}' || echo "tenant_a")
           REALM_NAME=${REALM_NAME:-tenant_a}
 
-          tofu import \
+          IMPORT_OUTPUT="$(mktemp)"
+          if tofu import \
             -var-file=tfvars/base.tfvars \
             -var-file=tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
             -var="environment_name=${{ inputs.environment }}" \
@@ -236,8 +246,19 @@ jobs:
             -var="client_id=${{ vars.CLIENT_ID }}" \
             'module.keycloak_tenant[0].keycloak_realm.tenant' \
             "${REALM_NAME}" \
-            && echo "✅ Existing realm '${REALM_NAME}' imported into state" \
-            || echo "ℹ️  Realm does not exist yet — will be created by apply"
+            > "$IMPORT_OUTPUT" 2>&1; then
+            echo "✅ Existing realm '${REALM_NAME}' imported into state"
+          else
+            IMPORT_EXIT=$?
+            if grep -qiE "404|does not exist|object.*not.*found|cannot be imported" "$IMPORT_OUTPUT"; then
+              echo "ℹ️  Realm does not exist yet — will be created by apply"
+            else
+              echo "❌ Realm import failed with unexpected error:"
+              cat "$IMPORT_OUTPUT"
+              exit $IMPORT_EXIT
+            fi
+          fi
+          rm -f "$IMPORT_OUTPUT"
 
       - name: OpenTofu Plan
         id: plan
@@ -263,6 +284,14 @@ jobs:
           name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
           retention-days: 5
+
+      - name: Stop Keycloak port-forward
+        if: always()
+        run: |
+          if [ -n "${KC_PF_PID}" ]; then
+            kill "${KC_PF_PID}" 2>/dev/null || true
+            echo "Keycloak port-forward process ${KC_PF_PID} stopped"
+          fi
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
@@ -360,16 +389,25 @@ jobs:
           fi
 
           kubectl port-forward svc/keycloak 8080:8080 -n "${KC_NAMESPACE}" &
+          KC_PF_PID=$!
+          echo "KC_PF_PID=${KC_PF_PID}" >> $GITHUB_ENV
 
+          PORT_FORWARD_READY=false
           for i in $(seq 1 15); do
             if curl -sf --connect-timeout 3 --max-time 5 \
                 "http://localhost:8080${KC_PATH}/health/ready" > /dev/null 2>&1; then
               echo "✅ Keycloak port-forward is ready"
+              PORT_FORWARD_READY=true
               break
             fi
             echo "Waiting for port-forward... (attempt $i/15)"
             sleep 2
           done
+
+          if [ "$PORT_FORWARD_READY" != "true" ]; then
+            echo "❌ Keycloak port-forward did not become ready within timeout"
+            exit 1
+          fi
 
           echo "TF_VAR_keycloak_url_override=http://localhost:8080${KC_PATH}" >> $GITHUB_ENV
       
@@ -598,6 +636,14 @@ jobs:
         with:
           commit_message: "chore: Update SecGov outputs for ${{ inputs.environment }} [skip ci]"
           file_pattern: "environments/${{ inputs.environment }}/outputs/secgov.yaml"
+
+      - name: Stop Keycloak port-forward
+        if: always()
+        run: |
+          if [ -n "${KC_PF_PID}" ]; then
+            kill "${KC_PF_PID}" 2>/dev/null || true
+            echo "Keycloak port-forward process ${KC_PF_PID} stopped"
+          fi
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
