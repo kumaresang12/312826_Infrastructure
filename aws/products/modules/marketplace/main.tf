@@ -248,7 +248,7 @@ resource "keycloak_openid_client" "marketplace" {
   # PKCE is required for public clients
   pkce_code_challenge_method = "S256"
 
-  root_url = local.marketplace_external_url
+  root_url = var.environment_base_url
 
   valid_redirect_uris = [
     "${local.marketplace_external_url}/*",
@@ -342,6 +342,9 @@ resource "keycloak_openid_client" "marketplace_backend" {
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
+  
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
 
   authorization {
     policy_enforcement_mode          = "ENFORCING"
