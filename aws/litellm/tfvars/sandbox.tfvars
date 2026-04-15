@@ -264,7 +264,7 @@ litellm_mcp_secrets = {
   TAVILY_API_KEY           = { secret_name = "riai/sandbox/tavily-api-key" }
   PINKFISH_CLIENT_ID       = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_id" }
   PINKFISH_CLIENT_SECRET   = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_secret" }
-  PINKFISH_ORG_ID          = { secret_name = "riai/sandbox/pinkfish", secret_key = "org_id" }
+  PINKFISH_SCOPE           = { secret_name = "riai/sandbox/pinkfish", secret_key = "scope" }
 }
 
 litellm_mcp_servers = {
@@ -315,7 +315,7 @@ litellm_mcp_servers = {
     client_secret     = "os.environ/PINKFISH_CLIENT_SECRET"
     token_url         = "https://app-api.app.pinkfish.ai/oauth/token"
     authorization_url = "https://app-api.app.pinkfish.ai"
-    scope             = "org:os.environ/PINKFISH_ORG_ID"
+    scope             = "os.environ/PINKFISH_SCOPE"
     env               = {}
     description       = "Pinkfish MCP server"
   }
