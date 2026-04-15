@@ -135,7 +135,10 @@ resource "helm_release" "litellm" {
           length(var.litellm_mcp_servers) > 0 ? {
             mcp_servers = local.mcp_servers_config
             mcp_aliases = local.mcp_aliases_config
-          } : {}
+          } : {
+            mcp_servers = {}
+            mcp_aliases = {}
+          }
         )
       } : {}
     ))),
