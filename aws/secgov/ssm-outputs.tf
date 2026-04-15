@@ -149,7 +149,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_mechanism" {
 resource "aws_ssm_parameter" "secgov_kafka_audit_database_schema" {
   count = var.enable_kafka_topics ? 1 : 0
 
-  name        = "${local.ssm_prefix}/secgov/kafka/sec_gov_ctrl_plane_audit_database_schema"
+  name        = "${local.ssm_prefix}/secgov/sec_gov_ctrl_plane_audit_database_schema"
   type        = "String"
   value       = var.audit_database_schema
   description = "PostgreSQL schema name for SecGov audit database"

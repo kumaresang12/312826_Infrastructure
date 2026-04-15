@@ -14,9 +14,9 @@ environment_type = "development"
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
-eks_desired_size   = 2
+eks_desired_size   = 3
 eks_max_size       = 4
-eks_min_size       = 2
+eks_min_size       = 3
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
