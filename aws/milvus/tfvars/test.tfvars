@@ -26,7 +26,7 @@ query_coordinator_memory_limit = "256Mi"
 data_coordinator_cpu_limit    = "0.25"
 data_coordinator_memory_limit = "256Mi"
 
-proxy_cpu_limit    = "25m"
+proxy_cpu_limit    = "50m"
 proxy_memory_limit = "320Mi"
 
 # etcd Configuration - Single replica for test
@@ -35,30 +35,30 @@ etcd_storage_size = "10Gi"
 
 # Pulsar Configuration - Minimal for test
 pulsar_bookie_replicas       = 2
-pulsar_bookie_cpu_request    = "10m"
+pulsar_bookie_cpu_request    = "50m"
 pulsar_bookie_cpu_limit      = "500m"
 pulsar_bookie_memory_request = "1024Mi"
 pulsar_bookie_memory_limit   = "1344Mi"
 
 pulsar_broker_replicas       = 1
-pulsar_broker_cpu_request    = "25m"
+pulsar_broker_cpu_request    = "50m"
 pulsar_broker_cpu_limit      = "500m"
 pulsar_broker_memory_request = "2432Mi"
 pulsar_broker_memory_limit   = "2496Mi"
 
 pulsar_proxy_replicas       = 1
-pulsar_proxy_cpu_request    = "10m"
-pulsar_proxy_cpu_limit      = "25m"
+pulsar_proxy_cpu_request    = "50m"
+pulsar_proxy_cpu_limit      = "50m"
 pulsar_proxy_memory_request = "1280Mi"
 pulsar_proxy_memory_limit   = "1280Mi"
 
 pulsar_zookeeper_replicas       = 1
-pulsar_zookeeper_cpu_request    = "10m"
+pulsar_zookeeper_cpu_request    = "50m"
 pulsar_zookeeper_cpu_limit      = "250m"
 pulsar_zookeeper_memory_request = "1408Mi"
 pulsar_zookeeper_memory_limit   = "1408Mi"
 
-pulsar_autorecovery_cpu_request    = "10m"
+pulsar_autorecovery_cpu_request    = "50m"
 pulsar_autorecovery_cpu_limit      = "250m"
 pulsar_autorecovery_memory_request = "576Mi"
 pulsar_autorecovery_memory_limit   = "576Mi"
@@ -71,12 +71,12 @@ streaming_node_memory_request = "704Mi"
 streaming_node_memory_limit   = "896Mi"
 
 # Core Milvus Component Resources
-datanode_cpu_request    = "10m"
+datanode_cpu_request    = "50m"
 datanode_cpu_limit      = "100m"
 datanode_memory_request = "384Mi"
 datanode_memory_limit   = "768Mi"
 
-etcd_cpu_request    = "25m"
+etcd_cpu_request    = "50m"
 etcd_cpu_limit      = "50m"
 etcd_memory_request = "192Mi"
 etcd_memory_limit   = "256Mi"
@@ -86,10 +86,10 @@ mixcoord_cpu_limit      = "100m"
 mixcoord_memory_request = "384Mi"
 mixcoord_memory_limit   = "448Mi"
 
-proxy_cpu_request    = "10m"
+proxy_cpu_request    = "50m"
 proxy_memory_request = "192Mi"
 
-querynode_cpu_request    = "10m"
+querynode_cpu_request    = "50m"
 querynode_cpu_limit      = "50m"
 querynode_memory_request = "448Mi"
 querynode_memory_limit   = "512Mi"

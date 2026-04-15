@@ -232,6 +232,30 @@ variable "litellm_resources" {
   }
 }
 
+variable "litellm_pg_resources" {
+  description = "Resource limits and requests for embedded PostgreSQL"
+  type = object({
+    requests = object({
+      memory = string
+      cpu    = string
+    })
+    limits = object({
+      memory = string
+      cpu    = string
+    })
+  })
+  default = {
+    requests = {
+      memory = "256Mi"
+      cpu    = "50m"
+    }
+    limits = {
+      memory = "384Mi"
+      cpu    = "50m"
+    }
+  }
+}
+
 # =============================================================================
 # LiteLLM Service Configuration
 # =============================================================================

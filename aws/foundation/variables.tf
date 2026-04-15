@@ -545,6 +545,36 @@ variable "nginx_ingress_limits_memory" {
   default     = "256Mi"
 }
 
+variable "nginx_ingress_hpa_enabled" {
+  description = "Enable Horizontal Pod Autoscaler for NGINX Ingress Controller"
+  type        = bool
+  default     = false
+}
+
+variable "nginx_ingress_hpa_min_replicas" {
+  description = "Minimum number of replicas for NGINX Ingress HPA"
+  type        = number
+  default     = 2
+}
+
+variable "nginx_ingress_hpa_max_replicas" {
+  description = "Maximum number of replicas for NGINX Ingress HPA"
+  type        = number
+  default     = 10
+}
+
+variable "nginx_ingress_hpa_target_cpu" {
+  description = "Target CPU utilization percentage for NGINX Ingress HPA"
+  type        = number
+  default     = 70
+}
+
+variable "nginx_ingress_hpa_target_memory" {
+  description = "Target memory utilization percentage for NGINX Ingress HPA"
+  type        = number
+  default     = 80
+}
+
 # =============================================================================
 # Prisma Cloud Defender Configuration
 # =============================================================================

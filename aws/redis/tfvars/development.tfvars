@@ -11,11 +11,11 @@ redis_persistence_size = "10Gi"
 redis_master_resources = {
   requests = {
     memory = "64Mi"
-    cpu    = "25m"
+    cpu    = "50m"
   }
   limits = {
     memory = "64Mi"
-    cpu    = "25m"
+    cpu    = "50m"
   }
 }
 

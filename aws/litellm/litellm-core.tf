@@ -161,6 +161,39 @@ resource "helm_release" "litellm" {
     value = local.use_embedded_postgresql
   }
 
+
+  # Embedded PostgreSQL resource configuration
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.requests.cpu"
+      value = var.litellm_pg_resources.requests.cpu
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.requests.memory"
+      value = var.litellm_pg_resources.requests.memory
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.limits.cpu"
+      value = var.litellm_pg_resources.limits.cpu
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.limits.memory"
+      value = var.litellm_pg_resources.limits.memory
+    }
+  }
   # Root path for reverse proxy deployments (e.g., /litellm)
   # This allows LiteLLM UI and API to work correctly under a sub-path
   dynamic "set" {

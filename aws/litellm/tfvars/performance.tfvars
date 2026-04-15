@@ -11,14 +11,14 @@ environment_type = "performance"
 # Replicas - 2 for basic HA
 litellm_replicas = 2
 
-# Resource Configuration
+# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 litellm_resources = {
   requests = {
-    memory = "2048Mi"
-    cpu    = "25m"
+    memory = "2Gi"
+    cpu    = "500m"
   }
   limits = {
-    memory = "2304Mi"
+    memory = "16Gi"
     cpu    = "2"
   }
 }
@@ -26,6 +26,18 @@ litellm_resources = {
 # Database - Embedded PostgreSQL (Helm chart's built-in)
 # Required for teams/keys persistence
 litellm_database_mode = "embedded"
+
+# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
+litellm_pg_resources = {
+  requests = {
+    memory = "512Mi"
+    cpu    = "250m"
+  }
+  limits = {
+    memory = "2Gi"
+    cpu    = "1"
+  }
+}
 
 # Redis - Disabled for development
 litellm_use_redis = false
