@@ -345,7 +345,6 @@ resource "keycloak_openid_client" "marketplace_backend" {
 
   authorization {
     policy_enforcement_mode          = "ENFORCING"
-    allow_remote_resource_management = true
   }
 
   # Enable Standard Token Exchange
