@@ -158,21 +158,39 @@ jobs:
       - name: Port-forward Keycloak for tenant provisioning (sandbox / development)
         if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
         run: |
-          # Read the Keycloak namespace from SSM (written by ot_keycloak_aws_deployment)
-          KC_NAMESPACE=$(aws ssm get-parameter \
-            --name "/${{ inputs.environment }}/riai/keycloak/namespace" \
-            --query 'Parameter.Value' --output text 2>/dev/null || echo "keycloak")
-          echo "Starting kubectl port-forward for Keycloak in namespace: ${KC_NAMESPACE}"
+          ENV="${{ inputs.environment }}"
 
-          # Tunnel Keycloak port 8080 to localhost so the OpenTofu keycloak provider
-          # and local-exec curl calls can reach it without needing access to the
-          # corporate ingress URL (https://dev01.riai-le.accenture.com/keycloak).
+          # Read SSM values
+          KC_NAMESPACE=$(aws ssm get-parameter \
+            --name "/${ENV}/riai/keycloak/namespace" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "keycloak")
+          KC_EXT_URL=$(aws ssm get-parameter \
+            --name "/${ENV}/riai/keycloak/external_url" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+
+          # Extract context path from external URL (e.g., /keycloak from https://host/keycloak)
+          KC_PATH=$(echo "$KC_EXT_URL" | sed 's|https\?://[^/]*||' | sed 's|/$||')
+
+          # Check if the Keycloak ingress is directly reachable from this runner.
+          # If yes, no port-forward needed — the provider will use the SSM URL as-is.
+          if [ -n "$KC_EXT_URL" ]; then
+            HTTP_CODE=$(curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" \
+              "${KC_EXT_URL}/health/ready" 2>/dev/null || echo "000")
+            if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "302" ] || [ "$HTTP_CODE" = "301" ]; then
+              echo "✅ Keycloak ingress is directly reachable (HTTP $HTTP_CODE) — skipping port-forward"
+              exit 0
+            fi
+            echo "ℹ️  Keycloak ingress not reachable from runner (HTTP $HTTP_CODE) — starting kubectl port-forward..."
+          fi
+
+          # Tunnel Keycloak port 8080 to localhost through EKS API access.
+          # Preserves the context path (e.g., /keycloak) that Keycloak serves on.
           kubectl port-forward svc/keycloak 8080:8080 -n "${KC_NAMESPACE}" &
 
           # Wait up to 30 seconds for the tunnel to be ready
           for i in $(seq 1 15); do
             if curl -sf --connect-timeout 3 --max-time 5 \
-                http://localhost:8080/health/ready > /dev/null 2>&1; then
+                "http://localhost:8080${KC_PATH}/health/ready" > /dev/null 2>&1; then
               echo "✅ Keycloak port-forward is ready"
               break
             fi
@@ -180,7 +198,7 @@ jobs:
             sleep 2
           done
 
-          echo "TF_VAR_keycloak_url_override=http://localhost:8080" >> $GITHUB_ENV
+          echo "TF_VAR_keycloak_url_override=http://localhost:8080${KC_PATH}" >> $GITHUB_ENV
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
@@ -320,16 +338,32 @@ jobs:
       - name: Port-forward Keycloak for tenant provisioning (sandbox / development)
         if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
         run: |
+          ENV="${{ inputs.environment }}"
+
           KC_NAMESPACE=$(aws ssm get-parameter \
-            --name "/${{ inputs.environment }}/riai/keycloak/namespace" \
+            --name "/${ENV}/riai/keycloak/namespace" \
             --query 'Parameter.Value' --output text 2>/dev/null || echo "keycloak")
-          echo "Starting kubectl port-forward for Keycloak in namespace: ${KC_NAMESPACE}"
+          KC_EXT_URL=$(aws ssm get-parameter \
+            --name "/${ENV}/riai/keycloak/external_url" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+
+          KC_PATH=$(echo "$KC_EXT_URL" | sed 's|https\?://[^/]*||' | sed 's|/$||')
+
+          if [ -n "$KC_EXT_URL" ]; then
+            HTTP_CODE=$(curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" \
+              "${KC_EXT_URL}/health/ready" 2>/dev/null || echo "000")
+            if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "302" ] || [ "$HTTP_CODE" = "301" ]; then
+              echo "✅ Keycloak ingress is directly reachable (HTTP $HTTP_CODE) — skipping port-forward"
+              exit 0
+            fi
+            echo "ℹ️  Keycloak ingress not reachable from runner (HTTP $HTTP_CODE) — starting kubectl port-forward..."
+          fi
 
           kubectl port-forward svc/keycloak 8080:8080 -n "${KC_NAMESPACE}" &
 
           for i in $(seq 1 15); do
             if curl -sf --connect-timeout 3 --max-time 5 \
-                http://localhost:8080/health/ready > /dev/null 2>&1; then
+                "http://localhost:8080${KC_PATH}/health/ready" > /dev/null 2>&1; then
               echo "✅ Keycloak port-forward is ready"
               break
             fi
@@ -337,7 +371,7 @@ jobs:
             sleep 2
           done
 
-          echo "TF_VAR_keycloak_url_override=http://localhost:8080" >> $GITHUB_ENV
+          echo "TF_VAR_keycloak_url_override=http://localhost:8080${KC_PATH}" >> $GITHUB_ENV
       
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
