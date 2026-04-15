@@ -250,7 +250,7 @@ jobs:
             echo "✅ Existing realm '${REALM_NAME}' imported into state"
           else
             IMPORT_EXIT=$?
-            if grep -qiE "404|does not exist|object.*not.*found|cannot be imported" "$IMPORT_OUTPUT"; then
+            if grep -qiE "404|does not exist|non-existent|no object exists|object.*not.*found|cannot be imported" "$IMPORT_OUTPUT"; then
               echo "ℹ️  Realm does not exist yet — will be created by apply"
             else
               echo "❌ Realm import failed with unexpected error:"
