@@ -77,6 +77,12 @@ variable "keycloak_admin_user" {
   default     = "admin"
 }
 
+variable "keycloak_url_override" {
+  description = "Override the Keycloak URL read from SSM. When set, the Keycloak provider and tenant module use this URL instead of the SSM external_url. Pass via TF_VAR_keycloak_url_override. Used in CI/CD to point at a kubectl port-forward tunnel (e.g., http://localhost:8080) so the runner does not need direct network access to the Keycloak ingress."
+  type        = string
+  default     = ""
+}
+
 variable "keycloak_admin_password" {
   description = "Keycloak admin password. Pass via TF_VAR_keycloak_admin_password or the workflow secret. Required when enable_tenant_setup = true."
   type        = string

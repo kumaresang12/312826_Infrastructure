@@ -13,7 +13,11 @@ locals {
 
   # Keycloak external URL — resolved from SSM when enable_tenant_setup = true,
   # empty string otherwise (provider uses initial_login = false so it won't fail).
-  keycloak_external_url = var.enable_tenant_setup ? data.aws_ssm_parameter.keycloak_external_url[0].value : ""
+  # keycloak_url_override takes precedence when set (used in CI to point at a
+  # kubectl port-forward tunnel instead of the internal corporate ingress URL).
+  keycloak_external_url = var.enable_tenant_setup ? (
+    var.keycloak_url_override != "" ? var.keycloak_url_override : data.aws_ssm_parameter.keycloak_external_url[0].value
+  ) : ""
 
   # Common tags for all resources
   common_tags = merge(var.tags, {

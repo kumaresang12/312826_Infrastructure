@@ -155,6 +155,33 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Port-forward Keycloak for tenant provisioning (sandbox / development)
+        if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
+        run: |
+          # Read the Keycloak namespace from SSM (written by ot_keycloak_aws_deployment)
+          KC_NAMESPACE=$(aws ssm get-parameter \
+            --name "/${{ inputs.environment }}/riai/keycloak/namespace" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "keycloak")
+          echo "Starting kubectl port-forward for Keycloak in namespace: ${KC_NAMESPACE}"
+
+          # Tunnel Keycloak port 8080 to localhost so the OpenTofu keycloak provider
+          # and local-exec curl calls can reach it without needing access to the
+          # corporate ingress URL (https://dev01.riai-le.accenture.com/keycloak).
+          kubectl port-forward svc/keycloak 8080:8080 -n "${KC_NAMESPACE}" &
+
+          # Wait up to 30 seconds for the tunnel to be ready
+          for i in $(seq 1 15); do
+            if curl -sf --connect-timeout 3 --max-time 5 \
+                http://localhost:8080/health/ready > /dev/null 2>&1; then
+              echo "✅ Keycloak port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (attempt $i/15)"
+            sleep 2
+          done
+
+          echo "TF_VAR_keycloak_url_override=http://localhost:8080" >> $GITHUB_ENV
+
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
@@ -164,6 +191,35 @@ jobs:
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Import pre-existing Keycloak tenant realm into state
+        if: (vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development') && inputs.stage != 'destroy'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        env:
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
+        run: |
+          # If the realm is already tracked in state, nothing to do.
+          if tofu state show 'module.keycloak_tenant[0].keycloak_realm.tenant' > /dev/null 2>&1; then
+            echo "✅ Realm already tracked in state — skipping import"
+            exit 0
+          fi
+
+          echo "Realm not in state — attempting import in case it already exists in Keycloak..."
+          REALM_NAME=$(grep 'tenant_realm_name' tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
+            | awk -F'"' '{print $2}' || echo "tenant_a")
+          REALM_NAME=${REALM_NAME:-tenant_a}
+
+          tofu import \
+            -var-file=tfvars/base.tfvars \
+            -var-file=tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            'module.keycloak_tenant[0].keycloak_realm.tenant' \
+            "${REALM_NAME}" \
+            && echo "✅ Existing realm '${REALM_NAME}' imported into state" \
+            || echo "ℹ️  Realm does not exist yet — will be created by apply"
 
       - name: OpenTofu Plan
         id: plan
@@ -260,6 +316,28 @@ jobs:
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Port-forward Keycloak for tenant provisioning (sandbox / development)
+        if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
+        run: |
+          KC_NAMESPACE=$(aws ssm get-parameter \
+            --name "/${{ inputs.environment }}/riai/keycloak/namespace" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "keycloak")
+          echo "Starting kubectl port-forward for Keycloak in namespace: ${KC_NAMESPACE}"
+
+          kubectl port-forward svc/keycloak 8080:8080 -n "${KC_NAMESPACE}" &
+
+          for i in $(seq 1 15); do
+            if curl -sf --connect-timeout 3 --max-time 5 \
+                http://localhost:8080/health/ready > /dev/null 2>&1; then
+              echo "✅ Keycloak port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (attempt $i/15)"
+            sleep 2
+          done
+
+          echo "TF_VAR_keycloak_url_override=http://localhost:8080" >> $GITHUB_ENV
       
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
