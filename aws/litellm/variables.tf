@@ -650,9 +650,13 @@ variable "litellm_mcp_servers" {
     - auth_value: The auth token/value (can reference os.environ/VAR_NAME) — for bearer_token
     - client_id: OAuth2 client ID (can reference os.environ/VAR_NAME) — for oauth2
     - client_secret: OAuth2 client secret (can reference os.environ/VAR_NAME) — for oauth2
+    - oauth2_flow: OAuth2 flow type (e.g., 'client_credentials') — for oauth2
     - token_url: OAuth2 token endpoint URL — for oauth2
     - authorization_url: OAuth2 authorization endpoint URL — for oauth2
-    - scope: OAuth2 scope parameter (e.g., 'org:YOUR_ORG_ID') — for oauth2
+    - scope: OAuth2 scope parameter (single string, deprecated - use scopes) — for oauth2
+    - scopes: OAuth2 scopes array (e.g., ['org:YOUR_ORG_ID']) — for oauth2
+    - static_headers: Additional static headers (e.g., {'X-Selected-Org': 'ORG_ID'}) — for http/sse
+    - mcp_info: Additional MCP configuration (e.g., {'allow_all_keys': true}) — for http/sse
 
     NOTE: MCP server names must comply with SEP-986 (alphanumeric + underscores).
     Starting with LiteLLM v1.80.18, non-compliant names are rejected.
@@ -683,17 +687,19 @@ variable "litellm_mcp_servers" {
 
     Example (http with OAuth2):
     litellm_mcp_servers = {
-      pinkfish = {
-        alias             = "pinkfish"
-        transport         = "http"
-        url               = "https://mcp.app.pinkfish.ai"
-        auth_type         = "oauth2"
-        client_id         = "os.environ/PINKFISH_CLIENT_ID"
-        client_secret     = "os.environ/PINKFISH_CLIENT_SECRET"
-        token_url         = "https://app-api.app.pinkfish.ai/oauth/token"
-        authorization_url = "https://app-api.app.pinkfish.ai"
-        scope             = "org:YOUR_ORG_ID"
-        description       = "Pinkfish MCP server"
+      pinkfish_excel = {
+        alias          = "pinkfish_excel"
+        transport      = "http"
+        url            = "https://mcp.app.pinkfish.ai/microsoft-excel"
+        auth_type      = "oauth2"
+        oauth2_flow    = "client_credentials"
+        client_id      = "os.environ/PINKFISH_CLIENT_ID"
+        client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+        token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+        scopes         = ["os.environ/PINKFISH_SCOPE"]
+        static_headers = { "X-Selected-Org" = "os.environ/PINKFISH_ORG_ID" }
+        mcp_info       = { "allow_all_keys" = true }
+        description    = "Pinkfish Excel MCP server"
       }
     }
   EOT
@@ -708,9 +714,13 @@ variable "litellm_mcp_servers" {
     auth_value        = optional(string, "")
     client_id         = optional(string, "")
     client_secret     = optional(string, "")
+    oauth2_flow       = optional(string, "")
     token_url         = optional(string, "")
     authorization_url = optional(string, "")
     scope             = optional(string, "")
+    scopes            = optional(list(string), [])
+    static_headers    = optional(map(string), {})
+    mcp_info          = optional(map(any), {})
     description       = optional(string, "")
   }))
   default = {}

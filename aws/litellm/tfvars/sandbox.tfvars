@@ -265,6 +265,10 @@ litellm_mcp_secrets = {
   PINKFISH_CLIENT_ID       = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_id" }
   PINKFISH_CLIENT_SECRET   = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_secret" }
   PINKFISH_SCOPE           = { secret_name = "riai/sandbox/pinkfish", secret_key = "scope" }
+  PINKFISH_ORG_ID          = { secret_name = "riai/sandbox/pinkfish", secret_key = "org_id" }
+  PINKFISH_SERVER          = { secret_name = "riai/sandbox/pinkfish", secret_key = "server" }
+  PINKFISH_SALESFORCE_PCID = { secret_name = "riai/sandbox/pinkfish", secret_key = "salesforce_pcid" }
+  PINKFISH_EXCEL_PCID      = { secret_name = "riai/sandbox/pinkfish", secret_key = "excel_pcid" }
 }
 
 litellm_mcp_servers = {
@@ -306,18 +310,23 @@ litellm_mcp_servers = {
     env         = {}
     description = "Skillz MCP server"
   }
-  pinkfish = {
-    alias             = "pinkfish"
-    transport         = "http"
-    url               = "https://mcp.app.pinkfish.ai"
-    auth_type         = "oauth2"
-    client_id         = "os.environ/PINKFISH_CLIENT_ID"
-    client_secret     = "os.environ/PINKFISH_CLIENT_SECRET"
-    token_url         = "https://app-api.app.pinkfish.ai/oauth/token"
-    authorization_url = "https://app-api.app.pinkfish.ai"
-    scope             = "os.environ/PINKFISH_SCOPE"
-    env               = {}
-    description       = "Pinkfish MCP server"
+  pinkfish_excel = {
+    alias          = "pinkfish_excel"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/microsoft-excel"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["os.environ/PINKFISH_SCOPE"]
+    static_headers = {
+      "X-Selected-Org" = "os.environ/PINKFISH_ORG_ID"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
   }
 }
 

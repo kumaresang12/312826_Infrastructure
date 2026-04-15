@@ -57,7 +57,7 @@ locals {
   # http/sse servers: transport + url with optional auth
   # Supports ${environment_name} and ${domain_name} placeholders in URLs for environment-specific endpoints
   # auth_type defaults to "none" if not specified (LiteLLM requires explicit enum values)
-  # For OAuth2 auth_type, include client_id, client_secret, token_url, and authorization_url
+  # For OAuth2 auth_type, include client_id, client_secret, oauth2_flow, token_url, scopes, static_headers, and mcp_info
   mcp_servers_http = {
     for name, config in var.litellm_mcp_servers :
     name => merge(
@@ -76,10 +76,16 @@ locals {
           client_id     = config.client_id
           client_secret = config.client_secret
         },
+        config.oauth2_flow != "" ? { oauth2_flow = config.oauth2_flow } : {},
         config.token_url != "" ? { token_url = config.token_url } : {},
         config.authorization_url != "" ? { authorization_url = config.authorization_url } : {},
-        config.scope != "" ? { scope = config.scope } : {}
-      ) : {}
+        config.scope != "" ? { scope = config.scope } : {},
+        length(config.scopes) > 0 ? { scopes = config.scopes } : {}
+      ) : {},
+      # Include static_headers if provided (for any transport type)
+      length(config.static_headers) > 0 ? { static_headers = config.static_headers } : {},
+      # Include mcp_info if provided (for any transport type)
+      length(config.mcp_info) > 0 ? { mcp_info = config.mcp_info } : {}
     )
     if contains(["http", "sse"], config.transport)
   }
