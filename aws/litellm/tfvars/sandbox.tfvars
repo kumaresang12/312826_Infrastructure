@@ -306,14 +306,13 @@ litellm_mcp_servers = {
     description = "Skillz MCP server"
   }
   pinkfish = {
-    alias = "pinkfish"
-    transport  = "http"
-    url        = "https://mcp.app.pinkfish.ai"
-    auth_type  = "oauth2"
-    client_id  = "os.environ/PINKFISH_CLIENT_ID"
+    transport     = "http"
+    url           = "https://pinkfish.ai"
+    auth_type     = "oauth2"
+    client_id     = "os.environ/PINKFISH_CLIENT_ID"
     client_secret = "os.environ/PINKFISH_CLIENT_SECRET"
-    env        = {}
-    description = "Pinkfish MCP server"
+    env           = {}
+    description   = "Pinkfish MCP server"
   }
 }
 

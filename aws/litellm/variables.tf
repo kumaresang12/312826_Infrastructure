@@ -642,8 +642,10 @@ variable "litellm_mcp_servers" {
 
     For http/sse servers, specify:
     - url: The server URL
-    - auth_type: Optional authentication type (bearer_token, oauth, aws_sigv4)
-    - auth_value: The auth token/value (can reference os.environ/VAR_NAME)
+    - auth_type: Optional authentication type (bearer_token, oauth2, aws_sigv4)
+    - auth_value: The auth token/value (can reference os.environ/VAR_NAME) — for bearer_token
+    - client_id: OAuth2 client ID (can reference os.environ/VAR_NAME) — for oauth2
+    - client_secret: OAuth2 client secret (can reference os.environ/VAR_NAME) — for oauth2
 
     NOTE: MCP server names must comply with SEP-986 (alphanumeric + underscores).
     Starting with LiteLLM v1.80.18, non-compliant names are rejected.
@@ -658,7 +660,7 @@ variable "litellm_mcp_servers" {
       }
     }
 
-    Example (http):
+    Example (http with bearer token):
     litellm_mcp_servers = {
       tavily_search = {
         transport  = "http"
@@ -667,16 +669,29 @@ variable "litellm_mcp_servers" {
         auth_value = "os.environ/TAVILY_API_KEY"
       }
     }
+
+    Example (http with OAuth2):
+    litellm_mcp_servers = {
+      pinkfish = {
+        transport     = "http"
+        url           = "https://pinkfish.ai"
+        auth_type     = "oauth2"
+        client_id     = "os.environ/PINKFISH_CLIENT_ID"
+        client_secret = "os.environ/PINKFISH_CLIENT_SECRET"
+      }
+    }
   EOT
   type = map(object({
-    transport   = optional(string, "stdio")
-    command     = optional(string, "")
-    args        = optional(list(string), [])
-    env         = optional(map(string), {})
-    url         = optional(string, "")
-    auth_type   = optional(string, "")
-    auth_value  = optional(string, "")
-    description = optional(string, "")
+    transport     = optional(string, "stdio")
+    command       = optional(string, "")
+    args          = optional(list(string), [])
+    env           = optional(map(string), {})
+    url           = optional(string, "")
+    auth_type     = optional(string, "")
+    auth_value    = optional(string, "")
+    client_id     = optional(string, "")
+    client_secret = optional(string, "")
+    description   = optional(string, "")
   }))
   default = {}
 
