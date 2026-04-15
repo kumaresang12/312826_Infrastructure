@@ -635,6 +635,10 @@ variable "litellm_mcp_servers" {
     - sse     : Server-Sent Events
     - http    : Streamable HTTP
 
+    All servers support:
+    - alias: Optional alias for the server (defaults to server name if not specified)
+             Aliases are configured separately via mcp_aliases in LiteLLM's config
+
     For stdio servers (command-based), specify:
     - command: The executable (e.g., "node", "python")
     - args: Command arguments (list of strings)
@@ -653,35 +657,42 @@ variable "litellm_mcp_servers" {
     Example (stdio):
     litellm_mcp_servers = {
       umappollination = {
-        transport = "stdio"
-        command   = "node"
-        args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
-        env       = { POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY" }
+        alias       = "umappollination"
+        transport   = "stdio"
+        command     = "node"
+        args        = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+        env         = { POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY" }
+        description = "Pollinations AI image generation"
       }
     }
 
     Example (http with bearer token):
     litellm_mcp_servers = {
       tavily_search = {
-        transport  = "http"
-        url        = "https://mcp.tavily.com/mcp"
-        auth_type  = "bearer_token"
-        auth_value = "os.environ/TAVILY_API_KEY"
+        alias       = "tavily"
+        transport   = "http"
+        url         = "https://mcp.tavily.com/mcp"
+        auth_type   = "bearer_token"
+        auth_value  = "os.environ/TAVILY_API_KEY"
+        description = "Tavily web search"
       }
     }
 
     Example (http with OAuth2):
     litellm_mcp_servers = {
       pinkfish = {
+        alias         = "pinkfish"
         transport     = "http"
         url           = "https://pinkfish.ai"
         auth_type     = "oauth2"
         client_id     = "os.environ/PINKFISH_CLIENT_ID"
         client_secret = "os.environ/PINKFISH_CLIENT_SECRET"
+        description   = "Pinkfish MCP server"
       }
     }
   EOT
   type = map(object({
+    alias         = optional(string, "")
     transport     = optional(string, "stdio")
     command       = optional(string, "")
     args          = optional(list(string), [])

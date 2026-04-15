@@ -79,6 +79,14 @@ locals {
 
   # Merge both server types into single config
   mcp_servers_config = merge(local.mcp_servers_stdio, local.mcp_servers_http)
+
+  # MCP aliases mapping (alias -> server_name)
+  # LiteLLM requires aliases to be defined separately in mcp_aliases
+  # If no alias is specified, use the server name as the alias
+  mcp_aliases_config = {
+    for name, config in var.litellm_mcp_servers :
+    (config.alias != "" ? config.alias : name) => name
+  }
 }
 
 # =============================================================================

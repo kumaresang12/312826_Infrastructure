@@ -134,6 +134,7 @@ resource "helm_release" "litellm" {
           # MCP servers configuration (inside proxy_config so it appears in config.yaml)
           length(var.litellm_mcp_servers) > 0 ? {
             mcp_servers = local.mcp_servers_config
+            mcp_aliases = local.mcp_aliases_config
           } : {}
         )
       } : {}
