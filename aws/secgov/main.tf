@@ -30,12 +30,12 @@ provider "kubernetes" {
 
 # Keycloak provider — connects to the existing Keycloak instance in the cluster.
 # initial_login = false so the provider does not fail when enable_tenant_setup = false
-# (keycloak_external_url is empty string in that case and no resources are created).
+# (keycloak_provider_url is empty string in that case and no resources are created).
 provider "keycloak" {
   client_id     = "admin-cli"
   username      = var.keycloak_admin_user
   password      = var.keycloak_admin_password
-  url           = local.keycloak_external_url
+  url           = local.keycloak_provider_url
   initial_login = false
 }
 
@@ -79,7 +79,7 @@ module "keycloak_tenant" {
 
   users_password = var.tenant_users_password
 
-  keycloak_url            = local.keycloak_external_url
+  keycloak_url            = local.keycloak_provider_url
   keycloak_admin_user     = var.keycloak_admin_user
   keycloak_admin_password = var.keycloak_admin_password
 }
