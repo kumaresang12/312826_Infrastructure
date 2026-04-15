@@ -18,6 +18,17 @@ data "aws_ssm_parameter" "eks_oidc_provider_url" {
 }
 
 # -----------------------------------------------------------------------------
+# Keycloak External URL (from Keycloak pipeline)
+# Required when enable_tenant_setup = true so the keycloak provider can
+# connect to the existing Keycloak instance in the cluster.
+# Written by ot_keycloak_aws_deployment after deployment.
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "keycloak_external_url" {
+  count = var.enable_tenant_setup ? 1 : 0
+  name  = "${local.ssm_prefix}/keycloak/external_url"
+}
+
+# -----------------------------------------------------------------------------
 # Kafka Cluster Configuration (from Kafka pipeline)
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "kafka_bootstrap_servers" {

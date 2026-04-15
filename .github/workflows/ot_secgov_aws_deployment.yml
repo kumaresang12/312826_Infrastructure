@@ -85,6 +85,16 @@ jobs:
             /${{ inputs.environment }}/riai/eks/oidc_provider_url
             /${{ inputs.environment }}/riai/aurora/cluster_endpoint
 
+      - name: Validate Keycloak SSM Parameters (sandbox / development)
+        if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'secgov-keycloak-tenant'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/keycloak/external_url
+
   # ============================================
   # JOB 2: OPENTOFU PLAN
   # ============================================
@@ -191,6 +201,9 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+        env:
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
 
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v4
@@ -307,6 +320,9 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+        env:
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
 
       - name: Verify SecGov Deployment
         run: |
@@ -377,6 +393,27 @@ jobs:
           echo "   S3 Bucket: ${BUCKET_NAME}"
           echo "   IRSA Role: ${ROLE_ARN}"
           echo "============================================"
+
+          # Verify Keycloak tenant realm SSM params (sandbox / development only)
+          if [[ "${{ vars.ENVIRONMENT_TYPE }}" == "sandbox" || "${{ vars.ENVIRONMENT_TYPE }}" == "development" ]]; then
+            echo ""
+            echo "=> Verifying Keycloak tenant realm SSM parameters..."
+            REALM_NAME=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/keycloak_realm_name" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+            KC_URL=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/keycloak_url" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+            KC_ISSUER=$(aws ssm get-parameter --name "/${ENV}/riai/secgov/keycloak_issuer_url" --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+
+            if [ -n "$REALM_NAME" ] && [ -n "$KC_URL" ] && [ -n "$KC_ISSUER" ]; then
+              echo "✅ Keycloak tenant realm provisioned: ${REALM_NAME}"
+              echo "   Keycloak URL:   ${KC_URL}"
+              echo "   Issuer URL:     ${KC_ISSUER}"
+            else
+              echo "❌ ERROR: One or more Keycloak tenant SSM parameters are missing"
+              echo "   keycloak_realm_name: ${REALM_NAME:-NOT FOUND}"
+              echo "   keycloak_url:        ${KC_URL:-NOT FOUND}"
+              echo "   keycloak_issuer_url: ${KC_ISSUER:-NOT FOUND}"
+              exit 1
+            fi
+          fi
 
       - name: Verify Kafka Topics Provisioning
         run: |
