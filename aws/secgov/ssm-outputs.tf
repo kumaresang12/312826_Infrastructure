@@ -199,3 +199,78 @@ resource "aws_ssm_parameter" "secgov_kafka_audit_database_schema" {
 
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# Audit Database Outputs
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "audit_namespace" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/namespace"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].namespace
+  description = "Kubernetes namespace where Audit is deployed"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_name" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_name"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_name
+  description = "Audit database name"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_host" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_host"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_host
+  description = "Audit database host (Aurora endpoint)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_port" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_port"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_port
+  description = "Audit database port"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_user" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_user"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_user
+  description = "Audit database username"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_password" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_password"
+  type        = "SecureString"
+  value       = module.audit_aurora[0].audit_database_password
+  description = "Audit database password"
+  overwrite   = true
+
+  tags = local.common_tags
+}

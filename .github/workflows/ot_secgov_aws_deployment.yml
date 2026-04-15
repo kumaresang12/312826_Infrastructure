@@ -83,6 +83,7 @@ jobs:
             /${{ inputs.environment }}/riai/eks/cluster_name
             /${{ inputs.environment }}/riai/eks/oidc_provider_arn
             /${{ inputs.environment }}/riai/eks/oidc_provider_url
+            /${{ inputs.environment }}/riai/aurora/cluster_endpoint
 
       - name: Validate Keycloak SSM Parameters (sandbox / development)
         if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
@@ -219,46 +220,66 @@ jobs:
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Import pre-existing Keycloak tenant realm into state
-        if: (vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development') && inputs.stage != 'destroy'
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        env:
-          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-          TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
-        run: |
-          # If the realm is already tracked in state, nothing to do.
-          if tofu state show 'module.keycloak_tenant[0].keycloak_realm.tenant' > /dev/null 2>&1; then
-            echo "✅ Realm already tracked in state — skipping import"
-            exit 0
-          fi
+- name: Import pre-existing Keycloak tenant realm into state
+  if: (vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development') && inputs.stage != 'destroy'
+  working-directory: ${{ env.WORKING_DIRECTORY }}
+  env:
+    TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+    TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
+  run: |
+    # If the realm is already tracked in state, nothing to do.
+    if tofu state show 'module.keycloak_tenant[0].keycloak_realm.tenant' > /dev/null 2>&1; then
+      echo "✅ Realm already tracked in state — skipping import"
+      exit 0
+    fi
 
-          echo "Realm not in state — attempting import in case it already exists in Keycloak..."
-          REALM_NAME=$(grep 'tenant_realm_name' tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
-            | awk -F'"' '{print $2}' || echo "tenant_a")
-          REALM_NAME=${REALM_NAME:-tenant_a}
+    echo "Realm not in state — attempting import in case it already exists in Keycloak..."
+    REALM_NAME=$(grep 'tenant_realm_name' tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
+      | awk -F'"' '{print $2}' || echo "tenant_a")
+    REALM_NAME=${REALM_NAME:-tenant_a}
 
-          IMPORT_OUTPUT="$(mktemp)"
-          if tofu import \
-            -var-file=tfvars/base.tfvars \
-            -var-file=tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
-            -var="environment_name=${{ inputs.environment }}" \
-            -var="aws_region=${{ vars.AWS_REGION }}" \
-            -var="client_id=${{ vars.CLIENT_ID }}" \
-            'module.keycloak_tenant[0].keycloak_realm.tenant' \
-            "${REALM_NAME}" \
-            > "$IMPORT_OUTPUT" 2>&1; then
-            echo "✅ Existing realm '${REALM_NAME}' imported into state"
-          else
-            IMPORT_EXIT=$?
-            if grep -qiE "404|does not exist|non-existent|no object exists|object.*not.*found|cannot be imported" "$IMPORT_OUTPUT"; then
-              echo "ℹ️  Realm does not exist yet — will be created by apply"
-            else
-              echo "❌ Realm import failed with unexpected error:"
-              cat "$IMPORT_OUTPUT"
-              exit $IMPORT_EXIT
-            fi
-          fi
-          rm -f "$IMPORT_OUTPUT"
+    IMPORT_OUTPUT="$(mktemp)"
+    if tofu import \
+      -var-file=tfvars/base.tfvars \
+      -var-file=tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
+      -var="environment_name=${{ inputs.environment }}" \
+      -var="aws_region=${{ vars.AWS_REGION }}" \
+      -var="client_id=${{ vars.CLIENT_ID }}" \
+      'module.keycloak_tenant[0].keycloak_realm.tenant' \
+      "${REALM_NAME}" \
+      > "$IMPORT_OUTPUT" 2>&1; then
+      echo "✅ Existing realm '${REALM_NAME}' imported into state"
+    else
+      IMPORT_EXIT=$?
+      if grep -qiE "404|does not exist|non-existent|no object exists|object.*not.*found|cannot be imported" "$IMPORT_OUTPUT"; then
+        echo "ℹ️  Realm does not exist yet — will be created by apply"
+      else
+        echo "❌ Realm import failed with unexpected error:"
+        cat "$IMPORT_OUTPUT"
+        exit $IMPORT_EXIT
+      fi
+    fi
+    rm -f "$IMPORT_OUTPUT"
+
+- name: Build Additional Variables
+  id: build-vars
+  run: |
+    ADDITIONAL_VARS=""
+
+    # Aurora admin password (required when enable_audit is true)
+    if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+      ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+    fi
+
+    # Optional: Audit DB password (auto-generated if not provided)
+    if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
+      ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+    fi
+
+    # Store in environment file for next step
+    echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+    echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+    echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Plan
         id: plan
@@ -273,6 +294,7 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: ${{ inputs.stage }}
           managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
         env:
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
@@ -411,6 +433,26 @@ jobs:
 
           echo "TF_VAR_keycloak_url_override=http://localhost:8080${KC_PATH}" >> $GITHUB_ENV
       
+      - name: Build Additional Variables
+        id: build-vars
+        run: |
+          ADDITIONAL_VARS=""
+
+          # Aurora admin password (required when enable_audit is true)
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          fi
+
+          # Optional: Audit DB password (auto-generated if not provided)
+          if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+          fi
+
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
@@ -426,6 +468,7 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: apply
           managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
         env:
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
@@ -716,6 +759,26 @@ jobs:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Build Additional Variables
+        id: build-vars
+        run: |
+          ADDITIONAL_VARS=""
+
+          # Aurora admin password (required for state consistency)
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          fi
+
+          # Optional: Audit DB password
+          if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+          fi
+
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
       - name: OpenTofu Apply (Destroy)
         uses: ./.github/actions/opentofu-apply
         with:
@@ -731,6 +794,7 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: destroy
           managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)

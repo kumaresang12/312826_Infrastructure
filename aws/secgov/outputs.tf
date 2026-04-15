@@ -76,3 +76,48 @@ output "kafka_ssm_parameters" {
     decision_topic    = try(aws_ssm_parameter.secgov_kafka_decision_audit_topic_name[0].name, null)
   } : null
 }
+
+# =============================================================================
+# Audit Outputs
+# =============================================================================
+
+output "audit_namespace" {
+  description = "Kubernetes namespace where Audit is deployed"
+  value       = var.enable_audit ? module.audit_aurora[0].namespace : null
+}
+
+output "audit_database_name" {
+  description = "Audit database name"
+  value       = var.enable_audit ? module.audit_aurora[0].audit_database_name : null
+  sensitive   = true
+}
+
+output "audit_database_host" {
+  description = "Audit database host (Aurora endpoint)"
+  value       = var.enable_audit ? module.audit_aurora[0].audit_database_host : null
+  sensitive   = true
+}
+
+output "audit_database_port" {
+  description = "Audit database port"
+  value       = var.enable_audit ? module.audit_aurora[0].audit_database_port : null
+  sensitive   = true
+}
+
+output "audit_database_user" {
+  description = "Audit database username"
+  value       = var.enable_audit ? module.audit_aurora[0].audit_database_user : null
+  sensitive   = true
+}
+
+output "audit_database_password" {
+  description = "Audit database password"
+  value       = var.enable_audit ? module.audit_aurora[0].audit_database_password : null
+  sensitive   = true
+}
+
+output "audit_database_url" {
+  description = "Audit database connection URL"
+  value       = var.enable_audit ? module.audit_aurora[0].audit_database_url : null
+  sensitive   = true
+}

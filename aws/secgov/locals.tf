@@ -11,9 +11,12 @@ locals {
   eks_oidc_provider_arn = data.aws_ssm_parameter.eks_oidc_provider_arn.value
   eks_oidc_provider_url = data.aws_ssm_parameter.eks_oidc_provider_url.value
 
-  # Keycloak external URL — always sourced from SSM; used for outputs and SSM writes
-  # so downstream consumers receive the stable ingress URL, not a CI tunnel address.
-  keycloak_external_url = var.enable_tenant_setup ? data.aws_ssm_parameter.keycloak_external_url[0].value : ""
+# Aurora Configuration (optional SSM override)
+aurora_endpoint = var.enable_audit && var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint[0].value : var.aurora_endpoint
+
+# Keycloak external URL — always sourced from SSM; used for outputs and SSM writes
+# so downstream consumers receive the stable ingress URL, not a CI tunnel address.
+keycloak_external_url = var.enable_tenant_setup ? data.aws_ssm_parameter.keycloak_external_url[0].value : ""
 
   # URL used by the Keycloak provider and tenant module. In CI/CD the override takes
   # precedence so the runner can reach Keycloak via a kubectl port-forward tunnel.

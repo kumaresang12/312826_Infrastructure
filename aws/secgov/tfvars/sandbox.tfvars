@@ -18,3 +18,6 @@ enable_tenant_setup = true
 # Kafka topic defaults for sandbox/devops environments
 kafka_topic_replication_factor = 1
 kafka_topic_retention_ms       = 604800000 # 7 days
+
+# Audit - Keep jobs longer for debugging
+db_init_job_ttl_seconds = 600
