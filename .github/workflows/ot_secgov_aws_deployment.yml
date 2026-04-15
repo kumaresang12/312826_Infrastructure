@@ -156,6 +156,60 @@ jobs:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Port-forward Keycloak for tenant provisioning (sandbox / development)
+        if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
+        run: |
+          ENV="${{ inputs.environment }}"
+
+          # Read SSM values
+          KC_NAMESPACE=$(aws ssm get-parameter \
+            --name "/${ENV}/riai/keycloak/namespace" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "keycloak")
+          KC_EXT_URL=$(aws ssm get-parameter \
+            --name "/${ENV}/riai/keycloak/external_url" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+
+          # Extract context path from external URL (e.g., /keycloak from https://host/keycloak)
+          KC_PATH=$(echo "$KC_EXT_URL" | sed 's|https\?://[^/]*||' | sed 's|/$||')
+
+          # Check if the Keycloak ingress is directly reachable from this runner.
+          # If yes, no port-forward needed — the provider will use the SSM URL as-is.
+          if [ -n "$KC_EXT_URL" ]; then
+            HTTP_CODE=$(curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" \
+              "${KC_EXT_URL}/health/ready" 2>/dev/null || echo "000")
+            if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "302" ] || [ "$HTTP_CODE" = "301" ]; then
+              echo "✅ Keycloak ingress is directly reachable (HTTP $HTTP_CODE) — skipping port-forward"
+              exit 0
+            fi
+            echo "ℹ️  Keycloak ingress not reachable from runner (HTTP $HTTP_CODE) — starting kubectl port-forward..."
+          fi
+
+          # Tunnel Keycloak port 8080 to localhost through EKS API access.
+          # Preserves the context path (e.g., /keycloak) that Keycloak serves on.
+          kubectl port-forward svc/keycloak 8080:8080 -n "${KC_NAMESPACE}" &
+          KC_PF_PID=$!
+          echo "KC_PF_PID=${KC_PF_PID}" >> $GITHUB_ENV
+
+          # Wait up to 30 seconds for the tunnel to be ready
+          PORT_FORWARD_READY=false
+          for i in $(seq 1 15); do
+            if curl -sf --connect-timeout 3 --max-time 5 \
+                "http://localhost:8080${KC_PATH}/health/ready" > /dev/null 2>&1; then
+              echo "✅ Keycloak port-forward is ready"
+              PORT_FORWARD_READY=true
+              break
+            fi
+            echo "Waiting for port-forward... (attempt $i/15)"
+            sleep 2
+          done
+
+          if [ "$PORT_FORWARD_READY" != "true" ]; then
+            echo "❌ Keycloak port-forward did not become ready within timeout"
+            exit 1
+          fi
+
+          echo "TF_VAR_keycloak_url_override=http://localhost:8080${KC_PATH}" >> $GITHUB_ENV
+
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
@@ -166,25 +220,66 @@ jobs:
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Build Additional Variables
-        id: build-vars
-        run: |
-          ADDITIONAL_VARS=""
+- name: Import pre-existing Keycloak tenant realm into state
+  if: (vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development') && inputs.stage != 'destroy'
+  working-directory: ${{ env.WORKING_DIRECTORY }}
+  env:
+    TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+    TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
+  run: |
+    # If the realm is already tracked in state, nothing to do.
+    if tofu state show 'module.keycloak_tenant[0].keycloak_realm.tenant' > /dev/null 2>&1; then
+      echo "✅ Realm already tracked in state — skipping import"
+      exit 0
+    fi
 
-          # Aurora admin password (required when enable_audit is true)
-          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-          fi
+    echo "Realm not in state — attempting import in case it already exists in Keycloak..."
+    REALM_NAME=$(grep 'tenant_realm_name' tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
+      | awk -F'"' '{print $2}' || echo "tenant_a")
+    REALM_NAME=${REALM_NAME:-tenant_a}
 
-          # Optional: Audit DB password (auto-generated if not provided)
-          if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
-          fi
+    IMPORT_OUTPUT="$(mktemp)"
+    if tofu import \
+      -var-file=tfvars/base.tfvars \
+      -var-file=tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
+      -var="environment_name=${{ inputs.environment }}" \
+      -var="aws_region=${{ vars.AWS_REGION }}" \
+      -var="client_id=${{ vars.CLIENT_ID }}" \
+      'module.keycloak_tenant[0].keycloak_realm.tenant' \
+      "${REALM_NAME}" \
+      > "$IMPORT_OUTPUT" 2>&1; then
+      echo "✅ Existing realm '${REALM_NAME}' imported into state"
+    else
+      IMPORT_EXIT=$?
+      if grep -qiE "404|does not exist|non-existent|no object exists|object.*not.*found|cannot be imported" "$IMPORT_OUTPUT"; then
+        echo "ℹ️  Realm does not exist yet — will be created by apply"
+      else
+        echo "❌ Realm import failed with unexpected error:"
+        cat "$IMPORT_OUTPUT"
+        exit $IMPORT_EXIT
+      fi
+    fi
+    rm -f "$IMPORT_OUTPUT"
 
-          # Store in environment file for next step
-          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
-          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
-          echo "EOF" >> $GITHUB_ENV
+- name: Build Additional Variables
+  id: build-vars
+  run: |
+    ADDITIONAL_VARS=""
+
+    # Aurora admin password (required when enable_audit is true)
+    if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+      ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+    fi
+
+    # Optional: Audit DB password (auto-generated if not provided)
+    if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
+      ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+    fi
+
+    # Store in environment file for next step
+    echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+    echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+    echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Plan
         id: plan
@@ -211,6 +306,14 @@ jobs:
           name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
           retention-days: 5
+
+      - name: Stop Keycloak port-forward
+        if: always()
+        run: |
+          if [ -n "${KC_PF_PID}" ]; then
+            kill "${KC_PF_PID}" 2>/dev/null || true
+            echo "Keycloak port-forward process ${KC_PF_PID} stopped"
+          fi
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()
@@ -282,6 +385,53 @@ jobs:
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Port-forward Keycloak for tenant provisioning (sandbox / development)
+        if: vars.ENVIRONMENT_TYPE == 'sandbox' || vars.ENVIRONMENT_TYPE == 'development'
+        run: |
+          ENV="${{ inputs.environment }}"
+
+          KC_NAMESPACE=$(aws ssm get-parameter \
+            --name "/${ENV}/riai/keycloak/namespace" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "keycloak")
+          KC_EXT_URL=$(aws ssm get-parameter \
+            --name "/${ENV}/riai/keycloak/external_url" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+
+          KC_PATH=$(echo "$KC_EXT_URL" | sed 's|https\?://[^/]*||' | sed 's|/$||')
+
+          if [ -n "$KC_EXT_URL" ]; then
+            HTTP_CODE=$(curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "%{http_code}" \
+              "${KC_EXT_URL}/health/ready" 2>/dev/null || echo "000")
+            if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "302" ] || [ "$HTTP_CODE" = "301" ]; then
+              echo "✅ Keycloak ingress is directly reachable (HTTP $HTTP_CODE) — skipping port-forward"
+              exit 0
+            fi
+            echo "ℹ️  Keycloak ingress not reachable from runner (HTTP $HTTP_CODE) — starting kubectl port-forward..."
+          fi
+
+          kubectl port-forward svc/keycloak 8080:8080 -n "${KC_NAMESPACE}" &
+          KC_PF_PID=$!
+          echo "KC_PF_PID=${KC_PF_PID}" >> $GITHUB_ENV
+
+          PORT_FORWARD_READY=false
+          for i in $(seq 1 15); do
+            if curl -sf --connect-timeout 3 --max-time 5 \
+                "http://localhost:8080${KC_PATH}/health/ready" > /dev/null 2>&1; then
+              echo "✅ Keycloak port-forward is ready"
+              PORT_FORWARD_READY=true
+              break
+            fi
+            echo "Waiting for port-forward... (attempt $i/15)"
+            sleep 2
+          done
+
+          if [ "$PORT_FORWARD_READY" != "true" ]; then
+            echo "❌ Keycloak port-forward did not become ready within timeout"
+            exit 1
+          fi
+
+          echo "TF_VAR_keycloak_url_override=http://localhost:8080${KC_PATH}" >> $GITHUB_ENV
       
       - name: Build Additional Variables
         id: build-vars
@@ -529,6 +679,14 @@ jobs:
         with:
           commit_message: "chore: Update SecGov outputs for ${{ inputs.environment }} [skip ci]"
           file_pattern: "environments/${{ inputs.environment }}/outputs/secgov.yaml"
+
+      - name: Stop Keycloak port-forward
+        if: always()
+        run: |
+          if [ -n "${KC_PF_PID}" ]; then
+            kill "${KC_PF_PID}" 2>/dev/null || true
+            echo "Keycloak port-forward process ${KC_PF_PID} stopped"
+          fi
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()

@@ -5,7 +5,7 @@
 
 environment_type = "performance"
 # 2 brokers
-kafka_broker_replicas = 2
+kafka_broker_replicas = 5
 
 # 2-broker setup: replication factor 2, min.isr 1 (isr=2 would block on single failure)
 kafka_default_replication_factor                  = 2
@@ -15,12 +15,12 @@ kafka_transaction_state_log_replication_factor    = 2
 kafka_transaction_state_log_min_isr               = 1
 kafka_broker_resources = {
   requests = {
-    cpu    = "1000m"
-    memory = "4Gi"
+    cpu    = "2000m"
+    memory = "16Gi"
   }
   limits = {
-    cpu    = "2000m"
-    memory = "8Gi"
+    cpu    = "4000m"
+    memory = "48Gi"
   }
 }
 
@@ -39,3 +39,27 @@ kafka_num_partitions             = 3
 
 # Wait for deployment in dev
 kafka_wait_for_deployment = true
+
+# Strimzi Operator - Overprovisioned
+strimzi_operator_resources = {
+  requests = {
+    cpu    = "250m"
+    memory = "1Gi"
+  }
+  limits = {
+    cpu    = "500m"
+    memory = "2Gi"
+  }
+}
+
+# Topic Operator - Overprovisioned
+kafka_topic_operator_resources = {
+  requests = {
+    cpu    = "250m"
+    memory = "1Gi"
+  }
+  limits = {
+    cpu    = "500m"
+    memory = "2Gi"
+  }
+}

@@ -18,7 +18,7 @@ litellm_replicas = 1
 litellm_resources = {
   requests = {
     memory = "2048Mi"
-    cpu    = "25m"
+    cpu    = "50m"
   }
   limits = {
     memory = "2304Mi"
@@ -29,6 +29,18 @@ litellm_resources = {
 # Database - Embedded PostgreSQL (Helm chart's built-in)
 # Required for teams/keys persistence
 litellm_database_mode = "embedded"
+
+# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
+litellm_pg_resources = {
+  requests = {
+    memory = "256Mi"
+    cpu    = "50m"
+  }
+  limits = {
+    memory = "384Mi"
+    cpu    = "50m"
+  }
+}
 
 # Redis - Optional (can be enabled for testing)
 litellm_use_redis = false

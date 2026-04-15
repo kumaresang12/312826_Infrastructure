@@ -19,41 +19,41 @@ elasticsearch_replicas = 1
 prometheus_enabled = false
 grafana_enabled    = false
 
-# Resource Limits - Right-sized per devops-rightsizing-recommendations.md
-elasticsearch_cpu_request    = "10m"
-elasticsearch_cpu_limit      = "250m"
-elasticsearch_memory_request = "2304Mi"
-elasticsearch_memory_limit   = "2368Mi"
+# Resource Limits - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
+elasticsearch_cpu_request    = "500m"
+elasticsearch_cpu_limit      = "1"
+elasticsearch_memory_request = "4Gi"
+elasticsearch_memory_limit   = "16Gi"
 
-temporal_history_cpu_request    = "100m"
-temporal_history_cpu_limit      = "100m"
-temporal_history_memory_request = "512Mi"
-temporal_history_memory_limit   = "512Mi"
+temporal_history_cpu_request    = "500m"
+temporal_history_cpu_limit      = "1"
+temporal_history_memory_request = "2Gi"
+temporal_history_memory_limit   = "8Gi"
 
-temporal_frontend_cpu_request    = "10m"
-temporal_frontend_cpu_limit      = "50m"
-temporal_frontend_memory_request = "128Mi"
-temporal_frontend_memory_limit   = "128Mi"
+temporal_frontend_cpu_request    = "250m"
+temporal_frontend_cpu_limit      = "500m"
+temporal_frontend_memory_request = "1Gi"
+temporal_frontend_memory_limit   = "4Gi"
 
-temporal_matching_cpu_request    = "25m"
-temporal_matching_cpu_limit      = "50m"
-temporal_matching_memory_request = "128Mi"
-temporal_matching_memory_limit   = "192Mi"
+temporal_matching_cpu_request    = "250m"
+temporal_matching_cpu_limit      = "500m"
+temporal_matching_memory_request = "1Gi"
+temporal_matching_memory_limit   = "4Gi"
 
-temporal_worker_cpu_request    = "10m"
-temporal_worker_cpu_limit      = "50m"
-temporal_worker_memory_request = "128Mi"
-temporal_worker_memory_limit   = "128Mi"
+temporal_worker_cpu_request    = "250m"
+temporal_worker_cpu_limit      = "500m"
+temporal_worker_memory_request = "1Gi"
+temporal_worker_memory_limit   = "4Gi"
 
-temporal_web_cpu_request    = "10m"
-temporal_web_cpu_limit      = "50m"
-temporal_web_memory_request = "64Mi"
-temporal_web_memory_limit   = "64Mi"
+temporal_web_cpu_request    = "100m"
+temporal_web_cpu_limit      = "500m"
+temporal_web_memory_request = "256Mi"
+temporal_web_memory_limit   = "1Gi"
 
-temporal_admintools_cpu_request    = "10m"
-temporal_admintools_cpu_limit      = "50m"
-temporal_admintools_memory_request = "64Mi"
-temporal_admintools_memory_limit   = "64Mi"
+temporal_admintools_cpu_request    = "100m"
+temporal_admintools_cpu_limit      = "500m"
+temporal_admintools_memory_request = "256Mi"
+temporal_admintools_memory_limit   = "1Gi"
 
 # Health Check - Relaxed for performance
 temporal_health_check_interval = 30

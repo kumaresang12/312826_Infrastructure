@@ -450,7 +450,7 @@ resource "null_resource" "cwc_region_mapper" {
 
       PAYLOAD=$(jq -n \
         --arg region "$REGION" \
-        '{name:"region-claim",protocol:"openid-connect",protocolMapper:"oidc-hardcoded-claim-mapper",config:{"claim.name":"region","claim.value":$region,"jsonType.label":"String","access.token.claim":"true","id.token.claim":"true"}}'))
+        '{name:"region-claim",protocol:"openid-connect",protocolMapper:"oidc-hardcoded-claim-mapper",config:{"claim.name":"region","claim.value":$region,"jsonType.label":"String","access.token.claim":"true","id.token.claim":"true"}}')
 
       HTTP_STATUS=$(curl -s -o /dev/null -w "%%{http_code}" -X POST \
         -H "Authorization: Bearer $TOKEN" \

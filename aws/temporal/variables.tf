@@ -103,7 +103,7 @@ variable "grafana_enabled" {
 variable "elasticsearch_cpu_request" {
   description = "CPU request for Elasticsearch pods"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "elasticsearch_cpu_limit" {
@@ -155,7 +155,7 @@ variable "temporal_history_memory_limit" {
 variable "temporal_frontend_cpu_request" {
   description = "CPU request for Temporal frontend pods"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "temporal_frontend_cpu_limit" {
@@ -181,7 +181,7 @@ variable "temporal_frontend_memory_limit" {
 variable "temporal_matching_cpu_request" {
   description = "CPU request for Temporal matching pods"
   type        = string
-  default     = "25m"
+  default     = "50m"
 }
 
 variable "temporal_matching_cpu_limit" {
@@ -207,7 +207,7 @@ variable "temporal_matching_memory_limit" {
 variable "temporal_worker_cpu_request" {
   description = "CPU request for Temporal worker pods"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "temporal_worker_cpu_limit" {
@@ -233,7 +233,7 @@ variable "temporal_worker_memory_limit" {
 variable "temporal_web_cpu_request" {
   description = "CPU request for Temporal web pods"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "temporal_web_cpu_limit" {
@@ -259,7 +259,7 @@ variable "temporal_web_memory_limit" {
 variable "temporal_admintools_cpu_request" {
   description = "CPU request for Temporal admin tools pods"
   type        = string
-  default     = "10m"
+  default     = "50m"
 }
 
 variable "temporal_admintools_cpu_limit" {

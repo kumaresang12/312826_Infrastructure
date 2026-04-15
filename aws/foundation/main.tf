@@ -347,6 +347,13 @@ module "nginx_ingress" {
   controller_limits_cpu      = var.nginx_ingress_limits_cpu
   controller_limits_memory   = var.nginx_ingress_limits_memory
 
+  # Autoscaling (HPA)
+  hpa_enabled       = var.nginx_ingress_hpa_enabled
+  hpa_min_replicas  = var.nginx_ingress_hpa_min_replicas
+  hpa_max_replicas  = var.nginx_ingress_hpa_max_replicas
+  hpa_target_cpu    = var.nginx_ingress_hpa_target_cpu
+  hpa_target_memory = var.nginx_ingress_hpa_target_memory
+
   tags = local.common_tags
 
   depends_on = [
