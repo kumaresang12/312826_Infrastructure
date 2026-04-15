@@ -70,18 +70,14 @@ locals {
       },
       # Include auth_value if provided
       config.auth_value != "" ? { auth_value = config.auth_value } : {},
-      # Include OAuth2-specific fields if auth_type is oauth2
-      config.auth_type == "oauth2" ? merge(
-        {
-          client_id     = config.client_id
-          client_secret = config.client_secret
-        },
-        config.oauth2_flow != "" ? { oauth2_flow = config.oauth2_flow } : {},
-        config.token_url != "" ? { token_url = config.token_url } : {},
-        config.authorization_url != "" ? { authorization_url = config.authorization_url } : {},
-        config.scope != "" ? { scope = config.scope } : {},
-        length(config.scopes) > 0 ? { scopes = config.scopes } : {}
-      ) : {},
+      # Include OAuth2-specific fields if auth_type is oauth2 (split into separate conditionals to avoid type mismatch)
+      config.auth_type == "oauth2" ? { client_id = config.client_id } : {},
+      config.auth_type == "oauth2" ? { client_secret = config.client_secret } : {},
+      config.auth_type == "oauth2" && config.oauth2_flow != "" ? { oauth2_flow = config.oauth2_flow } : {},
+      config.auth_type == "oauth2" && config.token_url != "" ? { token_url = config.token_url } : {},
+      config.auth_type == "oauth2" && config.authorization_url != "" ? { authorization_url = config.authorization_url } : {},
+      config.auth_type == "oauth2" && config.scope != "" ? { scope = config.scope } : {},
+      config.auth_type == "oauth2" && length(config.scopes) > 0 ? { scopes = config.scopes } : {},
       # Include static_headers if provided (for any transport type)
       length(config.static_headers) > 0 ? { static_headers = config.static_headers } : {},
       # Include mcp_info if provided (for any transport type)
