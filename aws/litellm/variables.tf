@@ -650,6 +650,8 @@ variable "litellm_mcp_servers" {
     - auth_value: The auth token/value (can reference os.environ/VAR_NAME) — for bearer_token
     - client_id: OAuth2 client ID (can reference os.environ/VAR_NAME) — for oauth2
     - client_secret: OAuth2 client secret (can reference os.environ/VAR_NAME) — for oauth2
+    - token_url: OAuth2 token endpoint URL — for oauth2
+    - authorization_url: OAuth2 authorization endpoint URL — for oauth2
 
     NOTE: MCP server names must comply with SEP-986 (alphanumeric + underscores).
     Starting with LiteLLM v1.80.18, non-compliant names are rejected.
@@ -681,28 +683,32 @@ variable "litellm_mcp_servers" {
     Example (http with OAuth2):
     litellm_mcp_servers = {
       pinkfish = {
-        alias         = "pinkfish"
-        transport     = "http"
-        url           = "https://pinkfish.ai"
-        auth_type     = "oauth2"
-        client_id     = "os.environ/PINKFISH_CLIENT_ID"
-        client_secret = "os.environ/PINKFISH_CLIENT_SECRET"
-        description   = "Pinkfish MCP server"
+        alias             = "pinkfish"
+        transport         = "http"
+        url               = "https://mcp.app.pinkfish.ai"
+        auth_type         = "oauth2"
+        client_id         = "os.environ/PINKFISH_CLIENT_ID"
+        client_secret     = "os.environ/PINKFISH_CLIENT_SECRET"
+        token_url         = "https://app-api.app.pinkfish.ai/oauth/token"
+        authorization_url = "https://app-api.app.pinkfish.ai"
+        description       = "Pinkfish MCP server"
       }
     }
   EOT
   type = map(object({
-    alias         = optional(string, "")
-    transport     = optional(string, "stdio")
-    command       = optional(string, "")
-    args          = optional(list(string), [])
-    env           = optional(map(string), {})
-    url           = optional(string, "")
-    auth_type     = optional(string, "")
-    auth_value    = optional(string, "")
-    client_id     = optional(string, "")
-    client_secret = optional(string, "")
-    description   = optional(string, "")
+    alias             = optional(string, "")
+    transport         = optional(string, "stdio")
+    command           = optional(string, "")
+    args              = optional(list(string), [])
+    env               = optional(map(string), {})
+    url               = optional(string, "")
+    auth_type         = optional(string, "")
+    auth_value        = optional(string, "")
+    client_id         = optional(string, "")
+    client_secret     = optional(string, "")
+    token_url         = optional(string, "")
+    authorization_url = optional(string, "")
+    description       = optional(string, "")
   }))
   default = {}
 
