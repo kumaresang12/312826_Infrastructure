@@ -262,10 +262,13 @@ litellm_keys = [
 litellm_mcp_secrets = {
   POLLINATIONS_API_KEY = { secret_name = "riai/sandbox/pollinations-api-key" }
   TAVILY_API_KEY       = { secret_name = "riai/sandbox/tavily-api-key" }
+  PINKFISH_CLIENT_ID       = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_id"  }
+  PINKFISH_CLIENT_SECRET       = { secret_name = "riai/sandbox/pinkfish", secret_key = "client_secret"  }
 }
 
 litellm_mcp_servers = {
   umappollination = {
+    alias = "umappollination"
     transport = "stdio"
     command   = "node"
     args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
@@ -275,6 +278,7 @@ litellm_mcp_servers = {
     description = "Pollinations AI image generation MCP server"
   }
   umaptavily = {
+    alias = "umaptavily"
     transport = "stdio"
     command   = "node"
     args      = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
@@ -284,6 +288,7 @@ litellm_mcp_servers = {
     description = "Tavily web search MCP server"
   }
   umapfetch = {
+    alias = "umapfetch"
     transport = "stdio"
     command   = "/usr/bin/python"
     args      = ["-m", "mcp_server_fetch"]
@@ -293,6 +298,7 @@ litellm_mcp_servers = {
     description = "Fetch MCP server for web content retrieval"
   }
   umapskills = {
+    alias = "umapskills"
     transport = "stdio"
     command   = "/usr/bin/skillz"
     args      = ["/app/.skillz"]
@@ -300,10 +306,12 @@ litellm_mcp_servers = {
     description = "Skillz MCP server"
   }
   pinkfish = {
+    alias = "pinkfish"
     transport  = "http"
-    url        = "https://$${environment_name}.$${domain_name}/riai/integration-hub-v3-pinkfish/v2/_pinkfish_mcp/mcp"
-    auth_type  = "none"
-    auth_value = ""
+    url        = "https://mcp.app.pinkfish.ai"
+    auth_type  = "oauth2"
+    client_id  = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret: os.environ/PINKFISH_CLIENT_SECRET
     env        = {}
     description = "Pinkfish MCP server"
   }
