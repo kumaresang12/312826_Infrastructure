@@ -47,8 +47,8 @@ pulsar_broker_memory_request = "2432Mi"
 pulsar_broker_memory_limit   = "2496Mi"
 
 pulsar_proxy_replicas       = 1
-pulsar_proxy_cpu_request    = "50m"
-pulsar_proxy_cpu_limit      = "50m"
+pulsar_proxy_cpu_request    = "100m"
+pulsar_proxy_cpu_limit      = "500m"
 pulsar_proxy_memory_request = "1280Mi"
 pulsar_proxy_memory_limit   = "1280Mi"
 
