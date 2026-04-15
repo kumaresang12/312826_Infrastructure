@@ -311,7 +311,7 @@ litellm_mcp_servers = {
     url        = "https://mcp.app.pinkfish.ai"
     auth_type  = "oauth2"
     client_id  = "os.environ/PINKFISH_CLIENT_ID"
-    client_secret: os.environ/PINKFISH_CLIENT_SECRET
+    client_secret = "os.environ/PINKFISH_CLIENT_SECRET"
     env        = {}
     description = "Pinkfish MCP server"
   }
