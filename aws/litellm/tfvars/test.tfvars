@@ -26,6 +26,18 @@ litellm_resources = {
 # Required for teams/keys persistence
 litellm_database_mode = "embedded"
 
+# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
+litellm_pg_resources = {
+  requests = {
+    memory = "256Mi"
+    cpu    = "50m"
+  }
+  limits = {
+    memory = "384Mi"
+    cpu    = "50m"
+  }
+}
+
 # Redis - Disabled for test
 litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"

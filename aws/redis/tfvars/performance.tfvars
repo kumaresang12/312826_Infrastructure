@@ -11,7 +11,7 @@ redis_persistence_size = "10Gi"
 # Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 redis_master_resources = {
   requests = {
-    memory = "1Gi"
+    memory = "14Gi"
     cpu    = "500m"
   }
   limits = {

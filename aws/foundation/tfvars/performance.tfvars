@@ -17,7 +17,7 @@ eks_instance_types = ["r6i.2xlarge"]
 eks_desired_size   = 25
 eks_max_size       = 50
 eks_min_size       = 25
-eks_disk_size      = 100
+eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
 
