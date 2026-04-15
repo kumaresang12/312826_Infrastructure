@@ -297,6 +297,14 @@ resource "aws_eks_node_group" "main" {
     aws_iam_role_policy_attachment.eks_container_registry_policy,
   ]
 
+  # Explicit override: prevent create_before_destroy propagation from downstream
+  # dependencies (e.g. nginx target group). EKS node groups with static names
+  # cannot be created before the old one is destroyed.
+  lifecycle {
+    create_before_destroy = false
+  }
+
+
   tags = merge(var.tags, {
     isto_containers = "aws_eks"
   })
