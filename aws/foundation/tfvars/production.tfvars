@@ -14,7 +14,7 @@ environment_type = "performance"
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.8xlarge"]
-eks_desired_size   = 4
+eks_desired_size   = 5
 eks_max_size       = 7
 eks_min_size       = 4
 eks_disk_size      = 50
