@@ -232,9 +232,113 @@ resource "keycloak_realm" "riai" {
 resource "keycloak_realm_user_profile" "riai_user_profile" {
   realm_id = keycloak_realm.riai.id
 
+  ############# Username #############
+  attribute {
+    name         = "username"
+    display_name = "$${username}"
+
+    validator {
+      name = "length"
+      config = {
+        min = "3"
+        max = "255"
+      }
+    }
+
+    validator {
+      name = "username-prohibited-characters"
+    }
+
+    validator {
+      name = "up-username-not-idn-homograph"
+    }
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin", "user"]
+    }
+  }
+
+  ############# Email #############
+  attribute {
+    name         = "email"
+    display_name = "$${email}"
+
+    required_for_roles = ["user"]
+
+    validator {
+      name = "email"
+    }
+
+    validator {
+      name = "length"
+      config = {
+        max = "255"
+      }
+    }
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin", "user"]
+    }
+  }
+
+  ############# First Name ############# 
+  attribute {
+    name         = "firstName"
+    display_name = "$${firstName}"
+
+    enabled_when_scope = []
+    required_for_roles = ["user"]
+
+    validator {
+      name = "length"
+      config = {
+        max = "255"
+      }
+    }
+
+    validator {
+      name = "person-name-prohibited-characters"
+    }
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin", "user"]
+    }
+  }
+
+  ############# Last Name #############
+  attribute {
+    name         = "lastName"
+    display_name = "$${lastName}"
+    
+    enabled_when_scope = []
+    required_for_roles = ["user"]
+
+    validator {
+      name = "length"
+      config = {
+        max = "255"
+      }
+    }
+
+    validator {
+      name = "person-name-prohibited-characters"
+    }
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin", "user"]
+    }
+  }
+
+  ############# Job Title #############
   attribute {
     name         = "jobTitle"
     display_name = "Job Title"
+
+    enabled_when_scope = []
 
     permissions {
       view = ["admin", "user"]
