@@ -81,7 +81,7 @@ resource "aws_ssm_parameter" "timescaledb_password" {
 resource "aws_ssm_parameter" "timescaledb_connection_string" {
   name        = "${local.ssm_prefix}/timescaledb/connection_string"
   type        = "SecureString"
-  value       = "postgresql://${random_pet.timescaledb_username.id}:${random_password.timescaledb_password.result}@timescaledb.${kubernetes_namespace.timescaledb.metadata[0].name}.svc.cluster.local:${var.timescaledb_service_port}/${var.timescaledb_database_name}"
+  value       = "postgresql://${urlencode(random_pet.timescaledb_username.id)}:${urlencode(random_password.timescaledb_password.result)}@timescaledb.${kubernetes_namespace.timescaledb.metadata[0].name}.svc.cluster.local:${var.timescaledb_service_port}/${var.timescaledb_database_name}"
   description = "TimescaleDB full connection string"
 
   tags = local.common_tags
