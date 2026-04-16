@@ -1,12 +1,12 @@
 # =============================================================================
-# LiteLLM Performance Environment Configuration
+# LiteLLM production Environment Configuration
 # =============================================================================
-# Standard resources for performance environment.
+# Standard resources for production environment.
 # Balance between cost and functionality.
 # =============================================================================
 
 # Environment Type
-environment_type = "performance"
+environment_type = "production"
 
 # Replicas - 2 for basic HA
 litellm_replicas = 2
@@ -62,7 +62,7 @@ litellm_model_secrets = {
 }
 
 # =============================================================================
-# Model Configuration - Performance set
+# Model Configuration - production set
 # =============================================================================
 litellm_model_list = [
   {

@@ -1,12 +1,11 @@
 # =============================================================================
-# Aurora PostgreSQL Performance Environment Configuration
+# Aurora PostgreSQL Production Environment Configuration
 # =============================================================================
-# Configuration for performance environments.
-# Pre-production configuration nearby production settings.
+# Configuration for production environments.
 # =============================================================================
 
 # Environment type
-environment_type = "performance"
+environment_type = "production"
 
 # =============================================================================
 # Aurora Configuration - Production sizing for performance testing
@@ -15,7 +14,7 @@ environment_type = "performance"
 engine_version  = "16.6"
 instance_class  = "db.r6g.2xlarge"
 
-# Security and snapshot settings - for performance
+# Security and snapshot settings - for production
 deletion_protection                   = false
 skip_final_snapshot                   = true
 apply_immediately                     = true

@@ -1,15 +1,14 @@
 # =============================================================================
-# EKS Performance Environment Configuration
+# EKS Production Environment Configuration
 # =============================================================================
-# Configuration for performance environments.
-# Pre-production configuration nearby production settings.
+# Configuration for production environments.
 # =============================================================================
 
 # Environment type
-environment_type = "performance"
+environment_type = "production"
 
 # =============================================================================
-# EKS Node Configuration - Minimal for performance
+# EKS Node Configuration - Minimal for production
 # =============================================================================
 
 kubernetes_version = "1.34"
@@ -23,7 +22,7 @@ ami_type           = "AL2023_x86_64_STANDARD"
 
 # EKS Node Group labels
 eks_kubernetes_labels = {
-  "nodeclass" = "performance"
+  "nodeclass" = "production"
 }
 
 # =============================================================================
@@ -33,7 +32,7 @@ eks_kubernetes_labels = {
 efs_enable = true
 
 # =============================================================================
-# Helm Add-ons - Enable essential ones for performance
+# Helm Add-ons - Enable essential ones for production
 # =============================================================================
 
 enable_aws_load_balancer_controller = true
@@ -56,7 +55,7 @@ cert_manager_enable_route53  = false
 # ALB Configuration
 # =============================================================================
 
-# Disable deletion protection for ALB in performance
+# Disable deletion protection for ALB in production
 alb_enable_deletion_protection = false
 
 # =============================================================================
@@ -76,7 +75,7 @@ nginx_ingress_hpa_max_replicas  = 15
 nginx_ingress_hpa_target_cpu    = 70
 nginx_ingress_hpa_target_memory = 80
 
-# Enable access logs for ALB in performance
+# Enable access logs for ALB in production
 # S3 bucket is automatically created: {environment}-{client_id}-alb-logs-s3
 alb_enable_access_logs   = true
 alb_access_logs_prefix   = "alb-logs"

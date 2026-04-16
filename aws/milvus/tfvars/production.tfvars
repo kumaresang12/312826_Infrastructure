@@ -1,12 +1,12 @@
 # =============================================================================
-# Milvus Performance Environment Configuration
+# Milvus production Environment Configuration
 # =============================================================================
-# Overprovisioned for demo/performance environments with 25x r6i.2xlarge nodes.
+# Overprovisioned for demo/production environments with 25x r6i.2xlarge nodes.
 # CPU limits tuned so total infra limits fit within ~10 nodes.
 # Memory limits kept high — memory is the critical resource for Milvus.
 # =============================================================================
 
-# HA Configuration - Single replicas for performance
+# HA Configuration - Single replicas for production
 root_coordinator_replicas  = 1
 index_coordinator_replicas = 1
 query_coordinator_replicas = 1
@@ -30,7 +30,7 @@ data_coordinator_memory_limit = "8Gi"
 proxy_cpu_limit    = "1"
 proxy_memory_limit = "8Gi"
 
-# etcd Configuration - Single replica for performance
+# etcd Configuration - Single replica for production
 etcd_replicas     = 1
 etcd_storage_size = "10Gi"
 
@@ -95,5 +95,5 @@ querynode_cpu_limit      = "1"
 querynode_memory_request = "2Gi"
 querynode_memory_limit   = "8Gi"
 
-# ALB Integration - Enabled for performance
+# ALB Integration - Enabled for production
 enable_alb_integration = true

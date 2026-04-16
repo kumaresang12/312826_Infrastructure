@@ -1,18 +1,18 @@
 # =============================================================================
-# OPA Performance Environment Configuration
+# OPA production Environment Configuration
 # =============================================================================
-# Configuration for performance environments.
+# Configuration for production environments.
 # Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type identifier
-environment_type = "performance"
+environment_type = "production"
 
 # =============================================================================
-# OPA Configuration - Performance specific
+# OPA Configuration - production specific
 # =============================================================================
 
-# Faster sync for performance (30 seconds)
+# Faster sync for production (30 seconds)
 opa_sync_interval_seconds = 30
 
 # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
