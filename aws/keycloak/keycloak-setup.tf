@@ -226,6 +226,24 @@ resource "keycloak_realm" "riai" {
 }
 
 # =============================================================================
+# Realm User Profile
+# =============================================================================
+
+resource "keycloak_realm_user_profile" "riai_user_profile" {
+  realm_id = keycloak_realm.riai.id
+
+  attribute {
+    name         = "jobTitle"
+    display_name = "Job Title"
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin"]
+    }
+  }
+}
+
+# =============================================================================
 # Identity Providers (OpenID Connect v1.0)
 # =============================================================================
 
@@ -252,6 +270,22 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
   }
 
   depends_on = [keycloak_realm.riai]
+}
+
+resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_job_title" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+
+  realm                   = keycloak_realm.riai.id
+  name                    = "job-title-attribute-importer"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  claim_name              = "jobTitle"
+  user_attribute          = "jobTitle"
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_sync_mode
+  }
+
+  depends_on = [keycloak_oidc_identity_provider.external_oidc]
 }
 
 # =============================================================================
