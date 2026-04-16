@@ -8,7 +8,7 @@
 # Environment Type
 environment_type = "production"
 
-# TimescaleDB Replicas - Multiple replicas for HA
+# TimescaleDB Replicas - Single replica production deployment
 timescaledb_replicas = 1
 
 # Resource Configuration - Production sizing

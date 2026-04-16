@@ -13,4 +13,4 @@ spec:
       protocol: TCP
   selector:
     app: timescaledb
-  type: ClusterIP
+  clusterIP: None
