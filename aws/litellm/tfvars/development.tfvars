@@ -353,7 +353,7 @@ litellm_mcp_servers = {
     mcp_info = {
       "allow_all_keys" = true
     }
-    description = "Pinkfish Web Scrapping MCP server"
+    description = "Pinkfish Web Scraping MCP server"
   },
   pinkfish_salesforce = {
     alias          = "pinkfish_salesforce"
