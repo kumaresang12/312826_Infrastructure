@@ -8,8 +8,8 @@ metadata:
 spec:
   ports:
     - name: postgresql
-      port: 5432
-      targetPort: 5432
+      port: ${service_port}
+      targetPort: ${service_port}
       protocol: TCP
   selector:
     app: timescaledb

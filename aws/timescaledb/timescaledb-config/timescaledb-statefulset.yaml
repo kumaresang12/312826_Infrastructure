@@ -26,7 +26,7 @@ spec:
           image: ${image}
           ports:
             - name: postgresql
-              containerPort: 5432
+              containerPort: ${service_port}
               protocol: TCP
           env:
             - name: POSTGRES_USER

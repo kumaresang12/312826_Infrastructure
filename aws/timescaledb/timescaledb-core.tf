@@ -78,7 +78,8 @@ resource "kubectl_manifest" "timescaledb_secret" {
 # -----------------------------------------------------------------------------
 resource "kubectl_manifest" "timescaledb_service" {
   yaml_body = templatefile("${path.module}/timescaledb-config/timescaledb-service.yaml", {
-    namespace = kubernetes_namespace.timescaledb.metadata[0].name
+    namespace    = kubernetes_namespace.timescaledb.metadata[0].name
+    service_port = var.timescaledb_service_port
   })
 
   depends_on = [kubernetes_namespace.timescaledb]
@@ -92,6 +93,7 @@ resource "kubectl_manifest" "timescaledb_statefulset" {
     namespace      = kubernetes_namespace.timescaledb.metadata[0].name
     image          = var.timescaledb_image
     replicas       = var.timescaledb_replicas
+    service_port   = var.timescaledb_service_port
     cpu_request    = var.timescaledb_cpu_request
     cpu_limit      = var.timescaledb_cpu_limit
     memory_request = var.timescaledb_memory_request
