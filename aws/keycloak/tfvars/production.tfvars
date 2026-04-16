@@ -1,25 +1,24 @@
 # =============================================================================
 # Keycloak Production Environment Configuration
 # =============================================================================
-# High availability configuration with proper resource allocation.
-# Prioritizes reliability and performance.
+# Configuration for production environments.
 # =============================================================================
 
 # Environment Type
 environment_type = "production"
 
-# Keycloak Replicas - Multiple replicas for HA
-keycloak_replicas = 3
+# Keycloak Replicas - Single replica for production
+keycloak_replicas = 1
 
-# Resource Configuration - Production sizing
+# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 keycloak_cpu_request    = "1"
-keycloak_cpu_limit      = "4"
-keycloak_memory_request = "2Gi"
-keycloak_memory_limit   = "4Gi"
+keycloak_cpu_limit      = "2"
+keycloak_memory_request = "4Gi"
+keycloak_memory_limit   = "16Gi"
 
-# Health Check - Stricter for production
-keycloak_health_check_interval = 15
-keycloak_health_check_timeout  = 5
+# Health Check - Relaxed for production
+keycloak_health_check_interval = 30
+keycloak_health_check_timeout  = 10
 
-# Logging - Less verbose for production
-keycloak_log_level = "INFO"
+# Logging - More verbose for production
+keycloak_log_level = "DEBUG"
