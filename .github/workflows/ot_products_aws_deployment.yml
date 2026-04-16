@@ -9,6 +9,7 @@
 # =============================================================================
 
 name: OT Products AWS Deployment
+run-name: "OT Products AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

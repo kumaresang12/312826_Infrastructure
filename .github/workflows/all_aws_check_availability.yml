@@ -165,7 +165,7 @@ jobs:
       # ------------------------------------------
       - name: Check OPA Kubernetes prerequisites
         id: opa-prereq
-        if: inputs.check_opa == true
+        if: always() && inputs.check_opa == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -185,7 +185,7 @@ jobs:
 
       - name: Port-forward OPA service
         id: opa-port-forward
-        if: inputs.check_opa == true && steps.opa-prereq.outcome == 'success'
+        if: always() && inputs.check_opa == true && steps.opa-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to OPA service..."
           kubectl port-forward svc/opa 8181:8181 -n opa &
@@ -211,7 +211,7 @@ jobs:
 
       - name: Run OPA Sanity Script
         id: opa-sanity
-        if: inputs.check_opa == true && steps.opa-prereq.outcome == 'success' && steps.opa-port-forward.outcome == 'success'
+        if: always() && inputs.check_opa == true && steps.opa-prereq.outcome == 'success' && steps.opa-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -298,7 +298,7 @@ jobs:
       # ------------------------------------------
       - name: Check Temporal Kubernetes prerequisites
         id: temporal-prereq
-        if: inputs.check_temporal == true
+        if: always() && inputs.check_temporal == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -318,7 +318,7 @@ jobs:
 
       - name: Port-forward Temporal service
         id: temporal-port-forward
-        if: inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success'
+        if: always() && inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Temporal service..."
           kubectl port-forward svc/temporal-frontend 7243:7243 -n temporal &
@@ -344,7 +344,7 @@ jobs:
 
       - name: Run Temporal Sanity Script
         id: temporal-sanity
-        if: inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success' && steps.temporal-port-forward.outcome == 'success'
+        if: always() && inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success' && steps.temporal-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -431,7 +431,7 @@ jobs:
       # ------------------------------------------
       - name: Check Keycloak Kubernetes prerequisites
         id: keycloak-prereq
-        if: inputs.check_keycloak == true
+        if: always() && inputs.check_keycloak == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -451,7 +451,7 @@ jobs:
 
       - name: Port-forward Keycloak service
         id: keycloak-port-forward
-        if: inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success'
+        if: always() && inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Keycloak service..."
           kubectl port-forward svc/keycloak 8080:8080 -n keycloak &
@@ -477,7 +477,7 @@ jobs:
 
       - name: Run Keycloak Sanity Script
         id: keycloak-sanity
-        if: inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success' && steps.keycloak-port-forward.outcome == 'success'
+        if: always() && inputs.check_keycloak == true && steps.keycloak-prereq.outcome == 'success' && steps.keycloak-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -562,17 +562,56 @@ jobs:
       # ------------------------------------------
       # MILVUS SANITY CHECK
       # ------------------------------------------
+      - name: Check Milvus Kubernetes prerequisites
+        id: milvus-prereq
+        if: inputs.check_milvus == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MILVUS_NAMESPACE: "milvus"
+          MILVUS_SERVICE_NAME: "milvus"
+          MILVUS_SERVICE_PORT: "19530"
+          MILVUS_HEALTH_PORT: "9091"
+          MILVUS_STREAMINGNODE_SERVICE_NAME: "milvus-streamingnode"
+          MILVUS_STREAMINGNODE_SERVICE_PORT: "9091"
+          MILVUS_QUERYNODE_SERVICE_NAME: "milvus-querynode"
+          MILVUS_QUERYNODE_SERVICE_PORT: "9091"
+          MILVUS_MIXCOORD_SERVICE_NAME: "milvus-mixcoord"
+          MILVUS_MIXCOORD_SERVICE_PORT: "9091"
+          MILVUS_DATANODE_SERVICE_NAME: "milvus-datanode"
+          MILVUS_DATANODE_SERVICE_PORT: "9091"
+          MILVUS_ETCD_SERVICE_NAME: "milvus-etcd"
+          MILVUS_ETCD_SERVICE_PORT: "2379"
+          MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME: "milvus-pulsar-zookeeper"
+          MILVUS_PULSAR_ZOOKEEPER_SERVICE_PORT: "8000"
+          MILVUS_PULSAR_BOOKIE_SERVICE_NAME: "milvus-pulsar-bookie"
+          MILVUS_PULSAR_BOOKIE_SERVICE_PORT: "8000"
+          MILVUS_PULSAR_BROKER_SERVICE_NAME: "milvus-pulsar-broker"
+          MILVUS_PULSAR_BROKER_SERVICE_PORT: "8080"
+          MILVUS_PULSAR_PROXY_SERVICE_NAME: "milvus-pulsar-proxy"
+          MILVUS_PULSAR_PROXY_SERVICE_PORT: "8080"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running milvus_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_NAMESPACE=$MILVUS_NAMESPACE"
+          python .github/scripts/milvus/milvus_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Install pymilvus
-        if: always() && inputs.check_milvus == true
+        if: inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success'
         run: pip install pymilvus
 
       - name: Port-forward Milvus services
         id: milvus-port-forward
-        if: always() && inputs.check_milvus == true
+        if: inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forwards for Milvus services..."
 
-          # Main Milvus service (gRPC API)
+          # Main Milvus service (gRPC API + health)
           kubectl port-forward svc/milvus 19530:19530 9091:9091 -n milvus &
           echo "MILVUS_PF_MAIN_PID=$!" >> $GITHUB_ENV
 
@@ -605,7 +644,6 @@ jobs:
           kubectl port-forward svc/milvus-pulsar-proxy 8083:8080 -n milvus &
           echo "MILVUS_PF_PROXY_PID=$!" >> $GITHUB_ENV
 
-          # Wait for the main Milvus port-forward to be ready
           MILVUS_READY=0
           for i in $(seq 1 30); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9091/healthz 2>/dev/null | grep -q "200"; then
@@ -624,7 +662,7 @@ jobs:
 
       - name: Run Milvus Sanity Script
         id: milvus-sanity
-        if: always() && inputs.check_milvus == true && steps.milvus-port-forward.outcome == 'success'
+        if: inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success' && steps.milvus-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -663,11 +701,32 @@ jobs:
       - name: Milvus Sanity Step Summary
         if: always() && inputs.check_milvus == true
         run: |
-          EXIT_CODE="${{ steps.milvus-sanity.outcome == 'success' && '0' || '1' }}"
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          MILVUS_STATUS="$(derive_status \
+            "${{ steps.milvus-prereq.outcome }}" \
+            "${{ steps.milvus-port-forward.outcome }}" \
+            "${{ steps.milvus-sanity.outcome }}")"
+
+          MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration }}"
+          if [ -z "$MILVUS_DURATION" ] || [ "$MILVUS_DURATION" = "null" ]; then
+            MILVUS_DURATION="${{ steps.milvus-prereq.outputs.duration }}"
+          fi
+          MILVUS_DURATION="${MILVUS_DURATION:-N/A}"
 
           echo "## Milvus Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.milvus-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.milvus-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.milvus-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -682,13 +741,20 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          MILVUS_DURATION="${{ steps.milvus-sanity.outputs.duration }}"
-          MILVUS_DURATION="${MILVUS_DURATION:-N/A}"
-          if [ "$EXIT_CODE" == "0" ]; then
-            echo "| Overall result | ✅ PASS | ${MILVUS_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Overall result | ❌ FAILED | ${MILVUS_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
-          fi
+          case "$MILVUS_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${MILVUS_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${MILVUS_DURATION} | Milvus checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${MILVUS_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${MILVUS_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
 
       # ------------------------------------------
       # LITELLM SANITY CHECK
@@ -843,7 +909,7 @@ jobs:
       # ------------------------------------------
       - name: Check Redis Kubernetes prerequisites
         id: redis-prereq
-        if: inputs.check_redis == true
+        if: always() && inputs.check_redis == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -863,7 +929,7 @@ jobs:
 
       - name: Fetch Redis password from SSM
         id: redis-password
-        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success'
+        if: always() && inputs.check_redis == true && steps.redis-prereq.outcome == 'success'
         run: |
           set -euo pipefail
           ENVIRONMENT="${{ inputs.environment }}"
@@ -886,7 +952,7 @@ jobs:
 
       - name: Port-forward Redis service
         id: redis-port-forward
-        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-password.outcome == 'success'
+        if: always() && inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-password.outcome == 'success'
         run: |
           echo "Starting kubectl port-forward to Redis service..."
           kubectl port-forward svc/redis 6379:6379 -n redis &
@@ -912,7 +978,7 @@ jobs:
 
       - name: Run Redis Sanity Script
         id: redis-sanity
-        if: inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-port-forward.outcome == 'success'
+        if: always() && inputs.check_redis == true && steps.redis-prereq.outcome == 'success' && steps.redis-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -1004,7 +1070,7 @@ jobs:
       # ------------------------------------------
       - name: Check MinIO Kubernetes prerequisites
         id: minio-prereq
-        if: inputs.check_minio == true
+        if: always() && inputs.check_minio == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -1026,7 +1092,7 @@ jobs:
 
       - name: Fetch MinIO credentials from SSM
         id: minio-credentials
-        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success'
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success'
         run: |
           set -euo pipefail
           ENVIRONMENT="${{ inputs.environment }}"
@@ -1067,7 +1133,7 @@ jobs:
 
       - name: Port-forward MinIO services
         id: minio-port-forward
-        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-credentials.outcome == 'success'
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-credentials.outcome == 'success'
         run: |
           echo "Starting kubectl port-forwards for MinIO services..."
 
@@ -1101,7 +1167,7 @@ jobs:
 
       - name: Run MinIO Sanity Script
         id: minio-sanity
-        if: inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-port-forward.outcome == 'success'
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -1490,17 +1556,24 @@ jobs:
           echo "kafka_status=${KAFKA_STATUS}" >> $GITHUB_OUTPUT
           echo "kafka_duration=$(format_duration "${KAFKA_STATUS}" "${{ steps.kafka-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
-          # --- Milvus (steps: milvus-port-forward, milvus-sanity) ---
+                    # --- Milvus (steps: milvus-prereq, milvus-port-forward, milvus-sanity) ---
           if [ "${{ inputs.check_milvus }}" == "true" ]; then
             MILVUS_STATUS="$(derive_status \
+              "${{ steps.milvus-prereq.outcome }}" \
               "${{ steps.milvus-port-forward.outcome }}" \
               "${{ steps.milvus-sanity.outcome }}")"
           else
             MILVUS_STATUS="skipped"
           fi
-          echo "milvus_status=${MILVUS_STATUS}" >> $GITHUB_OUTPUT
-          echo "milvus_duration=$(format_duration "${MILVUS_STATUS}" "${{ steps.milvus-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
+          MILVUS_DURATION_RAW="${{ steps.milvus-sanity.outputs.duration }}"
+          if [ -z "$MILVUS_DURATION_RAW" ] || [ "$MILVUS_DURATION_RAW" = "null" ]; then
+            MILVUS_DURATION_RAW="${{ steps.milvus-prereq.outputs.duration }}"
+          fi
+
+          echo "milvus_status=${MILVUS_STATUS}" >> $GITHUB_OUTPUT
+          echo "milvus_duration=$(format_duration "${MILVUS_STATUS}" "${MILVUS_DURATION_RAW}")" >> $GITHUB_OUTPUT
+          
           # --- LiteLLM (steps: litellm-api-key, litellm-port-forward, litellm-sanity) ---
           if [ "${{ inputs.check_litellm }}" == "true" ]; then
             LITELLM_STATUS="$(derive_status \

@@ -14,9 +14,9 @@ environment_type = "development"
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
-eks_desired_size   = 2
+eks_desired_size   = 3
 eks_max_size       = 4
-eks_min_size       = 2
+eks_min_size       = 3
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
@@ -40,6 +40,7 @@ enable_aws_load_balancer_controller = true
 enable_external_dns                 = false
 enable_cert_manager                 = true
 enable_cluster_autoscaler           = true
+enable_metrics_server               = true
 
 # Cluster Autoscaler image tag (should match Kubernetes version)
 cluster_autoscaler_image_tag = "v1.34.0"

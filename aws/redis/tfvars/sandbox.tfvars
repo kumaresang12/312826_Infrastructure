@@ -5,21 +5,18 @@
 # Prioritizes cost savings over high availability.
 # =============================================================================
 
-# Architecture - Standalone for sandbox (no HA)
-redis_architecture = "standalone"
-
 # Storage Configuration - Minimal for sandbox (from project manifests)
 redis_persistence_size = "5Gi"
 
-# Resource Configuration - Minimal for sandbox (from project statefulset.yaml)
+# Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
 redis_master_resources = {
   requests = {
-    memory = "128Mi"
-    cpu    = "100m"
+    memory = "64Mi"
+    cpu    = "50m"
   }
   limits = {
-    memory = "512Mi"
-    cpu    = "500m"
+    memory = "64Mi"
+    cpu    = "50m"
   }
 }
 

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Standard-library imports
 import json                                     # noqa: E402  # pylint: disable=wrong-import-position
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                        # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request     # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError    # noqa: E402  # pylint: disable=wrong-import-position
@@ -35,7 +36,7 @@ logger = _base.logger
 results = _base.results
 
 
-def check_health() -> None:
+def check_health(test_case: str = "TC-PUB-OPA-001") -> None:
     """Check OPA health via its /health endpoint.
 
     The /health endpoint returns HTTP 200 when OPA is healthy.
@@ -48,6 +49,7 @@ def check_health() -> None:
     FUNCTION_NAME: Final[str] = "Health Check"
 
     logger.info("===> Checking %s health at %s <===", COMPONENT_NAME_FRIENDLY, health_url)
+    request_started_at: float = perf_counter()
 
     try:
         # Basic health check
@@ -55,50 +57,71 @@ def check_health() -> None:
         with urlopen(req, timeout=OPA_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8").strip()
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             logger.debug("%s /health responded with HTTP %d: %s", COMPONENT_NAME_FRIENDLY, status_code, body or "(empty - healthy)")
 
             if status_code != 200:
                 logger.error("--> %s health check returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"health check returned non-200 status: {status_code}")
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={health_url}; health check returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
         # Bundle readiness check
+        request_started_at = perf_counter()
         logger.debug("Checking %s bundle readiness at %s", COMPONENT_NAME_FRIENDLY, bundles_url)
         req = Request(bundles_url, method="GET")
         with urlopen(req, timeout=OPA_CONNECTION_TIMEOUT) as response:
             status_code = response.status
             body = response.read().decode("utf-8").strip()
+            response_time_ms = int((perf_counter() - request_started_at) * 1000)
             logger.debug("%s /health?bundles=true responded with HTTP %d: %s", COMPONENT_NAME_FRIENDLY, status_code, body or "(empty - all bundles active)")
 
             if status_code != 200:
                 logger.error("--> %s bundle readiness check returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"bundle readiness check returned non-200 status: {status_code}")
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={bundles_url}; bundle readiness check returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
-        logger.debug("--> %s health checks passed successfully!", COMPONENT_NAME_FRIENDLY)
+        logger.debug("--> %s health checks passed successfully (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
 
-        results.add_passed(FUNCTION_NAME)
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={bundles_url}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s health check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s health check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s health check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={health_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def check_policies() -> None:
+def check_policies(test_case: str = "TC-PUB-OPA-002") -> None:
     """List loaded OPA policies via the /v1/policies endpoint.
 
     Security note: Only reads policy metadata; does not modify any policies.
@@ -107,16 +130,23 @@ def check_policies() -> None:
     FUNCTION_NAME: Final[str] = "Policy Listing"
     
     logger.info("===> Listing %s policies at %s <===", COMPONENT_NAME_FRIENDLY, policies_url)
+    request_started_at: float = perf_counter()
 
     try:
         req = Request(policies_url, method="GET")
         with urlopen(req, timeout=OPA_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
             if status_code != 200:
                 logger.error("--> %s policies endpoint returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"policies endpoint returned non-200 status: {status_code}")
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={policies_url}; policies endpoint returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
             data: dict = json.loads(body)
@@ -124,29 +154,32 @@ def check_policies() -> None:
             policy_ids: list[str] = [p.get("id", "unknown") for p in policies]
             logger.debug("%s has %d loaded policies: %s", COMPONENT_NAME_FRIENDLY, len(policies), policy_ids)
 
-        logger.debug("--> %s policy listing check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        logger.debug("--> %s policy listing check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={policies_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s policy listing failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={policies_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s policy listing failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={policies_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s policy listing failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={policies_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def check_query() -> None:
+def check_query(test_case: str = "TC-PUB-OPA-003") -> None:
     """Execute a trivial OPA query via /v1/query to verify the query engine is operational.
 
     Sends a simple Rego query (1+1) and validates the response.
@@ -157,6 +190,7 @@ def check_query() -> None:
     FUNCTION_NAME: Final[str] = "Query Check"
 
     logger.info("===> Running trivial %s query check at %s <===", COMPONENT_NAME_FRIENDLY, query_url)
+    request_started_at: float = perf_counter()
 
 
     try:
@@ -164,10 +198,16 @@ def check_query() -> None:
         with urlopen(req, timeout=OPA_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
             if status_code != 200:
                 logger.error("--> %s query endpoint returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
-                results.add_failed(FUNCTION_NAME, f"query endpoint returned non-200 status: {status_code}")
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={query_url}; query endpoint returned non-200 status: {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
             data: dict = json.loads(body)
@@ -180,26 +220,29 @@ def check_query() -> None:
             else:
                 logger.warning("%s query returned unexpected result: %s", COMPONENT_NAME_FRIENDLY, result)
 
-        logger.debug("--> %s query check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        logger.debug("--> %s query check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(FUNCTION_NAME, f"endpoint={query_url}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s query check failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"HTTPError: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={query_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
 
     except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s query check failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"URLError: {e.reason}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={query_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s query check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {e}")
+        results.add_failed(FUNCTION_NAME, f"endpoint={query_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 def opa_sanity_main() -> None:
@@ -227,7 +270,7 @@ def opa_sanity_main() -> None:
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
-
+   
 
 if __name__ == "__main__":
     sys.exit(_base.execute(opa_sanity_main))

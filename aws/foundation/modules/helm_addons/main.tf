@@ -922,6 +922,31 @@ resource "helm_release" "cluster_autoscaler" {
 }
 
 ################################################################################
+# Metrics Server
+################################################################################
+
+resource "helm_release" "metrics_server" {
+  count = var.enable_metrics_server ? 1 : 0
+
+  name             = "metrics-server"
+  repository       = "https://kubernetes-sigs.github.io/metrics-server/"
+  chart            = "metrics-server"
+  version          = var.metrics_server_chart_version
+  namespace        = "kube-system"
+  create_namespace = false
+  force_update     = true
+
+  wait            = true
+  wait_for_jobs   = true
+  timeout         = 600
+  atomic          = true
+  max_history     = 3
+  cleanup_on_fail = true
+
+  depends_on = [time_sleep.wait_for_cluster]
+}
+
+################################################################################
 # Default Encrypted Storage Classes
 ################################################################################
 

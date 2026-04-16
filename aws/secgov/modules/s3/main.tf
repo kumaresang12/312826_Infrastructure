@@ -48,7 +48,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "evidence" {
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm     = "aws:kms"
-      kms_master_key_id = var.kms_key_arn
+      kms_master_key_id = var.kms_key_arn != "" ? var.kms_key_arn : null
     }
     bucket_key_enabled = true
   }
@@ -81,6 +81,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "evidence" {
   rule {
     id     = "noncurrent-version-management"
     status = "Enabled"
+
+    # Apply this lifecycle rule to all objects in the bucket.
+    filter {}
 
     noncurrent_version_transition {
       noncurrent_days = var.noncurrent_transition_days

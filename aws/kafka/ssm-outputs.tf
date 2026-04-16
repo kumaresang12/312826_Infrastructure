@@ -34,3 +34,25 @@ resource "aws_ssm_parameter" "kafka_service_port" {
   tags        = local.common_tags
   overwrite   = true
 }
+
+# Kafka Security Protocol
+resource "aws_ssm_parameter" "kafka_security_protocol" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/kafka/security_protocol"
+  description = "Kafka security protocol for client connections (PLAINTEXT, SASL_SSL, SSL)"
+  type        = "String"
+  value       = var.kafka_security_protocol
+  tags        = local.common_tags
+  overwrite   = true
+}
+
+# Kafka SSL CA Location
+resource "aws_ssm_parameter" "kafka_ssl_ca_location" {
+  count       = var.store_credentials_in_ssm ? 1 : 0
+  name        = "${local.ssm_prefix}/kafka/ssl_ca_location"
+  description = "Path to SSL CA certificate for Kafka client connections (if applicable)"
+  type        = "String"
+  value       = var.kafka_ssl_ca_location
+  tags        = local.common_tags
+  overwrite   = true
+}

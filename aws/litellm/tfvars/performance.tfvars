@@ -1,57 +1,68 @@
 # =============================================================================
 # LiteLLM Performance Environment Configuration
 # =============================================================================
-# Higher resources for performance testing and load testing.
+# Standard resources for performance environment.
+# Balance between cost and functionality.
 # =============================================================================
 
 # Environment Type
 environment_type = "performance"
 
-# Replicas - Multiple for load testing
-litellm_replicas = 3
+# Replicas - 2 for basic HA
+litellm_replicas = 2
 
-# Resource Configuration - Higher limits for performance testing
+# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 litellm_resources = {
   requests = {
-    memory = "1Gi"
+    memory = "2Gi"
     cpu    = "500m"
   }
   limits = {
-    memory = "2Gi"
-    cpu    = "2000m"
+    memory = "16Gi"
+    cpu    = "2"
   }
 }
 
-# Database - Enabled
-litellm_use_database = true
-# litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
+# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Required for teams/keys persistence
+litellm_database_mode = "embedded"
 
-# Redis - Enabled
-litellm_use_redis = true
+# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
+litellm_pg_resources = {
+  requests = {
+    memory = "512Mi"
+    cpu    = "250m"
+  }
+  limits = {
+    memory = "2Gi"
+    cpu    = "1"
+  }
+}
+
+# Redis - Disabled for development
+litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"
 
-# HPA - Aggressive scaling for performance testing
+# HPA - Basic autoscaling
 litellm_hpa_enabled       = true
-litellm_hpa_min_replicas  = 3
-litellm_hpa_max_replicas  = 15
+litellm_hpa_min_replicas  = 2
+litellm_hpa_max_replicas  = 5
 litellm_hpa_target_cpu    = 70
-litellm_hpa_target_memory = 75
+litellm_hpa_target_memory = 80
 
-# PDB - Enabled for HA
-litellm_pdb_enabled       = true
-litellm_pdb_min_available = 2
+# PDB - Disabled for development (not critical)
+litellm_pdb_enabled = false
 
 # =============================================================================
 # Model Secrets from AWS Secrets Manager
 # =============================================================================
 litellm_model_secrets = {
-  AZURE_OPENAI_API_KEY  = { secret_name = "riai/perf/azure-openai", secret_key = "api_key" }
-  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-openai", secret_key = "endpoint" }
-  ANTHROPIC_API_KEY     = { secret_name = "riai/perf/anthropic-api-key" }
+  AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
+  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
 }
 
 # =============================================================================
-# Model Configuration - Same as production for load benchmarking
+# Model Configuration - Performance set
 # =============================================================================
 litellm_model_list = [
   {
@@ -123,6 +134,35 @@ litellm_model_list = [
     litellm_params = {
       model           = "bedrock/cohere.embed-multilingual-v3"
       aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "auto"
+    litellm_params = {
+      model = "auto_router/complexity_router"
+      complexity_router_config = {
+        tiers = {
+          SIMPLE    = "bedrock-claude-sonnet-3-7"
+          MEDIUM    = "bedrock-claude-haiku-4-5"
+          COMPLEX   = "bedrock-claude-sonnet-4-5"
+          REASONING = "bedrock-claude-sonnet-4-5"
+        }
+        tier_boundaries = {
+          simple_medium    = 0.25
+          medium_complex   = 0.50
+          complex_reasoning = 0.75
+        }
+        dimension_weights = {
+          tokenCount         = 0.10
+          codePresence       = 0.30
+          reasoningMarkers   = 0.27
+          technicalTerms     = 0.25
+          simpleIndicators   = 0.05
+          multiStepPatterns  = 0.02
+          questionComplexity = 0.01
+        }
+        complexity_router_default_model = "bedrock-claude-sonnet-4-5"
+      }
     }
   }
 ]
@@ -214,6 +254,63 @@ litellm_keys = [
     team_id   = "tools-tenant2"
   },
 ]
+
+# =============================================================================
+# MCP Servers Configuration
+# =============================================================================
+# MCP (Model Context Protocol) servers provide additional tools to LLMs.
+# API keys are stored in AWS Secrets Manager and injected as env vars.
+# =============================================================================
+
+litellm_mcp_secrets = {
+  POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+  TAVILY_API_KEY       = { secret_name = "riai/dev/tavily-api-key" }
+}
+
+litellm_mcp_servers = {
+  umappollination = {
+    transport = "stdio"
+    command   = "node"
+    args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+    env = {
+      POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY"
+    }
+    description = "Pollinations AI image generation MCP server"
+  }
+  umaptavily = {
+    transport = "stdio"
+    command   = "node"
+    args      = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+    env = {
+      TAVILY_API_KEY = "os.environ/TAVILY_API_KEY"
+    }
+    description = "Tavily web search MCP server"
+  }
+  umapfetch = {
+    transport = "stdio"
+    command   = "/usr/bin/python"
+    args      = ["-m", "mcp_server_fetch"]
+    env = {
+      PYTHONIOENCODING = "utf-8"
+    }
+    description = "Fetch MCP server for web content retrieval"
+  }
+  umapskills = {
+    transport = "stdio"
+    command   = "/usr/bin/skillz"
+    args      = ["/app/.skillz"]
+    env       = {}
+    description = "Skillz MCP server"
+  }
+  pinkfish = {
+    transport  = "http"
+    url        = "https://$${environment_name}.$${domain_name}/riai/integration-hub-v3-pinkfish/v2/_pinkfish_mcp/mcp"
+    auth_type  = "none"
+    auth_value = ""
+    env        = {}
+    description = "Pinkfish MCP server"
+  }
+}
 
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true

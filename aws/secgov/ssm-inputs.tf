@@ -16,3 +16,40 @@ data "aws_ssm_parameter" "eks_oidc_provider_arn" {
 data "aws_ssm_parameter" "eks_oidc_provider_url" {
   name = "${local.ssm_prefix}/eks/oidc_provider_url"
 }
+
+# -----------------------------------------------------------------------------
+# Keycloak External URL (from Keycloak pipeline)
+# Required when enable_tenant_setup = true so the keycloak provider can
+# connect to the existing Keycloak instance in the cluster.
+# Written by ot_keycloak_aws_deployment after deployment.
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "keycloak_external_url" {
+  count = var.enable_tenant_setup ? 1 : 0
+  name  = "${local.ssm_prefix}/keycloak/external_url"
+}
+
+# -----------------------------------------------------------------------------
+# Kafka Cluster Configuration (from Kafka pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "kafka_bootstrap_servers" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/bootstrap_servers"
+}
+
+data "aws_ssm_parameter" "kafka_security_protocol" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/security_protocol"
+}
+
+data "aws_ssm_parameter" "kafka_ssl_ca_location" {
+  count = var.enable_kafka_topics ? 1 : 0
+  name  = "${local.ssm_prefix}/kafka/ssl_ca_location"
+}
+
+# -----------------------------------------------------------------------------
+# Aurora/PostgreSQL Configuration (from Aurora pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "aurora_endpoint" {
+  count = var.enable_audit && var.use_aurora_ssm ? 1 : 0
+  name  = "${local.ssm_prefix}/aurora/cluster_endpoint"
+}

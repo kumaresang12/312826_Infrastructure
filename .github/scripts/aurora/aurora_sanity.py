@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import os                                        # noqa: E402  # pylint: disable=wrong-import-position
 import socket                                    # noqa: E402  # pylint: disable=wrong-import-position
 import struct                                    # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter                    # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                         # noqa: E402  # pylint: disable=wrong-import-position
 
 # psycopg2 is the standard PostgreSQL adapter for Python, compatible with AWS Aurora PostgreSQL
@@ -44,7 +45,7 @@ logger = _base.logger
 results = _base.results
 
 
-def check_db_tcp_reachability() -> None:
+def check_db_tcp_reachability(test_case: str = "TC-PRIVATE-AURORA-001") -> None:
     """Verify that the Aurora endpoint is reachable via a raw TCP socket connection.
 
     This check requires no database credentials — it only confirms that a service
@@ -53,6 +54,7 @@ def check_db_tcp_reachability() -> None:
     Security note: Opens and immediately closes a TCP connection. No data is sent.
     """
     FUNCTION_NAME: Final[str] = "TCP Reachability"
+    request_started_at: float = perf_counter()
 
     logger.info("===> Checking TCP reachability at %s:%d <===", AURORA_HOST, AURORA_PORT)
 
@@ -61,22 +63,40 @@ def check_db_tcp_reachability() -> None:
             peer: tuple = sock.getpeername()
             logger.debug("TCP connection established to %s:%d (peer: %s:%d)", AURORA_HOST, AURORA_PORT, peer[0], peer[1])
 
-        logger.debug("--> TCP reachability check passed!")
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        logger.debug("--> TCP reachability check passed (Response time: %d ms)", response_time_ms)
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}; connected",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except socket.timeout:
         logger.error("--> TCP connection to %s:%d timed out after %ds", AURORA_HOST, AURORA_PORT, AURORA_CONNECTION_TIMEOUT)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"connection timed out after {AURORA_CONNECTION_TIMEOUT}s")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}; connection timed out after {AURORA_CONNECTION_TIMEOUT}s",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except OSError as e:
         error_msg = mask_sensitive_data(str(e))
         logger.error("--> TCP reachability check failed: %s", error_msg)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {error_msg}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}; {type(e).__name__}: {error_msg}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
 
-def check_db_ssl_probe() -> None:
+def check_db_ssl_probe(test_case: str = "TC-PRIVATE-AURORA-002") -> None:
     """Verify that the service behind the TCP port speaks PostgreSQL protocol.
 
     Sends the PostgreSQL SSLRequest message (8 bytes) and reads the server's
@@ -88,6 +108,8 @@ def check_db_ssl_probe() -> None:
     authentication data is transmitted.
     """
     FUNCTION_NAME: Final[str] = "PostgreSQL SSL Probe"
+
+    request_started_at: float = perf_counter()
 
     # PostgreSQL SSLRequest: 8-byte message (length=8, code=80877103)
     ssl_request: bytes = struct.pack("!II", 8, 80877103)
@@ -101,7 +123,13 @@ def check_db_ssl_probe() -> None:
 
             if not response:
                 logger.error("--> PostgreSQL SSL probe: server closed connection without response")
-                results.add_failed(FUNCTION_NAME, "server closed connection without response")
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={AURORA_HOST}:{AURORA_PORT}; server closed connection without response",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
             reply_char: str = response.decode("ascii", errors="replace")
@@ -112,25 +140,49 @@ def check_db_ssl_probe() -> None:
                 logger.debug("PostgreSQL server responded with 'N' (SSL not supported)")
             else:
                 logger.warning("Unexpected SSL probe response byte: 0x%02X ('%s')", response[0], reply_char)
-                results.add_failed(FUNCTION_NAME, f"unexpected response byte: 0x{response[0]:02X}")
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    FUNCTION_NAME,
+                    f"endpoint={AURORA_HOST}:{AURORA_PORT}; unexpected response byte: 0x{response[0]:02X}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 return
 
-        logger.debug("--> PostgreSQL SSL probe passed! Service is a PostgreSQL-compatible server.")
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        logger.debug("--> PostgreSQL SSL probe passed! Service is a PostgreSQL-compatible server (Response time: %d ms).", response_time_ms)
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}; server responded with '{reply_char}'",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except socket.timeout:
         logger.error("--> PostgreSQL SSL probe timed out after %ds", AURORA_CONNECTION_TIMEOUT)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"timed out after {AURORA_CONNECTION_TIMEOUT}s")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}; timed out after {AURORA_CONNECTION_TIMEOUT}s",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except OSError as e:
         error_msg = mask_sensitive_data(str(e))
         logger.error("--> PostgreSQL SSL probe failed: %s", error_msg)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {error_msg}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}; {type(e).__name__}: {error_msg}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
 
-def check_db_connection() -> None:
+def check_db_connection(test_case: str = "TC-PRIVATE-AURORA-003") -> None:
     """Connect to Aurora PostgreSQL and run basic queries to verify the database.
 
     This check requires valid credentials (AURORA_USER / AURORA_PASSWORD).
@@ -140,10 +192,16 @@ def check_db_connection() -> None:
     in the finally block to prevent resource leakage.
     """
     FUNCTION_NAME: Final[str] = "DB Connection"
+    request_started_at: float = perf_counter()
 
     if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
         logger.info("===> Skipping DB connection check (AURORA_USER / AURORA_PASSWORD not set) <===")
-        results.add_skipped(FUNCTION_NAME, "AURORA_USER / AURORA_PASSWORD not set")
+        results.add_skipped(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME}; AURORA_USER / AURORA_PASSWORD not set",
+            None,
+            test_case=test_case,
+        )
         return
 
     logger.info("===> Checking %s DB connection at %s:%d/%s <===", COMPONENT_NAME_FRIENDLY, AURORA_HOST, AURORA_PORT, AURORA_DB_NAME)
@@ -189,14 +247,26 @@ def check_db_connection() -> None:
                 raise ValueError("Failed to retrieve current database info: query returned no results")
             logger.debug("Current database: %s, user: %s, server: %s:%s", db_info[0], db_info[1], db_info[2], db_info[3])
 
-        logger.debug("--> %s DB connection check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(FUNCTION_NAME)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s DB connection check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME}; current_database={db_info[0]}, current_user={db_info[1]}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as e:
         error_msg = mask_sensitive_data(str(e))
         logger.error("--> %s DB connection check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, error_msg)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(FUNCTION_NAME, f"{type(e).__name__}: {error_msg}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME}; {type(e).__name__}: {error_msg}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
     finally:
         if connection is not None:

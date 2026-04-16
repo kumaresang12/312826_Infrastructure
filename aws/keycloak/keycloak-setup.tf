@@ -226,6 +226,128 @@ resource "keycloak_realm" "riai" {
 }
 
 # =============================================================================
+# Realm User Profile
+# =============================================================================
+
+resource "keycloak_realm_user_profile" "riai_user_profile" {
+  realm_id = keycloak_realm.riai.id
+
+  ############# Username #############
+  attribute {
+    name         = "username"
+    display_name = "$${username}"
+
+    validator {
+      name = "length"
+      config = {
+        min = "3"
+        max = "255"
+      }
+    }
+
+    validator {
+      name = "username-prohibited-characters"
+    }
+
+    validator {
+      name = "up-username-not-idn-homograph"
+    }
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin", "user"]
+    }
+  }
+
+  ############# Email #############
+  attribute {
+    name         = "email"
+    display_name = "$${email}"
+
+    required_for_roles = ["user"]
+
+    validator {
+      name = "email"
+    }
+
+    validator {
+      name = "length"
+      config = {
+        max = "255"
+      }
+    }
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin", "user"]
+    }
+  }
+
+  ############# First Name ############# 
+  attribute {
+    name         = "firstName"
+    display_name = "$${firstName}"
+
+    enabled_when_scope = []
+    required_for_roles = ["user"]
+
+    validator {
+      name = "length"
+      config = {
+        max = "255"
+      }
+    }
+
+    validator {
+      name = "person-name-prohibited-characters"
+    }
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin", "user"]
+    }
+  }
+
+  ############# Last Name #############
+  attribute {
+    name         = "lastName"
+    display_name = "$${lastName}"
+    
+    enabled_when_scope = []
+    required_for_roles = ["user"]
+
+    validator {
+      name = "length"
+      config = {
+        max = "255"
+      }
+    }
+
+    validator {
+      name = "person-name-prohibited-characters"
+    }
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin", "user"]
+    }
+  }
+
+  ############# Job Title #############
+  attribute {
+    name         = "jobTitle"
+    display_name = "Job Title"
+
+    enabled_when_scope = []
+
+    permissions {
+      view = ["admin", "user"]
+      edit = ["admin"]
+    }
+  }
+}
+
+# =============================================================================
 # Identity Providers (OpenID Connect v1.0)
 # =============================================================================
 
@@ -246,11 +368,28 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
   store_token           = false
   backchannel_supported = false
   sync_mode             = var.oidc_identity_provider_sync_mode
+  default_scopes        = "openid offline_access"
   extra_config = {
     clientAuthMethod    = var.oidc_identity_provider_client_auth_method
   }
 
   depends_on = [keycloak_realm.riai]
+}
+
+resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_job_title" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+
+  realm                   = keycloak_realm.riai.id
+  name                    = "job-title-attribute-importer"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  claim_name              = "jobTitle"
+  user_attribute          = "jobTitle"
+
+  extra_config = {
+    syncMode = var.oidc_identity_provider_sync_mode
+  }
+
+  depends_on = [keycloak_oidc_identity_provider.external_oidc]
 }
 
 # =============================================================================
@@ -286,7 +425,10 @@ resource "keycloak_default_roles" "default_roles" {
     "uma_authorization", 
     keycloak_role.viewer.name,
     "account/manage-account",
-    "account/view-profile"
+    "account/view-profile",
+    "realm-management/query-groups",
+    "realm-management/query-users",
+    "realm-management/view-users"
   ]
 }
 

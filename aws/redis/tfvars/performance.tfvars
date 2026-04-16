@@ -1,45 +1,28 @@
 # =============================================================================
-# Redis Performance/Staging Environment Configuration
+# Redis Performance Environment Configuration
 # =============================================================================
-# Pre-production configuration similar to production settings.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
-# Architecture - Replication for staging
-redis_architecture  = "replication"
-redis_replica_count = 2
+# Storage Configuration
+redis_persistence_size = "10Gi"
 
-# Storage Configuration - Production-like
-redis_persistence_size = "20Gi"
-
-# Resource Configuration - Production-grade
+# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 redis_master_resources = {
   requests = {
-    memory = "512Mi"
+    memory = "14Gi"
     cpu    = "500m"
   }
   limits = {
-    memory = "2Gi"
-    cpu    = "2000m"
+    memory = "16Gi"
+    cpu    = "1"
   }
 }
 
-redis_replica_resources = {
-  requests = {
-    memory = "512Mi"
-    cpu    = "500m"
-  }
-  limits = {
-    memory = "2Gi"
-    cpu    = "2000m"
-  }
-}
+# Redis Memory Limit - High for performance testing
+redis_maxmemory = "12gb"
 
-# Redis Memory Limit - Higher for performance testing
-redis_maxmemory = "1gb"
-
-# Persistence - AOF with high durability
+# Persistence - AOF enabled
 redis_appendonly  = true
 redis_appendfsync = "everysec"
-
-# Metrics - Enable for monitoring
-redis_metrics_enabled = true

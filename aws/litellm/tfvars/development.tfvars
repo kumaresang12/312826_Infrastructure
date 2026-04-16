@@ -14,18 +14,30 @@ litellm_replicas = 2
 # Resource Configuration
 litellm_resources = {
   requests = {
-    memory = "1Gi"
-    cpu    = "500m"
+    memory = "2048Mi"
+    cpu    = "50m"
   }
   limits = {
-    memory = "2Gi"
-    cpu    = "1000m"
+    memory = "2304Mi"
+    cpu    = "2"
   }
 }
 
-# Database - Disabled for development
-litellm_use_database = false
-# litellm_database_url = "postgresql://user:password@aurora-host:5432/litellm"
+# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Required for teams/keys persistence
+litellm_database_mode = "embedded"
+
+# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
+litellm_pg_resources = {
+  requests = {
+    memory = "256Mi"
+    cpu    = "50m"
+  }
+  limits = {
+    memory = "384Mi"
+    cpu    = "50m"
+  }
+}
 
 # Redis - Disabled for development
 litellm_use_redis = false
@@ -123,6 +135,35 @@ litellm_model_list = [
       model           = "bedrock/cohere.embed-multilingual-v3"
       aws_region_name = "us-east-1"
     }
+  },
+  {
+    model_name = "auto"
+    litellm_params = {
+      model = "auto_router/complexity_router"
+      complexity_router_config = {
+        tiers = {
+          SIMPLE    = "bedrock-claude-sonnet-3-7"
+          MEDIUM    = "bedrock-claude-haiku-4-5"
+          COMPLEX   = "bedrock-claude-sonnet-4-5"
+          REASONING = "bedrock-claude-sonnet-4-5"
+        }
+        tier_boundaries = {
+          simple_medium    = 0.25
+          medium_complex   = 0.50
+          complex_reasoning = 0.75
+        }
+        dimension_weights = {
+          tokenCount         = 0.10
+          codePresence       = 0.30
+          reasoningMarkers   = 0.27
+          technicalTerms     = 0.25
+          simpleIndicators   = 0.05
+          multiStepPatterns  = 0.02
+          questionComplexity = 0.01
+        }
+        complexity_router_default_model = "bedrock-claude-sonnet-4-5"
+      }
+    }
   }
 ]
 
@@ -213,6 +254,156 @@ litellm_keys = [
     team_id   = "tools-tenant2"
   },
 ]
+
+# =============================================================================
+# MCP Servers Configuration
+# =============================================================================
+# MCP (Model Context Protocol) servers provide additional tools to LLMs.
+# API keys are stored in AWS Secrets Manager and injected as env vars.
+# =============================================================================
+
+litellm_mcp_secrets = {
+  POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+  TAVILY_API_KEY       = { secret_name = "riai/dev/tavily-api-key" }
+  PINKFISH_CLIENT_ID       = { secret_name = "riai/dev/pinkfish", secret_key = "client_id" }
+  PINKFISH_CLIENT_SECRET   = { secret_name = "riai/dev/pinkfish", secret_key = "client_secret" }
+  PINKFISH_SCOPE           = { secret_name = "riai/dev/pinkfish", secret_key = "scope" }
+  PINKFISH_ORG_ID          = { secret_name = "riai/dev/pinkfish", secret_key = "org_id" }
+  PINKFISH_SERVER          = { secret_name = "riai/dev/pinkfish", secret_key = "server" }
+  PINKFISH_SALESFORCE_PCID = { secret_name = "riai/dev/pinkfish", secret_key = "salesforce_pcid" }
+  PINKFISH_EXCEL_PCID      = { secret_name = "riai/dev/pinkfish", secret_key = "excel_pcid" }
+}
+
+litellm_mcp_servers = {
+  umappollination = {
+    alias       = "umappollination"
+    transport   = "stdio"
+    command     = "node"
+    args        = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+    env = {
+      POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY"
+    }
+    description = "Pollinations AI image generation MCP server"
+  }
+  umaptavily = {
+    alias       = "umaptavily"
+    transport   = "stdio"
+    command     = "node"
+    args        = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+    env = {
+      TAVILY_API_KEY = "os.environ/TAVILY_API_KEY"
+    }
+    description = "Tavily web search MCP server"
+  }
+  umapfetch = {
+    alias       = "umapfetch"
+    transport   = "stdio"
+    command     = "/usr/bin/python"
+    args        = ["-m", "mcp_server_fetch"]
+    env = {
+      PYTHONIOENCODING = "utf-8"
+    }
+    description = "Fetch MCP server for web content retrieval"
+  }
+  umapskills = {
+    alias       = "umapskills"
+    transport   = "stdio"
+    command     = "/usr/bin/skillz"
+    args        = ["/app/.skillz"]
+    env         = {}
+    description = "Skillz MCP server"
+  }
+  pinkfish_excel = {
+    alias          = "pinkfish_excel"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/microsoft-excel"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  },
+  pinkfish_web_search = {
+    alias          = "pinkfish_web_search"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/web-search"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  },
+  pinkfish_web_scraping = {
+    alias          = "pinkfish_web_scraping"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/web-scraping"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  },
+  pinkfish_web_scraping = {
+    alias          = "pinkfish_web_scraping"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/web-scraping"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  },
+  pinkfish_salesforce = {
+    alias          = "pinkfish_salesforce"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/salesforce"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Excel MCP server"
+  }
+}
 
 # Ingress - Enabled with ALB
 litellm_ingress_enabled = true

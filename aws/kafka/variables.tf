@@ -217,6 +217,22 @@ variable "kafka_service_port" {
 }
 
 # =============================================================================
+# Kafka Security Configuration
+# =============================================================================
+
+variable "kafka_security_protocol" {
+  description = "Security protocol for Kafka clients (e.g., PLAINTEXT, SASL_SSL, SSL)"
+  type        = string
+  default     = "PLAINTEXT"
+}
+
+variable "kafka_ssl_ca_location" {
+  description = "Path to SSL CA certificate file for Kafka clients (optional, leave empty if not using SSL)"
+  type        = string
+  default     = "N/A"
+}
+
+# =============================================================================
 # Monitoring Configuration
 # =============================================================================
 
@@ -264,4 +280,56 @@ variable "store_credentials_in_ssm" {
   description = "Store Kafka connection info in SSM Parameter Store"
   type        = bool
   default     = true
+}
+
+# =============================================================================
+# Strimzi Operator Resource Configuration
+# =============================================================================
+
+variable "strimzi_operator_resources" {
+  description = "Resource limits and requests for the Strimzi operator pod"
+  type = object({
+    requests = object({
+      cpu    = string
+      memory = string
+    })
+    limits = object({
+      cpu    = string
+      memory = string
+    })
+  })
+  default = {
+    requests = {
+      cpu    = "50m"
+      memory = "640Mi"
+    }
+    limits = {
+      cpu    = "500m"
+      memory = "704Mi"
+    }
+  }
+}
+
+variable "kafka_topic_operator_resources" {
+  description = "Resource limits and requests for the Kafka Topic Operator"
+  type = object({
+    requests = object({
+      cpu    = string
+      memory = string
+    })
+    limits = object({
+      cpu    = string
+      memory = string
+    })
+  })
+  default = {
+    requests = {
+      cpu    = "50m"
+      memory = "1152Mi"
+    }
+    limits = {
+      cpu    = "100m"
+      memory = "1152Mi"
+    }
+  }
 }

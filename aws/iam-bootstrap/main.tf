@@ -68,13 +68,21 @@ locals {
   # Build subject conditions using environment-based subjects only
   # Branch restrictions are enforced via GitHub Environment protection rules
   repo_subjects = concat(
-    # Environment-based subjects
+    # Environment-based subjects (for deployment workflows)
     [
       for env in local.allowed_environments :
       "${local.repo_pattern}:environment:${env}"
     ],
     # Tag-based subjects (for releases)
-    ["${local.repo_pattern}:ref:refs/tags/v*"]
+    ["${local.repo_pattern}:ref:refs/tags/v*"],
+    # Build-only subjects (for CI/build workflows without environment binding)
+    # These allow specific repos to run on allowed branches without an environment
+    flatten([
+      for repo in var.build_only_repos : [
+        for branch in var.build_only_branches :
+        "repo:${var.github_org}/${repo}:ref:refs/heads/${branch}"
+      ]
+    ])
   )
 
   # Final subject conditions for the trust policy

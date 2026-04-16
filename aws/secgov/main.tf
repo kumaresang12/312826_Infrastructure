@@ -28,6 +28,24 @@ provider "kubernetes" {
   token                  = data.aws_eks_cluster_auth.cluster.token
 }
 
+provider "kubectl" {
+  host                   = data.aws_eks_cluster.cluster.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
+  token                  = data.aws_eks_cluster_auth.cluster.token
+  load_config_file       = false
+}
+
+# Keycloak provider — connects to the existing Keycloak instance in the cluster.
+# initial_login = false so the provider does not fail when enable_tenant_setup = false
+# (keycloak_provider_url is empty string in that case and no resources are created).
+provider "keycloak" {
+  client_id     = "admin-cli"
+  username      = var.keycloak_admin_user
+  password      = var.keycloak_admin_password
+  url           = local.keycloak_provider_url
+  initial_login = false
+}
+
 # =============================================================================
 # Sub-Module: S3 + IRSA
 # =============================================================================
@@ -43,6 +61,170 @@ module "s3" {
   service_account_name  = var.secgov_service_account_name
   secgov_namespace      = var.secgov_namespace
   create_namespace      = var.create_namespace
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Sub-Module: Keycloak Tenant Setup
+# Creates the tenant_a realm, 4 OIDC clients, 6 test users, client roles,
+# user-role assignments, and OBO scope mappings on the existing Keycloak
+# instance. Enabled for sandbox (devops17) and development (dev01).
+# =============================================================================
+
+module "keycloak_tenant" {
+  count  = var.enable_tenant_setup ? 1 : 0
+  source = "./modules/keycloak-tenant"
+
+  realm_name = var.tenant_realm_name
+  region     = var.tenant_region != "" ? var.tenant_region : var.aws_region
+
+  marketplace_backend_core_client_id = var.tenant_marketplace_backend_core_client_id
+  marketplace_web_core_client_id     = var.tenant_marketplace_web_core_client_id
+  canvas_backend_core_client_id      = var.tenant_canvas_backend_core_client_id
+  canvas_web_core_client_id          = var.tenant_canvas_web_core_client_id
+
+  users_password = var.tenant_users_password
+
+  keycloak_url            = local.keycloak_provider_url
+  keycloak_admin_user     = var.keycloak_admin_user
+  keycloak_admin_password = var.keycloak_admin_password
+}
+
+# =============================================================================
+# Sub-Module: Kafka Topics
+# =============================================================================
+
+module "kafka_topic" {
+  for_each = var.enable_kafka_topics ? local.kafka_topic_definitions : {}
+  source   = "./modules/kafka-topic"
+
+  kafka_namespace     = var.kafka_namespace
+  kafka_cluster_name  = var.kafka_cluster_name
+  topic_resource_name = each.key
+  topic_name          = each.value.topic_name
+  topic_partitions    = each.value.partitions
+  topic_replicas      = local.kafka_effective_replication_factor
+  topic_min_insync    = local.kafka_effective_min_insync_replicas
+  topic_retention_ms  = local.kafka_effective_retention_ms
+  topic_segment_bytes = var.kafka_topic_segment_bytes
+}
+
+# =============================================================================
+# Kafka User with SASL/SSL Authentication
+# =============================================================================
+
+resource "random_password" "secgov_kafka_sasl_password" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  length  = 32
+  special = true
+}
+
+resource "kubernetes_secret_v1" "secgov_kafka_user_password" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  metadata {
+    name      = "${var.kafka_sasl_username}-password"
+    namespace = var.kafka_namespace
+  }
+
+  type = "Opaque"
+
+  data = {
+    password = random_password.secgov_kafka_sasl_password[0].result
+  }
+}
+
+resource "kubernetes_manifest" "secgov_kafka_user" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  manifest = {
+    apiVersion = "kafka.strimzi.io/v1beta2"
+    kind       = "KafkaUser"
+    metadata = {
+      name      = var.kafka_sasl_username
+      namespace = var.kafka_namespace
+      labels = {
+        "strimzi.io/cluster" = var.kafka_cluster_name
+        "app"                = "secgov"
+        "component"          = "evidence-api"
+      }
+    }
+    spec = {
+      authentication = {
+        type = "scram-sha-512"
+        password = {
+          valueFrom = {
+            secretKeyRef = {
+              name = kubernetes_secret_v1.secgov_kafka_user_password[0].metadata[0].name
+              key  = "password"
+            }
+          }
+        }
+      }
+      authorization = {
+        type = "simple"
+        acls = concat(
+          [
+            for topic in values(local.kafka_topic_definitions) : {
+              resource = {
+                type = "topic"
+                name = topic.topic_name
+              }
+              operations = ["Read", "Write", "Describe", "Create"]
+              host       = "*"
+            }
+          ],
+          [
+            for group in local.secgov_consumer_groups : {
+              resource = {
+                type = "group"
+                name = group
+              }
+              operations = ["Read", "Describe"]
+              host       = "*"
+            }
+          ]
+        )
+      }
+    }
+  }
+
+  depends_on = [
+    module.kafka_topic,
+    kubernetes_secret_v1.secgov_kafka_user_password
+  ]
+}
+
+# =============================================================================
+# Sub-Module: Audit Aurora Database
+# =============================================================================
+
+module "audit_aurora" {
+  count  = var.enable_audit ? 1 : 0
+  source = "./modules/audit-aurora"
+
+  environment_name = var.environment_name
+
+  # Audit Configuration
+  audit_namespace     = var.audit_namespace
+  audit_database_name = var.audit_database_name
+  audit_db_user       = var.audit_db_user
+  audit_db_password   = var.audit_db_password
+
+  # Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  flyway_image            = var.flyway_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+  flyway_baseline_version = var.flyway_baseline_version
 
   tags = local.common_tags
 }

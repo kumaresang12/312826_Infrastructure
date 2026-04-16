@@ -12,6 +12,7 @@
 # =============================================================================
 
 name: OT LiteLLM AWS Deployment
+run-name: "OT LiteLLM AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:
@@ -160,6 +161,35 @@ jobs:
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Check for Custom LiteLLM Image
+        id: custom-image
+        run: |
+          # Check if custom image SSM parameters exist at account level
+          # These are set by the build_litellm_image.yml workflow
+          CUSTOM_REPO=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_repository" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          CUSTOM_TAG=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_tag" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$CUSTOM_REPO" ] && [ -n "$CUSTOM_TAG" ]; then
+            echo "✅ Custom LiteLLM image found in SSM"
+            echo "   Repository: $CUSTOM_REPO"
+            echo "   Tag: $CUSTOM_TAG"
+            echo "use_custom_image=true" >> $GITHUB_OUTPUT
+            echo "repository=$CUSTOM_REPO" >> $GITHUB_OUTPUT
+            echo "tag=$CUSTOM_TAG" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ No custom LiteLLM image found in SSM, using official image"
+            echo "use_custom_image=false" >> $GITHUB_OUTPUT
+          fi
+
       - name: Build Additional Variables
         id: vars
         run: |
@@ -168,6 +198,13 @@ jobs:
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Custom LiteLLM image (if found in SSM)
+          if [ "${{ steps.custom-image.outputs.use_custom_image }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_repository=${{ steps.custom-image.outputs.repository }}"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_tag=${{ steps.custom-image.outputs.tag }}"$'\n'
+            echo "📦 Using custom LiteLLM image: ${{ steps.custom-image.outputs.repository }}:${{ steps.custom-image.outputs.tag }}"
           fi
           
           # Store in environment file for next step
@@ -269,6 +306,35 @@ jobs:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: Check for Custom LiteLLM Image
+        id: custom-image
+        run: |
+          # Check if custom image SSM parameters exist at account level
+          # These are set by the build_litellm_image.yml workflow
+          CUSTOM_REPO=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_repository" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          CUSTOM_TAG=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_tag" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$CUSTOM_REPO" ] && [ -n "$CUSTOM_TAG" ]; then
+            echo "✅ Custom LiteLLM image found in SSM"
+            echo "   Repository: $CUSTOM_REPO"
+            echo "   Tag: $CUSTOM_TAG"
+            echo "use_custom_image=true" >> $GITHUB_OUTPUT
+            echo "repository=$CUSTOM_REPO" >> $GITHUB_OUTPUT
+            echo "tag=$CUSTOM_TAG" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ No custom LiteLLM image found in SSM, using official image"
+            echo "use_custom_image=false" >> $GITHUB_OUTPUT
+          fi
+
       - name: Build Additional Variables
         id: vars
         run: |
@@ -277,6 +343,13 @@ jobs:
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Custom LiteLLM image (if found in SSM)
+          if [ "${{ steps.custom-image.outputs.use_custom_image }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_repository=${{ steps.custom-image.outputs.repository }}"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_tag=${{ steps.custom-image.outputs.tag }}"$'\n'
+            echo "📦 Using custom LiteLLM image: ${{ steps.custom-image.outputs.repository }}:${{ steps.custom-image.outputs.tag }}"
           fi
           
           # Store in environment file for next step
@@ -331,6 +404,22 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Restart LiteLLM Deployment
+        run: |
+          NAMESPACE="litellm"
+          DEPLOYMENT_NAME="litellm"
+          
+          echo "=> Restarting LiteLLM deployment to pick up ConfigMap changes..."
+          
+          # Check if deployment exists
+          if kubectl get deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" >/dev/null 2>&1; then
+            echo "Rolling out restart for deployment: $DEPLOYMENT_NAME"
+            kubectl rollout restart deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE"
+            echo "✅ Deployment restart initiated"
+          else
+            echo "⚠️ Deployment '$DEPLOYMENT_NAME' not found in namespace '$NAMESPACE' - skipping restart (new deployment)"
+          fi
 
       - name: Verify LiteLLM Deployment
         run: |

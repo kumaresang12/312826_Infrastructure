@@ -206,6 +206,12 @@ variable "eks_enable_efs_csi_driver" {
   default     = false
 }
 
+variable "eks_enable_cloudwatch_observability" {
+  description = "Enable Amazon CloudWatch Observability EKS add-on"
+  type        = bool
+  default     = false
+}
+
 variable "eks_addons_versions" {
   description = "Map of EKS add-on versions. If not specified, uses latest compatible version"
   type        = map(string)
@@ -410,6 +416,19 @@ variable "cluster_autoscaler_image_tag" {
   default     = ""
 }
 
+# Metrics Server
+variable "enable_metrics_server" {
+  description = "Enable Metrics Server for HPA and kubectl top support"
+  type        = bool
+  default     = false
+}
+
+variable "metrics_server_chart_version" {
+  description = "Version of the Metrics Server Helm chart"
+  type        = string
+  default     = "3.12.1"
+}
+
 # =============================================================================
 # Dynamic URL Configuration
 # =============================================================================
@@ -524,6 +543,36 @@ variable "nginx_ingress_limits_memory" {
   description = "Memory limit for NGINX Ingress Controller"
   type        = string
   default     = "256Mi"
+}
+
+variable "nginx_ingress_hpa_enabled" {
+  description = "Enable Horizontal Pod Autoscaler for NGINX Ingress Controller"
+  type        = bool
+  default     = false
+}
+
+variable "nginx_ingress_hpa_min_replicas" {
+  description = "Minimum number of replicas for NGINX Ingress HPA"
+  type        = number
+  default     = 2
+}
+
+variable "nginx_ingress_hpa_max_replicas" {
+  description = "Maximum number of replicas for NGINX Ingress HPA"
+  type        = number
+  default     = 10
+}
+
+variable "nginx_ingress_hpa_target_cpu" {
+  description = "Target CPU utilization percentage for NGINX Ingress HPA"
+  type        = number
+  default     = 70
+}
+
+variable "nginx_ingress_hpa_target_memory" {
+  description = "Target memory utilization percentage for NGINX Ingress HPA"
+  type        = number
+  default     = 80
 }
 
 # =============================================================================

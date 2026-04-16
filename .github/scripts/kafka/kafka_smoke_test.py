@@ -661,18 +661,19 @@ def _delete_topicoperator_resources() -> bool:
 # Check functions
 # ==========================================================================
 
-def check_prerequisites() -> bool:
+def check_prerequisites(test_case: str = "TC-PRIVATE-KAFKA-001") -> bool:
     """Check that required variables are set and read missing Kafka config from SSM if needed."""
     function_name: Final[str] = "Prerequisites"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking %s prerequisites <===", COMPONENT_NAME_FRIENDLY)
 
     if not ENVIRONMENT_NAME:
-        results.add_failed(function_name, "ENVIRONMENT_NAME is required but not set")
+        results.add_failed(function_name, "ENVIRONMENT_NAME is required but not set", None, test_case=test_case)
         return False
 
     if not REGION_NAME:
-        results.add_failed(function_name, "REGION_NAME is required but not set")
+        results.add_failed(function_name, "REGION_NAME is required but not set", None, test_case=test_case)
         return False
 
     try:
@@ -688,11 +689,11 @@ def check_prerequisites() -> bool:
             namespace = k8s.read_env_parameter(SSM_NAMESPACE, REGION_NAME)
 
         if not bootstrap:
-            results.add_failed(function_name, "KAFKA_BOOTSTRAP_SERVERS is empty (env and SSM)")
+            results.add_failed(function_name, "KAFKA_BOOTSTRAP_SERVERS is empty (env and SSM)", None, test_case=test_case)
             return False
 
         if not namespace:
-            results.add_failed(function_name, "KAFKA_NAMESPACE is empty (env and SSM)")
+            results.add_failed(function_name, "KAFKA_NAMESPACE is empty (env and SSM)", None, test_case=test_case)
             return False
 
         _state["namespace"] = namespace
@@ -704,28 +705,33 @@ def check_prerequisites() -> bool:
         logger.debug("Kafka bootstrap: %s", bootstrap)
         logger.debug("Derived Strimzi cluster: %s", _state["strimzi_cluster"])
 
-        logger.debug("--> %s prerequisites check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, f"namespace={namespace}, cluster={_state['strimzi_cluster']}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s prerequisites check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, f"namespace={namespace}, cluster={_state['strimzi_cluster']}", response_time_ms, test_case=test_case)
         return True
 
     except subprocess.CalledProcessError as exc:
         error_msg = mask_sensitive_data(exc.stderr or str(exc))
-        results.add_failed(function_name, f"SSM lookup failed: {error_msg}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, f"SSM lookup failed: {error_msg}", response_time_ms, test_case=test_case)
         return False
     except (subprocess.TimeoutExpired, OSError) as exc:
-        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
         return False
 
 
-def check_namespace() -> bool:
+def check_namespace(test_case: str = "TC-PRIVATE-KAFKA-002") -> bool:
     function_name: Final[str] = "Namespace Check"
     namespace = _state["namespace"]
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking namespace '%s' exists <===", namespace)
 
     try:
         if not k8s.namespace_exists(namespace):
-            results.add_failed(function_name, f"namespace '{namespace}' not found")
+            response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+            results.add_failed(function_name, f"namespace '{namespace}' not found", response_time_ms, test_case=test_case)
             _dump_diagnostics(namespace)
             return False
 
@@ -733,20 +739,23 @@ def check_namespace() -> bool:
         if services_text:
             logger.debug("Services in namespace '%s':\n%s", namespace, services_text)
 
-        logger.debug("--> %s namespace check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s namespace check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, f"namespace={namespace}", response_time_ms, test_case=test_case)
         return True
 
     except (subprocess.TimeoutExpired, OSError) as exc:
-        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
         _dump_diagnostics(namespace)
         return False
 
 
-def check_broker_discovery() -> bool:
+def check_broker_discovery(test_case: str = "TC-PRIVATE-KAFKA-003") -> bool:
     function_name: Final[str] = "Broker Discovery"
     namespace = _state["namespace"]
     cluster = _state["strimzi_cluster"]
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Discovering %s broker pods in namespace '%s' <===", COMPONENT_NAME_FRIENDLY, namespace)
 
@@ -761,7 +770,8 @@ def check_broker_discovery() -> bool:
             broker_pods = [pod for pod in all_pods if "kafka" in pod.lower() and "operator" not in pod.lower()]
 
         if not broker_pods:
-            results.add_failed(function_name, f"no Kafka pods found in namespace '{namespace}'")
+            response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+            results.add_failed(function_name, f"no Kafka pods found in namespace '{namespace}'", response_time_ms, test_case=test_case)
             _dump_diagnostics(namespace)
             return False
 
@@ -779,26 +789,30 @@ def check_broker_discovery() -> bool:
         _state["broker_count"] = len(broker_pods)
 
         logger.debug("Using broker pod: %s", selected)
-        logger.debug("--> %s broker discovery passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, f"selected broker pod={selected}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s broker discovery passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, f"selected broker pod={selected}", response_time_ms, test_case=test_case)
         return True
 
     except (subprocess.TimeoutExpired, OSError) as exc:
-        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
         _dump_diagnostics(namespace)
         return False
 
 
-def check_broker_readiness() -> bool:
+def check_broker_readiness(test_case: str = "TC-PRIVATE-KAFKA-004") -> bool:
     function_name: Final[str] = "Broker Readiness"
     namespace = _state["namespace"]
     pod = _state["broker_pod"]
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Waiting for broker pod '%s' to be Ready <===", pod)
 
     try:
         if not k8s.wait_for_pod_ready(namespace, pod, timeout_seconds=KAFKA_BROKER_READY_TIMEOUT):
-            results.add_failed(function_name, f"pod '{pod}' not ready within {KAFKA_BROKER_READY_TIMEOUT}s")
+            response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+            results.add_failed(function_name, f"pod '{pod}' not ready within {KAFKA_BROKER_READY_TIMEOUT}s", response_time_ms, test_case=test_case)
             _dump_diagnostics(namespace)
             return False
 
@@ -816,18 +830,21 @@ def check_broker_readiness() -> bool:
         )
 
         logger.debug("Using shell inside pod: %s", _state["shell"])
-        logger.debug("--> %s broker readiness check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, f"shell={_state['shell']}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s broker readiness check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, f"shell={_state['shell']}", response_time_ms, test_case=test_case)
         return True
 
     except (subprocess.TimeoutExpired, OSError) as exc:
-        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
         _dump_diagnostics(namespace)
         return False
 
 
-def check_kafka_cli() -> bool:
+def check_kafka_cli(test_case: str = "TC-PRIVATE-KAFKA-005") -> bool:
     function_name: Final[str] = "Kafka CLI Detection"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Detecting Kafka CLI path inside broker pod <===")
 
@@ -842,7 +859,8 @@ def check_kafka_cli() -> bool:
         kafka_bin = (result.stdout or "").strip()
 
         if result.returncode != 0 or not kafka_bin:
-            results.add_failed(function_name, "could not find Kafka CLI inside broker pod")
+            response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+            results.add_failed(function_name, "could not find Kafka CLI inside broker pod", response_time_ms, test_case=test_case)
             _dump_diagnostics(_state["namespace"])
             return False
 
@@ -866,25 +884,29 @@ def check_kafka_cli() -> bool:
             _state[key] = sh_path if "sh" in (check_result.stdout or "") else bare_path
             logger.debug("%s -> %s", key, _state[key])
 
-        logger.debug("--> %s Kafka CLI detection passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, f"cli directory={kafka_bin}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s CLI detection passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, f"cli directory={kafka_bin}", response_time_ms, test_case=test_case)
         return True
 
     except subprocess.CalledProcessError as exc:
         error_msg = mask_sensitive_data(exc.stderr or str(exc))
-        results.add_failed(function_name, f"CLI detection failed: {error_msg}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, f"CLI detection failed: {error_msg}", response_time_ms, test_case=test_case)
         _dump_diagnostics(_state["namespace"])
         return False
     except (subprocess.TimeoutExpired, OSError) as exc:
-        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
         _dump_diagnostics(_state["namespace"])
         return False
 
 
-def check_bootstrap_connectivity() -> bool:
+def check_bootstrap_connectivity(test_case: str = "TC-PRIVATE-KAFKA-006") -> bool:
     function_name: Final[str] = "Bootstrap Connectivity"
     topics_cmd = _state["topics_cmd"]
     bootstrap_hp = _state["bootstrap"]
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Selecting a working bootstrap server <===")
 
@@ -911,21 +933,25 @@ def check_bootstrap_connectivity() -> bool:
             if result.returncode == 0:
                 _state["inpod_bootstrap"] = candidate
                 logger.debug("Using in-pod bootstrap: %s", candidate)
-                logger.debug("--> %s bootstrap connectivity check passed successfully!", COMPONENT_NAME_FRIENDLY)
-                results.add_passed(function_name, f"working bootstrap={candidate}")
+                response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+                logger.debug("--> %s bootstrap connectivity check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+                results.add_passed(function_name, f"working bootstrap={candidate}", response_time_ms, test_case=test_case)
                 return True
         except (subprocess.TimeoutExpired, OSError):
             continue
 
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
     results.add_failed(
         function_name,
         f"could not connect with any bootstrap candidate: {candidates}. "
         "This may indicate TLS/SASL-only listeners.",
+        response_time_ms,
+        test_case=test_case,
     )
     return False
 
 
-def check_topicoperator_availability() -> bool:
+def check_topicoperator_availability(test_case: str = "TC-PRIVATE-KAFKA-007") -> bool:
     """Verify TopicOperator prerequisite state.
 
     This is a mandatory gate for the TopicOperator path:
@@ -937,6 +963,7 @@ def check_topicoperator_availability() -> bool:
     """
     function_name: Final[str] = "TopicOperator Availability"
     namespace = _state["namespace"]
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Checking TopicOperator availability <===")
 
@@ -951,7 +978,8 @@ def check_topicoperator_availability() -> bool:
 
         if crd_result.returncode != 0:
             _set_topicoperator_available(False, "KafkaTopic CRD not found")
-            results.add_failed(function_name, "KafkaTopic CRD not found")
+            response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+            results.add_failed(function_name, "KafkaTopic CRD not found", response_time_ms, test_case=test_case)
             return False
 
         pods = k8s.list_pods_jsonpath(namespace)
@@ -962,37 +990,45 @@ def check_topicoperator_availability() -> bool:
 
         if not has_operator_pod:
             _set_topicoperator_available(False, "TopicOperator / EntityOperator pod not found")
-            results.add_failed(function_name, "TopicOperator / EntityOperator pod not found")
+            response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+            results.add_failed(function_name, "TopicOperator / EntityOperator pod not found", response_time_ms, test_case=test_case)
             return False
 
         _set_topicoperator_available(True, "TopicOperator / EntityOperator pod detected")
-        results.add_passed(function_name, _state["topicoperator_reason"])
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s TopicOperator availability check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, _state["topicoperator_reason"], response_time_ms, test_case=test_case)
         return True
 
     except (subprocess.TimeoutExpired, OSError) as exc:
         _set_topicoperator_available(False, f"{type(exc).__name__}: {exc}")
-        results.add_failed(function_name, _state["topicoperator_reason"])
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, _state["topicoperator_reason"], response_time_ms, test_case=test_case)
         return False
 
 
-def check_topic_creation_cli() -> bool:
+def check_topic_creation_cli(test_case: str = "TC-PRIVATE-KAFKA-008") -> bool:
     function_name: Final[str] = "Topic Creation (CLI)"
+    request_started_at: float = time.perf_counter()
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
     topic = f"cli-topic-{run_id}-{int(time.time())}"
     _state["cli_topic"] = topic
 
     ok, note = _create_cli_topic(topic)
     if ok:
-        logger.debug("--> %s CLI topic creation passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, note)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s CLI topic creation passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, note, response_time_ms, test_case=test_case)
         return True
 
-    results.add_failed(function_name, note)
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_failed(function_name, note, response_time_ms, test_case=test_case)
     return False
 
 
-def check_produce_message_cli() -> bool:
+def check_produce_message_cli(test_case: str = "TC-PRIVATE-KAFKA-009") -> bool:
     function_name: Final[str] = "Produce Message (CLI)"
+    request_started_at: float = time.perf_counter()
     topic = _state["cli_topic"]
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
     message = f"cli-msg-{run_id}-{int(time.time())}"
@@ -1000,34 +1036,40 @@ def check_produce_message_cli() -> bool:
 
     ok, note = _produce_message(topic, message, "CLI")
     if ok:
-        logger.debug("--> %s CLI produce message check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, note)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s CLI produce message check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, note, response_time_ms, test_case=test_case)
         return True
 
-    results.add_failed(function_name, note)
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_failed(function_name, note, response_time_ms, test_case=test_case)
     return False
 
 
-def check_consume_and_verify_cli() -> bool:
+def check_consume_and_verify_cli(test_case: str = "TC-PRIVATE-KAFKA-010") -> bool:
     function_name: Final[str] = "Consume & Verify (CLI)"
     topic = _state["cli_topic"]
     expected = _state["cli_expected_message"]
+    request_started_at: float = time.perf_counter()
 
     ok, note = _consume_and_verify(topic, expected, "CLI")
     if ok:
-        logger.debug("--> %s CLI consume & verify check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, note)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s CLI consume & verify check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, note, response_time_ms, test_case=test_case)
         return True
 
-    results.add_failed(function_name, note)
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_failed(function_name, note, response_time_ms, test_case=test_case)
     return False
 
 
-def check_topic_creation_topicoperator() -> bool:
+def check_topic_creation_topicoperator(test_case: str = "TC-PRIVATE-KAFKA-011") -> bool:
     function_name: Final[str] = "Topic Creation (TopicOperator)"
+    request_started_at: float = time.perf_counter()
 
     if not _state["topicoperator_available"]:
-        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available")
+        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available", None, test_case=test_case)
         return True
 
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
@@ -1036,19 +1078,22 @@ def check_topic_creation_topicoperator() -> bool:
 
     ok, note = _create_topicoperator_topic(topic)
     if ok:
-        logger.debug("--> %s TopicOperator topic creation passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, note)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s TopicOperator topic creation passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, note, response_time_ms, test_case=test_case)
         return True
 
-    results.add_failed(function_name, note)
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_failed(function_name, note, response_time_ms, test_case=test_case)
     return False
 
 
-def check_produce_message_topicoperator() -> bool:
+def check_produce_message_topicoperator(test_case: str = "TC-PRIVATE-KAFKA-012") -> bool:
     function_name: Final[str] = "Produce Message (TopicOperator)"
+    request_started_at: float = time.perf_counter()
 
     if not _state["topicoperator_available"]:
-        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available")
+        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available", None, test_case=test_case)
         return True
 
     topic = _state["to_topic"]
@@ -1058,19 +1103,22 @@ def check_produce_message_topicoperator() -> bool:
 
     ok, note = _produce_message(topic, message, "TopicOperator")
     if ok:
-        logger.debug("--> %s TopicOperator produce message check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, note)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s TopicOperator produce message check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, note, response_time_ms, test_case=test_case)
         return True
 
-    results.add_failed(function_name, note)
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_failed(function_name, note, response_time_ms, test_case=test_case)
     return False
 
 
-def check_consume_and_verify_topicoperator() -> bool:
+def check_consume_and_verify_topicoperator(test_case: str = "TC-PRIVATE-KAFKA-013") -> bool:
     function_name: Final[str] = "Consume & Verify (TopicOperator)"
+    request_started_at: float = time.perf_counter()
 
     if not _state["topicoperator_available"]:
-        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available")
+        results.add_skipped(function_name, _state["topicoperator_reason"] or "TopicOperator not available", None, test_case=test_case)
         return True
 
     topic = _state["to_topic"]
@@ -1078,16 +1126,19 @@ def check_consume_and_verify_topicoperator() -> bool:
 
     ok, note = _consume_and_verify(topic, expected, "TopicOperator")
     if ok:
-        logger.debug("--> %s TopicOperator consume & verify check passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, note)
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s TopicOperator consume & verify check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, note, response_time_ms, test_case=test_case)
         return True
 
-    results.add_failed(function_name, note)
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_failed(function_name, note, response_time_ms, test_case=test_case)
     return False
 
 
-def cleanup_topics() -> bool:
+def cleanup_topics(test_case: str = "TC-PRIVATE-KAFKA-014") -> bool:
     function_name: Final[str] = "Topic Cleanup"
+    request_started_at: float = time.perf_counter()
 
     logger.info("===> Cleaning up Kafka topic resources <===")
 
@@ -1111,15 +1162,17 @@ def cleanup_topics() -> bool:
             ok = False
 
     if not cleanup_notes:
-        results.add_skipped(function_name, "no temporary Kafka topic resources were created")
+        results.add_skipped(function_name, "no temporary Kafka topic resources were created", None, test_case=test_case)
         return True
 
     if ok:
-        logger.debug("--> %s topic cleanup passed successfully!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name, ", ".join(cleanup_notes))
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s topic cleanup passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(function_name, ", ".join(cleanup_notes), response_time_ms, test_case=test_case)
         return True
 
-    results.add_failed(function_name, "one or more cleanup operations failed")
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_failed(function_name, "one or more cleanup operations failed", response_time_ms, test_case=test_case)
     return False
 
 
@@ -1134,45 +1187,45 @@ def kafka_sanity_main() -> None:
     # Mandatory smoke-test gates. "TopicOperator Availability" is required and
     # contributes a failure when missing/unreachable.
     mandatory_steps = [
-        ("Prerequisites", check_prerequisites),
-        ("Namespace Check", check_namespace),
-        ("Broker Discovery", check_broker_discovery),
-        ("Broker Readiness", check_broker_readiness),
-        ("Kafka CLI Detection", check_kafka_cli),
-        ("Bootstrap Connectivity", check_bootstrap_connectivity),
-        ("Topic Creation (CLI)", check_topic_creation_cli),
-        ("Produce Message (CLI)", check_produce_message_cli),
-        ("Consume & Verify (CLI)", check_consume_and_verify_cli),
-        ("TopicOperator Availability", check_topicoperator_availability),
+        ("Prerequisites", check_prerequisites, "TC-PRIVATE-KAFKA-001"),
+        ("Namespace Check", check_namespace, "TC-PRIVATE-KAFKA-002"),
+        ("Broker Discovery", check_broker_discovery, "TC-PRIVATE-KAFKA-003"),
+        ("Broker Readiness", check_broker_readiness, "TC-PRIVATE-KAFKA-004"),
+        ("Kafka CLI Detection", check_kafka_cli, "TC-PRIVATE-KAFKA-005"),
+        ("Bootstrap Connectivity", check_bootstrap_connectivity, "TC-PRIVATE-KAFKA-006"),
+        ("Topic Creation (CLI)", check_topic_creation_cli, "TC-PRIVATE-KAFKA-008"),
+        ("Produce Message (CLI)", check_produce_message_cli, "TC-PRIVATE-KAFKA-009"),
+        ("Consume & Verify (CLI)", check_consume_and_verify_cli, "TC-PRIVATE-KAFKA-010"),
+        ("TopicOperator Availability", check_topicoperator_availability, "TC-PRIVATE-KAFKA-007"),
     ]
 
     # Dependent TopicOperator path. These are skipped when the mandatory
     # "TopicOperator Availability" gate fails.
     topicoperator_steps = [
-        ("Topic Creation (TopicOperator)", check_topic_creation_topicoperator),
-        ("Produce Message (TopicOperator)", check_produce_message_topicoperator),
-        ("Consume & Verify (TopicOperator)", check_consume_and_verify_topicoperator),
+        ("Topic Creation (TopicOperator)", check_topic_creation_topicoperator, "TC-PRIVATE-KAFKA-011"),
+        ("Produce Message (TopicOperator)", check_produce_message_topicoperator, "TC-PRIVATE-KAFKA-012"),
+        ("Consume & Verify (TopicOperator)", check_consume_and_verify_topicoperator, "TC-PRIVATE-KAFKA-013"),
     ]
 
     try:
-        for step_name, step_fn in mandatory_steps:
-            if not step_fn():
-                remaining = mandatory_steps[mandatory_steps.index((step_name, step_fn)) + 1:]
-                for skip_name, _ in remaining:
-                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed")
-                for skip_name, _ in topicoperator_steps:
-                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed")
+        for step_name, step_fn, step_tc in mandatory_steps:
+            if not step_fn(test_case=step_tc):
+                remaining = mandatory_steps[mandatory_steps.index((step_name, step_fn, step_tc)) + 1:]
+                for skip_name, _, skip_tc in remaining:
+                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
+                for skip_name, _, skip_tc in topicoperator_steps:
+                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
                 return
 
-        for step_name, step_fn in topicoperator_steps:
-            if not step_fn():
-                remaining = topicoperator_steps[topicoperator_steps.index((step_name, step_fn)) + 1:]
-                for skip_name, _ in remaining:
-                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed")
+        for step_name, step_fn, step_tc in topicoperator_steps:
+            if not step_fn(test_case=step_tc):
+                remaining = topicoperator_steps[topicoperator_steps.index((step_name, step_fn, step_tc)) + 1:]
+                for skip_name, _, skip_tc in remaining:
+                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
                 break
 
     finally:
-        cleanup_topics()
+        cleanup_topics(test_case="TC-PRIVATE-KAFKA-014")
         _log_test_config()
         results.print_results()
 

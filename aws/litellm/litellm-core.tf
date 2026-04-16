@@ -117,16 +117,25 @@ resource "helm_release" "litellm" {
           } : {},
           var.litellm_use_redis ? {
             REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
-          } : {}
+          } : {},
+          # MCP server API keys (resolved from AWS Secrets Manager)
+          local.resolved_mcp_secrets
         )
       },
+      # Model and MCP configuration - must be inside proxy_config for Helm chart
       var.litellm_config_yaml == "" ? {
-        proxy_config = {
-          model_list = var.litellm_model_list
-          general_settings = {
-            master_key = "os.environ/LITELLM_MASTER_KEY"
-          }
-        }
+        proxy_config = merge(
+          {
+            model_list = var.litellm_model_list
+            general_settings = {
+              master_key = "os.environ/LITELLM_MASTER_KEY"
+            }
+          },
+          # MCP servers configuration (inside proxy_config so it appears in config.yaml)
+          # Split into separate conditionals to avoid type mismatch
+          length(var.litellm_mcp_servers) > 0 ? { mcp_servers = local.mcp_servers_config } : {},
+          length(var.litellm_mcp_servers) > 0 ? { mcp_aliases = local.mcp_aliases_config } : {}
+        )
       } : {}
     ))),
     var.litellm_config_yaml != "" ? var.litellm_config_yaml : ""
@@ -152,6 +161,39 @@ resource "helm_release" "litellm" {
     value = local.use_embedded_postgresql
   }
 
+
+  # Embedded PostgreSQL resource configuration
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.requests.cpu"
+      value = var.litellm_pg_resources.requests.cpu
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.requests.memory"
+      value = var.litellm_pg_resources.requests.memory
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.limits.cpu"
+      value = var.litellm_pg_resources.limits.cpu
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.limits.memory"
+      value = var.litellm_pg_resources.limits.memory
+    }
+  }
   # Root path for reverse proxy deployments (e.g., /litellm)
   # This allows LiteLLM UI and API to work correctly under a sub-path
   dynamic "set" {

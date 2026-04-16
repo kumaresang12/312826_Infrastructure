@@ -1,22 +1,23 @@
 # =============================================================================
 # MinIO Performance Environment Configuration
 # =============================================================================
-# Higher resources for performance testing.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
-# Deployment Mode - Distributed for performance testing
-minio_mode     = "distributed"
-minio_replicas = 4  # Minimum for distributed mode
+# Deployment Mode - Standalone for performance
+minio_mode     = "standalone"
+minio_replicas = 1
 
 # Storage Configuration
-minio_storage_size  = "100Gi"
+minio_storage_size  = "20Gi"
 minio_storage_class = ""  # Use default storage class
 
-# Resource Configuration - Higher for performance testing
+# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 minio_requests_memory = "2Gi"
-minio_requests_cpu    = "1"
-minio_limits_memory   = "4Gi"
-minio_limits_cpu      = "2"
+minio_requests_cpu    = "500m"
+minio_limits_memory   = "16Gi"
+minio_limits_cpu      = "1"
 
-# ALB Integration - Enable Console access
+# ALB Integration - Enable Console access for performance
 enable_alb_integration = true

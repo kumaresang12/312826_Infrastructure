@@ -9,6 +9,7 @@
 # =============================================================================
 
 name: OT MinIO AWS Deployment
+run-name: "OT MinIO AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

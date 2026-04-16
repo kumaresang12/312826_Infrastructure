@@ -18,6 +18,7 @@ from typing import Callable, Final
 from utilities.utility import log_file                                              # noqa: E402  # pylint: disable=import-error
 from utilities.test_result import TestResult                                        # noqa: E402  # pylint: disable=import-error
 from utilities.k8s_command_helpers import KubernetesCommandHelpers, CloudProvider   # noqa: E402  # pylint: disable=import-error
+from utilities.log_formatters import JsonLogFormatter                               # noqa: E402  # pylint: disable=import-error
 
 
 class SanityBase:
@@ -26,58 +27,93 @@ class SanityBase:
     UNKNOWN_REGION_NAME: Final[str] = "unknown-region"
     UNKNOWN_ENVIRONMENT_NAME: Final[str] = "unknown-environment"
 
-    REGION_NAME: Final[str] = os.getenv("REGION_NAME", UNKNOWN_REGION_NAME)
-    ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", UNKNOWN_ENVIRONMENT_NAME)
+    REGION_NAME: str
+    ENVIRONMENT_NAME: str
 
     SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 
-    def __init__(self, component_name: str, endpoint: str, full_log_pattern: str = "%s_sanity_details") -> None:
+    def __init__(
+        self,
+        component_name: str,
+        test_target: str,
+        full_log_pattern: str = "%s_sanity_details",
+        use_cloudwatch_logs: bool | None = None,
+        cloud_provider: CloudProvider | None = None,
+    ) -> None:
+
+        # Resolve per instance to prevent warm-runtime reuse of stale env values.
+        self.REGION_NAME: Final[str] = os.getenv("REGION_NAME", self.UNKNOWN_REGION_NAME)
+        self.ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", self.UNKNOWN_ENVIRONMENT_NAME)
+
         self.component_name: str = component_name
         self.component_name_friendly: str = component_name.upper()
-        self.endpoint: str = endpoint
+        self.test_target: str = test_target
+        self.use_cloudwatch_logs: bool = (
+            use_cloudwatch_logs
+            if use_cloudwatch_logs is not None
+            else bool(os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+        )
 
         # --- Log files ---------------------------------------------------------
-        self.log_file: str = log_file(
-            component_name=full_log_pattern % component_name,
-            base_dir=self.SCRIPT_DIR,
-        )
-        self.summary_file: str = log_file(
-            component_name=f"{component_name}_summary",
-            base_dir=self.SCRIPT_DIR,
-        )
+        if not self.use_cloudwatch_logs:
+            self.log_file = log_file(
+                component_name=full_log_pattern % component_name,
+                base_dir=self.SCRIPT_DIR,
+            )
+            self.summary_file = log_file(
+                component_name=f"{component_name}_summary",
+                base_dir=self.SCRIPT_DIR,
+            )
+        else:
+            self.log_file = "CloudWatch Logs (stdout/stderr)"
+            self.summary_file = "CloudWatch Logs (stdout/stderr)"
 
         # --- Logger setup ------------------------------------------------------
         self.logger: logging.Logger = logging.getLogger(component_name)
         self.logger.setLevel(logging.DEBUG)
+        self.logger.propagate = False
 
-        if not self.logger.handlers:
+        # Rebuild logger I/O handlers on each init so warm-runtime reuse cannot keep stale formatting.
+        for handler in list(self.logger.handlers):
+            if isinstance(handler, logging.FileHandler) or (
+                isinstance(handler, logging.StreamHandler) and not isinstance(handler, logging.FileHandler)
+            ):
+                self.logger.removeHandler(handler)
+                handler.close()
+
+        default_formatter = logging.Formatter(
+            "%(asctime)s %(name)s %(levelname)s  %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+
+        # Use datefmt=None to deactivate logging timestamp in JSON format;
+        # else specify a datefmt to include a timestamp field in the JSON output for CloudWatch Logs (i.e. "%Y-%m-%dT%H:%M:%SZ")
+        cloudwatch_formatter = JsonLogFormatter(datefmt=None)
+
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(logging.DEBUG)
+        console_handler.setFormatter(cloudwatch_formatter if self.use_cloudwatch_logs else default_formatter)
+        self.logger.addHandler(console_handler)
+
+        if not self.use_cloudwatch_logs:
             full_log_handler = logging.FileHandler(self.log_file)
             full_log_handler.setLevel(logging.DEBUG)
+            full_log_handler.setFormatter(default_formatter)
 
             summary_handler = logging.FileHandler(self.summary_file)
             summary_handler.setLevel(logging.INFO)
-
-            console_handler = logging.StreamHandler()
-            console_handler.setLevel(logging.DEBUG)
-
-            formatter = logging.Formatter(
-                "%(asctime)s %(name)s %(levelname)s  %(message)s",
-                datefmt="%Y-%m-%d %H:%M:%S",
-            )
-
-            full_log_handler.setFormatter(formatter)
             summary_handler.setFormatter(logging.Formatter("%(message)s"))
-            console_handler.setFormatter(formatter)
 
             self.logger.addHandler(full_log_handler)
             self.logger.addHandler(summary_handler)
-            self.logger.addHandler(console_handler)
+
+        self.logger.debug("Initialized logger for component '%s' (CloudWatch Logs: %s)", self.component_name_friendly, self.use_cloudwatch_logs)
 
         # --- Test results ------------------------------------------------------
-        self.results: TestResult = TestResult(self.component_name, self.component_name_friendly)
+        self.results: TestResult = TestResult(self.component_name, self.component_name_friendly, self.test_target)
 
         # --- Kubernetes / cloud provider helpers ------------------------------
-        self.k8s: KubernetesCommandHelpers = KubernetesCommandHelpers(self.logger)
+        self.k8s: KubernetesCommandHelpers = KubernetesCommandHelpers(logger=self.logger, cloud_provider=cloud_provider)
 
     def has_environment_name(self) -> bool:
         """Return True if ENVIRONMENT_NAME is explicitly configured."""
@@ -91,10 +127,10 @@ class SanityBase:
         """
         cloud_provider: CloudProvider = self.k8s.get_cloud_provider()
 
-        self.logger.info("=" * 60)
+        self.logger.info("=" * 80)
         self.logger.info("Environment: %s | Cloud: %s | Region: %s", self.ENVIRONMENT_NAME, cloud_provider.value, self.REGION_NAME)
-        self.logger.info("Component: %s | Endpoint: %s", self.component_name_friendly, self.endpoint)
-        self.logger.info("=" * 60)
+        self.logger.info("Component: %s | Test: %s", self.component_name_friendly, self.test_target)
+        self.logger.info("=" * 80)
         self.logger.info("Running sanity script for '%s' ...", self.component_name_friendly)
         self.logger.debug("Logs will be written to: %s", self.log_file)
 

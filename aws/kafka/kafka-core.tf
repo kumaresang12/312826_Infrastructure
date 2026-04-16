@@ -42,7 +42,8 @@ resource "helm_release" "strimzi_operator" {
   # Wait for operator to be ready
   wait          = true
   wait_for_jobs = true
-  timeout       = 300  # 5 minutes
+  # Was: 300
+  timeout = 900 # 15 minutes (adjust to 600–1200 depending on cluster speed)
 
   # Do not watch other namespaces, only this one
   set {
@@ -53,22 +54,22 @@ resource "helm_release" "strimzi_operator" {
   # Resource limits for operator pods
   set {
     name  = "resources.requests.cpu"
-    value = "200m"
+    value = var.strimzi_operator_resources.requests.cpu
   }
 
   set {
     name  = "resources.requests.memory"
-    value = "256Mi"
+    value = var.strimzi_operator_resources.requests.memory
   }
 
   set {
     name  = "resources.limits.cpu"
-    value = "500m"
+    value = var.strimzi_operator_resources.limits.cpu
   }
 
   set {
     name  = "resources.limits.memory"
-    value = "512Mi"
+    value = var.strimzi_operator_resources.limits.memory
   }
 
   # Logging level
@@ -219,7 +220,14 @@ resource "kubectl_manifest" "kafka_cluster" {
               key: kafka-metrics-config.yml
 
       entityOperator:
-        topicOperator: {}
+        topicOperator:
+          resources:
+            requests:
+              cpu: ${var.kafka_topic_operator_resources.requests.cpu}
+              memory: ${var.kafka_topic_operator_resources.requests.memory}
+            limits:
+              cpu: ${var.kafka_topic_operator_resources.limits.cpu}
+              memory: ${var.kafka_topic_operator_resources.limits.memory}
   YAML
 
   depends_on = [

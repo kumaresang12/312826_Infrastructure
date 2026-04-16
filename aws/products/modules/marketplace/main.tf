@@ -58,43 +58,9 @@ resource "keycloak_group_roles" "marketplace_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_admin.id
   role_ids = [
-    keycloak_role.marketplace_admin.id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_admin" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.marketplace_admin_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.marketplace.client_id}.${keycloak_role.marketplace_manager.name}"
-  claim_name              = "roles"
-  claim_value             = local.marketplace_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.marketplace_manager
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_admin_backend" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.marketplace_admin_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.marketplace_backend.client_id}.${keycloak_role.marketplace_backend_manager.name}"
-  claim_name              = "roles"
-  claim_value             = local.marketplace_admin_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.marketplace_backend_manager
+    keycloak_role.marketplace_admin.id,
+    keycloak_role.marketplace_admin_client.id,
+    keycloak_role.marketplace_backend_admin.id
   ]
 }
 
@@ -113,28 +79,11 @@ resource "keycloak_group_roles" "marketplace_contributor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_contributor.id
   role_ids = [
-    keycloak_role.marketplace_contributor.id
+    keycloak_role.marketplace_contributor.id,
+    keycloak_role.marketplace_contributor_client.id,
+    keycloak_role.marketplace_backend_contributor.id
   ]
 }
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_contributor" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.marketplace_contributor_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.marketplace_contributor_role
-  claim_name              = "roles"
-  claim_value             = local.marketplace_contributor_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.marketplace_contributor
-  ]
-}
-
 
 resource "keycloak_role" "marketplace_reviewer" {
   realm_id    = var.keycloak_realm_name
@@ -151,28 +100,11 @@ resource "keycloak_group_roles" "marketplace_reviewer" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_reviewer.id
   role_ids = [
-    keycloak_role.marketplace_reviewer.id
+    keycloak_role.marketplace_reviewer.id,
+    keycloak_role.marketplace_reviewer_client.id,
+    keycloak_role.marketplace_backend_reviewer.id
   ]
 }
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_reviewer" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.marketplace_reviewer_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = local.marketplace_reviewer_role
-  claim_name              = "roles"
-  claim_value             = local.marketplace_reviewer_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.marketplace_reviewer
-  ]
-}
-
 
 resource "keycloak_role" "marketplace_user" {
   realm_id    = var.keycloak_realm_name
@@ -189,43 +121,9 @@ resource "keycloak_group_roles" "marketplace_user" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_user.id
   role_ids = [
-    keycloak_role.marketplace_user.id
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.marketplace_user_role}-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.marketplace.client_id}.${keycloak_role.marketplace_viewer.name}"
-  claim_name              = "roles"
-  claim_value             = local.marketplace_user_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.marketplace_viewer
-  ]
-}
-
-resource "keycloak_attribute_to_role_identity_provider_mapper" "marketplace_user_backend" {
-  count                   = var.enable_oidc_role_mappers ? 1 : 0
-  realm                   = var.keycloak_realm_name
-  name                    = "${local.marketplace_user_role}-backend-role-mapper"
-  identity_provider_alias = var.oidc_identity_provider_alias
-  role                    = "${keycloak_openid_client.marketplace_backend.client_id}.${keycloak_role.marketplace_backend_viewer.name}"
-  claim_name              = "roles"
-  claim_value             = local.marketplace_user_role
-
-  extra_config = {
-    syncMode = var.oidc_identity_provider_mapper_sync_mode
-  }
-
-  depends_on = [
-    keycloak_role.marketplace_backend_viewer
+    keycloak_role.marketplace_user.id,
+    keycloak_role.marketplace_user_client.id,
+    keycloak_role.marketplace_backend_user.id
   ]
 }
 
@@ -350,6 +248,8 @@ resource "keycloak_openid_client" "marketplace" {
   # PKCE is required for public clients
   pkce_code_challenge_method = "S256"
 
+  root_url = var.environment_base_url
+
   valid_redirect_uris = [
     "${local.marketplace_external_url}/*",
     "${local.marketplace_external_url}/callback",
@@ -442,6 +342,13 @@ resource "keycloak_openid_client" "marketplace_backend" {
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
+  
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
+
+  authorization {
+    policy_enforcement_mode          = "ENFORCING"
+  }
 
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
@@ -459,6 +366,34 @@ resource "keycloak_role" "marketplace_manager" {
   client_id   = keycloak_openid_client.marketplace.id
   name        = "manager"
   description = "Manager role for Marketplace application"
+}
+
+resource "keycloak_role" "marketplace_admin_client" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace.id
+  name        = "admin"
+  description = "Admin role for Marketplace application"
+}
+
+resource "keycloak_role" "marketplace_contributor_client" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace.id
+  name        = "contributor"
+  description = "Contributor role for Marketplace application"
+}
+
+resource "keycloak_role" "marketplace_reviewer_client" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace.id
+  name        = "reviewer"
+  description = "Reviewer role for Marketplace application"
+}
+
+resource "keycloak_role" "marketplace_user_client" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace.id
+  name        = "user"
+  description = "User role for Marketplace application"
 }
 
 resource "keycloak_role" "marketplace_viewer" {
@@ -479,6 +414,34 @@ resource "keycloak_role" "marketplace_backend_manager" {
   description = "Manager role for Marketplace Backend application"
 }
 
+resource "keycloak_role" "marketplace_backend_admin" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace_backend.id
+  name        = "admin"
+  description = "Admin role for Marketplace Backend application"
+}
+
+resource "keycloak_role" "marketplace_backend_contributor" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace_backend.id
+  name        = "contributor"
+  description = "Contributor role for Marketplace Backend application"
+}
+
+resource "keycloak_role" "marketplace_backend_reviewer" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace_backend.id
+  name        = "reviewer"
+  description = "Reviewer role for Marketplace Backend application"
+}
+
+resource "keycloak_role" "marketplace_backend_user" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace_backend.id
+  name        = "user"
+  description = "User role for Marketplace Backend application"
+}
+
 resource "keycloak_role" "marketplace_backend_viewer" {
   realm_id    = var.keycloak_realm_name
   client_id   = keycloak_openid_client.marketplace_backend.id
@@ -494,6 +457,30 @@ resource "keycloak_generic_role_mapper" "marketplace_web_backend_manager" {
   realm_id  = var.keycloak_realm_name
   client_id = keycloak_openid_client.marketplace.id
   role_id   = keycloak_role.marketplace_backend_manager.id
+}
+
+resource "keycloak_generic_role_mapper" "marketplace_web_backend_admin" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.marketplace.id
+  role_id   = keycloak_role.marketplace_backend_admin.id
+}
+
+resource "keycloak_generic_role_mapper" "marketplace_web_backend_contributor" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.marketplace.id
+  role_id   = keycloak_role.marketplace_backend_contributor.id
+}
+
+resource "keycloak_generic_role_mapper" "marketplace_web_backend_reviewer" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.marketplace.id
+  role_id   = keycloak_role.marketplace_backend_reviewer.id
+}
+
+resource "keycloak_generic_role_mapper" "marketplace_web_backend_user" {
+  realm_id  = var.keycloak_realm_name
+  client_id = keycloak_openid_client.marketplace.id
+  role_id   = keycloak_role.marketplace_backend_user.id
 }
 
 resource "keycloak_generic_role_mapper" "marketplace_web_backend_viewer" {

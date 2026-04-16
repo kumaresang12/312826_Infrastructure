@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Standard-library imports
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
 import socket                                   # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final, Optional              # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
@@ -89,7 +90,7 @@ def _connect_to_redis() -> Optional[socket.socket]:
         return None
 
 
-def check_connectivity() -> Optional[socket.socket]:
+def check_connectivity(test_case: str = "TC-PRIVATE-REDIS-001") -> Optional[socket.socket]:
     """Check basic TCP connectivity to the Redis server.
 
     Opens a TCP socket to REDIS_HOST:REDIS_PORT. If REDIS_PASSWORD
@@ -104,10 +105,17 @@ def check_connectivity() -> Optional[socket.socket]:
         REDIS_HOST,
         REDIS_PORT,
     )
+    request_started_at: float = perf_counter()
 
     sock: Optional[socket.socket] = _connect_to_redis()
     if sock is None:
-        results.add_failed(function_name, f"TCP connection to {REDIS_HOST}:{REDIS_PORT} failed")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            function_name,
+            f"endpoint={REDIS_HOST}:{REDIS_PORT}; TCP connection failed",
+            response_time_ms,
+            test_case=test_case,
+        )
         return None
 
     # Authenticate only if REDIS_PASSWORD is a non-empty, non-whitespace string
@@ -123,26 +131,51 @@ def check_connectivity() -> Optional[socket.socket]:
                     COMPONENT_NAME_FRIENDLY,
                     response,
                 )
-                results.add_failed(function_name, f"AUTH failed: {response}")
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    function_name,
+                    f"endpoint={REDIS_HOST}:{REDIS_PORT}; AUTH failed: {response}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
                 sock.close()
                 return None
             logger.debug("%s AUTH succeeded", COMPONENT_NAME_FRIENDLY)
         except (OSError, socket.error) as e:
             logger.error("--> %s AUTH command error: %s", COMPONENT_NAME_FRIENDLY, e)
             logger.debug("Traceback details:", exc_info=True)
-            results.add_failed(function_name, f"AUTH error: {e}")
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            results.add_failed(
+                function_name,
+                f"endpoint={REDIS_HOST}:{REDIS_PORT}; AUTH error: {e}",
+                response_time_ms,
+                test_case=test_case,
+            )
             sock.close()
             return None
     else:
         logger.info("===> Skipping AUTH connection check (REDIS_PASSWORD not set) <===")
-        results.add_skipped(function_name, "REDIS_PASSWORD not set — AUTH skipped")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_skipped(
+            function_name,
+            f"endpoint={REDIS_HOST}:{REDIS_PORT}; REDIS_PASSWORD not set - AUTH skipped",
+            response_time_ms,
+            test_case=test_case,
+        )
         return sock
 
-    results.add_passed(function_name)
+    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+    logger.debug("--> %s connectivity check passed! TCP connection and AUTH succeeded (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+    results.add_passed(
+        function_name,
+        f"endpoint={REDIS_HOST}:{REDIS_PORT}; TCP connection and AUTH succeeded",
+        response_time_ms,
+        test_case=test_case,
+    )
     return sock
 
 
-def check_ping(sock: socket.socket) -> bool:
+def check_ping(sock: socket.socket, test_case: str = "TC-PRIVATE-REDIS-002") -> bool:
     """Issue a Redis PING command and verify PONG response.
 
     :param sock: Connected (and authenticated) socket to Redis
@@ -151,38 +184,59 @@ def check_ping(sock: socket.socket) -> bool:
     """
     function_name = "PING Check"
     logger.info("===> Sending %s PING command <===", COMPONENT_NAME_FRIENDLY)
+    request_started_at: float = perf_counter()
 
     try:
         response = _send_redis_command(sock, "PING")
         logger.debug("%s PING response: %s", COMPONENT_NAME_FRIENDLY, response)
 
         if response.startswith("+PONG"):
-            logger.debug("--> %s PING check passed!", COMPONENT_NAME_FRIENDLY)
-            results.add_passed(function_name)
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            logger.debug("--> %s PING check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+            results.add_passed(
+                function_name,
+                f"endpoint={REDIS_HOST}:{REDIS_PORT}; PING returned PONG",
+                response_time_ms,
+                test_case=test_case,
+            )
             return True
 
         if response.startswith("-NOAUTH"):
             msg = f"{function_name}: Redis requires authentication but REDIS_PASSWORD is not set"
             logger.error("--> %s %s", COMPONENT_NAME_FRIENDLY, msg)
-            results.add_failed(function_name, msg)
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            results.add_failed(function_name, msg, response_time_ms, test_case=test_case)
             return False
 
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.error(
-            "--> %s PING returned unexpected response: %s",
+            "--> %s PING returned unexpected response: %s (Response time: %d ms)",
             COMPONENT_NAME_FRIENDLY,
             response,
+            response_time_ms,
         )
-        results.add_failed(function_name, f"unexpected PING response: {response}")
+        results.add_failed(
+            function_name,
+            f"endpoint={REDIS_HOST}:{REDIS_PORT}; unexpected PING response: {response}",
+            response_time_ms,
+            test_case=test_case,
+        )
         return False
 
     except (OSError, socket.error) as e:
         logger.error("--> %s PING check failed: %s", COMPONENT_NAME_FRIENDLY, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            function_name,
+            f"endpoint={REDIS_HOST}:{REDIS_PORT}; {type(e).__name__}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
         return False
 
 
-def check_info(sock: socket.socket) -> bool:
+def check_info(sock: socket.socket, test_case: str = "TC-PRIVATE-REDIS-003") -> bool:
     """Retrieve basic Redis server info via the INFO server command.
 
     Logs redis_version and uptime_in_seconds for diagnostic visibility.
@@ -193,6 +247,7 @@ def check_info(sock: socket.socket) -> bool:
     """
     function_name = "INFO Check"
     logger.info("===> Retrieving %s server info <===", COMPONENT_NAME_FRIENDLY)
+    request_started_at: float = perf_counter()
 
     try:
         response = _send_redis_command(sock, "INFO", "server")
@@ -200,7 +255,8 @@ def check_info(sock: socket.socket) -> bool:
         if response.startswith("-NOAUTH"):
             msg = f"{function_name}: Redis requires authentication but REDIS_PASSWORD is not set"
             logger.error("--> %s %s", COMPONENT_NAME_FRIENDLY, msg)
-            results.add_failed(function_name, msg)
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            results.add_failed(function_name, msg, response_time_ms, test_case=test_case)
             return False
 
         if response.startswith("-"):
@@ -209,7 +265,13 @@ def check_info(sock: socket.socket) -> bool:
                 COMPONENT_NAME_FRIENDLY,
                 response,
             )
-            results.add_failed(function_name, f"INFO error: {response}")
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            results.add_failed(
+                function_name,
+                f"endpoint={REDIS_HOST}:{REDIS_PORT}; INFO error: {response}",
+                response_time_ms,
+                test_case=test_case,
+            )
             return False
 
 
@@ -228,14 +290,27 @@ def check_info(sock: socket.socket) -> bool:
             redis_version,
             uptime_seconds,
         )
-        logger.debug("--> %s INFO check passed!", COMPONENT_NAME_FRIENDLY)
-        results.add_passed(function_name)
+    
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        logger.debug("--> %s INFO check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+        results.add_passed(
+            function_name,
+            f"endpoint={REDIS_HOST}:{REDIS_PORT}; redis_version={redis_version}; uptime_in_seconds={uptime_seconds}",
+            response_time_ms,
+            test_case=test_case,
+        )
         return True
 
     except (OSError, socket.error) as e:
         logger.error("--> %s INFO check failed: %s", COMPONENT_NAME_FRIENDLY, e)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"{type(e).__name__}: {e}")
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            function_name,
+            f"endpoint={REDIS_HOST}:{REDIS_PORT}; {type(e).__name__}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
         return False
 
 

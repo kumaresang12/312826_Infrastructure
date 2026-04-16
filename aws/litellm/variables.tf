@@ -62,6 +62,21 @@ variable "litellm_chart_version" {
   default     = ""
 }
 
+variable "litellm_image_repository" {
+  description = <<-EOT
+    Docker image repository for LiteLLM.
+    - Empty (default): Uses official ghcr.io/berriai/litellm image
+    - Custom: Use ECR repository (e.g., 123456789.dkr.ecr.eu-west-1.amazonaws.com/reinvention-ai/litellm-custom)
+    
+    To use the custom image with MCP dependencies pre-installed:
+    1. Run the build_litellm_image.yml workflow to build and push the image
+    2. Set this variable to the ECR repository URI
+    3. Set litellm_image_tag to the desired tag (e.g., main-20240101-abc123)
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "litellm_image_tag" {
   description = "LiteLLM Docker image tag"
   type        = string
@@ -149,12 +164,19 @@ variable "litellm_database_url" {
 # =============================================================================
 
 variable "litellm_model_list" {
-  description = "List of LLM models to configure. litellm_params supports provider-specific fields (e.g., aws_region for Bedrock, api_version for Azure)."
-  type = list(object({
-    model_name     = string
-    litellm_params = map(any)
-  }))
+  description = "List of LLM models to configure. litellm_params supports provider-specific fields (e.g., aws_region for Bedrock, api_version for Azure, complexity_router_config for auto routing)."
+  type    = any
   default = []
+
+  validation {
+    condition = alltrue([
+      for m in var.litellm_model_list : (
+        lookup(m, "model_name", null) != null &&
+        lookup(m, "litellm_params", null) != null
+      )
+    ])
+    error_message = "Each model must have 'model_name' and 'litellm_params' attributes."
+  }
 }
 
 variable "litellm_config_yaml" {
@@ -206,6 +228,30 @@ variable "litellm_resources" {
     limits = {
       memory = "2Gi"
       cpu    = "1000m"
+    }
+  }
+}
+
+variable "litellm_pg_resources" {
+  description = "Resource limits and requests for embedded PostgreSQL"
+  type = object({
+    requests = object({
+      memory = string
+      cpu    = string
+    })
+    limits = object({
+      memory = string
+      cpu    = string
+    })
+  })
+  default = {
+    requests = {
+      memory = "256Mi"
+      cpu    = "50m"
+    }
+    limits = {
+      memory = "384Mi"
+      cpu    = "50m"
     }
   }
 }
@@ -597,4 +643,148 @@ variable "litellm_keys" {
     budget    = optional(number, null)
   }))
   default = []
+}
+
+# =============================================================================
+# MCP Server Configuration
+# =============================================================================
+
+variable "litellm_mcp_servers" {
+  description = <<-EOT
+    MCP (Model Context Protocol) server configurations for LiteLLM.
+    These servers provide additional tools and capabilities to LLMs via the MCP protocol.
+    
+    LiteLLM supports three MCP transports:
+    - stdio   : Standard Input/Output (local command execution)
+    - sse     : Server-Sent Events
+    - http    : Streamable HTTP
+
+    All servers support:
+    - alias: Optional alias for the server (defaults to server name if not specified)
+             Aliases are configured separately via mcp_aliases in LiteLLM's config
+
+    For stdio servers (command-based), specify:
+    - command: The executable (e.g., "node", "python")
+    - args: Command arguments (list of strings)
+    - env: Environment variables (map, can reference os.environ/VAR_NAME)
+
+    For http/sse servers, specify:
+    - url: The server URL
+    - auth_type: Optional authentication type (bearer_token, oauth2, aws_sigv4)
+    - auth_value: The auth token/value (can reference os.environ/VAR_NAME) — for bearer_token
+    - client_id: OAuth2 client ID (can reference os.environ/VAR_NAME) — for oauth2
+    - client_secret: OAuth2 client secret (can reference os.environ/VAR_NAME) — for oauth2
+    - oauth2_flow: OAuth2 flow type (e.g., 'client_credentials') — for oauth2
+    - token_url: OAuth2 token endpoint URL — for oauth2
+    - authorization_url: OAuth2 authorization endpoint URL — for oauth2
+    - scope: OAuth2 scope parameter (single string, deprecated - use scopes) — for oauth2
+    - scopes: OAuth2 scopes array (e.g., ['org:YOUR_ORG_ID']) — for oauth2
+    - static_headers: Additional static headers (e.g., {'X-Selected-Org': 'ORG_ID'}) — for http/sse
+    - mcp_info: Additional MCP configuration (e.g., {'allow_all_keys': true}) — for http/sse
+
+    NOTE: MCP server names must comply with SEP-986 (alphanumeric + underscores).
+    Starting with LiteLLM v1.80.18, non-compliant names are rejected.
+
+    Example (stdio):
+    litellm_mcp_servers = {
+      umappollination = {
+        alias       = "umappollination"
+        transport   = "stdio"
+        command     = "node"
+        args        = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+        env         = { POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY" }
+        description = "Pollinations AI image generation"
+      }
+    }
+
+    Example (http with bearer token):
+    litellm_mcp_servers = {
+      tavily_search = {
+        alias       = "tavily"
+        transport   = "http"
+        url         = "https://mcp.tavily.com/mcp"
+        auth_type   = "bearer_token"
+        auth_value  = "os.environ/TAVILY_API_KEY"
+        description = "Tavily web search"
+      }
+    }
+
+    Example (http with OAuth2):
+    litellm_mcp_servers = {
+      pinkfish_excel = {
+        alias          = "pinkfish_excel"
+        transport      = "http"
+        url            = "https://mcp.app.pinkfish.ai/microsoft-excel"
+        auth_type      = "oauth2"
+        oauth2_flow    = "client_credentials"
+        client_id      = "os.environ/PINKFISH_CLIENT_ID"
+        client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+        token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+        scopes         = ["os.environ/PINKFISH_SCOPE"]
+        static_headers = { "X-Selected-Org" = "os.environ/PINKFISH_ORG_ID" }
+        mcp_info       = { "allow_all_keys" = true }
+        description    = "Pinkfish Excel MCP server"
+      }
+    }
+  EOT
+  type = map(object({
+    alias             = optional(string, "")
+    transport         = optional(string, "stdio")
+    command           = optional(string, "")
+    args              = optional(list(string), [])
+    env               = optional(map(string), {})
+    url               = optional(string, "")
+    auth_type         = optional(string, "")
+    auth_value        = optional(string, "")
+    client_id         = optional(string, "")
+    client_secret     = optional(string, "")
+    oauth2_flow       = optional(string, "")
+    token_url         = optional(string, "")
+    authorization_url = optional(string, "")
+    scope             = optional(string, "")
+    scopes            = optional(list(string), [])
+    static_headers    = optional(map(string), {})
+    mcp_info          = optional(map(any), {})
+    description       = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition = alltrue([
+      for name, config in var.litellm_mcp_servers :
+      can(regex("^[a-zA-Z][a-zA-Z0-9_]*$", name))
+    ])
+    error_message = "MCP server names must start with a letter and contain only alphanumeric characters and underscores (SEP-986 compliance)."
+  }
+
+  validation {
+    condition = alltrue([
+      for name, config in var.litellm_mcp_servers :
+      config.transport == "stdio" ? config.command != "" : config.url != ""
+    ])
+    error_message = "stdio servers require 'command', http/sse servers require 'url'."
+  }
+}
+
+variable "litellm_mcp_secrets" {
+  description = <<-EOT
+    Map of environment variable names to AWS Secrets Manager secret references
+    for MCP server API keys and credentials. Works identically to litellm_model_secrets.
+
+    These secrets are read at Terraform apply time and injected as env vars.
+    MCP servers can then reference them via os.environ/VAR_NAME in their env config.
+
+    SECURITY WARNING: Same as litellm_model_secrets - values will be in Terraform state.
+
+    Example:
+    litellm_mcp_secrets = {
+      POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+      TAVILY_API_KEY       = { secret_name = "riai/dev/tavily", secret_key = "api_key" }
+    }
+  EOT
+  type = map(object({
+    secret_name = string
+    secret_key  = optional(string, "")
+  }))
+  default = {}
 }

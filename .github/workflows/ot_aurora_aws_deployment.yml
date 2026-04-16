@@ -10,6 +10,7 @@
 # =============================================================================
 
 name: OT Aurora AWS Deployment
+run-name: "OT Aurora AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:

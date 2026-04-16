@@ -9,6 +9,9 @@ locals {
   # EKS cluster name from variable or SSM
   eks_cluster_name = var.eks_cluster_name != "" ? var.eks_cluster_name : data.aws_ssm_parameter.eks_cluster_name[0].value
 
+  # Domain name from variable or SSM
+  domain_name = var.domain_name != "" ? var.domain_name : try(data.aws_ssm_parameter.domain_name[0].value, "")
+
   # Common tags for all resources
   common_tags = merge(
     {
@@ -54,8 +57,9 @@ locals {
   # Embedded PostgreSQL - enabled only for "embedded" mode
   use_embedded_postgresql = local.effective_database_mode == "embedded"
 
-  # Image configuration - always use official ghcr.io image
-  litellm_image_repository = "ghcr.io/berriai/litellm"
+  # Image configuration
+  # If custom repository is provided, use it; otherwise use official ghcr.io image
+  litellm_image_repository = var.litellm_image_repository != "" ? var.litellm_image_repository : "ghcr.io/berriai/litellm"
 
   # Authentication credentials (use provided or auto-generated)
   # Master key must start with "sk-" – LiteLLM enforces this prefix for
