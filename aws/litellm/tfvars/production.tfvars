@@ -50,7 +50,7 @@ litellm_hpa_max_replicas  = 5
 litellm_hpa_target_cpu    = 70
 litellm_hpa_target_memory = 80
 
-# PDB - Disabled for development (not critical)
+# PDB - Disabled for development (review for production)
 litellm_pdb_enabled = false
 
 # =============================================================================
