@@ -49,11 +49,9 @@ spec:
           readinessProbe:
             exec:
               command:
-                - pg_isready
-                - -U
-                - $(POSTGRES_USER)
-                - -d
-                - $(POSTGRES_DB)
+                - /bin/sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
             initialDelaySeconds: 15
             periodSeconds: 10
             timeoutSeconds: 5
@@ -61,11 +59,9 @@ spec:
           livenessProbe:
             exec:
               command:
-                - pg_isready
-                - -U
-                - $(POSTGRES_USER)
-                - -d
-                - $(POSTGRES_DB)
+                - /bin/sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
             initialDelaySeconds: 30
             periodSeconds: 15
             timeoutSeconds: 5
@@ -77,11 +73,17 @@ spec:
             limits:
               cpu: "${cpu_limit}"
               memory: "${memory_limit}"
+          args:
+            - -c
+            - config_file=/etc/postgresql/postgresql.conf
+            - -c
+            - include_dir=/etc/postgresql/conf.d
           volumeMounts:
             - name: timescaledb-data
               mountPath: /var/lib/postgresql/data
             - name: timescaledb-config
-              mountPath: /etc/postgresql/postgresql.conf.d
+              mountPath: /etc/postgresql/conf.d/timescaledb-tuning.conf
+              subPath: timescaledb-tuning.conf
               readOnly: true
           securityContext:
             allowPrivilegeEscalation: false

@@ -4,8 +4,12 @@ metadata:
   name: timescaledb-config
   namespace: ${namespace}
 data:
-  POSTGRES_MAX_CONNECTIONS: "${max_connections}"
-  POSTGRES_SHARED_BUFFERS: "${shared_buffers}"
-  POSTGRES_WORK_MEM: "${work_mem}"
-  POSTGRES_MAINTENANCE_WORK_MEM: "${maintenance_work_mem}"
-  POSTGRES_EFFECTIVE_CACHE_SIZE: "${effective_cache_size}"
+  timescaledb-tuning.conf: |
+    # TimescaleDB tuning parameters - managed by OpenTofu
+    max_connections = ${max_connections}
+    shared_buffers = '${shared_buffers}'
+    work_mem = '${work_mem}'
+    maintenance_work_mem = '${maintenance_work_mem}'
+    effective_cache_size = '${effective_cache_size}'
+    # TimescaleDB extension
+    shared_preload_libraries = 'timescaledb'
