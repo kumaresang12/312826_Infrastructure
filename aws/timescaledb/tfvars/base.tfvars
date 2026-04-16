@@ -12,7 +12,7 @@ timescaledb_image        = "timescale/timescaledb-ha:pg17"
 timescaledb_database_name = "timescaledb"
 
 # Storage Configuration
-timescaledb_storage_class = "gp3"
+timescaledb_storage_class = "ebs-gp3-sc"
 
 # Resource Limits (base defaults)
 timescaledb_cpu_request    = "500m"

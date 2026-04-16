@@ -23,7 +23,7 @@ timescaledb_database_name = "timescaledb"
 
 # Storage Configuration
 timescaledb_storage_size  = "10Gi"
-timescaledb_storage_class = "gp3"
+timescaledb_storage_class = "ebs-gp3-sc"
 
 # Note: Username and password are auto-generated and stored in SSM Parameter Store.
 # No need to provide them manually.
