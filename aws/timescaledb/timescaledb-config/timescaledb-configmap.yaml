@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: timescaledb-config
+  namespace: ${namespace}
+data:
+  timescaledb-tuning.conf: |
+    # TimescaleDB tuning parameters - managed by OpenTofu
+    max_connections = ${max_connections}
+    shared_buffers = '${shared_buffers}'
+    work_mem = '${work_mem}'
+    maintenance_work_mem = '${maintenance_work_mem}'
+    effective_cache_size = '${effective_cache_size}'
+    # TimescaleDB extension
+    shared_preload_libraries = 'timescaledb'
