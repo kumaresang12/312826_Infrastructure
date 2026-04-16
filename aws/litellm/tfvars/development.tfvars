@@ -347,7 +347,7 @@ litellm_mcp_servers = {
     mcp_info = {
       "allow_all_keys" = true
     }
-    description = "Pinkfish Excel MCP server"
+    description = "Pinkfish Web Search MCP server"
   },
   pinkfish_web_scraping = {
     alias          = "pinkfish_web_scraping"
@@ -365,25 +365,7 @@ litellm_mcp_servers = {
     mcp_info = {
       "allow_all_keys" = true
     }
-    description = "Pinkfish Excel MCP server"
-  },
-  pinkfish_web_scraping = {
-    alias          = "pinkfish_web_scraping"
-    transport      = "http"
-    url            = "https://mcp.app.pinkfish.ai/web-scraping"
-    auth_type      = "oauth2"
-    oauth2_flow    = "client_credentials"
-    client_id      = "os.environ/PINKFISH_CLIENT_ID"
-    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
-    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
-    scopes         = ["org:133738997602"]
-    static_headers = {
-      "X-Selected-Org" = "133738997602"
-    }
-    mcp_info = {
-      "allow_all_keys" = true
-    }
-    description = "Pinkfish Excel MCP server"
+    description = "Pinkfish Web Scraping MCP server"
   },
   pinkfish_salesforce = {
     alias          = "pinkfish_salesforce"
@@ -401,7 +383,25 @@ litellm_mcp_servers = {
     mcp_info = {
       "allow_all_keys" = true
     }
-    description = "Pinkfish Excel MCP server"
+    description = "Pinkfish Salesforce MCP server"
+  },
+  pinkfish_sidekick = {
+    alias          = "pinkfish_sidekick"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/pinkfish-sidekick"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish Sidekick MCP server"
   }
 }
 
