@@ -1,0 +1,29 @@
+# =============================================================================
+# TimescaleDB Terraform Variables Example
+# =============================================================================
+# This file shows example values for local development/testing.
+# In production, use the tfvars hierarchy (base.tfvars + sandbox/production.tfvars)
+# and pass environment-specific values via GitHub Actions environment variables.
+# =============================================================================
+
+# AWS Configuration (passed from pipeline)
+# aws_region       = "us-east-1"
+# environment_name = "devops03"
+# environment_type = "sandbox"
+
+# Tagging Configuration (passed from pipeline)
+# client_id = "devops03"
+# product   = "common"
+# owner     = "SRE"
+
+# TimescaleDB Configuration
+timescaledb_namespace     = "timescaledb"
+timescaledb_image         = "timescale/timescaledb-ha:pg17"
+timescaledb_database_name = "timescaledb"
+
+# Storage Configuration
+timescaledb_storage_size  = "10Gi"
+timescaledb_storage_class = "gp3"
+
+# Note: Username and password are auto-generated and stored in SSM Parameter Store.
+# No need to provide them manually.
