@@ -386,7 +386,7 @@ resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_j
   user_attribute          = "jobTitle"
 
   extra_config = {
-    syncMode = var.oidc_identity_provider_sync_mode
+    syncMode = "FORCE"
   }
 
   depends_on = [keycloak_oidc_identity_provider.external_oidc]
