@@ -1,37 +1,65 @@
 # =============================================================================
-# Production Environment - Full HA Configuration (KRaft Mode)
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
-# 3 brokers (HA)
-kafka_broker_replicas = 3
+environment_type = "performance"
+# 2 brokers
+kafka_broker_replicas = 5
+
+# 2-broker setup: replication factor 2, min.isr 1 (isr=2 would block on single failure)
+kafka_default_replication_factor                  = 2
+kafka_min_insync_replicas                         = 1
+kafka_offsets_topic_replication_factor            = 2
+kafka_transaction_state_log_replication_factor    = 2
+kafka_transaction_state_log_min_isr               = 1
 kafka_broker_resources = {
   requests = {
-    cpu    = "4000m"
+    cpu    = "2000m"
     memory = "16Gi"
   }
   limits = {
-    cpu    = "8000m"
-    memory = "32Gi"
+    cpu    = "4000m"
+    memory = "48Gi"
   }
 }
 
-# Production heap for brokers
-kafka_broker_heap_min = "8192m"
-kafka_broker_heap_max = "8192m"
+# Moderate heap for brokers
+kafka_broker_heap_min = "3072m"
+kafka_broker_heap_max = "3072m"
 
-# Production storage with room for growth
-kafka_broker_storage_size = "200Gi"
+# Medium storage
+kafka_broker_storage_size = "50Gi"
 
-# Production retention (7 days)
-kafka_log_retention_hours = 168
+# Standard retention
+kafka_log_retention_hours = 72
 
-# Production partition/replica settings
-kafka_num_partitions                              = 6
-kafka_default_replication_factor                  = 3
-kafka_min_insync_replicas                         = 2
-kafka_offsets_topic_replication_factor            = 3
-kafka_transaction_state_log_replication_factor    = 3
-kafka_transaction_state_log_min_isr               = 2
+# Development partition/replica settings
+kafka_num_partitions             = 3
 
-# Wait for deployment
+# Wait for deployment in dev
 kafka_wait_for_deployment = true
+
+# Strimzi Operator - Overprovisioned
+strimzi_operator_resources = {
+  requests = {
+    cpu    = "250m"
+    memory = "1Gi"
+  }
+  limits = {
+    cpu    = "500m"
+    memory = "2Gi"
+  }
+}
+
+# Topic Operator - Overprovisioned
+kafka_topic_operator_resources = {
+  requests = {
+    cpu    = "250m"
+    memory = "1Gi"
+  }
+  limits = {
+    cpu    = "500m"
+    memory = "2Gi"
+  }
+}

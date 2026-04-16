@@ -1,35 +1,30 @@
 # =============================================================================
-# EKS Production Environment Configuration
+# EKS Performance Environment Configuration
 # =============================================================================
-# High availability configuration with proper resource allocation.
-# Prioritizes reliability and performance.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment type
-environment_type = "production"
+environment_type = "performance"
 
 # =============================================================================
-# EKS Node Configuration - Production sizing
+# EKS Node Configuration - Minimal for performance
 # =============================================================================
 
 kubernetes_version = "1.34"
-eks_instance_types = ["r6i.2xlarge"]
-eks_desired_size   = 3
-eks_max_size       = 10
-eks_min_size       = 2
-eks_disk_size      = 100
+eks_instance_types = ["r6i.8xlarge"]
+eks_desired_size   = 4
+eks_max_size       = 7
+eks_min_size       = 4
+eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
 
 # EKS Node Group labels
 eks_kubernetes_labels = {
-  "nodeclass" = "production"
+  "nodeclass" = "performance"
 }
-
-# EKS API endpoint access - Both private and public for production
-# Public access is restricted to specific CIDRs (VPN, CI/CD runners)
-eks_endpoint_private_access = true
-eks_endpoint_public_access  = true
 
 # =============================================================================
 # EFS Configuration
@@ -38,7 +33,7 @@ eks_endpoint_public_access  = true
 efs_enable = true
 
 # =============================================================================
-# Helm Add-ons - Enable all for production
+# Helm Add-ons - Enable essential ones for performance
 # =============================================================================
 
 enable_aws_load_balancer_controller = true
@@ -50,21 +45,38 @@ enable_metrics_server               = true
 # Cluster Autoscaler image tag (should match Kubernetes version)
 cluster_autoscaler_image_tag = "v1.34.0"
 
-# ExternalDNS configuration
-external_dns_domain_filters = []  # Add your domain(s) here
+# ExternalDNS configuration (disabled)
+external_dns_domain_filters = []
 
 # cert-manager configuration
 cert_manager_email           = ""  # Add your email for Let's Encrypt notifications
-cert_manager_enable_route53  = true
+cert_manager_enable_route53  = false
 
 # =============================================================================
 # ALB Configuration
 # =============================================================================
 
-# Enable deletion protection for ALB in production
-alb_enable_deletion_protection = true
+# Disable deletion protection for ALB in performance
+alb_enable_deletion_protection = false
 
-# Enable access logs for ALB in production
+# =============================================================================
+# NGINX Ingress Controller - Overprovisioned + HPA
+# =============================================================================
+
+nginx_ingress_replica_count    = 3
+nginx_ingress_requests_cpu     = "500m"
+nginx_ingress_requests_memory  = "512Mi"
+nginx_ingress_limits_cpu       = "1"
+nginx_ingress_limits_memory    = "4Gi"
+
+# HPA - Auto-scale NGINX under load
+nginx_ingress_hpa_enabled       = true
+nginx_ingress_hpa_min_replicas  = 3
+nginx_ingress_hpa_max_replicas  = 15
+nginx_ingress_hpa_target_cpu    = 70
+nginx_ingress_hpa_target_memory = 80
+
+# Enable access logs for ALB in performance
 # S3 bucket is automatically created: {environment}-{client_id}-alb-logs-s3
 alb_enable_access_logs   = true
 alb_access_logs_prefix   = "alb-logs"

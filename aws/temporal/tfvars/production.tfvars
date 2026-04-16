@@ -1,46 +1,63 @@
 # =============================================================================
-# Temporal Production Environment Configuration
+# Temporal Performance Environment Configuration
 # =============================================================================
-# High availability configuration with proper resource allocation.
-# Prioritizes reliability and performance.
+# Configuration for performance environments.
+# Pre-production configuration nearby production settings.
 # =============================================================================
 
 # Environment Type
-environment_type = "production"
+environment_type = "performance"
 
-# Temporal Server Replicas - HA for production
-temporal_server_replicas = 3
+# Temporal Server Replicas - Minimal for performance
+temporal_server_replicas = 1
 
-# Elasticsearch Configuration - HA for production
+# Elasticsearch Configuration - Minimal for performance
 elasticsearch_enabled  = true
-elasticsearch_replicas = 3
+elasticsearch_replicas = 1
 
-# Monitoring - Enabled for production
-prometheus_enabled = true
-grafana_enabled    = true
+# Monitoring - Disabled for performance
+prometheus_enabled = false
+grafana_enabled    = false
 
-# Resource Limits - Production sizing
-temporal_server_cpu_request    = "2"
-temporal_server_cpu_limit      = "4"
-temporal_server_memory_request = "4Gi"
-temporal_server_memory_limit   = "8Gi"
-
-temporal_web_cpu_request    = "1"
-temporal_web_cpu_limit      = "2"
-temporal_web_memory_request = "2Gi"
-temporal_web_memory_limit   = "4Gi"
-
-elasticsearch_cpu_request    = "2"
-elasticsearch_cpu_limit      = "4"
+# Resource Limits - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
+elasticsearch_cpu_request    = "500m"
+elasticsearch_cpu_limit      = "1"
 elasticsearch_memory_request = "4Gi"
-elasticsearch_memory_limit   = "8Gi"
+elasticsearch_memory_limit   = "16Gi"
 
-# Health Check - Stricter for production
-temporal_health_check_interval = 15
-temporal_health_check_timeout  = 5
+temporal_history_cpu_request    = "500m"
+temporal_history_cpu_limit      = "1"
+temporal_history_memory_request = "2Gi"
+temporal_history_memory_limit   = "8Gi"
+
+temporal_frontend_cpu_request    = "250m"
+temporal_frontend_cpu_limit      = "500m"
+temporal_frontend_memory_request = "1Gi"
+temporal_frontend_memory_limit   = "4Gi"
+
+temporal_matching_cpu_request    = "250m"
+temporal_matching_cpu_limit      = "500m"
+temporal_matching_memory_request = "1Gi"
+temporal_matching_memory_limit   = "4Gi"
+
+temporal_worker_cpu_request    = "250m"
+temporal_worker_cpu_limit      = "500m"
+temporal_worker_memory_request = "1Gi"
+temporal_worker_memory_limit   = "4Gi"
+
+temporal_web_cpu_request    = "100m"
+temporal_web_cpu_limit      = "500m"
+temporal_web_memory_request = "256Mi"
+temporal_web_memory_limit   = "1Gi"
+
+temporal_admintools_cpu_request    = "100m"
+temporal_admintools_cpu_limit      = "500m"
+temporal_admintools_memory_request = "256Mi"
+temporal_admintools_memory_limit   = "1Gi"
+
+# Health Check - Relaxed for performance
+temporal_health_check_interval = 30
+temporal_health_check_timeout  = 10
 
 # Database retention
-temporal_default_retention = "7d"
-
-# PostgreSQL SSL - Enabled for production
-postgresql_ssl_enabled = true
+temporal_default_retention = "3d"
