@@ -157,3 +157,13 @@ variable "server_header_enabled" {
   type        = bool
   default     = false
 }
+
+# =============================================================================
+# WAF Configuration
+# =============================================================================
+
+variable "enable_waf" {
+  description = "Enable AWS WAF in monitoring (count-only) mode"
+  type        = bool
+  default     = false
+}

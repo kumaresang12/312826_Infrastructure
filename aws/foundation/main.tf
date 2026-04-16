@@ -252,6 +252,9 @@ module "alb" {
   access_logs_bucket = var.alb_enable_access_logs ? local.alb_logs_bucket_name : var.alb_access_logs_bucket
   access_logs_prefix = var.alb_access_logs_prefix
 
+  # WAF configuration
+  enable_waf             = var.waf_enable
+
   tags = local.common_tags
 
   depends_on = [

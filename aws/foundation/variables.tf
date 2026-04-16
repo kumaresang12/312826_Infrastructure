@@ -330,6 +330,16 @@ variable "alb_access_logs_prefix" {
   default     = ""
 }
 
+# =============================================================================
+# WAF Configuration
+# =============================================================================
+
+variable "waf_enable" {
+  description = "Enable AWS WAF in monitoring (count-only) mode on the ALB"
+  type        = bool
+  default     = false
+}
+
 # ===================================
 # Helm Add-ons Variables
 # ===================================
