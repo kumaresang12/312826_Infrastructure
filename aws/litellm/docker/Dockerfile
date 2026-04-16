@@ -34,6 +34,7 @@ RUN apk add --no-cache \
 # Install Node.js MCP packages globally
 RUN npm install -g \
     @pollinations/model-context-protocol \
+    @modelcontextprotocol/server-gitlab \
     tavily-mcp \
     && npm cache clean --force
 
