@@ -253,7 +253,7 @@ module "alb" {
   access_logs_prefix = var.alb_access_logs_prefix
 
   # WAF configuration
-  enable_waf             = var.waf_enable
+  enable_waf             = var.alb_enable_waf
 
   tags = local.common_tags
 

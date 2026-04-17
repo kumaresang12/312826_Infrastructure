@@ -89,7 +89,7 @@ alb_enable = true
 
 
 # WAF - monitoring mode (count only), no traffic blocked
-waf_enable = true
+alb_enable_waf = true
 
 # =============================================================================
 # Helm Add-ons Configuration

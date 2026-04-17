@@ -334,7 +334,7 @@ variable "alb_access_logs_prefix" {
 # WAF Configuration
 # =============================================================================
 
-variable "waf_enable" {
+variable "alb_enable_waf" {
   description = "Enable AWS WAF in monitoring (count-only) mode on the ALB"
   type        = bool
   default     = false
