@@ -115,6 +115,10 @@ resource "kubernetes_persistent_volume_claim" "timescaledb_data" {
     }
   }
 
+  # Don't wait for Bound state - ebs-gp3-sc uses WaitForFirstConsumer,
+  # so the PVC stays Pending until the StatefulSet pod mounts it.
+  wait_until_bound = false
+
   lifecycle {
     prevent_destroy = true
   }
