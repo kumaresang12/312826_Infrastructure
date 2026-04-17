@@ -8,14 +8,14 @@
 environment_type = "production"
 
 # =============================================================================
-# EKS Node Configuration - Minimal for production
+# EKS Node Configuration - High-capacity production baseline
 # =============================================================================
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.8xlarge"]
-eks_desired_size   = 5
-eks_max_size       = 7
-eks_min_size       = 4
+eks_desired_size   = 25
+eks_max_size       = 50
+eks_min_size       = 25
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
