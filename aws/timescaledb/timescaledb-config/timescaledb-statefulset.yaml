@@ -18,7 +18,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
-        fsGroup: 70
+        fsGroup: 1000
       initContainers:
         - name: init-permissions
           image: busybox:1.37
@@ -27,7 +27,7 @@ spec:
             - -c
             - |
               mkdir -p /var/lib/postgresql/data/pgdata
-              chown -R 70:70 /var/lib/postgresql
+              chown -R 1000:1000 /var/lib/postgresql
           volumeMounts:
             - name: timescaledb-data
               mountPath: /var/lib/postgresql/data
