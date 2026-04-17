@@ -18,6 +18,8 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
         fsGroup: 1000
       initContainers:
         - name: init-permissions
@@ -26,8 +28,7 @@ spec:
             - /bin/sh
             - -c
             - |
-              mkdir -p /var/lib/postgresql/data/pgdata
-              chown -R 1000:1000 /var/lib/postgresql
+              chown -R 1000:1000 /var/lib/postgresql/data
           volumeMounts:
             - name: timescaledb-data
               mountPath: /var/lib/postgresql/data
@@ -61,6 +62,8 @@ spec:
                   key: POSTGRES_DB
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_INITDB_ARGS
+              value: "--auth-host=scram-sha-256"
           readinessProbe:
             exec:
               command:
@@ -70,17 +73,17 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 10
             timeoutSeconds: 5
-            failureThreshold: 3
+            failureThreshold: 6
           livenessProbe:
             exec:
               command:
                 - /bin/sh
                 - -c
                 - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
-            initialDelaySeconds: 30
+            initialDelaySeconds: 60
             periodSeconds: 15
             timeoutSeconds: 5
-            failureThreshold: 3
+            failureThreshold: 5
           resources:
             requests:
               cpu: "${cpu_request}"
@@ -88,26 +91,17 @@ spec:
             limits:
               cpu: "${cpu_limit}"
               memory: "${memory_limit}"
-          args:
-            - -c
-            - config_file=/etc/postgresql/postgresql.conf
-            - -c
-            - include_dir=/etc/postgresql/conf.d
           volumeMounts:
             - name: timescaledb-data
               mountPath: /var/lib/postgresql/data
-            - name: timescaledb-config
-              mountPath: /etc/postgresql/conf.d/timescaledb-tuning.conf
-              subPath: timescaledb-tuning.conf
-              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             seccompProfile:
               type: RuntimeDefault
       volumes:
-        - name: timescaledb-config
-          configMap:
-            name: timescaledb-config
+        - name: timescaledb-data
+          persistentVolumeClaim:
+            claimName: timescaledb-data
         - name: timescaledb-data
           persistentVolumeClaim:
             claimName: timescaledb-data

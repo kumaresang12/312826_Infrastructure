@@ -120,8 +120,8 @@ resource "kubernetes_persistent_volume_claim" "timescaledb_data" {
   wait_until_bound = false
 
   lifecycle {
-    # Protected after initial deployment is stable:
-    prevent_destroy = true
+    # Uncomment to protect data after initial deployment is stable:
+    # prevent_destroy = true
   }
 
   depends_on = [kubernetes_namespace.timescaledb]
