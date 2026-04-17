@@ -21,7 +21,9 @@ resource "aws_wafv2_web_acl" "this" {
   rule {
     name     = "AWSManagedRulesCommonRuleSet"
     priority = 1
-    override_action { count {} }
+    override_action {
+      count {}
+    }
 
     statement {
       managed_rule_group_statement {
@@ -39,7 +41,9 @@ resource "aws_wafv2_web_acl" "this" {
   rule {
     name     = "AWSManagedRulesKnownBadInputsRuleSet"
     priority = 2
-    override_action { count {} }
+    override_action {
+      count {}
+    }
 
     statement {
       managed_rule_group_statement {
@@ -57,7 +61,9 @@ resource "aws_wafv2_web_acl" "this" {
   rule {
     name     = "AWSManagedRulesSQLiRuleSet"
     priority = 3
-    override_action { count {} }
+    override_action {
+      count {}
+    }
 
     statement {
       managed_rule_group_statement {
@@ -75,7 +81,9 @@ resource "aws_wafv2_web_acl" "this" {
   rule {
     name     = "AWSManagedRulesLinuxRuleSet"
     priority = 4
-    override_action { count {} }
+    override_action {
+      count {}
+    }
 
     statement {
       managed_rule_group_statement {
@@ -93,7 +101,9 @@ resource "aws_wafv2_web_acl" "this" {
   rule {
     name     = "AWSManagedRulesAmazonIpReputationList"
     priority = 5
-    override_action { count {} }
+    override_action {
+      count {}
+    }
 
     statement {
       managed_rule_group_statement {
