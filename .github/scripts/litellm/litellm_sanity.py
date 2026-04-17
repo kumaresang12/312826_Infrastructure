@@ -42,6 +42,10 @@ LITELLM_ENDPOINT: Final[str] = os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4
 LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "")
 LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "15"))
 
+LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_DEFAULT", "1"))
+# GPT-5 models may require a higher max_tokens value to respond to even a simple "ping" message, depending on their configuration.
+LITELLM_CHAT_MAX_TOKENS_GPT5: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_GPT5", "8"))
+
 # LiteLLM PostgreSQL backend (port 5432)
 LITELLM_DB_HOST: Final[str] = os.getenv("LITELLM_DB_HOST", "127.0.0.1")
 LITELLM_DB_PORT: Final[int] = int(os.getenv("LITELLM_DB_PORT", "5432"))
@@ -413,8 +417,211 @@ def check_models_endpoint(
     return []
 
 
-def check_chat_completions(
-    available_models: list[str],
+def _check_chat_completion(
+    model_name: str,
+    litellm_endpoint: str,
+    litellm_api_key: str,
+    timeout_seconds: int,
+    component_name_friendly: str,
+    run_logger: logging.Logger,
+    run_results: TestResult,
+    test_case: str,
+) -> None:
+    """Helper function: Send a minimal /v1/chat/completions request for one model."""
+    function_name: str = f"{component_name_friendly} [Chat Completion '{model_name}']"
+    chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
+    request_started_at: float = perf_counter()
+
+    normalized_model = model_name.lower()
+    max_tokens = (
+        LITELLM_CHAT_MAX_TOKENS_GPT5
+        if normalized_model.startswith("gpt-5") or "gpt5" in normalized_model
+        else LITELLM_CHAT_MAX_TOKENS_DEFAULT
+    )
+
+    request_payload = {
+        "model": model_name,
+        "messages": [{"role": "user", "content": "ping"}],
+        "max_tokens": max_tokens,
+    }
+    payload: bytes = json.dumps(request_payload).encode("utf-8")
+
+    run_logger.info("===> Checking %s chat completions at %s (model=%s) <===", component_name_friendly, chat_url, model_name)
+    run_logger.debug("Using chat payload for model '%s': max_tokens=%s", model_name, max_tokens)
+
+    try:
+        headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {litellm_api_key}",
+        }
+        req = Request(chat_url, data=payload, headers=headers, method="POST")
+        with urlopen(req, timeout=timeout_seconds) as response:
+            status_code: int = response.status
+            body: str = response.read().decode("utf-8")
+
+        if status_code != 200:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={chat_url}; /v1/chat/completions returned HTTP {status_code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        data: dict = json.loads(body)
+        choices: list = data.get("choices", [])
+        used_model: str = data.get("model", "unknown")
+        usage: dict = data.get("usage", {})
+        run_logger.debug(
+            "%s /v1/chat/completions responded — requested model=%s, http status=%d, returned model=%s, choices=%d, usage=%s",
+            component_name_friendly,
+            model_name,
+            status_code,
+            used_model,
+            len(choices),
+            usage,
+        )
+
+        if not choices:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={chat_url}; response contained no choices",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_passed(
+            function_name,
+            f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.error("--> %s chat completions check failed for model '%s' with HTTPError: %s", component_name_friendly, model_name, e)
+        response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        masked_body = mask_sensitive_data(response_body)
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(function_name, f"endpoint={chat_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
+
+    except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.error("--> %s chat completions check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(function_name, f"endpoint={chat_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
+
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.error("--> %s chat completions check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(function_name, f"endpoint={chat_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
+
+
+def _check_embedding_completion(
+    model_name: str,
+    litellm_endpoint: str,
+    litellm_api_key: str,
+    timeout_seconds: int,
+    component_name_friendly: str,
+    run_logger: logging.Logger,
+    run_results: TestResult,
+    test_case: str,
+) -> None:
+    """Helper function: Send a minimal /v1/embeddings request for one embedding model."""
+    function_name: str = f"{component_name_friendly} [Embeddings '{model_name}']"
+    embeddings_url: str = f"{litellm_endpoint}/v1/embeddings"
+    request_started_at: float = perf_counter()
+
+    request_payload = {
+        "model": model_name,
+        "input": "ping",
+    }
+    payload: bytes = json.dumps(request_payload).encode("utf-8")
+
+    run_logger.info("===> Checking %s embeddings at %s (model=%s) <===", component_name_friendly, embeddings_url, model_name)
+
+    try:
+        headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {litellm_api_key}",
+        }
+        req = Request(embeddings_url, data=payload, headers=headers, method="POST")
+        with urlopen(req, timeout=timeout_seconds) as response:
+            status_code: int = response.status
+            body: str = response.read().decode("utf-8")
+
+        if status_code != 200:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={embeddings_url}; /v1/embeddings returned HTTP {status_code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        data: dict = json.loads(body)
+        items: list = data.get("data", [])
+        if not items:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={embeddings_url}; response contained no embedding items",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        embedding = items[0].get("embedding") if isinstance(items[0], dict) else None
+        embedding_size = len(embedding) if isinstance(embedding, list) else 0
+        if embedding_size == 0:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={embeddings_url}; first embedding vector missing or empty",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_passed(
+            function_name,
+            f"endpoint={embeddings_url}; /v1/embeddings returned {len(items)} item(s); embedding_size={embedding_size}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.error("--> %s embeddings check failed for model '%s' with HTTPError: %s", component_name_friendly, model_name, e)
+        response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        masked_body = mask_sensitive_data(response_body)
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(function_name, f"endpoint={embeddings_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
+
+    except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.error("--> %s embeddings check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(function_name, f"endpoint={embeddings_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
+
+    except (OSError, ValueError, json.JSONDecodeError, TypeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.error("--> %s embeddings check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(function_name, f"endpoint={embeddings_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
+
+
+def check_model_accessibility(
+    models_to_check: list[str],
     litellm_endpoint: str = LITELLM_ENDPOINT,
     litellm_api_key: str = LITELLM_API_KEY,
     timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
@@ -423,99 +630,51 @@ def check_chat_completions(
     run_results: TestResult = results,
     test_case: str = "TC-AUTH-LITELLM-004",
 ) -> None:
-    """Send a minimal /v1/chat/completions request to verify end-to-end LLM routing.
+    """Validate model accessibility using model-type specific endpoints.
 
-    Uses max_tokens=1 to keep cost and latency near zero. Each model from
-    *available_models* (returned by check_models_endpoint) is tested in a loop.
-    For each model, only the HTTP status and the presence of a choice in the
-    response are validated.
-
-    Args:
-        available_models: Model IDs discovered by check_models_endpoint().
-                          If empty, this check is skipped.
-
-    Security note: Uses the API key if provided (LITELLM_API_KEY).
-    Sends a single-token completion request; no user data is transmitted.
+    Routes each discovered model to either a chat-completion check
+    (/v1/chat/completions) or an embeddings check (/v1/embeddings)
+    based on the model name.
     """
-    BASE_FUNCTION_NAME: Final[str] = f"{component_name_friendly} [Chat Completions]"
-
+    base_function_name: Final[str] = f"{component_name_friendly} [Model Accessibility]"
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
 
     if not litellm_api_key:
-        run_logger.info("===> Skipping chat completions check (LITELLM_API_KEY not set) <===")
-        run_results.add_skipped(BASE_FUNCTION_NAME, f"endpoint={chat_url}; LITELLM_API_KEY not set", None, test_case=test_case)
+        run_logger.info("===> Skipping model accessibility check (LITELLM_API_KEY not set) <===")
+        run_results.add_skipped(base_function_name, f"endpoint={chat_url}; LITELLM_API_KEY not set", None, test_case=test_case)
         return
 
-    if not available_models:
-        run_logger.info("===> Skipping chat completions check (no models available) <===")
-        run_results.add_skipped(BASE_FUNCTION_NAME, f"endpoint={chat_url}; no models available from /v1/models", None, test_case=test_case)
+    if not models_to_check:
+        run_logger.info("===> Skipping model accessibility check (no models available) <===")
+        run_results.add_skipped(base_function_name, f"endpoint={chat_url}; no models available from /v1/models", None, test_case=test_case)
         return
 
-    for model_name in available_models:
-        function_name: str = f"{component_name_friendly} [Chat Completions '{model_name}']"
+    for model_name in models_to_check:
+        normalized_model = model_name.lower()
+        is_embedding_model = normalized_model.startswith("cohere.embed-") or ".embed-" in normalized_model
 
-        run_logger.info("===> Checking %s chat completions at %s (model=%s) <===", component_name_friendly, chat_url, model_name)
-        request_started_at: float = perf_counter()
-
-        payload: bytes = json.dumps({
-            "model": model_name,
-            "messages": [{"role": "user", "content": "ping"}],
-            "max_tokens": 1,
-        }).encode("utf-8")
-
-        try:
-            headers: dict[str, str] = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {litellm_api_key}"
-            }
-
-            req = Request(chat_url, data=payload, headers=headers, method="POST")
-            with urlopen(req, timeout=timeout_seconds) as response:
-                status_code: int = response.status
-                body: str = response.read().decode("utf-8")
-
-                if status_code != 200:
-                    run_logger.error("--> %s /v1/chat/completions returned non-200 status for model '%s': %d", component_name_friendly, model_name, status_code)
-                    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-                    run_results.add_failed(function_name, f"endpoint={chat_url}; /v1/chat/completions returned HTTP {status_code}", response_time_ms, test_case=test_case)
-                    continue
-
-                data: dict = json.loads(body)
-                choices: list = data.get("choices", [])
-                used_model: str = data.get("model", "unknown")
-                usage: dict = data.get("usage", {})
-                run_logger.debug("%s /v1/chat/completions responded — requested model=%s, http status=%d, returned model=%s, choices=%d, usage=%s",
-                                 component_name_friendly, model_name, status_code, used_model, len(choices), usage)
-
-                if not choices:
-                    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-                    run_results.add_failed(function_name, f"endpoint={chat_url}; response contained no choices", response_time_ms, test_case=test_case)
-                    continue
-
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_logger.debug("--> %s chat completions check passed for model '%s' (Response time: %d ms)!", component_name_friendly, model_name, response_time_ms)
-            run_results.add_passed(function_name, f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}", response_time_ms, test_case=test_case)
-
-        except HTTPError as e:
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_logger.error("--> %s chat completions check failed for model '%s' with HTTPError: %s", component_name_friendly, model_name, e)
-            response_body = e.read().decode("utf-8") if e.fp else "No response body"
-            masked_body = mask_sensitive_data(response_body)
-            run_logger.debug("Response details: %s", masked_body)
-            run_logger.debug("Traceback details:", exc_info=True)
-            run_results.add_failed(function_name, f"endpoint={chat_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
-
-        except URLError as e:
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_logger.error("--> %s chat completions check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
-            run_logger.debug("Traceback details:", exc_info=True)
-            run_results.add_failed(function_name, f"endpoint={chat_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
-
-        except (OSError, ValueError, json.JSONDecodeError) as e:
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_logger.error("--> %s chat completions check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
-            run_logger.debug("Traceback details:", exc_info=True)
-            run_results.add_failed(function_name, f"endpoint={chat_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
+        if is_embedding_model:
+            _check_embedding_completion(
+                model_name=model_name,
+                litellm_endpoint=litellm_endpoint,
+                litellm_api_key=litellm_api_key,
+                timeout_seconds=timeout_seconds,
+                component_name_friendly=component_name_friendly,
+                run_logger=run_logger,
+                run_results=run_results,
+                test_case=test_case,
+            )
+        else:
+            _check_chat_completion(
+                model_name=model_name,
+                litellm_endpoint=litellm_endpoint,
+                litellm_api_key=litellm_api_key,
+                timeout_seconds=timeout_seconds,
+                component_name_friendly=component_name_friendly,
+                run_logger=run_logger,
+                run_results=run_results,
+                test_case=test_case,
+            )
 
 
 # ==========================================================================
@@ -736,12 +895,13 @@ def litellm_sanity_main() -> None:
     """Main function for the LiteLLM sanity script.
 
     Steps:
-        1. Health check — /health/liveliness + /health/readiness  (no credentials)
-        2. Models list  — /v1/models (OpenAI-compatible)           (API key if provided)
-        3. Chat test   — /v1/chat/completions (max_tokens=1)      (requires models from step 2)
-        4. DB TCP reachability check                               (no credentials)
-        5. DB PostgreSQL SSL protocol probe                        (no credentials)
-        6. DB connection and query check                           (requires DB credentials)
+        1. Public model hub info check — public model metadata lookup           (no credentials)
+        2. Health check                — /health/liveliness + /health/readiness (no credentials)
+        3. Models list                 — /v1/models (OpenAI-compatible)         (API key if provided)
+        4. Model accessibility test    — /v1/chat/completions or /v1/embeddings (requires models from step 3)
+        5. DB TCP reachability check                                            (no credentials)
+        6. DB PostgreSQL SSL protocol probe                                     (no credentials)
+        7. DB connection and query check                                        (requires DB credentials)
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -757,10 +917,10 @@ def litellm_sanity_main() -> None:
     check_health()
 
     # Step 3: Discover available models
-    available_models: list[str] = check_models_endpoint()
+    runtime_models: list[str] = check_models_endpoint()
 
-    # Step 4: Chat completions (lightweight end-to-end LLM routing test, uses first model)
-    check_chat_completions(available_models=available_models)
+    # Step 4: Model accessibility checks (chat or embeddings depending on model type)
+    check_model_accessibility(models_to_check=runtime_models)
 
     # --- PostgreSQL backend checks (port 5432) ---
     # Step 5: TCP reachability (credential-free)
