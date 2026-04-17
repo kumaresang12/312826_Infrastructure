@@ -8,7 +8,7 @@
 environment_type = "production"
 
 # =============================================================================
-# EKS Node Configuration - Minimal for production
+# EKS Node Configuration - High-capacity production baseline
 # =============================================================================
 
 kubernetes_version = "1.34"
