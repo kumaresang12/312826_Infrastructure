@@ -261,6 +261,41 @@ jobs:
           fi
           rm -f "$IMPORT_OUTPUT"
 
+      - name: Import pre-existing security-api namespace into state
+        if: inputs.stage != 'destroy'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          # If the namespace is already tracked in state, nothing to do.
+          if tofu state show 'module.s3[0].kubernetes_namespace.secgov[0]' > /dev/null 2>&1; then
+            echo "✅ Namespace 'security-api' already tracked in state — skipping import"
+            exit 0
+          fi
+
+          echo "Namespace not in state — attempting import in case it already exists in Kubernetes..."
+          
+          IMPORT_OUTPUT="$(mktemp)"
+          if tofu import \
+            -var-file=tfvars/base.tfvars \
+            -var-file=tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            'module.s3[0].kubernetes_namespace.secgov[0]' \
+            'security-api' \
+            > "$IMPORT_OUTPUT" 2>&1; then
+            echo "✅ Existing namespace 'security-api' imported into state"
+          else
+            IMPORT_EXIT=$?
+            if grep -qiE "not found|does not exist|non-existent" "$IMPORT_OUTPUT"; then
+              echo "ℹ️  Namespace does not exist yet — will be created by apply"
+            else
+              echo "❌ Namespace import failed with unexpected error:"
+              cat "$IMPORT_OUTPUT"
+              exit $IMPORT_EXIT
+            fi
+          fi
+          rm -f "$IMPORT_OUTPUT"
+
       - name: Build Additional Variables
         id: build-vars
         run: |
