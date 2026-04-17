@@ -34,6 +34,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_security_api:
+        description: 'Check Security API availability'
+        required: false
+        type: boolean
+        default: true
       check_temporal:
         description: 'Check Temporal availability'
         required: false
@@ -62,13 +67,18 @@ permissions:
 
 jobs:
   check-all:
-    name: Check component availability in AWS environment
+    name: Component Sanity Checks - Setup
     runs-on: ubuntu-latest
     steps:
-      - name: Ready to check AWS environment availability
+      - name: Ready to run sanity checks
         run: |
           echo "This workflow will check the availability of components in the specified AWS environment."
           echo "Triggered from branch: ${{ github.ref_name }}"
+
+          echo "## Quick Links" >> $GITHUB_STEP_SUMMARY
+          echo "- Use the left job list and click **Overall Result** for the compact run status" >> $GITHUB_STEP_SUMMARY
+          echo "- Use **Component Sanity Checks** for detailed per-component results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
 
   validate-environment:
     name: Validate target environment
@@ -93,8 +103,11 @@ jobs:
   # ============================================
   # JOB: Component Sanity Checks
   # ============================================
-  # Runs OPA and Temporal sanity checks with shared
-  # AWS/EKS setup and cleanup to avoid duplicate work.
+  # Runs OPA and other component sanity checks sequentially
+  # in the same job to optimize AWS/EKS access setup and teardown,
+  # which can be time-consuming. This approach minimizes redundant
+  # setup/teardown across multiple jobs and provides a consolidated
+  # view of all sanity check results in one place.
   # ============================================
   sanity-checks:
     name: Component Sanity Checks
@@ -105,6 +118,27 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    outputs:
+      opa_status: ${{ steps.results.outputs.opa_status }}
+      opa_duration: ${{ steps.results.outputs.opa_duration }}
+      security_api_status: ${{ steps.results.outputs.security_api_status }}
+      security_api_duration: ${{ steps.results.outputs.security_api_duration }}
+      temporal_status: ${{ steps.results.outputs.temporal_status }}
+      temporal_duration: ${{ steps.results.outputs.temporal_duration }}
+      keycloak_status: ${{ steps.results.outputs.keycloak_status }}
+      keycloak_duration: ${{ steps.results.outputs.keycloak_duration }}
+      kafka_status: ${{ steps.results.outputs.kafka_status }}
+      kafka_duration: ${{ steps.results.outputs.kafka_duration }}
+      milvus_status: ${{ steps.results.outputs.milvus_status }}
+      milvus_duration: ${{ steps.results.outputs.milvus_duration }}
+      litellm_status: ${{ steps.results.outputs.litellm_status }}
+      litellm_duration: ${{ steps.results.outputs.litellm_duration }}
+      redis_status: ${{ steps.results.outputs.redis_status }}
+      redis_duration: ${{ steps.results.outputs.redis_duration }}
+      minio_status: ${{ steps.results.outputs.minio_status }}
+      minio_duration: ${{ steps.results.outputs.minio_duration }}
+      aurora_status: ${{ steps.results.outputs.aurora_status }}
+      aurora_duration: ${{ steps.results.outputs.aurora_duration }}
 
     steps:
       # ------------------------------------------
@@ -290,6 +324,139 @@ jobs:
               ;;
             *)
               echo "| Overall result | ❌ FAILED | ${OPA_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
+      # SECURITY-API SANITY CHECK
+      # ------------------------------------------
+      - name: Check Security API Kubernetes prerequisites
+        id: security-api-prereq
+        if: always() && inputs.check_security_api == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          SECURITY_API_NAMESPACE: "security-api"
+          SECURITY_API_SERVICE_NAME: "security-api"
+          SECURITY_API_SERVICE_PORT: "8003"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running security_api_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECURITY_API_NAMESPACE=$SECURITY_API_NAMESPACE, SECURITY_API_SERVICE_NAME=$SECURITY_API_SERVICE_NAME, SECURITY_API_SERVICE_PORT=$SECURITY_API_SERVICE_PORT"
+          python .github/scripts/security_api/security_api_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Port-forward Security API service
+        id: security-api-port-forward
+        if: always() && inputs.check_security_api == true && steps.security-api-prereq.outcome == 'success'
+        run: |
+          echo "Starting kubectl port-forward to Security API service..."
+          kubectl port-forward svc/security-api 8003:8003 -n security-api &
+          SECURITY_API_PF_PID=$!
+          echo "SECURITY_API_PF_PID=${SECURITY_API_PF_PID}" >> $GITHUB_ENV
+
+          SECURITY_API_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8003/v1/policies/health | grep -q "200"; then
+              SECURITY_API_READY=1
+              echo "✅ Security API port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+
+          if [ "$SECURITY_API_READY" -ne 1 ]; then
+            echo "❌ Security API port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Security API service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run Security API Sanity Script
+        id: security-api-sanity
+        if: always() && inputs.check_security_api == true && steps.security-api-prereq.outcome == 'success' && steps.security-api-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          SECURITY_API_ENDPOINT: "http://127.0.0.1:8003"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running security_api_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECURITY_API_ENDPOINT=$SECURITY_API_ENDPOINT"
+          python .github/scripts/security_api/security_api_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Security API port-forward
+        if: always() && inputs.check_security_api == true
+        run: |
+          if [ -n "${SECURITY_API_PF_PID:-}" ]; then
+            echo "Stopping Security API port-forward (PID: ${SECURITY_API_PF_PID})..."
+            kill "${SECURITY_API_PF_PID}" 2>/dev/null || true
+          fi
+
+      - name: Security API Sanity Step Summary
+        if: always() && inputs.check_security_api == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          SECURITY_API_STATUS="$(derive_status \
+            "${{ steps.security-api-prereq.outcome }}" \
+            "${{ steps.security-api-port-forward.outcome }}" \
+            "${{ steps.security-api-sanity.outcome }}")"
+
+          SECURITY_API_DURATION="${{ steps.security-api-sanity.outputs.duration }}"
+          if [ -z "$SECURITY_API_DURATION" ] || [ "$SECURITY_API_DURATION" = "null" ]; then
+            SECURITY_API_DURATION="${{ steps.security-api-prereq.outputs.duration }}"
+          fi
+          SECURITY_API_DURATION="${SECURITY_API_DURATION:-N/A}"
+
+          echo "## Security API Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.security-api-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.security-api-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.security-api-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/security-api_summary.log ]; then
+            cat .github/scripts/__logs__/security-api_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$SECURITY_API_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${SECURITY_API_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${SECURITY_API_DURATION} | Security API checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${SECURITY_API_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${SECURITY_API_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
@@ -1510,6 +1677,24 @@ jobs:
           echo "opa_status=${OPA_STATUS}" >> $GITHUB_OUTPUT
           echo "opa_duration=$(format_duration "${OPA_STATUS}" "${OPA_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
+          # --- Security API (steps: security-api-prereq, security-api-port-forward, security-api-sanity) ---
+          if [ "${{ inputs.check_security_api }}" == "true" ]; then
+            SECURITY_API_STATUS="$(derive_status \
+              "${{ steps.security-api-prereq.outcome }}" \
+              "${{ steps.security-api-port-forward.outcome }}" \
+              "${{ steps.security-api-sanity.outcome }}")"
+          else
+            SECURITY_API_STATUS="skipped"
+          fi
+
+          SECURITY_API_DURATION_RAW="${{ steps.security-api-sanity.outputs.duration }}"
+          if [ -z "$SECURITY_API_DURATION_RAW" ] || [ "$SECURITY_API_DURATION_RAW" = "null" ]; then
+            SECURITY_API_DURATION_RAW="${{ steps.security-api-prereq.outputs.duration }}"
+          fi
+
+          echo "security_api_status=${SECURITY_API_STATUS}" >> $GITHUB_OUTPUT
+          echo "security_api_duration=$(format_duration "${SECURITY_API_STATUS}" "${SECURITY_API_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
           # --- Temporal (steps: temporal-prereq, temporal-port-forward, temporal-sanity) ---
           if [ "${{ inputs.check_temporal }}" == "true" ]; then
             TEMPORAL_STATUS="$(derive_status \
@@ -1673,6 +1858,7 @@ jobs:
           }
 
           emit_row "OPA"       "${{ steps.results.outputs.opa_status }}"       "${{ steps.results.outputs.opa_duration }}"
+          emit_row "Security API" "${{ steps.results.outputs.security_api_status }}" "${{ steps.results.outputs.security_api_duration }}"
           emit_row "Temporal"  "${{ steps.results.outputs.temporal_status }}"  "${{ steps.results.outputs.temporal_duration }}"
           emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
           emit_row "Kafka"     "${{ steps.results.outputs.kafka_status }}"     "${{ steps.results.outputs.kafka_duration }}"
@@ -1698,8 +1884,12 @@ jobs:
         run: |
           mkdir -p sanity-logs-artifact
 
-          for component in opa temporal keycloak kafka milvus litellm redis minio aurora; do
+          for component in opa security-api temporal keycloak kafka milvus litellm redis minio aurora; do
             mkdir -p "sanity-logs-artifact/$component"
+
+            if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then
+              cp ".github/scripts/__logs__/${component}_k8s_prerequisites.log" "sanity-logs-artifact/$component/k8s_prerequisites.log"
+            fi
 
             if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
               cp ".github/scripts/__logs__/${component}_sanity_details.log" "sanity-logs-artifact/$component/details.log"
@@ -1718,6 +1908,8 @@ jobs:
             --arg timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg opa_status "${{ steps.results.outputs.opa_status }}" \
             --arg opa_duration "${{ steps.results.outputs.opa_duration }}" \
+            --arg security_api_status "${{ steps.results.outputs.security_api_status }}" \
+            --arg security_api_duration "${{ steps.results.outputs.security_api_duration }}" \
             --arg temp_status "${{ steps.results.outputs.temporal_status }}" \
             --arg temp_duration "${{ steps.results.outputs.temporal_duration }}" \
             --arg kc_status "${{ steps.results.outputs.keycloak_status }}" \
@@ -1742,6 +1934,10 @@ jobs:
                 opa: {
                   status: $opa_status,
                   duration: $opa_duration
+                },
+                security_api: {
+                  status: $security_api_status,
+                  duration: $security_api_duration
                 },
                 temporal: {
                   status: $temp_status,
@@ -1786,3 +1982,51 @@ jobs:
           path: sanity-logs-artifact/**
           if-no-files-found: warn
           retention-days: 30
+
+  overall-result:
+    name: Overall Result
+    runs-on: ubuntu-latest
+    needs: [sanity-checks]
+    if: always() && github.event_name == 'workflow_dispatch'
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Overall Result (Quick Access)
+        run: |
+          case "${{ needs.sanity-checks.result }}" in
+            success)
+              OVERALL_STATUS="✅ PASS"
+              OVERALL_NOTE="All selected checks completed successfully"
+              OVERALL_EXIT_CODE=0
+              ;;
+            failure)
+              OVERALL_STATUS="❌ FAILED"
+              OVERALL_NOTE="One or more checks failed; open 'Component Sanity Checks' for details"
+              OVERALL_EXIT_CODE=1
+              ;;
+            cancelled)
+              OVERALL_STATUS="🚫 CANCELLED"
+              OVERALL_NOTE="Workflow execution was cancelled"
+              OVERALL_EXIT_CODE=1
+              ;;
+            skipped)
+              OVERALL_STATUS="⏭️ SKIPPED"
+              OVERALL_NOTE="Sanity checks job was skipped"
+              OVERALL_EXIT_CODE=0
+              ;;
+            *)
+              OVERALL_STATUS="❓ UNKNOWN"
+              OVERALL_NOTE="Unexpected job status: ${{ needs.sanity-checks.result }}"
+              OVERALL_EXIT_CODE=1
+              ;;
+          esac
+
+          echo "## Overall Result Summary" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Result | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| ${OVERALL_STATUS} | ${OVERALL_NOTE} |" >> $GITHUB_STEP_SUMMARY
+
+          echo "::notice title=Overall Result::${OVERALL_STATUS} - ${OVERALL_NOTE}"
+          exit ${OVERALL_EXIT_CODE}
+
