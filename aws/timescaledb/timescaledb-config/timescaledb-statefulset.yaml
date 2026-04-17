@@ -102,6 +102,3 @@ spec:
         - name: timescaledb-data
           persistentVolumeClaim:
             claimName: timescaledb-data
-        - name: timescaledb-data
-          persistentVolumeClaim:
-            claimName: timescaledb-data
