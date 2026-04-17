@@ -60,10 +60,15 @@ eks_enable_ebs_csi_driver = true
 eks_enable_efs_csi_driver = true
 
 # EKS Add-ons versions (DO NOT leave empty - latest versions may break app pods)
-# The CloudWatch Observability addon auto-injects OTel into pods, and newer
-# versions can cause IMDS 403 errors that crash Python apps on startup.
+# v5.x+ has Application Signals OTel auto-instrumentation enabled by default.
+# v5.3.1 is the current AWS-recommended default (Default=True as of April 2026).
+# v6.x is available but not yet AWS-recommended — validate before adopting.
+# NOTE: v5.x enables OTel injection by default. Python pods that previously hit
+# IMDS 403 errors with v4.x should be annotated with:
+#   instrumentation.opentelemetry.io/inject-python: "false"
+# on namespaces/deployments where OTel auto-injection is not desired.
 eks_addons_versions = {
-  "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
+  "amazon-cloudwatch-observability" = "v5.3.1-eksbuild.1"
   "coredns"                         = "v1.12.3-eksbuild.1"
   "kube-proxy"                      = "v1.34.0-eksbuild.2"
   "vpc-cni"                         = "v1.20.4-eksbuild.2"
