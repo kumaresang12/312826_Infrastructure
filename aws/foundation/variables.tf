@@ -330,6 +330,24 @@ variable "alb_access_logs_prefix" {
   default     = ""
 }
 
+# =============================================================================
+# WAF Configuration
+# =============================================================================
+
+variable "alb_enable_waf" {
+  description = "Enable AWS WAF in monitoring (count-only) mode on the ALB"
+  type        = bool
+  default     = false
+}
+
+variable "alb_waf_log_retention_days" {
+  description = "CloudWatch log retention for WAF logs in days"
+  type        = number
+  default     = 30
+}
+
+
+
 # ===================================
 # Helm Add-ons Variables
 # ===================================

@@ -41,7 +41,7 @@ locals {
   # =============================================================================
   # Environments hosted in each account type. Branch restrictions are enforced
   # via GitHub Environment protection rules, not IAM trust policy.
-  
+
   environment_patterns = {
     production  = ["prod01"]
     staging     = ["uat01", "demo01", "perf01", "sec01"]
@@ -61,7 +61,7 @@ locals {
   # IMPORTANT: Configure branch restrictions in GitHub repository settings:
   #   Settings → Environments → [env] → Deployment branches
   # This ensures only allowed branches can deploy to each environment.
-  
+
   # Repository pattern for trust policy (e.g., "312826_*" matches all 312826_ repos)
   repo_pattern = "repo:${var.github_org}/${var.repo_pattern}"
 
@@ -923,7 +923,12 @@ data "aws_iam_policy_document" "cloudwatch_logs_access" {
       "logs:ListTagsLogGroup",
       "logs:TagResource",
       "logs:UntagResource",
-      "logs:ListTagsForResource"
+      "logs:ListTagsForResource",
+      "logs:PutResourcePolicy",
+      "logs:DeleteResourcePolicy",
+      "logs:DescribeResourcePolicies",
+      "logs:CreateLogDelivery",
+      "logs:DeleteLogDelivery",
     ]
     resources = ["*"]
   }
@@ -1038,6 +1043,58 @@ resource "aws_iam_role_policy_attachment" "elb_access" {
   role       = aws_iam_role.github_actions.name
   policy_arn = aws_iam_policy.elb_access[0].arn
 }
+
+# =============================================================================
+# WAF Access Policy
+# =============================================================================
+# Required for AWS WAFv2 Web ACL management on ALB
+# Created as Managed Policy (not inline) to avoid inline policy size limits
+
+data "aws_iam_policy_document" "waf_access" {
+  count = var.enable_waf_access ? 1 : 0
+
+  statement {
+    sid    = "WAFv2Management"
+    effect = "Allow"
+    actions = [
+      "wafv2:CreateWebACL",
+      "wafv2:DeleteWebACL",
+      "wafv2:GetWebACL",
+      "wafv2:UpdateWebACL",
+      "wafv2:ListWebACLs",
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+      "wafv2:GetWebACLForResource",
+      "wafv2:ListTagsForResource",
+      "wafv2:TagResource",
+      "wafv2:UntagResource",
+      "wafv2:PutLoggingConfiguration",
+      "wafv2:GetLoggingConfiguration",
+      "wafv2:DeleteLoggingConfiguration",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "waf_access" {
+  count = var.enable_waf_access ? 1 : 0
+
+  name        = "${var.role_name}-waf-access"
+  description = "WAFv2 Web ACL management permissions"
+  policy      = data.aws_iam_policy_document.waf_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-waf-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "waf_access" {
+  count = var.enable_waf_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.waf_access[0].arn
+}
+
 
 # =============================================================================
 # Auto Scaling Access Policy
@@ -1253,7 +1310,12 @@ data "aws_iam_policy_document" "network_access" {
       "logs:UntagLogGroup",
       "logs:TagResource",
       "logs:UntagResource",
-      "logs:ListTagsForResource"
+      "logs:ListTagsForResource",
+      "logs:PutResourcePolicy",
+      "logs:DeleteResourcePolicy",
+      "logs:DescribeResourcePolicies",
+      "logs:CreateLogDelivery",
+      "logs:DeleteLogDelivery",
     ]
     resources = ["*"]
   }
@@ -1299,13 +1361,14 @@ data "aws_iam_policy_document" "service_linked_role" {
     condition {
       test     = "StringLike"
       variable = "iam:AWSServiceName"
-      values   = [
+      values = [
         "rds.amazonaws.com",
         "elasticloadbalancing.amazonaws.com",
         "autoscaling.amazonaws.com",
         "eks.amazonaws.com",
         "eks-nodegroup.amazonaws.com",
-        "elasticfilesystem.amazonaws.com"
+        "elasticfilesystem.amazonaws.com",
+        "wafv2.amazonaws.com",
       ]
     }
   }

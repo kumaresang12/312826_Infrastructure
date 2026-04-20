@@ -90,7 +90,7 @@ variable "access_logs_prefix" {
 variable "idle_timeout" {
   description = "Time in seconds that the connection is allowed to be idle"
   type        = number
-  default     = 300
+  default     = 900
 }
 
 variable "enable_deletion_protection" {
@@ -156,4 +156,20 @@ variable "server_header_enabled" {
   description = "Whether to include the Server header in responses. Set to false to suppress server identity."
   type        = bool
   default     = false
+}
+
+# =============================================================================
+# WAF Configuration
+# =============================================================================
+
+variable "enable_waf" {
+  description = "Enable AWS WAF in monitoring (count-only) mode"
+  type        = bool
+  default     = false
+}
+
+variable "waf_log_retention_days" {
+  description = "CloudWatch log retention for WAF logs in days"
+  type        = number
+  default     = 30
 }
