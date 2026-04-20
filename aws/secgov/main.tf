@@ -104,9 +104,9 @@ module "kafka_topic" {
   topic_resource_name = each.key
   topic_name          = each.value.topic_name
   topic_partitions    = each.value.partitions
-  topic_replicas      = local.kafka_effective_replication_factor
-  topic_min_insync    = local.kafka_effective_min_insync_replicas
-  topic_retention_ms  = local.kafka_effective_retention_ms
+  topic_replicas      = var.kafka_topic_replication_factor
+  topic_min_insync    = var.kafka_topic_min_insync_replicas
+  topic_retention_ms  = var.kafka_topic_retention_ms
   topic_segment_bytes = var.kafka_topic_segment_bytes
 }
 
