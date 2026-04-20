@@ -90,7 +90,7 @@ variable "access_logs_prefix" {
 variable "idle_timeout" {
   description = "Time in seconds that the connection is allowed to be idle"
   type        = number
-  default     = 300
+  default     = 900
 }
 
 variable "enable_deletion_protection" {

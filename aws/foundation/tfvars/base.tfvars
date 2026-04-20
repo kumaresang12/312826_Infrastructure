@@ -88,8 +88,8 @@ alb_enable = true
 # alb_certificate_arn is passed from GitHub environment settings via pipeline
 
 
-# WAF - monitoring mode (count only), no traffic blocked
-alb_enable_waf = true
+# WAF - disabled by default, enabled per environment
+alb_enable_waf = false
 
 # =============================================================================
 # Helm Add-ons Configuration
