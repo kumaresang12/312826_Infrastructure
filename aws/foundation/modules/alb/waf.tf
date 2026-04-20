@@ -12,7 +12,7 @@ resource "aws_wafv2_web_acl" "this" {
 
   name        = "${var.name}-waf"
   scope       = "REGIONAL"
-  description = "WAF for ${var.name} - monitoring mode (count only)"
+  description = "WAF for ${var.name} - monitoring mode, count only"
 
   default_action {
     allow {}
@@ -149,7 +149,7 @@ resource "aws_cloudwatch_log_group" "waf" {
 resource "aws_cloudwatch_log_resource_policy" "waf" {
   count = var.enable_waf ? 1 : 0
 
-  policy_name     = "waf-logs-${var.name}"
+  policy_name = "waf-logs-${var.name}"
   policy_document = jsonencode({
     Version = "2012-10-17"
     Statement = [{

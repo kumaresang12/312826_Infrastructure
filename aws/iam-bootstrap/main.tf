@@ -41,7 +41,7 @@ locals {
   # =============================================================================
   # Environments hosted in each account type. Branch restrictions are enforced
   # via GitHub Environment protection rules, not IAM trust policy.
-  
+
   environment_patterns = {
     production  = ["prod01"]
     staging     = ["uat01", "demo01", "perf01", "sec01"]
@@ -61,7 +61,7 @@ locals {
   # IMPORTANT: Configure branch restrictions in GitHub repository settings:
   #   Settings → Environments → [env] → Deployment branches
   # This ensures only allowed branches can deploy to each environment.
-  
+
   # Repository pattern for trust policy (e.g., "312826_*" matches all 312826_ repos)
   repo_pattern = "repo:${var.github_org}/${var.repo_pattern}"
 
@@ -923,7 +923,10 @@ data "aws_iam_policy_document" "cloudwatch_logs_access" {
       "logs:ListTagsLogGroup",
       "logs:TagResource",
       "logs:UntagResource",
-      "logs:ListTagsForResource"
+      "logs:ListTagsForResource",
+      "logs:PutResourcePolicy",
+      "logs:DeleteResourcePolicy",
+      "logs:DescribeResourcePolicies",
     ]
     resources = ["*"]
   }
@@ -1302,7 +1305,10 @@ data "aws_iam_policy_document" "network_access" {
       "logs:UntagLogGroup",
       "logs:TagResource",
       "logs:UntagResource",
-      "logs:ListTagsForResource"
+      "logs:ListTagsForResource",
+      "logs:PutResourcePolicy",
+      "logs:DeleteResourcePolicy",
+      "logs:DescribeResourcePolicies",
     ]
     resources = ["*"]
   }
@@ -1348,7 +1354,7 @@ data "aws_iam_policy_document" "service_linked_role" {
     condition {
       test     = "StringLike"
       variable = "iam:AWSServiceName"
-      values   = [
+      values = [
         "rds.amazonaws.com",
         "elasticloadbalancing.amazonaws.com",
         "autoscaling.amazonaws.com",
