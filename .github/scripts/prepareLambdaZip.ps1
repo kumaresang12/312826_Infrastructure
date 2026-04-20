@@ -24,6 +24,7 @@ $componentFolders = @(
   "milvus",
   "minio",
   "opa",
+  "security_api",
   "redis",
   "temporal",
   "utilities",

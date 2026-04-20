@@ -1,5 +1,5 @@
 # =============================================================================
-# SecGov Production Environment Configuration
+# SecGov production Environment Configuration
 # =============================================================================
 
 environment_type = "production"
