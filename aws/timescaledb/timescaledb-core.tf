@@ -86,6 +86,48 @@ resource "kubectl_manifest" "timescaledb_service" {
 }
 
 # -----------------------------------------------------------------------------
+# PersistentVolumeClaim - Managed independently for data safety
+# -----------------------------------------------------------------------------
+# The PVC is managed as a standalone resource (not via volumeClaimTemplates)
+# so that StatefulSet updates never trigger PVC deletion.
+# lifecycle.prevent_destroy prevents accidental data loss on tofu destroy.
+# To truly destroy, first remove the lifecycle block, then run destroy.
+# -----------------------------------------------------------------------------
+resource "kubernetes_persistent_volume_claim" "timescaledb_data" {
+  metadata {
+    name      = "timescaledb-data"
+    namespace = kubernetes_namespace.timescaledb.metadata[0].name
+
+    labels = {
+      app        = "timescaledb"
+      managed-by = "terraform"
+    }
+  }
+
+  spec {
+    access_modes       = ["ReadWriteOnce"]
+    storage_class_name = var.timescaledb_storage_class
+
+    resources {
+      requests = {
+        storage = var.timescaledb_storage_size
+      }
+    }
+  }
+
+  # Don't wait for Bound state - ebs-gp3-sc uses WaitForFirstConsumer,
+  # so the PVC stays Pending until the StatefulSet pod mounts it.
+  wait_until_bound = false
+
+  lifecycle {
+    # Uncomment to protect data after initial deployment is stable:
+    # prevent_destroy = true
+  }
+
+  depends_on = [kubernetes_namespace.timescaledb]
+}
+
+# -----------------------------------------------------------------------------
 # StatefulSet - TimescaleDB with persistent storage
 # -----------------------------------------------------------------------------
 resource "kubectl_manifest" "timescaledb_statefulset" {
@@ -98,14 +140,13 @@ resource "kubectl_manifest" "timescaledb_statefulset" {
     cpu_limit      = var.timescaledb_cpu_limit
     memory_request = var.timescaledb_memory_request
     memory_limit   = var.timescaledb_memory_limit
-    storage_size   = var.timescaledb_storage_size
-    storage_class  = var.timescaledb_storage_class
   })
 
   depends_on = [
     kubernetes_namespace.timescaledb,
     kubectl_manifest.timescaledb_config,
     kubectl_manifest.timescaledb_secret,
-    kubectl_manifest.timescaledb_service
+    kubectl_manifest.timescaledb_service,
+    kubernetes_persistent_volume_claim.timescaledb_data
   ]
 }

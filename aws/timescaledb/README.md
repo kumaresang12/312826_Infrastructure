@@ -16,7 +16,7 @@ This module deploys a TimescaleDB instance (PostgreSQL with the TimescaleDB exte
 ## Prerequisites
 
 - EKS cluster deployed (reads cluster info from SSM)
-- `gp3` StorageClass available in the cluster (or override via `timescaledb_storage_class`)
+- `ebs-gp3-sc` StorageClass available in the cluster (or override via `timescaledb_storage_class`)
 
 ## SSM Parameter Dependencies (Inputs)
 
