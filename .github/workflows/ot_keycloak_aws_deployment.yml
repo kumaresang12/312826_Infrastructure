@@ -543,7 +543,7 @@ jobs:
         continue-on-error: true
         run: |
           TAG="keycloak-${{ inputs.environment }}"
-          git tag -f "$TAG"
+          git tag -f -a "$TAG" -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push origin "$TAG" --force
 
       - name: Restore cluster access (cleanup runner IP)
