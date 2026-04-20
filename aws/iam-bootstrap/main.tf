@@ -927,6 +927,8 @@ data "aws_iam_policy_document" "cloudwatch_logs_access" {
       "logs:PutResourcePolicy",
       "logs:DeleteResourcePolicy",
       "logs:DescribeResourcePolicies",
+      "logs:CreateLogDelivery",
+      "logs:DeleteLogDelivery",
     ]
     resources = ["*"]
   }
@@ -1312,6 +1314,8 @@ data "aws_iam_policy_document" "network_access" {
       "logs:PutResourcePolicy",
       "logs:DeleteResourcePolicy",
       "logs:DescribeResourcePolicies",
+      "logs:CreateLogDelivery",
+      "logs:DeleteLogDelivery",
     ]
     resources = ["*"]
   }
@@ -1363,7 +1367,8 @@ data "aws_iam_policy_document" "service_linked_role" {
         "autoscaling.amazonaws.com",
         "eks.amazonaws.com",
         "eks-nodegroup.amazonaws.com",
-        "elasticfilesystem.amazonaws.com"
+        "elasticfilesystem.amazonaws.com",
+        "wafv2.amazonaws.com",
       ]
     }
   }
