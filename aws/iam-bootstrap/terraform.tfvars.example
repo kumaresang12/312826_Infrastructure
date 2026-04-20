@@ -94,7 +94,9 @@ enable_vpc_access                 = true
 enable_rds_access                 = true    # Set to false if not using Aurora
 enable_efs_access                 = true    # Set to false if not using EFS
 enable_elb_access                 = true
+enable_waf_access                 = true    # Required for WAF on ALB
 enable_autoscaling_access         = true
+
 enable_ec2_launch_template_access = true    # Required for EKS node groups
 
 # Supporting service permissions

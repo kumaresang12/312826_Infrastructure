@@ -257,6 +257,13 @@ variable "enable_elb_access" {
   default     = true
 }
 
+variable "enable_waf_access" {
+  description = "Enable permissions for WAFv2 Web ACL management"
+  type        = bool
+  default     = true
+}
+
+
 variable "enable_autoscaling_access" {
   description = "Enable permissions for Auto Scaling management"
   type        = bool

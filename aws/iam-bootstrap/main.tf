@@ -1037,6 +1037,56 @@ resource "aws_iam_role_policy_attachment" "elb_access" {
 
   role       = aws_iam_role.github_actions.name
   policy_arn = aws_iam_policy.elb_access[0].arn
+
+# =============================================================================
+# WAF Access Policy
+# =============================================================================
+# Required for AWS WAFv2 Web ACL management on ALB
+# Created as Managed Policy (not inline) to avoid inline policy size limits
+
+data "aws_iam_policy_document" "waf_access" {
+  count = var.enable_waf_access ? 1 : 0
+
+  statement {
+    sid    = "WAFv2Management"
+    effect = "Allow"
+    actions = [
+      "wafv2:CreateWebACL",
+      "wafv2:DeleteWebACL",
+      "wafv2:GetWebACL",
+      "wafv2:UpdateWebACL",
+      "wafv2:ListWebACLs",
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+      "wafv2:GetWebACLForResource",
+      "wafv2:ListTagsForResource",
+      "wafv2:TagResource",
+      "wafv2:UntagResource"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "waf_access" {
+  count = var.enable_waf_access ? 1 : 0
+
+  name        = "${var.role_name}-waf-access"
+  description = "WAFv2 Web ACL management permissions"
+  policy      = data.aws_iam_policy_document.waf_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-waf-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "waf_access" {
+  count = var.enable_waf_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.waf_access[0].arn
+}
+
+
 }
 
 # =============================================================================
