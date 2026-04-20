@@ -1037,6 +1037,7 @@ resource "aws_iam_role_policy_attachment" "elb_access" {
 
   role       = aws_iam_role.github_actions.name
   policy_arn = aws_iam_policy.elb_access[0].arn
+}
 
 # =============================================================================
 # WAF Access Policy
@@ -1086,8 +1087,6 @@ resource "aws_iam_role_policy_attachment" "waf_access" {
   policy_arn = aws_iam_policy.waf_access[0].arn
 }
 
-
-}
 
 # =============================================================================
 # Auto Scaling Access Policy
