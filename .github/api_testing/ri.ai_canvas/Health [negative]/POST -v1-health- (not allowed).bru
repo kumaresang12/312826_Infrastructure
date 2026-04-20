@@ -1,0 +1,32 @@
+meta {
+  name: POST /v1/health/ (not allowed)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{canvasBaseUrl}}/v1/health/
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "405")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  bru.setVar("responseSchema", bru.getVar("HTTP405_ResponseSchema"))
+  
+}
+
+tests {
+  test("Semantic check: response detail is 'Method Not Allowed'", function () {
+    const body = res.getBody()
+    expect(body.detail, "Expected response detail to be 'Method Not Allowed'").to.equal("Method Not Allowed")
+  })
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

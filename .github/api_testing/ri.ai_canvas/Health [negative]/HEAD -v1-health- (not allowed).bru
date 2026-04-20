@@ -1,0 +1,25 @@
+meta {
+  name: HEAD /v1/health/ (not allowed)
+  type: http
+  seq: 2
+}
+
+head {
+  url: {{canvasBaseUrl}}/v1/health/
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "405")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  
+  // HEAD responses do not have a response body; skip body schema validation explicitly.
+  bru.setVar("responseSchema", null)
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
