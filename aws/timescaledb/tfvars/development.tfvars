@@ -16,7 +16,7 @@ timescaledb_cpu_request    = "250m"
 timescaledb_cpu_limit      = "1"
 timescaledb_memory_request = "512Mi"
 timescaledb_memory_limit   = "1Gi"
-timescaledb_storage_size   = "5Gi"
+timescaledb_storage_size   = "10Gi"
 
 # PostgreSQL Tuning - Conservative for development
 timescaledb_max_connections        = 50
