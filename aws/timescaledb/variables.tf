@@ -87,7 +87,7 @@ variable "timescaledb_storage_size" {
 }
 
 variable "timescaledb_storage_class" {
-  description = "Kubernetes storage class for the PVC (empty string uses cluster default)"
+  description = "Kubernetes storage class for the PVC"
   type        = string
   default     = "ebs-gp3-sc"
 }
