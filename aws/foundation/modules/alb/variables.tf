@@ -167,3 +167,9 @@ variable "enable_waf" {
   type        = bool
   default     = false
 }
+
+variable "waf_log_retention_days" {
+  description = "CloudWatch log retention for WAF logs in days"
+  type        = number
+  default     = 30
+}

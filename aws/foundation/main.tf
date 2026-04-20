@@ -254,6 +254,8 @@ module "alb" {
 
   # WAF configuration
   enable_waf             = var.alb_enable_waf
+  waf_log_retention_days = var.alb_waf_log_retention_days
+
 
   tags = local.common_tags
 

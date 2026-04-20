@@ -340,6 +340,13 @@ variable "alb_enable_waf" {
   default     = false
 }
 
+variable "alb_waf_log_retention_days" {
+  description = "CloudWatch log retention for WAF logs in days"
+  type        = number
+  default     = 30
+}
+
+
 # ===================================
 # Helm Add-ons Variables
 # ===================================
