@@ -17,8 +17,9 @@ create_namespace = true
 enable_tenant_setup = true
 
 # Kafka topic defaults for development
-kafka_topic_replication_factor = 1
-kafka_topic_retention_ms       = 1209600000 # 14 days
+kafka_topic_replication_factor  = 1
+kafka_topic_retention_ms        = 1209600000  # 14 days
+kafka_topic_min_insync_replicas = 1
 
 # Audit - Keep jobs longer for debugging
 db_init_job_ttl_seconds = 600
