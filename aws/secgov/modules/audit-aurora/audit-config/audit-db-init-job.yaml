@@ -76,7 +76,7 @@ spec:
               MAX_RETRIES=30
               RETRY_COUNT=0
               while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-                if pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" > /dev/null 2>&1; then
+                if pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres > /dev/null 2>&1; then
                   echo "PostgreSQL is available!"
                   break
                 fi
