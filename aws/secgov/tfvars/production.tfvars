@@ -1,21 +1,24 @@
 # =============================================================================
-# SecGov production Environment Configuration
+# SecGov Sandbox Environment Configuration
 # =============================================================================
 
-environment_type = "production"
+environment_type = "sandbox"
 
 # Set to true for a clean environment where the namespace does not yet exist.
 # Set to false if the security-api namespace already exists in the cluster
 # (e.g., created by another module or a previous deployment)
 create_namespace = true
 
-# Kafka topic defaults for production
-kafka_topic_replication_factor  = 3
-kafka_topic_retention_ms        = 2592000000  # 30 days
-kafka_topic_min_insync_replicas = 2
+# Enable automatic tenant_a Keycloak setup (realm + clients + users + roles).
+# The Keycloak pipeline must be applied first so that
+# /{env}/riai/keycloak/external_url exists in SSM.
+# Requires secrets: KEYCLOAK_ADMIN_PASSWORD, TENANT_USERS_PASSWORD
+enable_tenant_setup = true
 
-# Audit - Clean up quickly in production
-db_init_job_ttl_seconds = 120
+# Kafka topic defaults for sandbox/devops environments
+kafka_topic_replication_factor  = 1
+kafka_topic_retention_ms        = 604800000   # 7 days
+kafka_topic_min_insync_replicas = 1
 
-# SSL Mode - Use verify-full in production for enhanced security
-postgresql_ssl_mode = "required"
+# Audit - Keep jobs longer for debugging
+db_init_job_ttl_seconds = 600
