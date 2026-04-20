@@ -49,6 +49,9 @@ spec:
               value: /var/lib/postgresql/data/pgdata
             - name: POSTGRES_INITDB_ARGS
               value: "--auth-host=scram-sha-256"
+          envFrom:
+            - configMapRef:
+                name: timescaledb-config
           readinessProbe:
             exec:
               command:
