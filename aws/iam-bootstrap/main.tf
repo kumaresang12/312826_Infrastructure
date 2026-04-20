@@ -1065,7 +1065,10 @@ data "aws_iam_policy_document" "waf_access" {
       "wafv2:GetWebACLForResource",
       "wafv2:ListTagsForResource",
       "wafv2:TagResource",
-      "wafv2:UntagResource"
+      "wafv2:UntagResource",
+      "wafv2:PutLoggingConfiguration",
+      "wafv2:GetLoggingConfiguration",
+      "wafv2:DeleteLoggingConfiguration",
     ]
     resources = ["*"]
   }
