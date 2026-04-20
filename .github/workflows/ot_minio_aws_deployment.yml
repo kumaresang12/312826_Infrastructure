@@ -393,6 +393,13 @@ jobs:
           commit_message: "chore: Update MinIO outputs for ${{ inputs.environment }} [skip ci]"
           file_pattern: "environments/${{ inputs.environment }}/outputs/minio.yaml"
 
+      - name: Tag deployment
+        continue-on-error: true
+        run: |
+          TAG="minio-${{ inputs.environment }}"
+          git tag -f "$TAG"
+          git push origin "$TAG" --force
+
       - name: Restore cluster access (cleanup runner IP)
         if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev

@@ -326,6 +326,13 @@ jobs:
           commit_message: "chore: Update Aurora outputs for ${{ inputs.environment }} [skip ci]"
           file_pattern: "environments/${{ inputs.environment }}/outputs/aurora.yaml"
 
+      - name: Tag deployment
+        continue-on-error: true
+        run: |
+          TAG="aurora-${{ inputs.environment }}"
+          git tag -f "$TAG"
+          git push origin "$TAG" --force
+
   # ============================================
   # JOB 3: OPENTOFU DESTROY
   # ============================================
