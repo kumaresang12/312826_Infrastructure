@@ -2,8 +2,9 @@
 # Dynatrace - Sandbox Overrides
 # =============================================================================
 
-environment_type = "sandbox"
-skip_cert_check  = true
+environment_type   = "sandbox"
+enable_dynatrace   = true
+skip_cert_check    = true
 
 activegate_resources = {
   requests_cpu    = "500m"

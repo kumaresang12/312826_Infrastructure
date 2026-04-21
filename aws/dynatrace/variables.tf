@@ -63,6 +63,12 @@ variable "dynatrace_namespace" {
   default     = "dynatrace"
 }
 
+variable "enable_dynatrace" {
+  description = "Enable Dynatrace operator and DynKube deployment"
+  type        = bool
+  default     = false
+}
+
 variable "operator_chart_version" {
   description = "Dynatrace Operator Helm chart version"
   type        = string

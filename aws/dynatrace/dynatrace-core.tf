@@ -3,6 +3,8 @@
 # =============================================================================
 
 resource "kubernetes_namespace" "dynatrace" {
+  count = var.enable_dynatrace ? 1 : 0
+
   metadata {
     name = var.dynatrace_namespace
     labels = {
@@ -17,9 +19,11 @@ resource "kubernetes_namespace" "dynatrace" {
 # Dynatrace Tokens Secret
 # -----------------------------------------------------------------------------
 resource "kubernetes_secret" "dynakube_tokens" {
+  count = var.enable_dynatrace ? 1 : 0
+
   metadata {
     name      = local.dynakube_name
-    namespace = kubernetes_namespace.dynatrace.metadata[0].name
+    namespace = kubernetes_namespace.dynatrace[0].metadata[0].name
   }
 
   data = {
@@ -34,11 +38,13 @@ resource "kubernetes_secret" "dynakube_tokens" {
 # OCI alternative: oci://public.ecr.aws/dynatrace/dynatrace-operator
 # -----------------------------------------------------------------------------
 resource "helm_release" "dynatrace_operator" {
+  count = var.enable_dynatrace ? 1 : 0
+
   name       = "dynatrace-operator"
   repository = "https://raw.githubusercontent.com/Dynatrace/dynatrace-operator/main/config/helm/repos/stable"
   chart      = "dynatrace-operator"
   version    = var.operator_chart_version
-  namespace  = kubernetes_namespace.dynatrace.metadata[0].name
+  namespace  = kubernetes_namespace.dynatrace[0].metadata[0].name
   timeout    = 300
 
   set {
@@ -56,12 +62,14 @@ resource "helm_release" "dynatrace_operator" {
 # by the Helm release in the same run.
 # -----------------------------------------------------------------------------
 resource "kubectl_manifest" "dynakube" {
+  count = var.enable_dynatrace ? 1 : 0
+
   yaml_body = yamlencode({
     apiVersion = "dynatrace.com/v1beta6"
     kind       = "DynaKube"
     metadata = {
       name      = local.dynakube_name
-      namespace = kubernetes_namespace.dynatrace.metadata[0].name
+      namespace = kubernetes_namespace.dynatrace[0].metadata[0].name
     }
     spec = merge(
       {

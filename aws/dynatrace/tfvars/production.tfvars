@@ -2,8 +2,9 @@
 # Dynatrace - Production Overrides
 # =============================================================================
 
-environment_type = "production"
-skip_cert_check  = false
+environment_type   = "production"
+enable_dynatrace   = true
+skip_cert_check    = false
 
 activegate_resources = {
   requests_cpu    = "500m"
