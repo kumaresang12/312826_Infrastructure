@@ -1,3 +1,11 @@
+extensions:
+  # ------------------------------------------------------------------
+  # Health check — required by the opentelemetry-collector Helm chart
+  # liveness and readiness probes (default: GET http://localhost:13133/)
+  # ------------------------------------------------------------------
+  health_check:
+    endpoint: "0.0.0.0:13133"
+
 receivers:
   # ------------------------------------------------------------------
   # OTLP — receives traces/metrics/logs from instrumented applications
@@ -143,6 +151,8 @@ exporters:
     verbosity: basic
 
 service:
+  extensions:
+    - health_check
   pipelines:
     # Metrics: Prometheus scrape (consumer lag + pod restarts) → CloudWatch EMF
     metrics/consumer_lag:
