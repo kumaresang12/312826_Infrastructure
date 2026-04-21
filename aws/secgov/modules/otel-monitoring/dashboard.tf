@@ -26,6 +26,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         properties = {
           title  = "Consumer Lag — domain-event-router-group"
           view   = "timeSeries"
+          region = var.aws_region
           period = 60
           stat   = "Maximum"
           metrics = [
@@ -49,6 +50,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         properties = {
           title  = "Consumer Lag — audit-events-consumer-group"
           view   = "timeSeries"
+          region = var.aws_region
           period = 60
           stat   = "Maximum"
           metrics = [
@@ -72,6 +74,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         properties = {
           title  = "Consumer Lag — decision-audit-consumer-group"
           view   = "timeSeries"
+          region = var.aws_region
           period = 60
           stat   = "Maximum"
           metrics = [
@@ -99,6 +102,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         properties = {
           title  = "Messages Processed / Min"
           view   = "timeSeries"
+          region = var.aws_region
           period = 60
           stat   = "Sum"
           metrics = [
@@ -131,6 +135,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         properties = {
           title  = "Application Error Count (from Logs)"
           view   = "timeSeries"
+          region = var.aws_region
           period = 60
           stat   = "Sum"
           metrics = [
@@ -160,6 +165,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         properties = {
           title  = "Pod Restart Count (10-min window)"
           view   = "bar"
+          region = var.aws_region
           period = 600
           stat   = "Sum"
           metrics = [
@@ -197,6 +203,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         properties = {
           title  = "PostgreSQL Connection Errors"
           view   = "timeSeries"
+          region = var.aws_region
           period = 120
           stat   = "Sum"
           metrics = [
