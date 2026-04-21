@@ -82,7 +82,7 @@ resource "helm_release" "adot_collector" {
   chart      = "opentelemetry-collector"
   version    = var.adot_chart_version
   namespace  = kubernetes_namespace.adot.metadata[0].name
-  timeout    = 300
+  timeout    = 600
   wait       = true
 
   set {
