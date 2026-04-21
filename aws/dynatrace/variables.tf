@@ -48,7 +48,7 @@ variable "tags" {
 }
 
 variable "eks_cluster_name" {
-  description = "EKS cluster name. If empty, derived from environment_name and client_id."
+  description = "EKS cluster name. If empty, resolved from SSM parameter store."
   type        = string
   default     = ""
 }
