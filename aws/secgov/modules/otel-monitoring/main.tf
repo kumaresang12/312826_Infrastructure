@@ -192,59 +192,6 @@ resource "kubernetes_cluster_role_binding" "adot_collector" {
 }
 
 # ---------------------------------------------------------------------------
-# RBAC — ClusterRole + ClusterRoleBinding for ADOT Collector
-# Grants minimum permissions for Prometheus scraping and resource detection.
-# ---------------------------------------------------------------------------
-resource "kubernetes_cluster_role" "adot_collector" {
-  metadata {
-    name = "adot-collector-${var.environment_name}"
-    labels = {
-      app        = "adot-collector"
-      managed-by = "terraform"
-    }
-  }
-
-  rule {
-    api_groups = [""]
-    resources  = ["nodes", "nodes/proxy", "nodes/metrics", "services", "endpoints", "pods"]
-    verbs      = ["get", "list", "watch"]
-  }
-
-  rule {
-    api_groups = [""]
-    resources  = ["configmaps"]
-    verbs      = ["get"]
-  }
-
-  rule {
-    non_resource_urls = ["/metrics"]
-    verbs             = ["get"]
-  }
-}
-
-resource "kubernetes_cluster_role_binding" "adot_collector" {
-  metadata {
-    name = "adot-collector-${var.environment_name}"
-    labels = {
-      app        = "adot-collector"
-      managed-by = "terraform"
-    }
-  }
-
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "ClusterRole"
-    name      = kubernetes_cluster_role.adot_collector.metadata[0].name
-  }
-
-  subject {
-    kind      = "ServiceAccount"
-    name      = kubernetes_service_account.adot_collector.metadata[0].name
-    namespace = kubernetes_namespace.adot.metadata[0].name
-  }
-}
-
-# ---------------------------------------------------------------------------
 # IAM — IRSA role for ADOT Collector
 # ---------------------------------------------------------------------------
 data "aws_caller_identity" "current" {}
