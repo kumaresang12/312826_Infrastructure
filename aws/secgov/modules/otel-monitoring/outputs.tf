@@ -32,6 +32,11 @@ output "sns_topic_arn" {
   value       = aws_sns_topic.audit_consumer_alerts.arn
 }
 
+output "cloudwatch_metric_namespace" {
+  description = "CloudWatch custom metric namespace for audit consumer pipeline metrics"
+  value       = var.cloudwatch_metric_namespace
+}
+
 output "cloudwatch_dashboard_name" {
   description = "Name of the CloudWatch dashboard for the audit consumer pipeline"
   value       = aws_cloudwatch_dashboard.audit_consumers.dashboard_name
