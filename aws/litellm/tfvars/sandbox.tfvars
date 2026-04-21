@@ -26,21 +26,27 @@ litellm_resources = {
   }
 }
 
-# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Database - External Aurora PostgreSQL
 # Required for teams/keys persistence
-litellm_database_mode = "embedded"
+# Credentials and URLs are read from SSM parameters created by the Aurora pipeline:
+#   /{environment_name}/riai/aurora/cluster_endpoint
+#   /{environment_name}/riai/aurora/port
+#   /{environment_name}/riai/aurora/master_username
+#   /{environment_name}/riai/aurora/master_password
+#   /{environment_name}/riai/aurora/database_name
+litellm_database_mode = "external"
 
-# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
-litellm_pg_resources = {
-  requests = {
-    memory = "256Mi"
-    cpu    = "50m"
-  }
-  limits = {
-    memory = "384Mi"
-    cpu    = "50m"
-  }
-}
+# Embedded PostgreSQL Resources - Not needed for external mode
+# litellm_pg_resources = {
+#   requests = {
+#     memory = "256Mi"
+#     cpu    = "50m"
+#   }
+#   limits = {
+#     memory = "384Mi"
+#     cpu    = "50m"
+#   }
+# }
 
 # Redis - Optional (can be enabled for testing)
 litellm_use_redis = false
