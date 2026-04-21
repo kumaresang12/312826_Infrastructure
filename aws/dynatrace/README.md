@@ -63,7 +63,7 @@ tofu apply \
 |----------|-------------|---------|
 | `dynatrace_api_url` | Dynatrace tenant API URL | (required) |
 | `operator_chart_version` | Helm chart version | `1.4.1` |
-| `skip_cert_check` | Skip TLS cert validation | `true` |
+| `skip_cert_check` | Skip TLS cert validation | `false` |
 | `activegate_capabilities` | ActiveGate capabilities | `["routing", "kubernetes-monitoring", "dynatrace-api"]` |
 | `activegate_resources` | ActiveGate CPU/memory | 500m/6Gi req, 1000m/6Gi limit |
 | `enable_log_monitoring` | Enable log monitoring | `true` |

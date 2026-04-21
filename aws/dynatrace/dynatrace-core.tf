@@ -7,7 +7,7 @@ resource "kubernetes_namespace" "dynatrace" {
     name = var.dynatrace_namespace
     labels = {
       "app.kubernetes.io/name"       = "dynatrace"
-      "app.kubernetes.io/managed-by" = "terraform"
+      "app.kubernetes.io/managed-by" = var.managed_by
       "environment"                  = var.environment_name
     }
   }
