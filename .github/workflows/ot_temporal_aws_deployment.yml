@@ -446,10 +446,11 @@ jobs:
           TAG="temporal-${{ inputs.environment }}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -f -a "$TAG" -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          Actor: ${{ github.actor }}
-          Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)
-          Ref: ${{ github.ref_name }}"
+          git tag -f -a "$TAG" \
+            -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -m "Actor: ${{ github.actor }}" \
+            -m "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -m "Ref: ${{ github.ref_name }}"
           git push origin "$TAG" --force
 
       - name: Restore cluster access (cleanup runner IP)
