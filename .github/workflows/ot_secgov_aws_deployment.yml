@@ -8,6 +8,7 @@
 # =============================================================================
 
 name: OT SecGov AWS Deployment
+run-name: OT SecGov AWS Deployment - ${{ inputs.environment }} (${{ inputs.stage }})
 
 on:
   workflow_dispatch:
