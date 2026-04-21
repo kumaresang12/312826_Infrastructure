@@ -92,6 +92,10 @@ efs_lifecycle_policy     = null
 alb_enable = true
 # alb_certificate_arn is passed from GitHub environment settings via pipeline
 
+
+# WAF - disabled by default, enabled per environment
+alb_enable_waf = false
+
 # =============================================================================
 # Helm Add-ons Configuration
 # =============================================================================

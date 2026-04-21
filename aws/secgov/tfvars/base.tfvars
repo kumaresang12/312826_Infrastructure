@@ -29,8 +29,10 @@ kafka_topic_partitions = {
 }
 
 # Keep null to use environment-based defaults in the module.
-kafka_topic_replication_factor = null
-kafka_topic_retention_ms       = null
+# Environment-specific tfvars MUST override these when enable_kafka_topics = true.
+# kafka_topic_replication_factor = null
+# kafka_topic_retention_ms       = null
+# kafka_topic_min_insync_replicas = null
 
 # Audit Configuration
 audit_namespace     = "audit"

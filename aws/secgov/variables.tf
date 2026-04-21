@@ -226,7 +226,7 @@ variable "kafka_topic_partitions" {
 }
 
 variable "kafka_topic_replication_factor" {
-  description = "Replication factor for SecGov topics. If null, inferred from environment_type."
+  description = "Replication factor for SecGov topics. Required when enable_kafka_topics is true."
   type        = number
   default     = null
 
@@ -234,10 +234,15 @@ variable "kafka_topic_replication_factor" {
     condition     = var.kafka_topic_replication_factor == null || var.kafka_topic_replication_factor >= 1
     error_message = "kafka_topic_replication_factor must be null or >= 1."
   }
-}
+
+  validation {
+    condition     = !var.enable_kafka_topics || var.kafka_topic_replication_factor != null
+    error_message = "kafka_topic_replication_factor must be set (non-null) when enable_kafka_topics is true."
+  }
+} 
 
 variable "kafka_topic_retention_ms" {
-  description = "Retention in milliseconds for SecGov topics. If null, inferred from environment_type."
+  description = "Retention in milliseconds for SecGov topics. Required when enable_kafka_topics is true."
   type        = number
   default     = null
 
@@ -245,16 +250,26 @@ variable "kafka_topic_retention_ms" {
     condition     = var.kafka_topic_retention_ms == null || var.kafka_topic_retention_ms > 0
     error_message = "kafka_topic_retention_ms must be null or > 0."
   }
+
+  validation {
+    condition     = !var.enable_kafka_topics || var.kafka_topic_retention_ms != null
+    error_message = "kafka_topic_retention_ms must be set (non-null) when enable_kafka_topics is true."
+  }
 }
 
 variable "kafka_topic_min_insync_replicas" {
-  description = "Minimum in-sync replicas for SecGov topics. If null, inferred from environment_type."
+  description = "Minimum in-sync replicas for SecGov topics. Required when enable_kafka_topics is true."
   type        = number
   default     = null
 
   validation {
     condition     = var.kafka_topic_min_insync_replicas == null || var.kafka_topic_min_insync_replicas >= 1
     error_message = "kafka_topic_min_insync_replicas must be null or >= 1."
+  }
+
+  validation {
+    condition     = !var.enable_kafka_topics || var.kafka_topic_min_insync_replicas != null
+    error_message = "kafka_topic_min_insync_replicas must be set (non-null) when enable_kafka_topics is true."
   }
 
   validation {

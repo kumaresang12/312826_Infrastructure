@@ -13,10 +13,10 @@ environment_type = "performance"
 # =============================================================================
 
 kubernetes_version = "1.34"
-eks_instance_types = ["r6i.8xlarge"]
-eks_desired_size   = 4
-eks_max_size       = 7
-eks_min_size       = 4
+eks_instance_types = ["r6i.2xlarge"]
+eks_desired_size   = 6
+eks_max_size       = 10
+eks_min_size       = 6
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
@@ -86,3 +86,9 @@ alb_access_logs_prefix   = "alb-logs"
 # =============================================================================
 
 enable_prisma_defender = true
+
+# =============================================================================
+# WAF Configuration
+# =============================================================================
+
+alb_enable_waf = true

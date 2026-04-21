@@ -1,0 +1,45 @@
+meta {
+  name: GET /health
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{canvasBaseUrl}}/health
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "200")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  
+  const HTTP200_ResponseSchema = {
+    type: "object",
+    properties: {
+      status: {
+        type: "string",
+        enum: ["ok"]
+      }
+    },
+    required: ["status"],
+    additionalProperties: false
+  }
+    
+  bru.setVar("responseSchema", HTTP200_ResponseSchema)
+  
+}
+
+tests {
+  test("Semantic check: status is 'ok'", function () {
+    const body = res.getBody()
+    expect(body.status, "Expected /health status to be 'ok'").to.equal("ok")
+  })
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

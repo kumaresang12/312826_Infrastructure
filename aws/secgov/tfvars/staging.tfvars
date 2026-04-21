@@ -10,8 +10,9 @@ environment_type = "staging"
 create_namespace = true
 
 # Kafka topic defaults for staging
-kafka_topic_replication_factor = 2
-kafka_topic_retention_ms       = 1209600000 # 14 days
+kafka_topic_replication_factor  = 2
+kafka_topic_retention_ms        = 1209600000  # 14 days
+kafka_topic_min_insync_replicas = 1
 
 # OTel Monitoring — enabled in staging with production-like thresholds
 enable_otel_monitoring                 = true
