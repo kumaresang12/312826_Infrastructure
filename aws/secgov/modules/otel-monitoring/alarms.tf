@@ -51,7 +51,7 @@ resource "aws_cloudwatch_metric_alarm" "consumer_pod_restarts" {
   alarm_name          = "riai-${var.environment_name}-pod-restarts-${each.value}"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
-  metric_name         = "k8s.container.restarts"
+  metric_name         = "pod_number_of_container_restarts"
   namespace           = var.cloudwatch_metric_namespace
   period              = 600
   statistic           = "Sum"
@@ -62,8 +62,8 @@ resource "aws_cloudwatch_metric_alarm" "consumer_pod_restarts" {
   alarm_actions = [aws_sns_topic.audit_consumer_alerts.arn]
 
   dimensions = {
-    "k8s.pod.name"       = each.value
-    "k8s.namespace.name" = var.consumer_namespace
+    "PodName"   = each.value
+    "Namespace" = var.consumer_namespace
   }
 
   tags = merge(var.tags, {

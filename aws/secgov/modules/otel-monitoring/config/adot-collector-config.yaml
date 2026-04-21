@@ -50,20 +50,14 @@ receivers:
               target_label: __address__
 
   # ------------------------------------------------------------------
-  # Kubernetes cluster receiver — node/pod restart metrics
+  # Container Insights receiver — EKS pod/node metrics (incl. restarts)
+  # Supported by ADOT; replaces the upstream-only k8s_cluster receiver.
   # ------------------------------------------------------------------
-  k8s_cluster:
-    auth_type: serviceAccount
+  awscontainerinsightreceiver:
     collection_interval: 30s
-    node_conditions_to_report:
-      - Ready
-      - MemoryPressure
-      - DiskPressure
-    allocatable_types_to_report:
-      - cpu
-      - memory
-    metadata_exporters:
-      - awscloudwatchlogs
+    container_orchestrator: eks
+    add_full_pod_name_metric_label: false
+    prefer_full_pod_name: false
 
 processors:
   # ------------------------------------------------------------------
@@ -123,13 +117,14 @@ exporters:
           - "kafka_consumergroup_lag"
           - "kafka_consumergroup_lag_sum"
 
-      # Pod restart count (from k8s_cluster receiver)
+      # Pod restart count (from awscontainerinsightreceiver)
       - dimensions:
-          - - "k8s.pod.name"
-            - "k8s.namespace.name"
+          - - "PodName"
+            - "Namespace"
+            - "ClusterName"
         metric_name_selectors:
-          - "k8s.container.restarts"
-          - "k8s.pod.phase"
+          - "pod_number_of_container_restarts"
+          - "pod_status_running"
 
       # Application custom metrics (from OTLP receiver — consumer instrumentation)
       - dimensions:
@@ -181,10 +176,10 @@ service:
       exporters:
         - awsemf
 
-    # Metrics: Kubernetes cluster (pod restarts) → CloudWatch EMF
+    # Metrics: Container Insights (pod restarts) → CloudWatch EMF
     metrics/k8s_health:
       receivers:
-        - k8s_cluster
+        - awscontainerinsightreceiver
       processors:
         - memory_limiter
         - batch

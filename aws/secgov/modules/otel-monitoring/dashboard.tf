@@ -169,17 +169,17 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           period = 600
           stat   = "Sum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "k8s.container.restarts",
-             "k8s.pod.name", "domain-event-router",
-             "k8s.namespace.name", var.consumer_namespace,
+            [var.cloudwatch_metric_namespace, "pod_number_of_container_restarts",
+             "PodName", "domain-event-router",
+             "Namespace", var.consumer_namespace,
              { label = "domain-event-router" }],
-            [var.cloudwatch_metric_namespace, "k8s.container.restarts",
-             "k8s.pod.name", "audit-events-consumer",
-             "k8s.namespace.name", var.consumer_namespace,
+            [var.cloudwatch_metric_namespace, "pod_number_of_container_restarts",
+             "PodName", "audit-events-consumer",
+             "Namespace", var.consumer_namespace,
              { label = "audit-events-consumer" }],
-            [var.cloudwatch_metric_namespace, "k8s.container.restarts",
-             "k8s.pod.name", "decision-audit-consumer",
-             "k8s.namespace.name", var.consumer_namespace,
+            [var.cloudwatch_metric_namespace, "pod_number_of_container_restarts",
+             "PodName", "decision-audit-consumer",
+             "Namespace", var.consumer_namespace,
              { label = "decision-audit-consumer" }]
           ]
           annotations = {
