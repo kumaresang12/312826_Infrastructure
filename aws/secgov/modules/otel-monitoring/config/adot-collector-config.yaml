@@ -49,15 +49,19 @@ receivers:
               replacement: $$1:$$2
               target_label: __address__
 
-  # ------------------------------------------------------------------
-  # Container Insights receiver — EKS pod/node metrics (incl. restarts)
-  # Supported by ADOT; replaces the upstream-only k8s_cluster receiver.
-  # ------------------------------------------------------------------
-  awscontainerinsightreceiver:
-    collection_interval: 30s
-    container_orchestrator: eks
-    add_full_pod_name_metric_label: false
-    prefer_full_pod_name: false
+        - job_name: "pod-restarts"
+          scrape_interval: 30s
+          static_configs:
+            - targets:
+                - "kube-state-metrics.kube-system.svc.cluster.local:8080"
+          metric_relabel_configs:
+            # Keep only restart counter for consumer namespaces
+            - source_labels: [__name__]
+              regex: "kube_pod_container_status_restarts_total"
+              action: keep
+            - source_labels: [namespace]
+              regex: "audit-consumers|security-api"
+              action: keep
 
 processors:
   # ------------------------------------------------------------------
@@ -117,14 +121,12 @@ exporters:
           - "kafka_consumergroup_lag"
           - "kafka_consumergroup_lag_sum"
 
-      # Pod restart count (from awscontainerinsightreceiver)
+      # Pod restart count (from kube-state-metrics via Prometheus)
       - dimensions:
-          - - "PodName"
-            - "Namespace"
-            - "ClusterName"
+          - - "pod"
+            - "namespace"
         metric_name_selectors:
-          - "pod_number_of_container_restarts"
-          - "pod_status_running"
+          - "kube_pod_container_status_restarts_total"
 
       # Application custom metrics (from OTLP receiver — consumer instrumentation)
       - dimensions:
@@ -164,22 +166,10 @@ exporters:
 
 service:
   pipelines:
-    # Metrics: Prometheus scrape → CloudWatch EMF
+    # Metrics: Prometheus scrape (consumer lag + pod restarts) → CloudWatch EMF
     metrics/consumer_lag:
       receivers:
         - prometheus
-      processors:
-        - memory_limiter
-        - batch
-        - resourcedetection
-        - attributes/add_environment
-      exporters:
-        - awsemf
-
-    # Metrics: Container Insights (pod restarts) → CloudWatch EMF
-    metrics/k8s_health:
-      receivers:
-        - awscontainerinsightreceiver
       processors:
         - memory_limiter
         - batch
