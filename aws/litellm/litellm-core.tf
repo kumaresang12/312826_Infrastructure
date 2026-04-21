@@ -405,7 +405,11 @@ resource "helm_release" "litellm" {
     }
   }
 
-  depends_on = [kubernetes_namespace.litellm, kubernetes_service_account.litellm]
+  depends_on = concat(
+    [kubernetes_namespace.litellm, kubernetes_service_account.litellm],
+    # Wait for database init job to complete when using external database
+    local.needs_db_init ? [null_resource.wait_for_litellm_db_init[0]] : []
+  )
 }
 
 # =============================================================================

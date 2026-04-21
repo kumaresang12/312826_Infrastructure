@@ -47,7 +47,7 @@ locals {
     data.aws_ssm_parameter.aurora_master_password[0].value,
     data.aws_ssm_parameter.aurora_endpoint[0].value,
     data.aws_ssm_parameter.aurora_port[0].value,
-    data.aws_ssm_parameter.aurora_database_name[0].value
+    var.litellm_database_name
   ) : ""
 
   database_url = local.effective_database_mode == "external" ? (

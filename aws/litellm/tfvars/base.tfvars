@@ -21,6 +21,13 @@ store_credentials_in_ssm = true
 # Database - Embedded by default (overridden to external for production/performance)
 litellm_database_mode = "embedded"
 
+# Database Name - Used when creating database in Aurora (external mode only)
+litellm_database_name = "litellm"
+
+# Database Init Job Configuration
+litellm_db_init_image           = "postgres:15-alpine"
+litellm_db_init_job_ttl_seconds = 300
+
 # Redis - Disabled by default (enable per environment if needed)
 litellm_use_redis = false
 
