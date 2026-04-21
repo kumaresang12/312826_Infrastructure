@@ -32,11 +32,10 @@ resource "aws_cloudwatch_log_metric_filter" "error_count" {
   pattern        = "[timestamp, level=\"ERROR\", ...]"
 
   metric_transformation {
-    name          = "ErrorCount"
-    namespace     = "${var.cloudwatch_metric_namespace}/Logs"
-    value         = "1"
-    default_value = "0"
-    unit          = "Count"
+    name      = "ErrorCount"
+    namespace = "${var.cloudwatch_metric_namespace}/Logs"
+    value     = "1"
+    unit      = "Count"
 
     dimensions = {
       ConsumerApp = replace(each.key, "_", "-")
@@ -55,11 +54,10 @@ resource "aws_cloudwatch_log_metric_filter" "warning_count" {
   pattern        = "[timestamp, level=\"WARNING\", ...]"
 
   metric_transformation {
-    name          = "WarningCount"
-    namespace     = "${var.cloudwatch_metric_namespace}/Logs"
-    value         = "1"
-    default_value = "0"
-    unit          = "Count"
+    name      = "WarningCount"
+    namespace = "${var.cloudwatch_metric_namespace}/Logs"
+    value     = "1"
+    unit      = "Count"
 
     dimensions = {
       ConsumerApp = replace(each.key, "_", "-")
@@ -78,11 +76,10 @@ resource "aws_cloudwatch_log_metric_filter" "kafka_poll_errors" {
   pattern        = "{ $.event = \"kafka_poll_failed\" }"
 
   metric_transformation {
-    name          = "KafkaPollErrors"
-    namespace     = "${var.cloudwatch_metric_namespace}/Logs"
-    value         = "1"
-    default_value = "0"
-    unit          = "Count"
+    name      = "KafkaPollErrors"
+    namespace = "${var.cloudwatch_metric_namespace}/Logs"
+    value     = "1"
+    unit      = "Count"
 
     dimensions = {
       ConsumerApp = replace(each.key, "_", "-")
