@@ -59,7 +59,7 @@ resource "kubernetes_config_map" "adot_collector_config" {
   }
 
   data = {
-    "adot-collector-config.yaml" = templatefile("${path.module}/config/adot-collector-config.yaml", {
+    "relay" = templatefile("${path.module}/config/adot-collector-config.yaml", {
       aws_region           = var.aws_region
       environment_name     = var.environment_name
       cloudwatch_namespace = var.cloudwatch_metric_namespace
@@ -83,7 +83,7 @@ resource "helm_release" "adot_collector" {
   version    = var.adot_chart_version
   namespace  = kubernetes_namespace.adot.metadata[0].name
   timeout    = 600
-  wait       = true
+  wait       = false
 
   set {
     name  = "image.repository"
