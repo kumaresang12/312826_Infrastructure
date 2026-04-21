@@ -36,10 +36,6 @@ resource "aws_cloudwatch_log_metric_filter" "error_count" {
     namespace = "${var.cloudwatch_metric_namespace}/Logs"
     value     = "1"
     unit      = "Count"
-
-    dimensions = {
-      ConsumerApp = replace(each.key, "_", "-")
-    }
   }
 }
 
@@ -58,10 +54,6 @@ resource "aws_cloudwatch_log_metric_filter" "warning_count" {
     namespace = "${var.cloudwatch_metric_namespace}/Logs"
     value     = "1"
     unit      = "Count"
-
-    dimensions = {
-      ConsumerApp = replace(each.key, "_", "-")
-    }
   }
 }
 
@@ -80,9 +72,5 @@ resource "aws_cloudwatch_log_metric_filter" "kafka_poll_errors" {
     namespace = "${var.cloudwatch_metric_namespace}/Logs"
     value     = "1"
     unit      = "Count"
-
-    dimensions = {
-      ConsumerApp = replace(each.key, "_", "-")
-    }
   }
 }
