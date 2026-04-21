@@ -21,3 +21,13 @@ kafka_topic_retention_ms       = 604800000 # 7 days
 
 # Audit - Keep jobs longer for debugging
 db_init_job_ttl_seconds = 600
+
+# OTel Monitoring — enabled in sandbox for early validation
+enable_otel_monitoring                 = true
+otel_alert_email                       = ""
+otel_consumer_lag_threshold            = 5000  # more lenient for sandbox load
+otel_lag_alarm_evaluation_periods      = 5
+otel_pod_restart_threshold             = 5
+otel_no_consumption_evaluation_periods = 3
+otel_pg_error_threshold                = 10
+otel_log_retention_days                = 7

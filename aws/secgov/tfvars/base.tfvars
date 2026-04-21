@@ -47,3 +47,46 @@ postgresql_ssl_mode = "require"
 # Database Init Job Configuration
 db_init_image           = "postgres:15-alpine"
 db_init_job_ttl_seconds = 300
+
+# =============================================================================
+# OTel Monitoring Configuration
+# =============================================================================
+# Disabled by default. Enable in per-env tfvars when the ADOT Collector
+# and CloudWatch monitoring for the audit consumer pipeline is needed.
+
+enable_otel_monitoring = false
+
+# ADOT Collector
+adot_namespace            = "adot"
+adot_service_account_name = "adot-collector"
+adot_release_name         = "adot-collector"
+adot_chart_version        = "0.108.0"
+adot_image_tag            = "v0.43.1"
+adot_deployment_mode      = "deployment"
+
+adot_resources = {
+  requests_cpu    = "200m"
+  requests_memory = "256Mi"
+  limits_cpu      = "1000m"
+  limits_memory   = "512Mi"
+}
+
+# Kafka Exporter (Prometheus)
+kafka_exporter_port = 9308
+
+# Consumer Log Groups
+otel_consumer_log_group_prefix = "/riai/audit-consumers"
+otel_log_retention_days        = 30
+
+# CloudWatch
+otel_cloudwatch_metric_namespace = "RIAI/AuditConsumers"
+
+# Alarm Thresholds (conservative defaults — tighten per env)
+otel_consumer_lag_threshold            = 1000
+otel_lag_alarm_evaluation_periods      = 5
+otel_pod_restart_threshold             = 3
+otel_no_consumption_evaluation_periods = 3
+otel_pg_error_threshold                = 5
+
+# Alert email — override per environment or leave empty to skip subscription
+otel_alert_email = ""

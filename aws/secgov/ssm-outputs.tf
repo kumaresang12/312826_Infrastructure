@@ -274,3 +274,68 @@ resource "aws_ssm_parameter" "audit_database_password" {
 
   tags = local.common_tags
 }
+
+# -----------------------------------------------------------------------------
+# OTel Monitoring Outputs
+# Published when enable_otel_monitoring = true so other modules or apps can
+# consume the OTLP endpoint, SNS ARN, and metric namespace.
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "otel_otlp_endpoint" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/otlp_endpoint"
+  type        = "String"
+  value       = module.otel_monitoring[0].adot_otlp_endpoint
+  description = "OTLP gRPC endpoint of the ADOT Collector for audit consumer applications"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_adot_namespace" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/adot_namespace"
+  type        = "String"
+  value       = module.otel_monitoring[0].adot_namespace
+  description = "Kubernetes namespace where the ADOT Collector is deployed"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_sns_topic_arn" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/sns_topic_arn"
+  type        = "String"
+  value       = module.otel_monitoring[0].sns_topic_arn
+  description = "SNS topic ARN for OTel monitoring alarm notifications"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_cloudwatch_metric_namespace" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/cloudwatch_metric_namespace"
+  type        = "String"
+  value       = module.otel_monitoring[0].cloudwatch_metric_namespace
+  description = "CloudWatch custom metric namespace for audit consumer pipeline"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_irsa_role_arn" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/irsa_role_arn"
+  type        = "String"
+  value       = module.otel_monitoring[0].adot_irsa_role_arn
+  description = "IAM Role ARN for the ADOT Collector IRSA"
+  overwrite   = true
+
+  tags = local.common_tags
+}

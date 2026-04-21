@@ -18,3 +18,13 @@ db_init_job_ttl_seconds = 120
 
 # SSL Mode - Use verify-full in production for enhanced security
 postgresql_ssl_mode = "verify-full"
+
+# OTel Monitoring — enabled in production with strict thresholds
+enable_otel_monitoring                 = true
+otel_alert_email                       = ""
+otel_consumer_lag_threshold            = 1000
+otel_lag_alarm_evaluation_periods      = 3
+otel_pod_restart_threshold             = 3
+otel_no_consumption_evaluation_periods = 2
+otel_pg_error_threshold                = 5
+otel_log_retention_days                = 90

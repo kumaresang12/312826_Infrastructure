@@ -12,3 +12,13 @@ create_namespace = true
 # Kafka topic defaults for staging
 kafka_topic_replication_factor = 2
 kafka_topic_retention_ms       = 1209600000 # 14 days
+
+# OTel Monitoring — enabled in staging with production-like thresholds
+enable_otel_monitoring                 = true
+otel_alert_email                       = ""
+otel_consumer_lag_threshold            = 1000
+otel_lag_alarm_evaluation_periods      = 5
+otel_pod_restart_threshold             = 3
+otel_no_consumption_evaluation_periods = 3
+otel_pg_error_threshold                = 5
+otel_log_retention_days                = 30

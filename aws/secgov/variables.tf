@@ -67,6 +67,12 @@ variable "enable_audit" {
   default     = true
 }
 
+variable "enable_otel_monitoring" {
+  description = "Enable OTel monitoring sub-module (ADOT Collector + CloudWatch alarms, dashboard, log groups, and metric filters for the audit consumer pipeline)"
+  type        = bool
+  default     = false
+}
+
 variable "enable_tenant_setup" {
   description = "Enable creation of the tenant_a Keycloak realm, 4 OIDC clients, 6 test users, client roles, and OBO scope mappings on the existing Keycloak instance in the cluster. Requires the Keycloak pipeline to have been applied first so the external URL is in SSM. Set true for sandbox (devops17) and development (dev01)."
   type        = bool
@@ -386,4 +392,130 @@ variable "flyway_baseline_version" {
   description = "Flyway baseline version. Migrations up to and including this version are skipped. Set to 0 to run all migrations."
   type        = number
   default     = 0
+}
+
+# =============================================================================
+# OTel Monitoring Configuration (used when enable_otel_monitoring = true)
+# =============================================================================
+
+variable "adot_namespace" {
+  description = "Kubernetes namespace for the ADOT Collector"
+  type        = string
+  default     = "adot"
+}
+
+variable "adot_service_account_name" {
+  description = "Kubernetes ServiceAccount name for the ADOT Collector (used for IRSA)"
+  type        = string
+  default     = "adot-collector"
+}
+
+variable "adot_release_name" {
+  description = "Helm release name for the ADOT Collector"
+  type        = string
+  default     = "adot-collector"
+}
+
+variable "adot_chart_version" {
+  description = "Version of the opentelemetry-collector Helm chart"
+  type        = string
+  default     = "0.108.0"
+}
+
+variable "adot_image_tag" {
+  description = "ADOT Collector image tag (public.ecr.aws/aws-observability/aws-otel-collector)"
+  type        = string
+  default     = "v0.43.1"
+}
+
+variable "adot_deployment_mode" {
+  description = "ADOT Collector deployment mode: deployment (single pod) or daemonset (one per node)"
+  type        = string
+  default     = "deployment"
+
+  validation {
+    condition     = contains(["deployment", "daemonset"], var.adot_deployment_mode)
+    error_message = "adot_deployment_mode must be 'deployment' or 'daemonset'."
+  }
+}
+
+variable "adot_resources" {
+  description = "CPU/memory requests and limits for the ADOT Collector pod"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "200m"
+    requests_memory = "256Mi"
+    limits_cpu      = "1000m"
+    limits_memory   = "512Mi"
+  }
+}
+
+variable "kafka_exporter_port" {
+  description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
+  type        = number
+  default     = 9308
+}
+
+variable "otel_consumer_log_group_prefix" {
+  description = "CloudWatch Logs group prefix for audit consumer logs"
+  type        = string
+  default     = "/riai/audit-consumers"
+}
+
+variable "otel_log_retention_days" {
+  description = "CloudWatch log retention period in days for audit consumer log groups"
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1827, 3653], var.otel_log_retention_days)
+    error_message = "otel_log_retention_days must be a CloudWatch-supported value (1, 3, 5, 7, 14, 30, ...)."
+  }
+}
+
+variable "otel_cloudwatch_metric_namespace" {
+  description = "CloudWatch metric namespace for audit consumer custom metrics"
+  type        = string
+  default     = "RIAI/AuditConsumers"
+}
+
+variable "otel_consumer_lag_threshold" {
+  description = "Kafka consumer group lag threshold (number of messages) that triggers the lag alarm"
+  type        = number
+  default     = 1000
+}
+
+variable "otel_lag_alarm_evaluation_periods" {
+  description = "Number of consecutive 1-minute periods the lag must exceed threshold before alarming"
+  type        = number
+  default     = 5
+}
+
+variable "otel_pod_restart_threshold" {
+  description = "Number of pod restarts in a 10-minute window that triggers the restart alarm"
+  type        = number
+  default     = 3
+}
+
+variable "otel_no_consumption_evaluation_periods" {
+  description = "Number of consecutive 5-minute periods with zero consumption before alarming"
+  type        = number
+  default     = 3
+}
+
+variable "otel_pg_error_threshold" {
+  description = "Number of PostgreSQL connection errors in a 2-minute window that triggers the alarm"
+  type        = number
+  default     = 5
+}
+
+variable "otel_alert_email" {
+  description = "Email address for SNS alarm notifications. Leave empty to skip email subscription."
+  type        = string
+  default     = ""
 }
