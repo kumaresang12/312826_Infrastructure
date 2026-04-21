@@ -1,0 +1,377 @@
+{
+  "widgets": [
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 0,
+      "width": 4,
+      "height": 3,
+      "properties": {
+        "title": "Total Invocations",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"Invocations\"', 'Sum', 300)", "id": "e1", "visible": false }],
+          [{ "expression": "SUM(FILL(e1,0))", "label": "Invocations", "id": "e2" }]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 4,
+      "y": 0,
+      "width": 4,
+      "height": 3,
+      "properties": {
+        "title": "Latency p95 (ms)",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationLatency\"', 'p95', 300)", "id": "e1", "visible": false }],
+          [{ "expression": "AVG(FILL(e1,0))", "label": "ms", "id": "e2" }]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300,
+        "yAxis": { "left": { "label": "ms" } }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 0,
+      "width": 4,
+      "height": 3,
+      "properties": {
+        "title": "Input Tokens",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InputTokenCount\"', 'Sum', 300)", "id": "e1", "visible": false }],
+          [{ "expression": "SUM(FILL(e1,0))", "label": "Input Tokens", "id": "e2" }]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 0,
+      "width": 4,
+      "height": 3,
+      "properties": {
+        "title": "Output Tokens",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"OutputTokenCount\"', 'Sum', 300)", "id": "e1", "visible": false }],
+          [{ "expression": "SUM(FILL(e1,0))", "label": "Output Tokens", "id": "e2" }]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 0,
+      "width": 4,
+      "height": 3,
+      "properties": {
+        "title": "Throttles",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"Invocations\"', 'Sum', 300)", "id": "e0", "visible": false }],
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationThrottles\"', 'Sum', 300)", "id": "e1", "visible": false }],
+          [{ "expression": "SUM(FILL(e1,0)) + 0 * SUM(FILL(e0,0))", "label": "Throttles", "id": "e2" }]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 20,
+      "y": 0,
+      "width": 4,
+      "height": 3,
+      "properties": {
+        "title": "Success Rate %",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"Invocations\"', 'Sum', 300)", "id": "s1", "visible": false }],
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationClientErrors\"', 'Sum', 300)", "id": "ce", "visible": false }],
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationServerErrors\"', 'Sum', 300)", "id": "se", "visible": false }],
+          [{ "expression": "(SUM(FILL(s1,0)) / (SUM(FILL(s1,0)) + SUM(FILL(ce,0)) + SUM(FILL(se,0)))) * 100", "label": "Success %", "id": "rate", "color": "#1f77b4" }]
+        ],
+        "view": "singleValue",
+        "sparkline": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 3,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## Invocations & Latency" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 4,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Invocation Count by Model",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"Invocations\"', 'Sum', 300)", "id": "e1" }]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 4,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Invocation Latency by Model (p50/p95/p99)",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationLatency\"', 'p50', 300)", "id": "e1", "visible": false }],
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationLatency\"', 'p95', 300)", "id": "e2" }],
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationLatency\"', 'p99', 300)", "id": "e3", "visible": false }]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 300,
+        "yAxis": { "left": { "label": "ms" } }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 4,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Time to First Token by Model (p95)",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"TimeToFirstToken\"', 'p95', 300)", "id": "e1" }]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 300,
+        "yAxis": { "left": { "label": "ms" } }
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 10,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## Tokens & Errors" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 11,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Input Tokens by Model",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InputTokenCount\"', 'Sum', 300)", "id": "e1" }]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 11,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Output Tokens by Model",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"OutputTokenCount\"', 'Sum', 300)", "id": "e1" }]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 11,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Errors & Throttles",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationClientErrors\"', 'Sum', 300)", "id": "e1", "label": "Client Errors" }],
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationServerErrors\"', 'Sum', 300)", "id": "e2", "label": "Server Errors" }],
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationThrottles\"', 'Sum', 300)", "id": "e3", "label": "Throttles" }]
+        ],
+        "view": "timeSeries",
+        "stacked": true,
+        "period": 300
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 17,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## Quota Usage" }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 18,
+      "width": 24,
+      "height": 6,
+      "properties": {
+        "title": "Estimated TPM Quota Usage by Model",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"EstimatedTPMQuotaUsage\"', 'Sum', 300)", "id": "e1" }]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "period": 300,
+        "yAxis": { "left": { "label": "TPM" } }
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 24,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## Invocation Logs" }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 25,
+      "width": 12,
+      "height": 8,
+      "properties": {
+        "title": "Recent Invocations",
+        "region": "us-east-1",
+        "query": "SOURCE '/aws/bedrock/model-invocations' | fields @timestamp, modelId, input.inputTokenCount as inputTokens, output.outputTokenCount as outputTokens | sort @timestamp desc | limit 20",
+        "view": "table"
+      }
+    },
+    {
+      "type": "log",
+      "x": 12,
+      "y": 25,
+      "width": 12,
+      "height": 8,
+      "properties": {
+        "title": "Top Models by Total Tokens",
+        "region": "us-east-1",
+        "query": "SOURCE '/aws/bedrock/model-invocations' | stats sum(input.inputTokenCount + output.outputTokenCount) as totalTokens by modelId | sort totalTokens desc",
+        "view": "bar"
+      }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 33,
+      "width": 12,
+      "height": 8,
+      "properties": {
+        "title": "Token Distribution per Request by Model",
+        "region": "us-east-1",
+        "query": "SOURCE '/aws/bedrock/model-invocations' | stats count(*) as requests, avg(input.inputTokenCount) as avgIn, max(input.inputTokenCount) as maxIn, avg(output.outputTokenCount) as avgOut, max(output.outputTokenCount) as maxOut by modelId | sort requests desc",
+        "view": "table"
+      }
+    },
+    {
+      "type": "log",
+      "x": 12,
+      "y": 33,
+      "width": 12,
+      "height": 8,
+      "properties": {
+        "title": "Avg Tokens per Request by Model",
+        "region": "us-east-1",
+        "query": "SOURCE '/aws/bedrock/model-invocations' | stats avg(input.inputTokenCount) as avgInput, avg(output.outputTokenCount) as avgOutput by modelId | sort avgOutput desc",
+        "view": "bar"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 41,
+      "width": 24,
+      "height": 6,
+      "properties": {
+        "title": "Avg Latency per Model (ms)",
+        "region": "us-east-1",
+        "metrics": [
+          [{ "expression": "SEARCH('{AWS/Bedrock,ModelId} MetricName=\"InvocationLatency\"', 'Average', 300)", "id": "e1" }]
+        ],
+        "view": "bar",
+        "period": 300,
+        "yAxis": { "left": { "label": "ms" } }
+      }
+    },
+    {
+      "type": "text",
+      "x": 0,
+      "y": 47,
+      "width": 24,
+      "height": 1,
+      "properties": { "markdown": "## Large Prompts & Errors" }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 48,
+      "width": 12,
+      "height": 8,
+      "properties": {
+        "title": "Large Prompts (>2000 input tokens)",
+        "region": "us-east-1",
+        "query": "SOURCE '/aws/bedrock/model-invocations' | filter input.inputTokenCount > 2000 | fields @timestamp, modelId, input.inputTokenCount as inputTokens, output.outputTokenCount as outputTokens | sort inputTokens desc | limit 20",
+        "view": "table"
+      }
+    },
+    {
+      "type": "log",
+      "x": 12,
+      "y": 48,
+      "width": 12,
+      "height": 8,
+      "properties": {
+        "title": "Failed Invocations",
+        "region": "us-east-1",
+        "query": "SOURCE '/aws/bedrock/model-invocations' | filter ispresent(errorCode) | fields @timestamp, modelId, errorCode, requestId | sort @timestamp desc | limit 20",
+        "view": "table"
+      }
+    }
+  ]
+}
