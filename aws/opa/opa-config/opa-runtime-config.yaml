@@ -19,3 +19,6 @@ data:
 
     decision_logs:
       console: true
+
+    status:
+      console: true
