@@ -56,9 +56,19 @@ resource "helm_release" "dynatrace_operator" {
 }
 
 # -----------------------------------------------------------------------------
+# Wait for CRD registration after operator install
+# The operator registers the DynaKube CRD during startup. wait=true on the
+# helm_release ensures pods are Ready, but CRD propagation needs a brief buffer.
+# -----------------------------------------------------------------------------
+resource "time_sleep" "wait_for_dynakube_crd" {
+  count           = var.enable_dynatrace ? 1 : 0
+  create_duration = "30s"
+  depends_on      = [helm_release.dynatrace_operator]
+}
+
+# -----------------------------------------------------------------------------
 # DynKube Custom Resource (local Helm chart)
 # Uses a local chart to avoid kubernetes_manifest CRD validation at plan time.
-# Helm handles CRD ordering natively — no race condition on first apply.
 # -----------------------------------------------------------------------------
 resource "helm_release" "dynakube" {
   count = var.enable_dynatrace ? 1 : 0
@@ -151,7 +161,7 @@ resource "helm_release" "dynakube" {
   wait = true
 
   depends_on = [
-    helm_release.dynatrace_operator,
+    time_sleep.wait_for_dynakube_crd,
     kubernetes_secret.dynakube_tokens
   ]
 }
