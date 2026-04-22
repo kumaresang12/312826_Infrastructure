@@ -748,7 +748,7 @@ variable "dynatrace_data_ingest_token" {
 variable "dynatrace_operator_chart_version" {
   description = "Dynatrace Operator Helm chart version"
   type        = string
-  default     = "1.4.1"
+  default     = "1.8.1"
 }
 
 variable "dynatrace_skip_cert_check" {
