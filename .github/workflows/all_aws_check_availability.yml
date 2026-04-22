@@ -59,6 +59,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_timescaledb:
+        description: 'Check TimescaleDB availability'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   id-token: write
@@ -137,6 +142,8 @@ jobs:
       redis_duration: ${{ steps.results.outputs.redis_duration }}
       minio_status: ${{ steps.results.outputs.minio_status }}
       minio_duration: ${{ steps.results.outputs.minio_duration }}
+      timescaledb_status: ${{ steps.results.outputs.timescaledb_status }}
+      timescaledb_duration: ${{ steps.results.outputs.timescaledb_duration }}
       aurora_status: ${{ steps.results.outputs.aurora_status }}
       aurora_duration: ${{ steps.results.outputs.aurora_duration }}
 
@@ -1423,6 +1430,232 @@ jobs:
               echo "| Overall result | ❌ FAILED | ${MINIO_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
+
+      # ------------------------------------------
+      # TIMESCALEDB SANITY CHECK
+      # ------------------------------------------
+      - name: Check TimescaleDB Kubernetes prerequisites
+        id: timescaledb-prereq
+        if: always() && inputs.check_timescaledb == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          TIMESCALEDB_NAMESPACE: "timescaledb"
+          TIMESCALEDB_SERVICE_NAME: "timescaledb"
+          TIMESCALEDB_SERVICE_PORT: "5432"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running timescaledb_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TIMESCALEDB_NAMESPACE=$TIMESCALEDB_NAMESPACE, TIMESCALEDB_SERVICE_NAME=$TIMESCALEDB_SERVICE_NAME, TIMESCALEDB_SERVICE_PORT=$TIMESCALEDB_SERVICE_PORT"
+          python .github/scripts/timescaledb/timescaledb_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Fetch TimescaleDB connection details from SSM
+        id: timescaledb-credentials
+        if: always() && inputs.check_timescaledb == true && steps.timescaledb-prereq.outcome == 'success'
+        run: |
+          set -euo pipefail
+          ENVIRONMENT="${{ inputs.environment }}"
+
+          # Fetch host
+          SSM_KEY="/${ENVIRONMENT}/riai/timescaledb/host"
+          echo "Fetching TimescaleDB host from SSM parameter: ${SSM_KEY}"
+          TSDB_HOST=$(aws ssm get-parameter \
+            --name "${SSM_KEY}" \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${TSDB_HOST}" ]; then
+            echo "❌ TimescaleDB host is empty for SSM parameter: ${SSM_KEY}"
+            exit 1
+          fi
+
+          echo "timescaledb_host=${TSDB_HOST}" >> $GITHUB_OUTPUT
+          echo "📋 TimescaleDB host: ${TSDB_HOST}"
+
+          # Fetch port
+          SSM_KEY_PORT="/${ENVIRONMENT}/riai/timescaledb/port"
+          echo "Fetching TimescaleDB port from SSM parameter: ${SSM_KEY_PORT}"
+          TSDB_PORT=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PORT}" \
+            --query "Parameter.Value" \
+            --output text)
+
+          TSDB_PORT="${TSDB_PORT:-5432}"
+          echo "timescaledb_port=${TSDB_PORT}" >> $GITHUB_OUTPUT
+          echo "📋 TimescaleDB port: ${TSDB_PORT}"
+
+          # Fetch database name
+          SSM_KEY_DB="/${ENVIRONMENT}/riai/timescaledb/database_name"
+          echo "Fetching TimescaleDB database name from SSM parameter: ${SSM_KEY_DB}"
+          TSDB_DB_NAME=$(aws ssm get-parameter \
+            --name "${SSM_KEY_DB}" \
+            --query "Parameter.Value" \
+            --output text)
+
+          TSDB_DB_NAME="${TSDB_DB_NAME:-timescaledb}"
+          echo "timescaledb_db_name=${TSDB_DB_NAME}" >> $GITHUB_OUTPUT
+          echo "📋 TimescaleDB database name: ${TSDB_DB_NAME}"
+
+          # Fetch username (SecureString)
+          SSM_KEY_USER="/${ENVIRONMENT}/riai/timescaledb/username"
+          echo "Fetching TimescaleDB username from SSM parameter: ${SSM_KEY_USER}"
+          TSDB_USER=$(aws ssm get-parameter \
+            --name "${SSM_KEY_USER}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${TSDB_USER}" ]; then
+            echo "❌ TimescaleDB username is empty for SSM parameter: ${SSM_KEY_USER}"
+            exit 1
+          fi
+
+          echo "timescaledb_user=${TSDB_USER}" >> $GITHUB_OUTPUT
+          echo "📋 TimescaleDB username: ${TSDB_USER}"
+
+          # Fetch password (SecureString)
+          SSM_KEY_PASSWORD="/${ENVIRONMENT}/riai/timescaledb/password"
+          echo "Fetching TimescaleDB password from SSM parameter: ${SSM_KEY_PASSWORD}"
+          TSDB_PASSWORD=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PASSWORD}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${TSDB_PASSWORD}" ]; then
+            echo "❌ TimescaleDB password is empty for SSM parameter: ${SSM_KEY_PASSWORD}"
+            exit 1
+          fi
+
+          echo "::add-mask::${TSDB_PASSWORD}"
+          echo "timescaledb_password=${TSDB_PASSWORD}" >> $GITHUB_OUTPUT
+
+      - name: Port-forward TimescaleDB service
+        id: timescaledb-port-forward
+        if: always() && inputs.check_timescaledb == true && steps.timescaledb-prereq.outcome == 'success' && steps.timescaledb-credentials.outcome == 'success'
+        run: |
+          echo "Starting kubectl port-forward to TimescaleDB service (local 15432 -> remote 5432)..."
+          kubectl port-forward svc/timescaledb 15432:5432 -n timescaledb &
+          TSDB_PF_PID=$!
+          echo "TSDB_PF_PID=${TSDB_PF_PID}" >> $GITHUB_ENV
+
+          TSDB_READY=0
+          for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 15432 2>/dev/null; then
+              TSDB_READY=1
+              echo "✅ TimescaleDB port-forward is ready"
+              break
+            fi
+            echo "Waiting for TimescaleDB port-forward... (${i}/30)"
+            sleep 2
+          done
+
+          if [ "$TSDB_READY" -ne 1 ]; then
+            echo "❌ TimescaleDB port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the TimescaleDB service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Install psycopg2 (TimescaleDB)
+        if: always() && inputs.check_timescaledb == true && steps.timescaledb-port-forward.outcome == 'success'
+        run: pip install psycopg2-binary
+
+      - name: Run TimescaleDB Sanity Script
+        id: timescaledb-sanity
+        if: always() && inputs.check_timescaledb == true && steps.timescaledb-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          TIMESCALEDB_HOST: "127.0.0.1"
+          TIMESCALEDB_PORT: "15432"
+          TIMESCALEDB_DB_NAME: ${{ steps.timescaledb-credentials.outputs.timescaledb_db_name }}
+          TIMESCALEDB_USER: ${{ steps.timescaledb-credentials.outputs.timescaledb_user }}
+          TIMESCALEDB_PASSWORD: ${{ steps.timescaledb-credentials.outputs.timescaledb_password }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running timescaledb_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          echo "TimescaleDB connection details: host=$TIMESCALEDB_HOST, port=$TIMESCALEDB_PORT, db=$TIMESCALEDB_DB_NAME, user=$TIMESCALEDB_USER"
+          python .github/scripts/timescaledb/timescaledb_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop TimescaleDB port-forward
+        if: always() && inputs.check_timescaledb == true
+        run: |
+          if [ -n "${TSDB_PF_PID:-}" ]; then
+            echo "Stopping TimescaleDB port-forward (PID: ${TSDB_PF_PID})..."
+            kill "${TSDB_PF_PID}" 2>/dev/null || true
+          fi
+
+      - name: TimescaleDB Sanity Step Summary
+        if: always() && inputs.check_timescaledb == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          TSDB_STATUS="$(derive_status \
+            "${{ steps.timescaledb-prereq.outcome }}" \
+            "${{ steps.timescaledb-credentials.outcome }}" \
+            "${{ steps.timescaledb-port-forward.outcome }}" \
+            "${{ steps.timescaledb-sanity.outcome }}")"
+
+          TSDB_DURATION="${{ steps.timescaledb-sanity.outputs.duration }}"
+          if [ -z "$TSDB_DURATION" ] || [ "$TSDB_DURATION" = "null" ]; then
+            TSDB_DURATION="${{ steps.timescaledb-prereq.outputs.duration }}"
+          fi
+          TSDB_DURATION="${TSDB_DURATION:-N/A}"
+
+          echo "## TimescaleDB Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.timescaledb-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Credentials | $(status_badge "${{ steps.timescaledb-credentials.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.timescaledb-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.timescaledb-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/timescaledb_summary.log ]; then
+            cat .github/scripts/__logs__/timescaledb_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$TSDB_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${TSDB_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${TSDB_DURATION} | TimescaleDB checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${TSDB_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${TSDB_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
       # ------------------------------------------
       # AURORA POSTGRESQL SANITY CHECK
       # ------------------------------------------
@@ -1808,7 +2041,26 @@ jobs:
 
           echo "minio_status=${MINIO_STATUS}" >> $GITHUB_OUTPUT
           echo "minio_duration=$(format_duration "${MINIO_STATUS}" "${MINIO_DURATION_RAW}")" >> $GITHUB_OUTPUT
-          
+
+          # --- TimescaleDB (steps: timescaledb-prereq, timescaledb-credentials, timescaledb-port-forward, timescaledb-sanity) ---
+          if [ "${{ inputs.check_timescaledb }}" == "true" ]; then
+            TIMESCALEDB_STATUS="$(derive_status \
+              "${{ steps.timescaledb-prereq.outcome }}" \
+              "${{ steps.timescaledb-credentials.outcome }}" \
+              "${{ steps.timescaledb-port-forward.outcome }}" \
+              "${{ steps.timescaledb-sanity.outcome }}")"
+          else
+            TIMESCALEDB_STATUS="skipped"
+          fi
+
+          TIMESCALEDB_DURATION_RAW="${{ steps.timescaledb-sanity.outputs.duration }}"
+          if [ -z "$TIMESCALEDB_DURATION_RAW" ] || [ "$TIMESCALEDB_DURATION_RAW" = "null" ]; then
+            TIMESCALEDB_DURATION_RAW="${{ steps.timescaledb-prereq.outputs.duration }}"
+          fi
+
+          echo "timescaledb_status=${TIMESCALEDB_STATUS}" >> $GITHUB_OUTPUT
+          echo "timescaledb_duration=$(format_duration "${TIMESCALEDB_STATUS}" "${TIMESCALEDB_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
           # --- Aurora (steps: aurora-endpoint, aurora-tunnel, aurora-port-forward, aurora-sanity) ---
           if [ "${{ inputs.check_aurora }}" == "true" ]; then
             AURORA_STATUS="$(derive_status \
@@ -1866,6 +2118,7 @@ jobs:
           emit_row "LiteLLM"   "${{ steps.results.outputs.litellm_status }}"   "${{ steps.results.outputs.litellm_duration }}"
           emit_row "Redis"     "${{ steps.results.outputs.redis_status }}"     "${{ steps.results.outputs.redis_duration }}"
           emit_row "MinIO"     "${{ steps.results.outputs.minio_status }}"     "${{ steps.results.outputs.minio_duration }}"
+          emit_row "TimescaleDB" "${{ steps.results.outputs.timescaledb_status }}" "${{ steps.results.outputs.timescaledb_duration }}"
           emit_row "Aurora"    "${{ steps.results.outputs.aurora_status }}"    "${{ steps.results.outputs.aurora_duration }}"
 
       # ------------------------------------------
@@ -1884,7 +2137,7 @@ jobs:
         run: |
           mkdir -p sanity-logs-artifact
 
-          for component in opa security-api temporal keycloak kafka milvus litellm redis minio aurora; do
+          for component in opa security-api temporal keycloak kafka milvus litellm redis minio timescaledb aurora; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then
@@ -1924,6 +2177,8 @@ jobs:
             --arg redis_duration "${{ steps.results.outputs.redis_duration }}" \
             --arg minio_status "${{ steps.results.outputs.minio_status }}" \
             --arg minio_duration "${{ steps.results.outputs.minio_duration }}" \
+            --arg timescaledb_status "${{ steps.results.outputs.timescaledb_status }}" \
+            --arg timescaledb_duration "${{ steps.results.outputs.timescaledb_duration }}" \
             --arg aurora_status "${{ steps.results.outputs.aurora_status }}" \
             --arg aurora_duration "${{ steps.results.outputs.aurora_duration }}" \
             '{
@@ -1966,6 +2221,10 @@ jobs:
                 minio: {
                   status: $minio_status,
                   duration: $minio_duration
+                },
+                timescaledb: {
+                  status: $timescaledb_status,
+                  duration: $timescaledb_duration
                 },
                 aurora: {
                   status: $aurora_status,
