@@ -56,50 +56,99 @@ resource "helm_release" "dynatrace_operator" {
 }
 
 # -----------------------------------------------------------------------------
-# DynKube Custom Resource
+# DynKube Custom Resource (local Helm chart)
+# Uses a local chart to avoid kubernetes_manifest CRD validation at plan time.
+# Helm handles CRD ordering natively — no race condition on first apply.
 # -----------------------------------------------------------------------------
-resource "kubernetes_manifest" "dynakube" {
+resource "helm_release" "dynakube" {
   count = var.enable_dynatrace ? 1 : 0
 
-  manifest = {
-    apiVersion = "dynatrace.com/v1beta6"
-    kind       = "DynaKube"
-    metadata = {
-      name      = var.dynakube_name
-      namespace = kubernetes_namespace.dynatrace[0].metadata[0].name
-    }
-    spec = merge(
-      {
-        apiUrl        = var.dynatrace_api_url
-        skipCertCheck = var.skip_cert_check
+  name      = var.dynakube_name
+  chart     = "${path.module}/charts/dynakube"
+  namespace = kubernetes_namespace.dynatrace[0].metadata[0].name
+  timeout   = 120
 
-        oneAgent = {
-          cloudNativeFullStack = {
-            tolerations = var.oneagent_tolerations
-          }
-        }
-
-        activeGate = {
-          capabilities = var.activegate_capabilities
-          resources = {
-            requests = {
-              cpu    = var.activegate_resources.requests_cpu
-              memory = var.activegate_resources.requests_memory
-            }
-            limits = {
-              cpu    = var.activegate_resources.limits_cpu
-              memory = var.activegate_resources.limits_memory
-            }
-          }
-        }
-
-        metadataEnrichment = {
-          enabled = var.enable_metadata_enrichment
-        }
-      },
-      var.enable_log_monitoring ? { logMonitoring = {} } : {}
-    )
+  set {
+    name  = "name"
+    value = var.dynakube_name
   }
+
+  set {
+    name  = "apiUrl"
+    value = var.dynatrace_api_url
+  }
+
+  set {
+    name  = "skipCertCheck"
+    value = tostring(var.skip_cert_check)
+  }
+
+  set {
+    name  = "enableLogMonitoring"
+    value = tostring(var.enable_log_monitoring)
+  }
+
+  set {
+    name  = "enableMetadataEnrichment"
+    value = tostring(var.enable_metadata_enrichment)
+  }
+
+  set {
+    name  = "activeGateCapabilities"
+    value = "{${join(",", var.activegate_capabilities)}}"
+  }
+
+  set {
+    name  = "activeGateResources.requestsCpu"
+    value = var.activegate_resources.requests_cpu
+  }
+
+  set {
+    name  = "activeGateResources.requestsMemory"
+    value = var.activegate_resources.requests_memory
+  }
+
+  set {
+    name  = "activeGateResources.limitsCpu"
+    value = var.activegate_resources.limits_cpu
+  }
+
+  set {
+    name  = "activeGateResources.limitsMemory"
+    value = var.activegate_resources.limits_memory
+  }
+
+  set {
+    name  = "oneAgentTolerations[0].key"
+    value = "node-role.kubernetes.io/master"
+  }
+
+  set {
+    name  = "oneAgentTolerations[0].operator"
+    value = "Exists"
+  }
+
+  set {
+    name  = "oneAgentTolerations[0].effect"
+    value = "NoSchedule"
+  }
+
+  set {
+    name  = "oneAgentTolerations[1].key"
+    value = "node-role.kubernetes.io/control-plane"
+  }
+
+  set {
+    name  = "oneAgentTolerations[1].operator"
+    value = "Exists"
+  }
+
+  set {
+    name  = "oneAgentTolerations[1].effect"
+    value = "NoSchedule"
+  }
+
+  wait = true
 
   depends_on = [
     helm_release.dynatrace_operator,

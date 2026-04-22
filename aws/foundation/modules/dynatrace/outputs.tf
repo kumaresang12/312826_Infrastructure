@@ -14,5 +14,5 @@ output "operator_release_name" {
 
 output "dynakube_name" {
   description = "Name of the DynKube custom resource"
-  value       = var.enable_dynatrace ? var.dynakube_name : ""
+  value       = var.enable_dynatrace ? helm_release.dynakube[0].name : ""
 }
