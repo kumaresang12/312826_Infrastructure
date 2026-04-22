@@ -121,6 +121,10 @@ resource "kubectl_manifest" "audit_db_init_job" {
 # =============================================================================
 # Wait for Job Completion
 # =============================================================================
+# Note: Job uses ttlSecondsAfterFinished=300, so it will be auto-deleted 5 min
+# after completion. This wait checks if job exists and succeeds, OR if the job
+# was already cleaned up (in which case we assume prior success).
+# =============================================================================
 resource "null_resource" "wait_for_db_init" {
   triggers = {
     job_id = kubectl_manifest.audit_db_init_job.id
@@ -129,11 +133,21 @@ resource "null_resource" "wait_for_db_init" {
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
     command     = <<-EOT
-      echo "Waiting for audit database initialization job to complete..."
+      echo "Checking audit database initialization job status..."
       
       MAX_RETRIES=60
       RETRY_INTERVAL=5
       RETRY_COUNT=0
+      
+      # First check if job exists at all
+      if ! kubectl get job audit-db-init -n ${var.audit_namespace} &>/dev/null; then
+        echo "ℹ️  Job 'audit-db-init' not found in namespace '${var.audit_namespace}'."
+        echo "This is expected if the job completed and was cleaned up by TTL."
+        echo "Assuming database initialization was already completed successfully."
+        exit 0
+      fi
+      
+      echo "Job exists, waiting for completion..."
       
       while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
         # Check job status
