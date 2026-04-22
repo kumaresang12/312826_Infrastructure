@@ -10,7 +10,6 @@
 # =============================================================================
 
 resource "kubernetes_namespace" "dynatrace" {
-  count = var.enable_dynatrace ? 1 : 0
 
   metadata {
     name = var.namespace
@@ -25,11 +24,10 @@ resource "kubernetes_namespace" "dynatrace" {
 # Dynatrace Tokens Secret
 # -----------------------------------------------------------------------------
 resource "kubernetes_secret" "dynakube_tokens" {
-  count = var.enable_dynatrace ? 1 : 0
 
   metadata {
     name      = var.dynakube_name
-    namespace = kubernetes_namespace.dynatrace[0].metadata[0].name
+    namespace = kubernetes_namespace.dynatrace.metadata[0].name
   }
 
   data = {
@@ -43,13 +41,12 @@ resource "kubernetes_secret" "dynakube_tokens" {
 # Installs the operator and registers the DynaKube CRD.
 # -----------------------------------------------------------------------------
 resource "helm_release" "dynatrace_operator" {
-  count = var.enable_dynatrace ? 1 : 0
 
   name       = "dynatrace-operator"
   repository = "https://raw.githubusercontent.com/Dynatrace/dynatrace-operator/main/config/helm/repos/stable"
   chart      = "dynatrace-operator"
   version    = var.operator_chart_version
-  namespace  = kubernetes_namespace.dynatrace[0].metadata[0].name
+  namespace  = kubernetes_namespace.dynatrace.metadata[0].name
   timeout    = 300
 
   set {
@@ -66,11 +63,11 @@ resource "helm_release" "dynatrace_operator" {
 # On a new environment, set enable_dynakube = true on the second apply.
 # -----------------------------------------------------------------------------
 resource "helm_release" "dynakube" {
-  count = var.enable_dynatrace && var.enable_dynakube ? 1 : 0
+  count = var.enable_dynakube ? 1 : 0
 
   name      = var.dynakube_name
   chart     = "${path.module}/charts/dynakube"
-  namespace = kubernetes_namespace.dynatrace[0].metadata[0].name
+  namespace = kubernetes_namespace.dynatrace.metadata[0].name
   timeout   = 120
 
   set {

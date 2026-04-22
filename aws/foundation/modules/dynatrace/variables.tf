@@ -2,12 +2,6 @@
 # Dynatrace Submodule Variables
 # =============================================================================
 
-variable "enable_dynatrace" {
-  description = "Enable Dynatrace operator deployment (Phase 1)"
-  type        = bool
-  default     = false
-}
-
 variable "enable_dynakube" {
   description = "Enable DynKube CR deployment (Phase 2 — requires operator to be deployed first)"
   type        = bool
@@ -77,27 +71,6 @@ variable "activegate_resources" {
     limits_cpu      = "1000m"
     limits_memory   = "6Gi"
   }
-}
-
-variable "oneagent_tolerations" {
-  description = "Tolerations for OneAgent DaemonSet"
-  type = list(object({
-    key      = string
-    operator = string
-    effect   = string
-  }))
-  default = [
-    {
-      key      = "node-role.kubernetes.io/master"
-      operator = "Exists"
-      effect   = "NoSchedule"
-    },
-    {
-      key      = "node-role.kubernetes.io/control-plane"
-      operator = "Exists"
-      effect   = "NoSchedule"
-    }
-  ]
 }
 
 variable "enable_log_monitoring" {

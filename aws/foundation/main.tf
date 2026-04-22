@@ -406,7 +406,6 @@ module "dynatrace" {
   count  = var.enable_dynatrace ? 1 : 0
   source = "./modules/dynatrace"
 
-  enable_dynatrace            = var.enable_dynatrace
   enable_dynakube             = var.enable_dynakube
   dynakube_name               = "${var.environment_name}-${lower(var.client_id)}-eks"
   dynatrace_api_url           = var.dynatrace_api_url
