@@ -2071,6 +2071,7 @@ jobs:
 
           echo "minio_status=${MINIO_STATUS}" >> $GITHUB_OUTPUT
           echo "minio_duration=$(format_duration "${MINIO_STATUS}" "${MINIO_DURATION_RAW}")" >> $GITHUB_OUTPUT
+<<<<<<< feat/riai-3868-timescaledb-sanity-check
 
           # --- TimescaleDB (steps: timescaledb-prereq, timescaledb-credentials, timescaledb-port-forward, timescaledb-sanity) ---
           if [ "${{ inputs.check_timescaledb }}" == "true" ]; then
@@ -2091,6 +2092,9 @@ jobs:
           echo "timescaledb_status=${TIMESCALEDB_STATUS}" >> $GITHUB_OUTPUT
           echo "timescaledb_duration=$(format_duration "${TIMESCALEDB_STATUS}" "${TIMESCALEDB_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
+=======
+          
+>>>>>>> dev
           # --- Aurora (steps: aurora-prereq, aurora-endpoint, aurora-tunnel, aurora-port-forward, aurora-sanity) ---
           if [ "${{ inputs.check_aurora }}" == "true" ]; then
             AURORA_STATUS="$(derive_status \
