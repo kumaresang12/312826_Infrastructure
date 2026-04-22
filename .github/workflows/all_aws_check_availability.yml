@@ -1461,33 +1461,8 @@ jobs:
           set -euo pipefail
           ENVIRONMENT="${{ inputs.environment }}"
 
-          # Fetch host
-          SSM_KEY="/${ENVIRONMENT}/riai/timescaledb/host"
-          echo "Fetching TimescaleDB host from SSM parameter: ${SSM_KEY}"
-          TSDB_HOST=$(aws ssm get-parameter \
-            --name "${SSM_KEY}" \
-            --query "Parameter.Value" \
-            --output text)
-
-          if [ -z "${TSDB_HOST}" ]; then
-            echo "❌ TimescaleDB host is empty for SSM parameter: ${SSM_KEY}"
-            exit 1
-          fi
-
-          echo "timescaledb_host=${TSDB_HOST}" >> $GITHUB_OUTPUT
-          echo "📋 TimescaleDB host: ${TSDB_HOST}"
-
-          # Fetch port
-          SSM_KEY_PORT="/${ENVIRONMENT}/riai/timescaledb/port"
-          echo "Fetching TimescaleDB port from SSM parameter: ${SSM_KEY_PORT}"
-          TSDB_PORT=$(aws ssm get-parameter \
-            --name "${SSM_KEY_PORT}" \
-            --query "Parameter.Value" \
-            --output text)
-
-          TSDB_PORT="${TSDB_PORT:-5432}"
-          echo "timescaledb_port=${TSDB_PORT}" >> $GITHUB_OUTPUT
-          echo "📋 TimescaleDB port: ${TSDB_PORT}"
+          # Availability check connects via kubectl port-forward (127.0.0.1:15432),
+          # so host/port SSM values are not consumed in this workflow step.
 
           # Fetch database name
           SSM_KEY_DB="/${ENVIRONMENT}/riai/timescaledb/database_name"
@@ -1538,9 +1513,13 @@ jobs:
       - name: Port-forward TimescaleDB service
         id: timescaledb-port-forward
         if: always() && inputs.check_timescaledb == true && steps.timescaledb-prereq.outcome == 'success' && steps.timescaledb-credentials.outcome == 'success'
+        env:
+          TIMESCALEDB_NAMESPACE: "timescaledb"
+          TIMESCALEDB_SERVICE_NAME: "timescaledb"
+          TIMESCALEDB_SERVICE_PORT: "5432"
         run: |
-          echo "Starting kubectl port-forward to TimescaleDB service (local 15432 -> remote 5432)..."
-          kubectl port-forward svc/timescaledb 15432:5432 -n timescaledb &
+          echo "Starting kubectl port-forward to TimescaleDB service ${TIMESCALEDB_SERVICE_NAME} in namespace ${TIMESCALEDB_NAMESPACE} (local 15432 -> remote ${TIMESCALEDB_SERVICE_PORT})..."
+          kubectl port-forward "svc/${TIMESCALEDB_SERVICE_NAME}" "15432:${TIMESCALEDB_SERVICE_PORT}" -n "${TIMESCALEDB_NAMESPACE}" &
           TSDB_PF_PID=$!
           echo "TSDB_PF_PID=${TSDB_PF_PID}" >> $GITHUB_ENV
 
