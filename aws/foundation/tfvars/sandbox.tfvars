@@ -67,5 +67,5 @@ alb_enable_access_logs = false
 # =============================================================================
 
 enable_prisma_defender = true
-enable_dynatrace       = true
-enable_dynakube        = true
+enable_dynatrace       = false
+enable_dynakube        = false
