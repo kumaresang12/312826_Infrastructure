@@ -394,3 +394,29 @@ module "prisma" {
 
   depends_on = [module.eks]
 }
+
+# =============================================================================
+# Dynatrace Operator Module
+# =============================================================================
+# Deploys Dynatrace Operator and DynKube CR for full-stack EKS observability.
+# Credentials are provided via GitHub Secrets (DYNATRACE_API_TOKEN,
+# DYNATRACE_DATA_INGEST_TOKEN).
+# =============================================================================
+module "dynatrace" {
+  count  = var.enable_dynatrace ? 1 : 0
+  source = "./modules/dynatrace"
+
+  enable_dynatrace            = var.enable_dynatrace
+  dynakube_name               = "${var.environment_name}-${lower(var.client_id)}-eks"
+  dynatrace_api_url           = var.dynatrace_api_url
+  dynatrace_api_token         = var.dynatrace_api_token
+  dynatrace_data_ingest_token = var.dynatrace_data_ingest_token
+  operator_chart_version      = var.dynatrace_operator_chart_version
+  skip_cert_check             = var.dynatrace_skip_cert_check
+  activegate_capabilities     = var.dynatrace_activegate_capabilities
+  activegate_resources        = var.dynatrace_activegate_resources
+  enable_log_monitoring       = var.dynatrace_enable_log_monitoring
+  enable_metadata_enrichment  = var.dynatrace_enable_metadata_enrichment
+
+  depends_on = [module.eks]
+}

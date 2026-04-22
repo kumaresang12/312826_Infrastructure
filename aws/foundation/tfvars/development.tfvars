@@ -67,6 +67,7 @@ alb_enable_access_logs = false
 # =============================================================================
 
 enable_prisma_defender = true
+enable_dynatrace      = true
 
 # =============================================================================
 # WAF Configuration
