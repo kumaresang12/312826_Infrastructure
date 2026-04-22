@@ -440,6 +440,19 @@ jobs:
           commit_message: "chore: Update Temporal outputs for ${{ inputs.environment }} [skip ci]"
           file_pattern: "environments/${{ inputs.environment }}/outputs/temporal.yaml"
 
+      - name: Tag deployment
+        continue-on-error: true
+        run: |
+          TAG="temporal-${{ inputs.environment }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f -a "$TAG" \
+            -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -m "Actor: ${{ github.actor }}" \
+            -m "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -m "Ref: ${{ github.ref_name }}"
+          git push origin "$TAG" --force
+
       - name: Restore cluster access (cleanup runner IP)
         if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
