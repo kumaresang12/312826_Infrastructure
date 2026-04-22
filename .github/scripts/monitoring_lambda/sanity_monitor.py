@@ -42,20 +42,22 @@ _base: SanityBase = SanityBase(COMPONENT_NAME, "DNS resolution and public APIs",
 logger = _base.logger
 results = _base.results
 
+BASE_URL: Final[str] = f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com"
+BASE_RIAI_URL: Final[str] = f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/riai"
 
 CANVAS_BACKEND_PUBLIC_ENDPOINT: Final[str] = os.getenv(
     "CANVAS_BACKEND_PUBLIC_ENDPOINT",
-    f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/riai/canvas-backend",
+    f"{BASE_RIAI_URL}/canvas-backend",
 ).strip()
 
 
-OPA_PUBLIC_HEALTH_ENDPOINT: Final[str] = os.getenv(
-    "OPA_PUBLIC_HEALTH_ENDPOINT",
-    f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/api/security-api/v1/policies/health",
+SEC_API_PUBLIC_HEALTH_ENDPOINT: Final[str] = os.getenv(
+    "SEC_API_PUBLIC_HEALTH_ENDPOINT",
+    f"{BASE_URL}/api/security-api/v1/policies/health",
 ).strip()
 
-OPA_EXPECTED_STATUS: Final[str] = "healthy"
-OPA_EXPECTED_DEPENDENCIES: Final[dict[str, str]] = {"opa": "up", "jwt_mapper": "up"}
+SEC_API_EXPECTED_STATUS: Final[str] = "healthy"
+SEC_API_EXPECTED_DEPENDENCIES: Final[dict[str, str]] = {"opa": "up", "jwt_mapper": "up"}
 
 
 MINIO_PUBLIC_BASE_ENDPOINT: Final[str] = os.getenv(
@@ -75,36 +77,34 @@ MINIO_PUBLIC_CONSOLE_REDIRECT_SOURCE_ENDPOINT: Final[str] = os.getenv(
 
 MINIO_PUBLIC_CONSOLE_REDIRECT_TARGET_ENDPOINT: Final[str] = os.getenv(
     "MINIO_PUBLIC_CONSOLE_REDIRECT_TARGET_ENDPOINT",
-    f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/minio-console",
+    f"{BASE_URL}/minio-console",
 ).strip()
 
 
 
 KEYCLOAK_PUBLIC_BASE_URL: Final[str] = os.getenv(
     "KEYCLOAK_PUBLIC_BASE_URL",
-    f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/keycloak",
+    f"{BASE_URL}/keycloak",
 ).strip()
 KEYCLOAK_REALM: Final[str] = os.getenv("KEYCLOAK_REALM", "riai-sec").strip()
 
 
 LITELLM_PUBLIC_BASE_ENDPOINT: Final[str] = os.getenv(
     "LITELLM_PUBLIC_BASE_ENDPOINT",
-    f"http://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/litellm",
+    f"{BASE_URL}/litellm",
 ).strip()
 
 
 TEMPORAL_PUBLIC_BASE_URL: Final[str] = os.getenv(
     "TEMPORAL_PUBLIC_BASE_URL",
-    f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/temporal",
+    f"{BASE_URL}/temporal",
 ).strip()
 
 
 SIMULATED_FAILURE: Final[bool] = parse_bool_env("SIMULATED_FAILURE", default=False)
 
-#    https://devops11.riai-le.accenture.com/api/v1/system-info
 
-
-# Use the same connection timeout for both OPA and MinIO checks since they are expected to be similarly responsive.
+# Use the same connection timeout for both SEC API and MinIO checks since they are expected to be similarly responsive.
 REQUEST_TIMEOUT_SECONDS: Final[int] = int(os.getenv("CONNECTION_TIMEOUT", "15"))
 
 
@@ -117,6 +117,151 @@ BROWSER_LIKE_REQUEST_HEADERS: Final[dict[str, str]] = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 }
+
+
+def check_base_url() -> None:
+    """Validate base URL exposure behavior (expected HTTP 404)."""
+    FUNCTION_NAME: Final[str] = "Base URL [Exposure Check]"
+    TEST_CASE: Final[str] = "TC-PUB-BASE-URL-001"
+
+    logger.info("===> [%s] Checking base URL endpoint at %s (expecting HTTP 404) <===", TEST_CASE, BASE_URL)
+
+    request_started_at: float = perf_counter()
+
+    try:
+        request = Request(BASE_URL, method="GET", headers=BROWSER_LIKE_REQUEST_HEADERS)
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            status_code = response.status
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+
+        if status_code != 404:
+            results.add_failed(
+                FUNCTION_NAME,
+                f"endpoint={BASE_URL}; expected HTTP 404, got HTTP {status_code}",
+                response_time_ms,
+                test_case=TEST_CASE,
+            )
+            return
+
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={BASE_URL}, HTTP status={status_code}",
+            response_time_ms,
+            test_case=TEST_CASE,
+        )
+
+    except HTTPError as exc:
+        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+
+        if exc.code == 404:
+            logger.debug("--> Base URL exposure check passed via HTTPError 404 (Response time: %d ms)", response_time_ms)
+            results.add_passed(
+                FUNCTION_NAME,
+                f"endpoint={BASE_URL}, HTTP status={exc.code}",
+                response_time_ms,
+                test_case=TEST_CASE,
+            )
+            return
+
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={BASE_URL}; expected HTTP 404, got HTTPError {exc.code}: {exc}",
+            response_time_ms,
+            test_case=TEST_CASE,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except URLError as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={BASE_URL}; URLError: {exc.reason}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=TEST_CASE,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except OSError as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={BASE_URL}; {type(exc).__name__}: {exc}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=TEST_CASE,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+
+
+def check_base_riai_url() -> None:
+    """Validate /riai URL exposure behavior (expected HTTP 404)."""
+    FUNCTION_NAME: Final[str] = "RIAI Base URL [Exposure Check]"
+    TEST_CASE: Final[str] = "TC-PUB-BASE-RIAI-URL-001"
+
+    logger.info(
+        "===> [%s] Checking base RIAI URL endpoint at %s (expecting HTTP 404) <===",
+        TEST_CASE,
+        BASE_RIAI_URL,
+    )
+
+    request_started_at: float = perf_counter()
+
+    try:
+        request = Request(BASE_RIAI_URL, method="GET", headers=BROWSER_LIKE_REQUEST_HEADERS)
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            status_code = response.status
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+
+        if status_code != 404:
+            results.add_failed(
+                FUNCTION_NAME,
+                f"endpoint={BASE_RIAI_URL}; expected HTTP 404, got HTTP {status_code}",
+                response_time_ms,
+                test_case=TEST_CASE,
+            )
+            return
+
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={BASE_RIAI_URL}, HTTP status={status_code}",
+            response_time_ms,
+            test_case=TEST_CASE,
+        )
+
+    except HTTPError as exc:
+        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+
+        if exc.code == 404:
+            logger.debug("--> Base RIAI URL exposure check passed via HTTPError 404 (Response time: %d ms)", response_time_ms)
+            results.add_passed(
+                FUNCTION_NAME,
+                f"endpoint={BASE_RIAI_URL}, HTTP status={exc.code}",
+                response_time_ms,
+                test_case=TEST_CASE,
+            )
+            return
+
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={BASE_RIAI_URL}; expected HTTP 404, got HTTPError {exc.code}: {exc}",
+            response_time_ms,
+            test_case=TEST_CASE,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except URLError as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={BASE_RIAI_URL}; URLError: {exc.reason}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=TEST_CASE,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except OSError as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={BASE_RIAI_URL}; {type(exc).__name__}: {exc}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=TEST_CASE,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+
 
 def check_canvas_backend_public_endpoints() -> None:
     """Validate Canvas backend public endpoints using reusable Canvas checks."""
@@ -169,20 +314,20 @@ def check_canvas_backend_public_endpoints() -> None:
     )
 
 
-def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
-    """Call the OPA public health endpoint and validate response code and payload."""
-    FUNCTION_NAME: Final[str] = "OPA [Public Health Endpoint]"
+def check_sec_api_public_health_endpoint(test_case: str = "TC-PUB-SEC-API-001") -> None:
+    """Call the SEC API public health endpoint and validate response code and payload."""
+    FUNCTION_NAME: Final[str] = "SEC API [Public Health Endpoint]"
 
     logger.info(
-        "===> [%s] Checking OPA public endpoint health at %s <===",
+        "===> [%s] Checking SEC API public endpoint health at %s <===",
         test_case,
-        OPA_PUBLIC_HEALTH_ENDPOINT,
+        SEC_API_PUBLIC_HEALTH_ENDPOINT,
     )
 
     request_started_at: float = perf_counter()
 
     try:
-        request = Request(OPA_PUBLIC_HEALTH_ENDPOINT, method="GET")
+        request = Request(SEC_API_PUBLIC_HEALTH_ENDPOINT, method="GET")
         with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             status_code = response.status
             body = response.read().decode("utf-8")
@@ -191,7 +336,7 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
         if status_code != 200:
             results.add_failed(
                 FUNCTION_NAME,
-                f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; expected HTTP 200, got HTTP {status_code}",
+                f"endpoint={SEC_API_PUBLIC_HEALTH_ENDPOINT}; expected HTTP 200, got HTTP {status_code}",
                 response_time_ms,
                 test_case=test_case,
             )
@@ -203,10 +348,10 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
         timestamp_value = payload.get("timestamp")
         dependencies_value = payload.get("dependencies")
 
-        if status_value != OPA_EXPECTED_STATUS:
+        if status_value != SEC_API_EXPECTED_STATUS:
             results.add_failed(
                 FUNCTION_NAME,
-                f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected status value: {status_value}",
+                f"endpoint={SEC_API_PUBLIC_HEALTH_ENDPOINT}; unexpected status value: {status_value}",
                 response_time_ms,
                 test_case=test_case,
             )
@@ -215,25 +360,25 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
         if not isinstance(timestamp_value, int) or timestamp_value <= 0:
             results.add_failed(
                 FUNCTION_NAME,
-                f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected timestamp value: {timestamp_value}",
+                f"endpoint={SEC_API_PUBLIC_HEALTH_ENDPOINT}; unexpected timestamp value: {timestamp_value}",
                 response_time_ms,
                 test_case=test_case,
             )
             return
 
-        if dependencies_value != OPA_EXPECTED_DEPENDENCIES:
+        if dependencies_value != SEC_API_EXPECTED_DEPENDENCIES:
             results.add_failed(
                 FUNCTION_NAME,
-                f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; unexpected dependencies value: {dependencies_value}",
+                f"endpoint={SEC_API_PUBLIC_HEALTH_ENDPOINT}; unexpected dependencies value: {dependencies_value}",
                 response_time_ms,
                 test_case=test_case,
             )
             return
 
-        logger.debug("--> OPA public endpoint payload check passed (Response time: %d ms)!", response_time_ms)
+        logger.debug("--> SEC API public endpoint payload check passed (Response time: %d ms)!", response_time_ms)
         results.add_passed(
             FUNCTION_NAME,
-            f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}",
+            f"endpoint={SEC_API_PUBLIC_HEALTH_ENDPOINT}, status={status_value}",
             response_time_ms,
             test_case=test_case,
         )
@@ -241,7 +386,7 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
     except HTTPError as exc:
         results.add_failed(
             FUNCTION_NAME,
-            f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; HTTPError: {exc}",
+            f"endpoint={SEC_API_PUBLIC_HEALTH_ENDPOINT}; HTTPError: {exc}",
             int((perf_counter() - request_started_at) * 1000),
             test_case=test_case,
         )
@@ -249,7 +394,7 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
     except URLError as exc:
         results.add_failed(
             FUNCTION_NAME,
-            f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; URLError: {exc.reason}",
+            f"endpoint={SEC_API_PUBLIC_HEALTH_ENDPOINT}; URLError: {exc.reason}",
             int((perf_counter() - request_started_at) * 1000),
             test_case=test_case,
         )
@@ -257,7 +402,7 @@ def check_opa_public_health_endpoint(test_case: str = "TC-PUB-OPA-001") -> None:
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         results.add_failed(
             FUNCTION_NAME,
-            f"endpoint={OPA_PUBLIC_HEALTH_ENDPOINT}; {type(exc).__name__}: {exc}",
+            f"endpoint={SEC_API_PUBLIC_HEALTH_ENDPOINT}; {type(exc).__name__}: {exc}",
             int((perf_counter() - request_started_at) * 1000),
             test_case=test_case,
         )
@@ -396,7 +541,7 @@ def check_temporal_public_endpoint(test_case: str = "TC-PUB-TEMPORAL-001") -> No
         logger.debug("--> Temporal public login endpoint check passed (Response time: %d ms)", response_time_ms)
         results.add_passed(
             FUNCTION_NAME,
-            f"endpoint={TEMPORAL_PUBLIC_BASE_URL}",
+            f"endpoint={TEMPORAL_PUBLIC_BASE_URL}, HTTP status={status_code}",
             response_time_ms,
             test_case=test_case,
         )
@@ -463,9 +608,20 @@ def check_simulated_failure(test_case: str = "TC-SIM-FAIL-001") -> None:
 
 def sanity_monitor_main(simulated_failure: bool = SIMULATED_FAILURE) -> None:
     """Run monitor sanity checks and print summary results."""
+    
     _base.context_info()
+
+    # Exclude devops11 from base URL exposure checks since it has a known exception due to hosting configuration
+    # which exposes LiteLLM directly at the root domain and does not return HTTP 404 for the base URL.
+    # This is a known and accepted exception for this specific environment.
+    if _base.ENVIRONMENT_NAME.lower() != "devops11":
+        check_base_url()
+        check_base_riai_url()
+    else:
+        logger.info("Skipping base URL exposure checks for environment: %s", _base.ENVIRONMENT_NAME)
+
     check_canvas_backend_public_endpoints()
-    check_opa_public_health_endpoint()
+    check_sec_api_public_health_endpoint()
     check_minio_public_health_endpoint()
     check_keycloak_public_endpoints()
     check_litellm_public_endpoints()

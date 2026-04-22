@@ -124,7 +124,7 @@ def check_health_live(
                 return
 
         run_logger.debug("--> %s liveness check passed successfully (Response time: %d ms)!", component_name_friendly, response_time_ms)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={health_url}", response_time_ms, test_case=test_case)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={health_url}, HTTP status={status_code}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
@@ -208,7 +208,7 @@ def check_health_cluster(
                 return
 
         run_logger.debug("--> %s cluster health check passed successfully (Response time: %d ms)!", component_name_friendly, response_time_ms)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={cluster_url}", response_time_ms, test_case=test_case)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={cluster_url}, HTTP status={status_code}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
@@ -291,7 +291,7 @@ def check_console(
                 return
 
         run_logger.debug("--> %s Console check passed successfully (HTTP code: %d; Response time: %d ms)!", component_name_friendly, status_code, response_time_ms)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={console_url}", response_time_ms, test_case=test_case)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={console_url}, HTTP status={status_code}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)

@@ -1,0 +1,72 @@
+meta {
+  name: GET /v1/health/db
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{canvasBaseUrl}}/v1/health/db
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "200")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  
+  const HTTP200_ResponseSchema = {
+    type: "object",
+    properties: {
+      status: {
+        type: "string",
+        enum: ["ok"]
+      },
+      db: {
+        type: "string",
+        enum: ["connected"]
+      },
+      checked_at: {
+        type: "string",
+        pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$"
+      }
+    },
+    required: ["status", "db", "checked_at"],
+    additionalProperties: false
+  }
+  
+  bru.setVar("responseSchema", HTTP200_ResponseSchema)
+}
+
+tests {
+  test("Semantic check: status is 'ok' and db is 'connected'", function () {
+    const body = res.getBody()
+    expect(body.status, "Expected /v1/health/db status to be 'ok'").to.equal("ok")
+    expect(body.db, "Expected /v1/health/db db to be 'connected'").to.equal("connected")
+  })
+  
+  const defaultTimeDeltaMs = Number(bru.getEnvVar("defaultTimeDeltaMs") || 1000)
+  test(`Semantic check: checked_at is between now-${defaultTimeDeltaMs} ms and now+100 ms`, function () {
+    const body = res.getBody()
+    const checkedAtMs = Date.parse(body.checked_at)
+    expect(Number.isNaN(checkedAtMs), "checked_at must be a valid ISO-8601 timestamp").to.equal(false)
+
+    const nowMs = Date.now()
+    const lowerBoundMs = nowMs - defaultTimeDeltaMs
+    const upperBoundMs = nowMs + 100
+
+    expect(
+      checkedAtMs >= lowerBoundMs,
+      `checked_at must not be older than current_time - ${defaultTimeDeltaMs} ms; checked_at=${checkedAtMs}, lower_bound=${lowerBoundMs}`
+    ).to.equal(true)
+    expect(
+      checkedAtMs <= upperBoundMs,
+      `checked_at must not be newer than current_time + 100 ms; checked_at=${checkedAtMs}, upper_bound=${upperBoundMs}`
+    ).to.equal(true)
+  })
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

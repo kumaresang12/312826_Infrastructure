@@ -1,0 +1,32 @@
+meta {
+  name: GET /v1/health/does-not-exist
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{canvasBaseUrl}}/v1/health/does-not-exist
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "404")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  bru.setVar("responseSchema", bru.getVar("HTTP404_ResponseSchema"))
+  
+}
+
+tests {
+  test("Semantic check: response detail is 'Not Found'", function () {
+    const body = res.getBody()
+    expect(body.detail, "Expected response detail to be 'Not Found'").to.equal("Not Found")
+  })
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
