@@ -87,6 +87,7 @@ alb_access_logs_prefix = "alb-logs"
 
 enable_prisma_defender = true
 enable_dynatrace       = true
+enable_dynakube        = false
 
 # =============================================================================
 # WAF Configuration

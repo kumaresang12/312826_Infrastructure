@@ -1,8 +1,12 @@
 # =============================================================================
 # Dynatrace Operator + DynKube CR
 # =============================================================================
-# Deploys Dynatrace Operator and DynKube custom resource for full-stack
-# observability: OneAgent (cloudNativeFullStack) + ActiveGate + log monitoring.
+# Two-phase deployment:
+#   Phase 1: enable_dynatrace = true  → deploys operator (registers CRDs)
+#   Phase 2: enable_dynakube  = true  → deploys DynKube CR (requires CRDs)
+#
+# On a new environment, run Phase 1 first, then Phase 2 on the next apply.
+# After initial setup, both flags stay true for all subsequent applies.
 # =============================================================================
 
 resource "kubernetes_namespace" "dynatrace" {
@@ -35,7 +39,8 @@ resource "kubernetes_secret" "dynakube_tokens" {
 }
 
 # -----------------------------------------------------------------------------
-# Dynatrace Operator (Helm)
+# Dynatrace Operator (Helm) — Phase 1
+# Installs the operator and registers the DynaKube CRD.
 # -----------------------------------------------------------------------------
 resource "helm_release" "dynatrace_operator" {
   count = var.enable_dynatrace ? 1 : 0
@@ -56,22 +61,12 @@ resource "helm_release" "dynatrace_operator" {
 }
 
 # -----------------------------------------------------------------------------
-# Wait for CRD registration after operator install
-# The operator registers the DynaKube CRD during startup. wait=true on the
-# helm_release ensures pods are Ready, but CRD propagation needs a brief buffer.
-# -----------------------------------------------------------------------------
-resource "time_sleep" "wait_for_dynakube_crd" {
-  count           = var.enable_dynatrace ? 1 : 0
-  create_duration = "30s"
-  depends_on      = [helm_release.dynatrace_operator]
-}
-
-# -----------------------------------------------------------------------------
-# DynKube Custom Resource (local Helm chart)
-# Uses a local chart to avoid kubernetes_manifest CRD validation at plan time.
+# DynKube Custom Resource (local Helm chart) — Phase 2
+# Requires the DynaKube CRD to exist (operator must be deployed first).
+# On a new environment, set enable_dynakube = true on the second apply.
 # -----------------------------------------------------------------------------
 resource "helm_release" "dynakube" {
-  count = var.enable_dynatrace ? 1 : 0
+  count = var.enable_dynatrace && var.enable_dynakube ? 1 : 0
 
   name      = var.dynakube_name
   chart     = "${path.module}/charts/dynakube"
@@ -161,7 +156,7 @@ resource "helm_release" "dynakube" {
   wait = true
 
   depends_on = [
-    time_sleep.wait_for_dynakube_crd,
+    helm_release.dynatrace_operator,
     kubernetes_secret.dynakube_tokens
   ]
 }

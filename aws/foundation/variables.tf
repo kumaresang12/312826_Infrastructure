@@ -699,7 +699,13 @@ variable "prisma_defender_install_bundle" {
 # =============================================================================
 
 variable "enable_dynatrace" {
-  description = "Enable Dynatrace operator and DynKube deployment"
+  description = "Enable Dynatrace operator deployment (Phase 1)"
+  type        = bool
+  default     = false
+}
+
+variable "enable_dynakube" {
+  description = "Enable DynKube CR deployment (Phase 2 — requires operator to be deployed first)"
   type        = bool
   default     = false
 }
