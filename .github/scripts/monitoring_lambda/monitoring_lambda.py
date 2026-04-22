@@ -584,6 +584,7 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                     "duration_seconds": duration_seconds,
                     "failed_checks": failed_checks,
                     "failure_logs": failure_logs,
+                    "total_number_of_results": len(sanity_results_dict.get("checks", [])),
                     "results": sanity_results_dict,
                 }
                 if optional_email_overrides:
