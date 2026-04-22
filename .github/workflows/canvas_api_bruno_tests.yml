@@ -103,7 +103,7 @@ jobs:
           ENV_NAME="${{ inputs.environment }}"
           AWS_REGION="${{ vars.AWS_REGION }}"
           SSM_PARAM_NAME="/${ENV_NAME}/riai/environment/base_url"
-          echo "Reading SSM parameter '${SSM_PARAM_NAME}' in region '${AWS_REGION}' for environment '${ENV_NAME}'"
+          echo "Reading AWS SSM parameter '${SSM_PARAM_NAME}' in region '${AWS_REGION}' for environment '${ENV_NAME}'"
 
           BASE_URL=$(aws ssm get-parameter \
             --name "$SSM_PARAM_NAME" \
@@ -112,16 +112,19 @@ jobs:
             --output text)
 
           if [ -z "$BASE_URL" ] || [ "$BASE_URL" = "None" ]; then
-            echo "No base URL found in SSM for environment '${ENV_NAME}' (parameter: ${SSM_PARAM_NAME})."
+            echo "No base URL found in AWS SSM for environment '${ENV_NAME}' (parameter: ${SSM_PARAM_NAME})."
             exit 1
           fi
 
+          # Remove any trailing slashes from the base URL
           while [[ "$BASE_URL" == */ ]]; do
             BASE_URL="${BASE_URL%/}"
           done
-          BASE_URL="${BASE_URL}/riai/canvas-backend"
 
-          echo "Resolved canvas backend URL from SSM base URL for environment '${ENV_NAME}': ${BASE_URL}"
+          # Construct the Canvas backend URL
+          CANVAS_BASE_URL="${BASE_URL}/riai/canvas-backend"
+
+          echo "Resolved Canvas backend URL from AWS SSM base URL for environment '${ENV_NAME}': ${CANVAS_BASE_URL}"
 
           GITHUB_ENV_FILE=".github/api_testing/ri.ai_canvas/environments/github_default.bru"
           if [ ! -f "$GITHUB_ENV_FILE" ]; then
