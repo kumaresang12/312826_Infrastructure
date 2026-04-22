@@ -48,8 +48,8 @@ cluster_autoscaler_image_tag = "v1.34.0"
 external_dns_domain_filters = []
 
 # cert-manager configuration
-cert_manager_email           = ""  # Add your email for Let's Encrypt notifications
-cert_manager_enable_route53  = false
+cert_manager_email          = "" # Add your email for Let's Encrypt notifications
+cert_manager_enable_route53 = false
 
 # =============================================================================
 # ALB Configuration
@@ -62,11 +62,11 @@ alb_enable_deletion_protection = false
 # NGINX Ingress Controller - Overprovisioned + HPA
 # =============================================================================
 
-nginx_ingress_replica_count    = 3
-nginx_ingress_requests_cpu     = "500m"
-nginx_ingress_requests_memory  = "512Mi"
-nginx_ingress_limits_cpu       = "1"
-nginx_ingress_limits_memory    = "4Gi"
+nginx_ingress_replica_count   = 3
+nginx_ingress_requests_cpu    = "500m"
+nginx_ingress_requests_memory = "512Mi"
+nginx_ingress_limits_cpu      = "1"
+nginx_ingress_limits_memory   = "4Gi"
 
 # HPA - Auto-scale NGINX under load
 nginx_ingress_hpa_enabled       = true
@@ -77,14 +77,16 @@ nginx_ingress_hpa_target_memory = 80
 
 # Enable access logs for ALB in production
 # S3 bucket is automatically created: {environment}-{client_id}-alb-logs-s3
-alb_enable_access_logs   = true
-alb_access_logs_prefix   = "alb-logs"
+alb_enable_access_logs = true
+alb_access_logs_prefix = "alb-logs"
 
 # =============================================================================
 # Prisma Cloud Defender Configuration
 # =============================================================================
 
 enable_prisma_defender = true
+enable_dynatrace       = true
+enable_dynakube        = false
 
 # =============================================================================
 # WAF Configuration

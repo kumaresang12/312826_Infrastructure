@@ -14,9 +14,9 @@ environment_type = "development"
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
-eks_desired_size   = 3
-eks_max_size       = 4
-eks_min_size       = 3
+eks_desired_size   = 6
+eks_max_size       = 10
+eks_min_size       = 6
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
@@ -49,8 +49,8 @@ cluster_autoscaler_image_tag = "v1.34.0"
 external_dns_domain_filters = []
 
 # cert-manager configuration
-cert_manager_email           = ""
-cert_manager_enable_route53  = false
+cert_manager_email          = ""
+cert_manager_enable_route53 = false
 
 # =============================================================================
 # ALB Configuration
@@ -67,6 +67,8 @@ alb_enable_access_logs = false
 # =============================================================================
 
 enable_prisma_defender = true
+enable_dynatrace       = false
+enable_dynakube        = false
 
 # =============================================================================
 # WAF Configuration

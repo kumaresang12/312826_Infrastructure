@@ -50,7 +50,7 @@ eks_access_config_authentication_mode = "API_AND_CONFIG_MAP"
 
 # EKS Additional Security Group Configuration
 eks_create_additional_security_group = true
-eks_additional_security_group_name   = null  # Will auto-generate name
+eks_additional_security_group_name   = null # Will auto-generate name
 
 # EKS Add-ons Configuration (enabled by default)
 eks_enable_coredns        = true
@@ -107,7 +107,7 @@ external_dns_source        = ["ingress", "service"]
 cert_manager_chart_version = "v1.14.0"
 
 # Cluster Autoscaler
-cluster_autoscaler_chart_version = "9.36.0"
+cluster_autoscaler_chart_version = "9.53.0"
 
 # =============================================================================
 # GitHub OIDC IAM Role - Default Configuration
@@ -152,8 +152,8 @@ nginx_ingress_alb_rule_priority = 200
 # Path patterns routed to nginx-ingress (core API paths only)
 # Note: Services like MinIO create their own listener rules that forward to nginx-ingress
 nginx_ingress_alb_path_patterns = ["/api", "/api/*", "/riai", "/riai/*"]
-nginx_ingress_replica_count     = 1        # Sandbox: single replica (scale up for prod)
+nginx_ingress_replica_count     = 1 # Sandbox: single replica (scale up for prod)
 nginx_ingress_requests_cpu      = "50m"
-nginx_ingress_requests_memory   = "256Mi"   # Right-sized at ~49% avg util
+nginx_ingress_requests_memory   = "256Mi" # Right-sized at ~49% avg util
 nginx_ingress_limits_cpu        = "100m"
 nginx_ingress_limits_memory     = "320Mi"

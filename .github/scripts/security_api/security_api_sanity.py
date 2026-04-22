@@ -34,6 +34,12 @@ COMPONENT_NAME: Final[str] = "security-api"
 EXPECTED_STATUS: Final[str] = "healthy"
 EXPECTED_DEPENDENCIES: Final[dict[str, str]] = {"opa": "up", "jwt_mapper": "up"}
 
+REQUEST_HEADERS: Final[dict[str, str]] = {
+    "Connection": "close",
+    "User-Agent": "riai-security-api-sanity/1.0",
+    "Accept": "application/json",
+}
+
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, SECURITY_API_ENDPOINT)
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
@@ -41,7 +47,7 @@ logger = _base.logger
 results = _base.results
 
 
-def check_health(test_case: str = "TC-PUB-SECURITY-API-001") -> None:
+def check_health(test_case: str = "TC-PRIVATE-SECURITY-API-001") -> None:
     """Check security-api health via /v1/policies/health.
 
     Validates response code and core JSON payload contract.
@@ -55,7 +61,7 @@ def check_health(test_case: str = "TC-PUB-SECURITY-API-001") -> None:
     request_started_at: float = perf_counter()
 
     try:
-        request = Request(health_url, method="GET")
+        request = Request(health_url, method="GET", headers=REQUEST_HEADERS)
         with urlopen(request, timeout=SECURITY_API_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
