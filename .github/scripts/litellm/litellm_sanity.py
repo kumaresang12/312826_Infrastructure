@@ -180,7 +180,7 @@ def check_public_model_hub_info(
 
         run_logger.debug("--> %s LiteLLM public model hub info endpoint check passed (LiteLLM Version='%s'; Response time: %d ms)!",
                          component_name_friendly, litellm_version, response_time_ms)
-        run_results.add_passed(function_name, f"endpoint={litellm_public_model_hub_info_url}; LiteLLM Version='{litellm_version}'", response_time_ms, test_case=test_case)
+        run_results.add_passed(function_name, f"endpoint={litellm_public_model_hub_info_url}; LiteLLM Version='{litellm_version}', HTTP status={status_code}", response_time_ms, test_case=test_case)
 
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)

@@ -309,7 +309,7 @@ def check_openid_configuration(
         run_logger.debug("--> %s OpenID Connect configuration check passed (Response time: %d ms)!", component_name_friendly, response_time_ms)
         run_results.add_passed(
             FUNCTION_NAME,
-            f"endpoint={oidc_url}",
+            f"endpoint={oidc_url}, HTTP status={status_code}",
             response_time_ms,
             test_case=test_case,
         )
@@ -403,7 +403,7 @@ def check_realm_info(
         run_logger.debug("--> %s realm info check passed (Response time: %d ms)!", component_name_friendly, response_time_ms)
         run_results.add_passed(
             FUNCTION_NAME,
-            f"endpoint={realm_url}",
+            f"endpoint={realm_url}, HTTP status={status_code}",
             response_time_ms,
             test_case=test_case,
         )
