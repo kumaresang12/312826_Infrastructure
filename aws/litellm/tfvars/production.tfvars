@@ -59,12 +59,44 @@ litellm_pdb_enabled = false
 litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+  VERTEX_AI_TYPE = { secret_name = "riai/prod/gcp-vertex", secret_key = "type" }
+  VERTEX_AI_PROJECT_ID = { secret_name = "riai/prod/gcp-vertex", secret_key = "project_id" }
+  VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/prod/gcp-vertex", secret_key = "private_key_id" }
+  VERTEX_AI_PRIVATE_KEY = { secret_name = "riai/prod/gcp-vertex", secret_key = "private_key" }
+  VERTEX_AI_CLIENT_EMAIL = { secret_name = "riai/prod/gcp-vertex", secret_key = "client_email" }
+  VERTEX_AI_CLIENT_ID = { secret_name = "riai/prod/gcp-vertex", secret_key = "client_id" }
+  VERTEX_AI_AUTH_URI = { secret_name = "riai/prod/gcp-vertex", secret_key = "auth_uri" }
+  VERTEX_AI_TOKEN_URI = { secret_name = "riai/prod/gcp-vertex", secret_key = "token_uri" }
+  VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL = { secret_name = "riai/prod/gcp-vertex", secret_key = "auth_provider_x509_cert_url" }
+  VERTEX_AI_CLIENT_X509_CERT_URL = { secret_name = "riai/prod/gcp-vertex", secret_key = "client_x509_cert_url" }
+  VERTEX_AI_UNIVERSE_DOMAIN = { secret_name = "riai/prod/gcp-vertex", secret_key = "universe_domain" }
 }
 
 # =============================================================================
 # Model Configuration - production set
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "gemini-2.5-pro"
+    litellm_params = {
+      model       = "vertex_ai/gemini-2.5-pro"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
+    }
+  },
   {
     model_name = "gpt-4o"
     litellm_params = {
