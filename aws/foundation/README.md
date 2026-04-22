@@ -278,7 +278,29 @@ Each downstream pipeline reads from SSM parameters populated by this EKS pipelin
 
 ## Dynatrace Operator (Optional)
 
-Deploys the [Dynatrace Operator](https://docs.dynatrace.com/docs/ingest-from/setup-on-k8s/reference/dynakube-parameters) and DynKube custom resource for full-stack EKS observability. Controlled by the `enable_dynatrace` feature flag (default: `false`).
+Deploys the [Dynatrace Operator](https://docs.dynatrace.com/docs/ingest-from/setup-on-k8s/reference/dynakube-parameters) and DynKube custom resource for full-stack EKS observability.
+
+### Two-Phase Deployment
+
+Dynatrace requires a **two-phase deployment** on new environments. This is due to a Terraform/Helm provider limitation: both providers validate CRDs at plan time, so the DynKube custom resource cannot be deployed in the same run that installs the operator (which registers the CRD).
+
+Two feature flags control the deployment:
+
+| Flag | Purpose |
+|------|---------|
+| `enable_dynatrace` | Phase 1 — deploys the operator, namespace, and tokens secret. Registers the DynaKube CRD. |
+| `enable_dynakube` | Phase 2 — deploys the DynKube custom resource. Requires the CRD to already exist. |
+
+#### New environment setup
+
+1. Set `enable_dynatrace = true` and `enable_dynakube = false` in the environment tfvars
+2. Run `tofu apply` — this deploys the operator and registers the CRD
+3. Set `enable_dynakube = true`
+4. Run `tofu apply` again — this deploys the DynKube CR
+
+#### Subsequent applies
+
+After the initial two-phase setup, both flags stay `true`. All future applies work in a single run.
 
 ### What it deploys
 
@@ -309,7 +331,8 @@ Deploys the [Dynatrace Operator](https://docs.dynatrace.com/docs/ingest-from/set
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `enable_dynatrace` | Enable Dynatrace deployment | `false` |
+| `enable_dynatrace` | Phase 1 — deploy operator | `false` |
+| `enable_dynakube` | Phase 2 — deploy DynKube CR | `false` |
 | `dynatrace_skip_cert_check` | Skip TLS cert validation | `false` |
 | `dynatrace_operator_chart_version` | Helm chart version | `1.4.1` |
 | `dynatrace_activegate_resources` | ActiveGate CPU/memory | 500m/6Gi |
