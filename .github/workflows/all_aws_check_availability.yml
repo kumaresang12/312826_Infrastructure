@@ -19,6 +19,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_dynatrace:
+        description: 'Check Dynatrace availability'
+        required: false
+        type: boolean
+        default: true
       check_kafka:
         description: 'Check Kafka availability'
         required: false
@@ -127,6 +132,8 @@ jobs:
       temporal_duration: ${{ steps.results.outputs.temporal_duration }}
       keycloak_status: ${{ steps.results.outputs.keycloak_status }}
       keycloak_duration: ${{ steps.results.outputs.keycloak_duration }}
+      dynatrace_status: ${{ steps.results.outputs.dynatrace_status }}
+      dynatrace_duration: ${{ steps.results.outputs.dynatrace_duration }}
       kafka_status: ${{ steps.results.outputs.kafka_status }}
       kafka_duration: ${{ steps.results.outputs.kafka_duration }}
       milvus_status: ${{ steps.results.outputs.milvus_status }}
@@ -723,6 +730,184 @@ jobs:
               ;;
             *)
               echo "| Overall result | ❌ FAILED | ${KEYCLOAK_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
+      # DYNATRACE SANITY CHECK
+      # ------------------------------------------
+      - name: Check Dynatrace Kubernetes prerequisites
+        id: dynatrace-prereq
+        if: always() && inputs.check_dynatrace == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DYNATRACE_NAMESPACE: "dynatrace"
+          DYNATRACE_SERVICE_NAME: "${{ inputs.environment }}-riai-eks-activegate"
+          DYNATRACE_SERVICE_PORT: "443"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running dynatrace_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, DYNATRACE_NAMESPACE=$DYNATRACE_NAMESPACE, DYNATRACE_SERVICE_NAME=$DYNATRACE_SERVICE_NAME, DYNATRACE_SERVICE_PORT=$DYNATRACE_SERVICE_PORT"
+          python .github/scripts/dynatrace/dynatrace_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Port-forward Dynatrace services
+        id: dynatrace-port-forward
+        if: always() && inputs.check_dynatrace == true && steps.dynatrace-prereq.outcome == 'success'
+        env:
+          DYNATRACE_NAMESPACE: "dynatrace"
+          DYNATRACE_SERVICE_NAME: "${{ inputs.environment }}-riai-eks-activegate"
+          DYNATRACE_WEBHOOK_SERVICE_NAME: "dynatrace-webhook"
+        run: |
+          echo "Starting kubectl port-forwards for Dynatrace services..."
+
+          DYNATRACE_AG_PF_LOG="/tmp/dynatrace_activegate_port_forward.log"
+          DYNATRACE_WEBHOOK_PF_LOG="/tmp/dynatrace_webhook_port_forward.log"
+          : > "$DYNATRACE_AG_PF_LOG"
+          : > "$DYNATRACE_WEBHOOK_PF_LOG"
+
+          kubectl port-forward "svc/${DYNATRACE_SERVICE_NAME}" 9443:443 -n "${DYNATRACE_NAMESPACE}" >"$DYNATRACE_AG_PF_LOG" 2>&1 &
+          DYNATRACE_PF_AG_PID=$!
+          echo "DYNATRACE_PF_AG_PID=${DYNATRACE_PF_AG_PID}" >> $GITHUB_ENV
+
+          kubectl port-forward "svc/${DYNATRACE_WEBHOOK_SERVICE_NAME}" 8443:443 -n "${DYNATRACE_NAMESPACE}" >"$DYNATRACE_WEBHOOK_PF_LOG" 2>&1 &
+          DYNATRACE_PF_WEBHOOK_PID=$!
+          echo "DYNATRACE_PF_WEBHOOK_PID=${DYNATRACE_PF_WEBHOOK_PID}" >> $GITHUB_ENV
+
+          DYNATRACE_READY=0
+          PF_FAILED=0
+          PF_FAILURE_REASON=""
+          for i in $(seq 1 30); do
+            if ! kill -0 "$DYNATRACE_PF_AG_PID" 2>/dev/null; then
+              PF_FAILED=1
+              PF_FAILURE_REASON="ActiveGate port-forward process exited unexpectedly"
+              break
+            fi
+
+            if ! kill -0 "$DYNATRACE_PF_WEBHOOK_PID" 2>/dev/null; then
+              PF_FAILED=1
+              PF_FAILURE_REASON="Webhook port-forward process exited unexpectedly"
+              break
+            fi
+
+            AG_HTTP_CODE=$(curl -k -s -o /tmp/dynatrace_ag_health_body -w "%{http_code}" https://127.0.0.1:9443/rest/health || true)
+            AG_BODY=$(cat /tmp/dynatrace_ag_health_body 2>/dev/null || true)
+            WEBHOOK_HTTP_CODE=$(curl -k -s -o /dev/null -w "%{http_code}" https://127.0.0.1:8443/ || true)
+
+            if [ "$AG_HTTP_CODE" = "200" ] && [ "$AG_BODY" = "RUNNING" ] && echo "$WEBHOOK_HTTP_CODE" | grep -Eq "^(200|400|401|403|404)$"; then
+              DYNATRACE_READY=1
+              echo "✅ Dynatrace port-forwards are ready"
+              break
+            fi
+
+            echo "Waiting for Dynatrace port-forwards... (${i}/30)"
+            sleep 2
+          done
+
+          if [ "$DYNATRACE_READY" -ne 1 ]; then
+            echo "❌ Dynatrace port-forwards did not become ready within the expected time (60 seconds)"
+            echo "Please check the Dynatrace services and port-forward configuration."
+            if [ "$PF_FAILED" -eq 1 ]; then
+              echo "Port-forward failure reason: ${PF_FAILURE_REASON}"
+            fi
+
+            echo "---- ActiveGate port-forward log (tail) ----"
+            tail -n 200 "$DYNATRACE_AG_PF_LOG" || true
+            echo "---- Webhook port-forward log (tail) ----"
+            tail -n 200 "$DYNATRACE_WEBHOOK_PF_LOG" || true
+            exit 1
+          fi
+
+      - name: Run Dynatrace Sanity Script
+        id: dynatrace-sanity
+        if: always() && inputs.check_dynatrace == true && steps.dynatrace-prereq.outcome == 'success' && steps.dynatrace-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DYNATRACE_ACTIVEGATE_ENDPOINT: "https://127.0.0.1:9443"
+          DYNATRACE_WEBHOOK_ENDPOINT: "https://127.0.0.1:8443"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running dynatrace_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, DYNATRACE_ACTIVEGATE_ENDPOINT=$DYNATRACE_ACTIVEGATE_ENDPOINT, DYNATRACE_WEBHOOK_ENDPOINT=$DYNATRACE_WEBHOOK_ENDPOINT"
+          python .github/scripts/dynatrace/dynatrace_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Dynatrace port-forwards
+        if: always() && inputs.check_dynatrace == true
+        run: |
+          for PID_VAR in DYNATRACE_PF_AG_PID DYNATRACE_PF_WEBHOOK_PID; do
+            PID="${!PID_VAR}"
+            if [ -n "${PID}" ]; then
+              echo "Stopping Dynatrace port-forward ${PID_VAR} (PID: ${PID})..."
+              kill "${PID}" 2>/dev/null || true
+            fi
+          done
+
+      - name: Dynatrace Sanity Step Summary
+        if: always() && inputs.check_dynatrace == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          DYNATRACE_STATUS="$(derive_status \
+            "${{ steps.dynatrace-prereq.outcome }}" \
+            "${{ steps.dynatrace-port-forward.outcome }}" \
+            "${{ steps.dynatrace-sanity.outcome }}")"
+
+          DYNATRACE_DURATION="${{ steps.dynatrace-sanity.outputs.duration }}"
+          if [ -z "$DYNATRACE_DURATION" ] || [ "$DYNATRACE_DURATION" = "null" ]; then
+            DYNATRACE_DURATION="${{ steps.dynatrace-prereq.outputs.duration }}"
+          fi
+          DYNATRACE_DURATION="${DYNATRACE_DURATION:-N/A}"
+
+          echo "## Dynatrace Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.dynatrace-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.dynatrace-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.dynatrace-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/dynatrace_summary.log ]; then
+            cat .github/scripts/__logs__/dynatrace_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$DYNATRACE_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${DYNATRACE_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${DYNATRACE_DURATION} | Dynatrace checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${DYNATRACE_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${DYNATRACE_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
@@ -1782,6 +1967,24 @@ jobs:
           echo "keycloak_status=${KEYCLOAK_STATUS}" >> $GITHUB_OUTPUT
           echo "keycloak_duration=$(format_duration "${KEYCLOAK_STATUS}" "${KEYCLOAK_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
+          # --- Dynatrace (steps: dynatrace-prereq, dynatrace-port-forward, dynatrace-sanity) ---
+          if [ "${{ inputs.check_dynatrace }}" == "true" ]; then
+            DYNATRACE_STATUS="$(derive_status \
+              "${{ steps.dynatrace-prereq.outcome }}" \
+              "${{ steps.dynatrace-port-forward.outcome }}" \
+              "${{ steps.dynatrace-sanity.outcome }}")"
+          else
+            DYNATRACE_STATUS="skipped"
+          fi
+
+          DYNATRACE_DURATION_RAW="${{ steps.dynatrace-sanity.outputs.duration }}"
+          if [ -z "$DYNATRACE_DURATION_RAW" ] || [ "$DYNATRACE_DURATION_RAW" = "null" ]; then
+            DYNATRACE_DURATION_RAW="${{ steps.dynatrace-prereq.outputs.duration }}"
+          fi
+
+          echo "dynatrace_status=${DYNATRACE_STATUS}" >> $GITHUB_OUTPUT
+          echo "dynatrace_duration=$(format_duration "${DYNATRACE_STATUS}" "${DYNATRACE_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
           # --- Kafka (steps: kafka-sanity) ---
           if [ "${{ inputs.check_kafka }}" == "true" ]; then
             KAFKA_STATUS="$(derive_status \
@@ -1919,6 +2122,7 @@ jobs:
           emit_row "Security API" "${{ steps.results.outputs.security_api_status }}" "${{ steps.results.outputs.security_api_duration }}"
           emit_row "Temporal"  "${{ steps.results.outputs.temporal_status }}"  "${{ steps.results.outputs.temporal_duration }}"
           emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
+          emit_row "Dynatrace" "${{ steps.results.outputs.dynatrace_status }}" "${{ steps.results.outputs.dynatrace_duration }}"
           emit_row "Kafka"     "${{ steps.results.outputs.kafka_status }}"     "${{ steps.results.outputs.kafka_duration }}"
           emit_row "Milvus"    "${{ steps.results.outputs.milvus_status }}"    "${{ steps.results.outputs.milvus_duration }}"
           emit_row "LiteLLM"   "${{ steps.results.outputs.litellm_status }}"   "${{ steps.results.outputs.litellm_duration }}"
@@ -1942,7 +2146,7 @@ jobs:
         run: |
           mkdir -p sanity-logs-artifact
 
-          for component in opa security-api temporal keycloak kafka milvus litellm redis minio aurora; do
+          for component in opa security-api temporal keycloak dynatrace kafka milvus litellm redis minio aurora; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then
@@ -1972,6 +2176,8 @@ jobs:
             --arg temp_duration "${{ steps.results.outputs.temporal_duration }}" \
             --arg kc_status "${{ steps.results.outputs.keycloak_status }}" \
             --arg kc_duration "${{ steps.results.outputs.keycloak_duration }}" \
+            --arg dynatrace_status "${{ steps.results.outputs.dynatrace_status }}" \
+            --arg dynatrace_duration "${{ steps.results.outputs.dynatrace_duration }}" \
             --arg kafka_status "${{ steps.results.outputs.kafka_status }}" \
             --arg kafka_duration "${{ steps.results.outputs.kafka_duration }}" \
             --arg milvus_status "${{ steps.results.outputs.milvus_status }}" \
@@ -2004,6 +2210,10 @@ jobs:
                 keycloak: {
                   status: $kc_status,
                   duration: $kc_duration
+                },
+                dynatrace: {
+                  status: $dynatrace_status,
+                  duration: $dynatrace_duration
                 },
                 kafka: {
                   status: $kafka_status,
