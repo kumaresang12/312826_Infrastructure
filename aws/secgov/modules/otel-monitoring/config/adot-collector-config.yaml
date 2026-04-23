@@ -18,8 +18,10 @@ receivers:
         endpoint: "0.0.0.0:4318"
 
   # ------------------------------------------------------------------
-  # Prometheus scrape — collects consumer lag from kafka-exporter
-  # kafka-exporter must be deployed alongside Strimzi on port 9308
+  # Prometheus scrape — collects consumer group lag from the Strimzi
+  # built-in kafkaExporter. Strimzi creates the service automatically
+  # as: {cluster_name}-kafka-exporter.{namespace}.svc.cluster.local
+  # Port 9308 is fixed by the Strimzi kafkaExporter spec.
   # ------------------------------------------------------------------
   prometheus:
     config:
@@ -28,25 +30,11 @@ receivers:
           scrape_interval: 30s
           static_configs:
             - targets:
-                - "kafka-exporter.${kafka_namespace}.svc.cluster.local:${kafka_exporter_port}"
+                - "${kafka_cluster_name}-kafka-exporter.${kafka_namespace}.svc.cluster.local:${kafka_exporter_port}"
           metric_relabel_configs:
             # Keep only consumer group lag metrics
             - source_labels: [__name__]
               regex: "kafka_consumergroup_lag.*|kafka_consumergroup_members"
-              action: keep
-
-        - job_name: "pod-restarts"
-          scrape_interval: 30s
-          static_configs:
-            - targets:
-                - "kube-state-metrics.kube-system.svc.cluster.local:8080"
-          metric_relabel_configs:
-            # Keep only restart counter for consumer namespaces
-            - source_labels: [__name__]
-              regex: "kube_pod_container_status_restarts_total"
-              action: keep
-            - source_labels: [namespace]
-              regex: "audit-consumers|security-api"
               action: keep
 
 processors:

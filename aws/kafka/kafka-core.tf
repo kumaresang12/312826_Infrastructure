@@ -228,6 +228,23 @@ resource "kubectl_manifest" "kafka_cluster" {
             limits:
               cpu: ${var.kafka_topic_operator_resources.limits.cpu}
               memory: ${var.kafka_topic_operator_resources.limits.memory}
+
+      # ------------------------------------------------------------------
+      # Strimzi built-in Kafka Exporter — exposes consumer group lag
+      # metrics on port 9308 as a Prometheus /metrics endpoint.
+      # Service: kafka-cluster-kafka-exporter.kafka.svc.cluster.local:9308
+      # Scraped by ADOT prometheus receiver in the otel-monitoring module.
+      # ------------------------------------------------------------------
+      kafkaExporter:
+        topicRegex: ".*"
+        groupRegex: ".*"
+        resources:
+          requests:
+            cpu: "200m"
+            memory: "64Mi"
+          limits:
+            cpu: "500m"
+            memory: "128Mi"
   YAML
 
   depends_on = [
