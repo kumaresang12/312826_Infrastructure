@@ -1,0 +1,2 @@
+# Note: Keep this file empty to ensure the directory is tracked by git
+# Environment-specific tfvars are committed, but any generated files should be ignored

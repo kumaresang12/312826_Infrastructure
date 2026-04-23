@@ -1,0 +1,21 @@
+# =============================================================================
+# OpenViking Terraform Example Configuration
+# =============================================================================
+# Copy this file to terraform.tfvars and customize for your environment
+# =============================================================================
+
+# AWS Configuration
+aws_region       = "eu-west-1"
+environment_name = "devops03"
+environment_type = "sandbox"
+
+# Client/Tagging Configuration
+client_id  = "devops03"
+product    = "common"
+owner      = "SRE"
+managed_by = "SRE IAC DevOps"
+
+# Optional: API Keys (can also be set via SSM)
+# root_api_key      = "your-root-api-key"
+# embedding_api_key = "your-embedding-api-key"
+# vlm_api_key       = "your-vlm-api-key"
