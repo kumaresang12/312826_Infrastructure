@@ -34,4 +34,4 @@ pg_error_threshold                 = 5
 
 # Kafka
 kafka_namespace     = "kafka"
-kafka_exporter_port = 9308
+kafka_exporter_port = 9404

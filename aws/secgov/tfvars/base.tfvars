@@ -74,7 +74,7 @@ adot_resources = {
 }
 
 # Kafka Exporter (Prometheus)
-kafka_exporter_port = 9308
+kafka_exporter_port = 9404
 
 # Consumer Log Groups
 otel_consumer_log_group_prefix = "/riai/audit-consumers"

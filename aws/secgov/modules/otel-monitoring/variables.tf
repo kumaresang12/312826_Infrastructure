@@ -118,9 +118,9 @@ variable "kafka_cluster_name" {
 }
 
 variable "kafka_exporter_port" {
-  description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
+  description = "Port on which the Strimzi built-in kafkaExporter Prometheus metrics endpoint is exposed (default 9404)"
   type        = number
-  default     = 9308
+  default     = 9404
 }
 
 # -----------------------------------------------------------------------------

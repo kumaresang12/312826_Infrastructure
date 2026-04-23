@@ -282,8 +282,8 @@ resource "kubernetes_service" "kafka_exporter" {
 
     port {
       name        = "metrics"
-      port        = 9308
-      target_port = 9308
+      port        = 9404
+      target_port = 9404
       protocol    = "TCP"
     }
 
