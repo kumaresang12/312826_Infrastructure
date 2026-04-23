@@ -255,6 +255,45 @@ resource "kubectl_manifest" "kafka_cluster" {
 }
 
 # -----------------------------------------------------------------------------
+# Kafka Exporter Service
+# Strimzi 0.49+ creates the kafka-exporter Deployment but does NOT create its
+# Service automatically. We create it explicitly so the ADOT prometheus
+# receiver can scrape consumer-group lag metrics at port 9308.
+# Selector matches the labels Strimzi applies to the kafka-exporter pods.
+# -----------------------------------------------------------------------------
+resource "kubernetes_service" "kafka_exporter" {
+  count = var.kafka_metrics_enabled ? 1 : 0
+
+  metadata {
+    name      = "${var.kafka_cluster_name}-kafka-exporter"
+    namespace = var.kafka_namespace
+    labels = {
+      "strimzi.io/cluster" = var.kafka_cluster_name
+      "app"                = "kafka-exporter"
+      "managed-by"         = var.managed_by
+    }
+  }
+
+  spec {
+    selector = {
+      "strimzi.io/cluster" = var.kafka_cluster_name
+      "strimzi.io/name"    = "${var.kafka_cluster_name}-kafka-exporter"
+    }
+
+    port {
+      name        = "metrics"
+      port        = 9308
+      target_port = 9308
+      protocol    = "TCP"
+    }
+
+    type = "ClusterIP"
+  }
+
+  depends_on = [kubectl_manifest.kafka_cluster]
+}
+
+# -----------------------------------------------------------------------------
 # Broker pod restart after Strimzi operator upgrade
 # Fixes certificate mismatch when the operator regenerates CA secrets.
 # Only triggered when the Strimzi version changes.
