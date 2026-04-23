@@ -426,6 +426,7 @@ module "dynatrace" {
 # =============================================================================
 # Routes Dynatrace RUM JS agent requests (/ruxitagentjs_*, /rb_*) to the
 # correct application path based on the Referer header.
+# Uses 302 redirect (compatible with AWS provider ~> 5.0).
 # =============================================================================
 resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
   count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
@@ -433,8 +434,11 @@ resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
   priority     = 210
 
   action {
-    type             = "forward"
-    target_group_arn = module.nginx_ingress[0].target_group_arn
+    type = "redirect"
+    redirect {
+      path        = "/riai/marketplace-ui/#{path}"
+      status_code = "HTTP_302"
+    }
   }
 
   condition {
@@ -450,16 +454,6 @@ resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
     }
   }
 
-  transform {
-    type = "url-rewrite"
-    url_rewrite_config {
-      rewrite {
-        regex   = "/(ruxitagentjs_.*|rb_.*)$"
-        replace = "/riai/marketplace-ui/$1"
-      }
-    }
-  }
-
   tags = merge(local.common_tags, {
     Name = "${local.name_prefix}-dt-rum-marketplace"
   })
@@ -471,8 +465,11 @@ resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
   priority     = 211
 
   action {
-    type             = "forward"
-    target_group_arn = module.nginx_ingress[0].target_group_arn
+    type = "redirect"
+    redirect {
+      path        = "/riai/canvas-web/#{path}"
+      status_code = "HTTP_302"
+    }
   }
 
   condition {
@@ -485,16 +482,6 @@ resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
     http_header {
       http_header_name = "Referer"
       values           = ["*canvas-web*"]
-    }
-  }
-
-  transform {
-    type = "url-rewrite"
-    url_rewrite_config {
-      rewrite {
-        regex   = "/(ruxitagentjs_.*|rb_.*)$"
-        replace = "/riai/canvas-web/$1"
-      }
     }
   }
 
