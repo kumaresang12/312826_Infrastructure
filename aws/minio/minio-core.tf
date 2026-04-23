@@ -202,6 +202,11 @@ resource "helm_release" "minio" {
 
   values = [
     yamlencode({
+      # Deployment strategy: Use Recreate for single-node MinIO with RWO PVC
+      # RollingUpdate causes deadlock because PVC can only be mounted by one pod
+      DeploymentUpdate = {
+        type = "Recreate"
+      }
       # First create the service account user
       users = [
         {
