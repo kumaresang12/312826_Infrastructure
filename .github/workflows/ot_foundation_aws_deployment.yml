@@ -601,8 +601,17 @@ jobs:
           echo "🚀 DIRECT APPLY for perf01"
           echo "========================================"
           
-          # Init is already done by import step, just verify
-          echo "📋 Verifying state contains node_group..."
+          # Re-init to ensure we have fresh state from S3
+          echo "📦 Re-initializing to get fresh state from S3..."
+          tofu init -reconfigure \
+            -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}" \
+            -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}" \
+            -backend-config="encrypt=true"
+          
+          # Verify state contains node_group
+          echo ""
+          echo "📋 Verifying state contains node_group AFTER re-init..."
           tofu state list 2>&1 | grep -i "node_group" || echo "WARNING: node_group not found"
           
           echo ""
@@ -617,7 +626,11 @@ jobs:
             -var="product=${{ vars.PRODUCT }}" \
             -var="owner=${{ vars.OWNER }}" \
             -var="dynatrace_api_url=${{ vars.DYNATRACE_API_URL || 'https://placeholder.dynatrace.com' }}" \
-            -out=tfplan-direct
+            -out=tfplan-direct 2>&1 | tee plan-output.txt
+          
+          echo ""
+          echo "📋 Checking plan for node_group actions:"
+          grep -E "(node_group|NodeGroup)" plan-output.txt | head -20 || echo "(no node_group references in plan)"
           
           echo ""
           echo "🚀 Applying..."
