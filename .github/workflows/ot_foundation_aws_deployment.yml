@@ -289,7 +289,7 @@ jobs:
           echo "Importing existing EKS Node Group..."
           tofu import \
             -var-file="tfvars/base.tfvars" \
-            -var-file="tfvars/${{ inputs.environment }}.tfvars" \
+            -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
             -var="environment_name=${{ inputs.environment }}" \
             -var="client_id=${{ vars.CLIENT_ID }}" \
             -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
@@ -478,7 +478,7 @@ jobs:
           echo "Importing existing EKS Node Group..."
           tofu import \
             -var-file="tfvars/base.tfvars" \
-            -var-file="tfvars/${{ inputs.environment }}.tfvars" \
+            -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
             -var="environment_name=${{ inputs.environment }}" \
             -var="client_id=${{ vars.CLIENT_ID }}" \
             -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
