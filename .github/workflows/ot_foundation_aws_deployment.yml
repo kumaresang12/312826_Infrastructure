@@ -287,7 +287,17 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           echo "Importing existing EKS Node Group..."
-          tofu import module.eks.aws_eks_node_group.main "perf01-riai-eks:perf01-riai-eks-nodes" || echo "Import skipped (already in state)"
+          tofu import \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="tfvars/${{ inputs.environment }}.tfvars" \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="product=${{ vars.PRODUCT }}" \
+            -var="owner=${{ vars.OWNER }}" \
+            module.eks.aws_eks_node_group.main \
+            "perf01-riai-eks:perf01-riai-eks-nodes" || echo "Import skipped (already in state)"
 
       - name: OpenTofu Plan
         id: plan
@@ -466,7 +476,17 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           echo "Importing existing EKS Node Group..."
-          tofu import module.eks.aws_eks_node_group.main "perf01-riai-eks:perf01-riai-eks-nodes" || echo "Import skipped (already in state)"
+          tofu import \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="tfvars/${{ inputs.environment }}.tfvars" \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="product=${{ vars.PRODUCT }}" \
+            -var="owner=${{ vars.OWNER }}" \
+            module.eks.aws_eks_node_group.main \
+            "perf01-riai-eks:perf01-riai-eks-nodes" || echo "Import skipped (already in state)"
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
