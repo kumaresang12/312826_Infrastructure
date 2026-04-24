@@ -484,9 +484,17 @@ jobs:
               -var="aws_region=${{ vars.AWS_REGION }}" \
               -var="product=${{ vars.PRODUCT }}" \
               -var="owner=${{ vars.OWNER }}" \
+              -var="dynatrace_api_url=https://placeholder.dynatrace.com" \
               module.eks.aws_eks_node_group.main \
-              "perf01-riai-eks:perf01-riai-eks-nodes"
-            echo "✅ Import completed"
+              "perf01-riai-eks:perf01-riai-eks-nodes" || true
+            
+            # Verify import was successful by checking state again
+            if tofu state list | grep -q "module.eks.aws_eks_node_group.main"; then
+              echo "✅ Import successful - resource is now in state"
+            else
+              echo "❌ Import failed - resource still not in state"
+              exit 1
+            fi
           fi
 
       - name: OpenTofu Apply
