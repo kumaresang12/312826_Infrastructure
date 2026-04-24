@@ -7,7 +7,7 @@
 -- Audit events are published to Kafka from this table; the startup
 -- reconciliation job uses this table to detect and re-publish any
 -- events that failed to reach Kafka.
-CREATE TABLE ${audit_db_schema}.decision_audit_events (
+CREATE TABLE IF NOT EXISTS ${audit_db_schema}.decision_audit_events (
     event_id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     -- Decision context
     decision_id         UUID NOT NULL,                  -- OPA decision ID (as applicable)

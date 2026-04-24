@@ -160,6 +160,7 @@ spec:
                 -user="$PGUSER" \
                 -password="$PGPASSWORD" \
                 -locations="filesystem:/flyway/sql" \
+                -placeholders.audit_db_schema="$AUDIT_DB_SCHEMA" \
                 -baselineOnMigrate=true \
                 -baselineVersion=${flyway_baseline_version} \
                 info
@@ -172,6 +173,7 @@ spec:
                 -user="$PGUSER" \
                 -password="$PGPASSWORD" \
                 -locations="filesystem:/flyway/sql" \
+                -placeholders.audit_db_schema="$AUDIT_DB_SCHEMA" \
                 -baselineOnMigrate=true \
                 -baselineVersion=${flyway_baseline_version} \
                 migrate
