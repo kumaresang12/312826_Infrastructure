@@ -147,7 +147,12 @@ def _get_ssm_parameter_value(environment_name: str, parameter_name: str) -> str:
         response = ssm_client.get_parameter(Name=resolved_parameter_name, WithDecryption=True)
         return str(response["Parameter"]["Value"])
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        logger.error("Failed to retrieve SSM parameter '%s': %s", resolved_parameter_name, exc)
+        logger.error(
+            "AWS SSM lookup failed for parameter '%s': %s: %s",
+            resolved_parameter_name,
+            type(exc).__name__,
+            exc,
+        )
         logger.debug("Traceback details:", exc_info=True)
         raise
 
@@ -572,27 +577,50 @@ def check_keycloak_authentication(test_case: str = "TC-PUB-KEYCLOAK-AUTH-001") -
         test_case
     )
 
-    keycloak_url: str = _get_ssm_parameter_value(
-        _base.ENVIRONMENT_NAME,
-        INTHUB_KEYCLOAK_URL_SSM_PATH,
-    )
+    ssm_lookup_started_at: float = perf_counter()
+    ssm_parameter_name_to_retrieve: str | None = None
 
-    keycloak_realm: str = _get_ssm_parameter_value(
-        _base.ENVIRONMENT_NAME,
-        INTHUB_KEYCLOAK_REALM_SSM_PATH,
-    )
+    try:
+        ssm_parameter_name_to_retrieve = INTHUB_KEYCLOAK_URL_SSM_PATH
+        keycloak_url: str = _get_ssm_parameter_value(
+            _base.ENVIRONMENT_NAME,
+            INTHUB_KEYCLOAK_URL_SSM_PATH,
+        )
 
-    client_id: str = _get_ssm_parameter_value(
-        _base.ENVIRONMENT_NAME,
-        INTHUB_CLIENT_ID_SSM_PATH,
-    )
+        ssm_parameter_name_to_retrieve = INTHUB_KEYCLOAK_REALM_SSM_PATH
+        keycloak_realm: str = _get_ssm_parameter_value(
+            _base.ENVIRONMENT_NAME,
+            INTHUB_KEYCLOAK_REALM_SSM_PATH,
+        )
 
-    client_secret: str = _get_ssm_parameter_value(
-        _base.ENVIRONMENT_NAME,
-        INTHUB_CLIENT_SECRET_SSM_PATH,
-    )
+        ssm_parameter_name_to_retrieve = INTHUB_CLIENT_ID_SSM_PATH
+        client_id: str = _get_ssm_parameter_value(
+            _base.ENVIRONMENT_NAME,
+            INTHUB_CLIENT_ID_SSM_PATH,
+        )
 
-    logger.info(
+        ssm_parameter_name_to_retrieve = INTHUB_CLIENT_SECRET_SSM_PATH
+        client_secret: str = _get_ssm_parameter_value(
+            _base.ENVIRONMENT_NAME,
+            INTHUB_CLIENT_SECRET_SSM_PATH,
+        )
+    except Exception:  # pylint: disable=broad-exception-caught
+        response_time_ms: int = int((perf_counter() - ssm_lookup_started_at) * 1000)
+        failed_ssm_parameter_resolved = (
+            ssm_parameter_name_to_retrieve.replace("<env>", _base.ENVIRONMENT_NAME)
+            if ssm_parameter_name_to_retrieve
+            else "unknown"
+        )
+
+        results.add_failed(
+            FUNCTION_NAME,
+            f"Keycloak authentication token request failed because AWS SSM lookup failed for parameter {failed_ssm_parameter_resolved}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    logger.debug(
         "Resolved Integration Hub SSM parameter retrieval for environment %s: url=%s, realm=%s, client_id=%s, client_secret=%s",
         _base.ENVIRONMENT_NAME,
         keycloak_url,
