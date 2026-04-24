@@ -16,7 +16,7 @@ variable "name_prefix" {
 variable "chart_version" {
   description = "Version of the ingress-nginx Helm chart"
   type        = string
-  default     = "4.10.0"
+  default     = "4.11.3"
 }
 
 variable "namespace" {
