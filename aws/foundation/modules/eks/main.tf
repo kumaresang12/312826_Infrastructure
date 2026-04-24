@@ -290,6 +290,16 @@ resource "aws_eks_node_group" "main" {
     max_unavailable = var.max_unavailable
   }
 
+  # Prevent create-before-destroy behavior which fails when name is the same
+  # Also ignore changes to name attributes to prevent unnecessary replacements after import
+  lifecycle {
+    create_before_destroy = false
+    ignore_changes = [
+      node_group_name,
+      node_group_name_prefix,
+    ]
+  }
+
   # Ensure that IAM Role permissions are created before and deleted after EKS Node Group handling.
   depends_on = [
     aws_iam_role_policy_attachment.eks_worker_node_policy,
