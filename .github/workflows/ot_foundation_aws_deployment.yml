@@ -238,6 +238,7 @@ jobs:
     needs: [validate-environment, opentofu-import]
     if: |
       always() &&
+      (inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy') &&
       (needs.validate-environment.result == 'success') &&
       (needs.opentofu-import.result == 'success' || needs.opentofu-import.result == 'skipped')
     environment: ${{ inputs.environment }}
@@ -256,7 +257,6 @@ jobs:
       # Dynatrace secrets (passed via TF_VAR_ prefix)
       TF_VAR_dynatrace_api_token: ${{ secrets.DYNATRACE_API_TOKEN }}
       TF_VAR_dynatrace_data_ingest_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
-    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
       plan_summary: ${{ steps.plan.outputs.plan_summary }}
