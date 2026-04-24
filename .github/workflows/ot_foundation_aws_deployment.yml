@@ -149,29 +149,10 @@ jobs:
       - name: Determine AWS Account Type
         id: aws-vars
         run: |
-          ENVIRONMENT="${{ inputs.environment }}"
-          
-          # Map environment to account type
-          case "$ENVIRONMENT" in
-            prod*|prd*)
-              ACCOUNT_NAME="production"
-              ;;
-            uat*|demo*|perf*|sec*)
-              ACCOUNT_NAME="staging"
-              ;;
-            dev*)
-              ACCOUNT_NAME="dev"
-              ;;
-            *)
-              echo "❌ Unknown environment type for: $ENVIRONMENT"
-              exit 1
-              ;;
-          esac
-          
-          ACCOUNT_NAME_UPPER=$(echo "$ACCOUNT_NAME" | tr '[:lower:]' '[:upper:]')
-          echo "account_name=$ACCOUNT_NAME" >> $GITHUB_OUTPUT
-          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> $GITHUB_OUTPUT
-          echo "✅ AWS Account Type: $ACCOUNT_NAME"
+          # Normalize account name to uppercase and derive account ID
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
 
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
@@ -179,12 +160,12 @@ jobs:
           tofu_version: "1.10.6"
           tofu_wrapper: false
 
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
-          role-to-assume: arn:aws:iam::${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}:role/github-actions-oidc-role
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
-          role-session-name: GitHubActions-${{ github.run_id }}
+          environment: ${{ inputs.environment }}
 
       - name: Import EKS Node Group to State
         working-directory: ${{ env.WORKING_DIRECTORY }}
