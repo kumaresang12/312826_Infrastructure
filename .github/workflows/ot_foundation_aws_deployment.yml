@@ -127,12 +127,119 @@ jobs:
             /${{ inputs.environment }}/riai/network/gateway_subnet_ids
 
   # ============================================
-  # JOB 1: OPENTOFU PLAN
+  # JOB 1: IMPORT EXISTING RESOURCES (perf01 only)
+  # ============================================
+  opentofu-import:
+    name: Import EKS Node Group - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    if: inputs.environment == 'perf01' && (inputs.stage == 'plan' || inputs.stage == 'apply')
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      WORKING_DIRECTORY: aws/foundation
+      APPLICATION_NAME: eks
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Determine AWS Account Type
+        id: aws-vars
+        run: |
+          ENVIRONMENT="${{ inputs.environment }}"
+          
+          # Map environment to account type
+          case "$ENVIRONMENT" in
+            prod*|prd*)
+              ACCOUNT_NAME="production"
+              ;;
+            uat*|demo*|perf*|sec*)
+              ACCOUNT_NAME="staging"
+              ;;
+            dev*)
+              ACCOUNT_NAME="dev"
+              ;;
+            *)
+              echo "❌ Unknown environment type for: $ENVIRONMENT"
+              exit 1
+              ;;
+          esac
+          
+          ACCOUNT_NAME_UPPER=$(echo "$ACCOUNT_NAME" | tr '[:lower:]' '[:upper:]')
+          echo "account_name=$ACCOUNT_NAME" >> $GITHUB_OUTPUT
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> $GITHUB_OUTPUT
+          echo "✅ AWS Account Type: $ACCOUNT_NAME"
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: "1.10.6"
+          tofu_wrapper: false
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}:role/github-actions-oidc-role
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: GitHubActions-${{ github.run_id }}
+
+      - name: Import EKS Node Group to State
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "🔧 Initializing OpenTofu Backend..."
+          tofu init \
+            -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}" \
+            -backend-config="key=${APPLICATION_NAME}_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}" \
+            -backend-config="encrypt=true"
+          
+          echo ""
+          echo "🔍 Checking if EKS Node Group is in state..."
+          
+          if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
+            echo "✅ Resource already in state - nothing to do"
+            exit 0
+          fi
+          
+          echo "⚠️  Resource NOT in state - importing now..."
+          echo ""
+          
+          tofu import \
+            -target=module.eks.aws_eks_node_group.main \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="product=${{ vars.PRODUCT }}" \
+            -var="owner=${{ vars.OWNER }}" \
+            -var="dynatrace_api_url=https://placeholder.dynatrace.com" \
+            module.eks.aws_eks_node_group.main \
+            "perf01-riai-eks:perf01-riai-eks-nodes"
+          
+          echo ""
+          if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
+            echo "✅ Import successful! Resource is now in state."
+          else
+            echo "❌ Import failed! Resource not found in state."
+            exit 1
+          fi
+
+  # ============================================
+  # JOB 2: OPENTOFU PLAN
   # ============================================
   opentofu-plan:
     name: OpenTofu Plan - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: validate-environment
+    needs: [validate-environment, opentofu-import]
+    if: |
+      always() &&
+      (needs.validate-environment.result == 'success') &&
+      (needs.opentofu-import.result == 'success' || needs.opentofu-import.result == 'skipped')
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -282,40 +389,6 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
-      - name: Import existing EKS Node Group (perf01 only - before plan)
-        if: inputs.environment == 'perf01'
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        run: |
-          echo "Checking if EKS Node Group needs import..."
-          echo "(Backend already initialized by opentofu-init action)"
-          
-          # Check if resource is already in state
-          if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
-            echo "✅ Resource already in state - skipping import"
-          else
-            echo "⚠️  Resource not in state - importing..."
-            tofu import \
-              -target=module.eks.aws_eks_node_group.main \
-              -var-file="tfvars/base.tfvars" \
-              -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
-              -var="environment_name=${{ inputs.environment }}" \
-              -var="client_id=${{ vars.CLIENT_ID }}" \
-              -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
-              -var="aws_region=${{ vars.AWS_REGION }}" \
-              -var="product=${{ vars.PRODUCT }}" \
-              -var="owner=${{ vars.OWNER }}" \
-              -var="dynatrace_api_url=https://placeholder.dynatrace.com" \
-              module.eks.aws_eks_node_group.main \
-              "perf01-riai-eks:perf01-riai-eks-nodes" || true
-            
-            # Verify import was successful
-            if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
-              echo "✅ Import successful - resource is now in state"
-            else
-              echo "⚠️  Import may have failed, but continuing..."
-            fi
-          fi
-
       - name: OpenTofu Plan
         id: plan
         uses: ./.github/actions/opentofu-plan
@@ -348,13 +421,17 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
-  # JOB 2: OPENTOFU APPLY
+  # JOB 3: OPENTOFU APPLY
   # ============================================
   opentofu-apply:
     name: OpenTofu Apply - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: opentofu-plan
-    if: inputs.stage == 'apply'
+    needs: [opentofu-plan, opentofu-import]
+    if: |
+      always() &&
+      inputs.stage == 'apply' &&
+      (needs.opentofu-plan.result == 'success') &&
+      (needs.opentofu-import.result == 'success' || needs.opentofu-import.result == 'skipped')
     environment: 
       name: ${{ inputs.environment }}
       url: https://console.aws.amazon.com/eks
@@ -488,47 +565,6 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
-      - name: Import existing EKS Node Group (perf01 only - before apply)
-        if: inputs.environment == 'perf01'
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        run: |
-          echo "Initializing backend to check state..."
-          tofu init \
-            -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}" \
-            -backend-config="key=eks_${{ inputs.environment }}.tfstate" \
-            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}" \
-            -backend-config="encrypt=true" \
-            -reconfigure
-          
-          echo "Checking if EKS Node Group needs import..."
-          
-          # Check if resource is already in state
-          if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
-            echo "✅ Resource already in state - skipping import"
-          else
-            echo "⚠️  Resource not in state - importing..."
-            tofu import \
-              -target=module.eks.aws_eks_node_group.main \
-              -var-file="tfvars/base.tfvars" \
-              -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
-              -var="environment_name=${{ inputs.environment }}" \
-              -var="client_id=${{ vars.CLIENT_ID }}" \
-              -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
-              -var="aws_region=${{ vars.AWS_REGION }}" \
-              -var="product=${{ vars.PRODUCT }}" \
-              -var="owner=${{ vars.OWNER }}" \
-              -var="dynatrace_api_url=https://placeholder.dynatrace.com" \
-              module.eks.aws_eks_node_group.main \
-              "perf01-riai-eks:perf01-riai-eks-nodes" || true
-            
-            # Verify import was successful
-            if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
-              echo "✅ Import successful - resource is now in state"
-            else
-              echo "⚠️  Import may have failed, but continuing..."
-            fi
-          fi
-
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
@@ -622,13 +658,17 @@ jobs:
           git push origin "$TAG" --force
 
   # ============================================
-  # JOB 3: OPENTOFU DESTROY
+  # JOB 4: OPENTOFU DESTROY
   # ============================================
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: opentofu-plan
-    if: inputs.stage == 'destroy'
+    needs: [opentofu-plan, opentofu-import]
+    if: |
+      always() &&
+      inputs.stage == 'destroy' &&
+      (needs.opentofu-plan.result == 'success') &&
+      (needs.opentofu-import.result == 'success' || needs.opentofu-import.result == 'skipped')
     environment: 
       name: ${{ inputs.environment }}
       url: https://console.aws.amazon.com/eks
