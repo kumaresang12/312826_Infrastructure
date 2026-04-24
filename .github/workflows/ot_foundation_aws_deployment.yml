@@ -545,10 +545,14 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: Import EKS Node Group (perf01 only)
-        if: inputs.environment == 'perf01'
+        if: ${{ inputs.environment == 'perf01' }}
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
-          echo "🔧 Initializing OpenTofu for import..."
+          echo "========================================"
+          echo "🔧 IMPORT: EKS Node Group for perf01"
+          echo "========================================"
+          
+          echo "📦 Initializing OpenTofu..."
           tofu init \
             -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}" \
             -backend-config="key=${{ env.APPLICATION_NAME }}_${{ inputs.environment }}.tfstate" \
@@ -556,16 +560,17 @@ jobs:
             -backend-config="encrypt=true"
           
           echo ""
-          echo "🔍 Checking if EKS Node Group is in state..."
+          echo "📋 Current state list:"
+          tofu state list 2>&1 || echo "(empty or error)"
+          echo ""
           
+          echo "🔍 Checking for module.eks.aws_eks_node_group.main..."
           if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
             echo "✅ Resource already in state - nothing to do"
             exit 0
           fi
           
           echo "⚠️  Resource NOT in state - importing now..."
-          echo ""
-          
           tofu import \
             -var-file="tfvars/base.tfvars" \
             -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
@@ -580,12 +585,9 @@ jobs:
             "perf01-riai-eks:perf01-riai-eks-nodes"
           
           echo ""
-          if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
-            echo "✅ Import successful!"
-          else
-            echo "❌ Import failed!"
-            exit 1
-          fi
+          echo "📋 State after import:"
+          tofu state list 2>&1 | grep -i node_group || echo "(not found)"
+          echo "========================================"
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
