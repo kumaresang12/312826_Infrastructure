@@ -201,24 +201,36 @@ resource "helm_release" "minio" {
   # =============================================================================
 
   values = [
-    yamlencode({
-      # First create the service account user
-      users = [
-        {
-          accessKey = var.minio_svc_user_name
-          secretKey = local.minio_svc_user_password
-          policy    = var.minio_svc_user_policy
+    yamlencode(merge(
+      {
+        # First create the service account user
+        users = [
+          {
+            accessKey = var.minio_svc_user_name
+            secretKey = local.minio_svc_user_password
+            policy    = var.minio_svc_user_policy
+          }
+        ]
+        # Then create an access key for that user
+        svcaccts = [
+          {
+            accessKey = var.minio_access_key_id
+            secretKey = local.minio_access_key_secret
+            user      = var.minio_svc_user_name
+          }
+        ]
+      },
+      # Conditional: Set Recreate strategy only for standalone/single-node MinIO
+      # to avoid PVC deadlock with RWO volumes during rolling updates.
+      # Distributed mode keeps RollingUpdate for zero-downtime updates.
+      var.minio_mode == "standalone" || var.minio_replicas == 1 ? {
+        deploymentUpdate = {
+          type           = "Recreate"
+          maxUnavailable = 0
+          maxSurge       = 0
         }
-      ]
-      # Then create an access key for that user
-      svcaccts = [
-        {
-          accessKey = var.minio_access_key_id
-          secretKey = local.minio_access_key_secret
-          user      = var.minio_svc_user_name
-        }
-      ]
-    })
+      } : {}
+    ))
   ]
 
   depends_on = [

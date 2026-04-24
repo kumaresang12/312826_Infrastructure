@@ -81,9 +81,14 @@ class KubernetesPrerequisiteChecks(SanityBase):
             if service_desc.stderr:
                 self.logger.info("service describe stderr: %s", service_desc.stderr.strip())
 
-    def check_required_env_vars(self, env_values: dict[str, str]) -> bool:
+    @staticmethod
+    def _prefixed_check_name(check_name_prefix: str, base_name: str) -> str:
+        """Build a stable check label, optionally prefixed for multi-service checks."""
+        return f"{check_name_prefix} {base_name}" if check_name_prefix else base_name
+
+    def check_required_env_vars(self, env_values: dict[str, str], *, check_name_prefix: str = "") -> bool:
         """Validate that all required environment variables are non-empty."""
-        function_name = "Prerequisites"
+        function_name = self._prefixed_check_name(check_name_prefix, "Prerequisites")
         missing = [key for key, value in env_values.items() if not value]
 
         if missing:
@@ -94,9 +99,9 @@ class KubernetesPrerequisiteChecks(SanityBase):
         self.results.add_passed(function_name, formatted)
         return True
 
-    def check_namespace_exists(self, namespace: str) -> bool:
+    def check_namespace_exists(self, namespace: str, *, check_name_prefix: str = "") -> bool:
         """Verify that a namespace exists."""
-        function_name = "Namespace Check"
+        function_name = self._prefixed_check_name(check_name_prefix, "Namespace Check")
         self.logger.info("===> Checking if namespace '%s' exists <===", namespace)
 
         try:
@@ -113,9 +118,9 @@ class KubernetesPrerequisiteChecks(SanityBase):
             self.dump_diagnostics(namespace)
             return False
 
-    def check_service_exists(self, namespace: str, service_name: str) -> bool:
+    def check_service_exists(self, namespace: str, service_name: str, *, check_name_prefix: str = "") -> bool:
         """Verify that a service exists."""
-        function_name = "Service Check"
+        function_name = self._prefixed_check_name(check_name_prefix, "Service Check")
         self.logger.info(
             "===> Checking if service '%s' exists in namespace '%s' <===",
             service_name,
@@ -150,9 +155,9 @@ class KubernetesPrerequisiteChecks(SanityBase):
             self.dump_diagnostics(namespace, service_name)
             return False
 
-    def check_service_port(self, namespace: str, service_name: str, expected_port: str) -> bool:
+    def check_service_port(self, namespace: str, service_name: str, expected_port: str, *, check_name_prefix: str = "") -> bool:
         """Verify that the service exposes the expected port."""
-        function_name = "Service Port Check"
+        function_name = self._prefixed_check_name(check_name_prefix, "Service Port Check")
         self.logger.info(
             "===> Checking if service '%s' exposes port '%s' <===",
             service_name,
@@ -195,9 +200,9 @@ class KubernetesPrerequisiteChecks(SanityBase):
             self.dump_diagnostics(namespace, service_name)
             return False
 
-    def check_service_endpoints(self, namespace: str, service_name: str) -> bool:
+    def check_service_endpoints(self, namespace: str, service_name: str, *, check_name_prefix: str = "") -> bool:
         """Verify that the service has at least one backing endpoint."""
-        function_name = "Endpoints Check"
+        function_name = self._prefixed_check_name(check_name_prefix, "Endpoints Check")
         self.logger.info("===> Checking if service '%s' has backing endpoints <===", service_name)
 
         try:
@@ -238,14 +243,35 @@ class KubernetesPrerequisiteChecks(SanityBase):
         *,
         env_values: dict[str, str],
         config: ServiceCheckConfig,
+        check_name_prefix: str = "",
     ) -> None:
         """Run the standard prerequisite sequence for a Kubernetes-backed service."""
         steps = [
-            ("Prerequisites", lambda: self.check_required_env_vars(env_values)),
-            ("Namespace Check", lambda: self.check_namespace_exists(config.namespace)),
-            ("Service Check", lambda: self.check_service_exists(config.namespace, config.service_name)),
-            ("Service Port Check", lambda: self.check_service_port(config.namespace, config.service_name, config.service_port)),
-            ("Endpoints Check", lambda: self.check_service_endpoints(config.namespace, config.service_name)),
+            (
+                self._prefixed_check_name(check_name_prefix, "Prerequisites"),
+                lambda: self.check_required_env_vars(env_values, check_name_prefix=check_name_prefix),
+            ),
+            (
+                self._prefixed_check_name(check_name_prefix, "Namespace Check"),
+                lambda: self.check_namespace_exists(config.namespace, check_name_prefix=check_name_prefix),
+            ),
+            (
+                self._prefixed_check_name(check_name_prefix, "Service Check"),
+                lambda: self.check_service_exists(config.namespace, config.service_name, check_name_prefix=check_name_prefix),
+            ),
+            (
+                self._prefixed_check_name(check_name_prefix, "Service Port Check"),
+                lambda: self.check_service_port(
+                    config.namespace,
+                    config.service_name,
+                    config.service_port,
+                    check_name_prefix=check_name_prefix,
+                ),
+            ),
+            (
+                self._prefixed_check_name(check_name_prefix, "Endpoints Check"),
+                lambda: self.check_service_endpoints(config.namespace, config.service_name, check_name_prefix=check_name_prefix),
+            ),
         ]
 
         for index, (step_name, step_fn) in enumerate(steps):

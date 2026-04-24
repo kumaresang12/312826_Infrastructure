@@ -29,12 +29,14 @@ This document defines QA test cases for the public sanity checks executed by the
 
 | Test Case ID | Component Name | URL To Be Tested (Public Pattern + Path) | Request Type | Expected Response and Assertions | Success Conditions |
 |---|---|---|---|---|---|
+| TC-PUB-BASE-URL-001 | BASE URL | / | HTTP GET | HTTP `404 - Not found` | Pass if status is `404 - Not found` (information exposure) |
+| TC-PUB-BASE-RIAI-URL-001 | BASE URL | /riai | HTTP GET | HTTP `404 - Not found` | Pass if status is `404 - Not found` (information exposure) |
 | TC-PUB-CANVAS-001 | CANVAS | `<canvas_base>/` | HTTP GET | HTTP `200`; JSON payload exactly `{ "message": "Server successfully running" }` | Pass if status is `200` and payload matches exactly |
 | TC-PUB-CANVAS-002 | CANVAS | `<canvas_base>/health` | HTTP GET | HTTP `200`; JSON payload exactly `{ "status": "ok" }` | Pass if status is `200` and payload matches exactly |
 | TC-PUB-CANVAS-003 | CANVAS | `<canvas_base>/v1/health/` | HTTP GET | HTTP `200`; JSON field `status == "ok"`; JSON field `checked_at` matches regex `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$` | Pass if all assertions are true |
 | TC-PUB-CANVAS-004 | CANVAS | `<canvas_base>/v1/health/db` | HTTP GET | HTTP `200`; JSON field `status == "ok"`; JSON field `db == "connected"`; JSON field `checked_at` matches regex `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}[+-]\d{2}:\d{2}$` | Pass if all assertions are true |
 | TC-PUB-CANVAS-005 | CANVAS | `<canvas_base>/v1/health/ready` | HTTP GET | HTTP `200`; JSON field `status == "ready"`; JSON object `checks` exists and `checks.database == true` | Pass if all assertions are true |
-| TC-PUB-OPA-001 | OPA | `https://<env>.riai-le.accenture.com/api/security-api/v1/policies/health` | HTTP GET | HTTP `200`; JSON field `status == "healthy"`; JSON field `timestamp` is positive integer; JSON field `dependencies` equals `{ "opa": "up", "jwt_mapper": "up" }` | Pass if all assertions are true |
+| TC-SEC-API-OPA-001 | OPA | `https://<env>.riai-le.accenture.com/api/security-api/v1/policies/health` | HTTP GET | HTTP `200`; JSON field `status == "healthy"`; JSON field `timestamp` is positive integer; JSON field `dependencies` equals `{ "opa": "up", "jwt_mapper": "up" }` | Pass if all assertions are true |
 | TC-PUB-MINIO-001 | MINIO | `<minio_public_base>/minio/health/live` | HTTP GET | HTTP `200` | Pass if status is `200` |
 | TC-PUB-MINIO-002 | MINIO | `<minio_public_base>/minio/health/cluster` | HTTP GET | HTTP `200` | Pass if status is `200` |
 | TC-PUB-MINIO-003 | MINIO | `<minio_public_base>/minio-console/login/` | HTTP GET | Console reachability expected. Valid responses: HTTP `2xx/3xx`; additionally, HTTP `401` is accepted as auth-protected but reachable | Pass if response proves console is reachable (`2xx/3xx` or `401`) |
