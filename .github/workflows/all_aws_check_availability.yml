@@ -216,6 +216,112 @@ jobs:
           kubectl get services -A
 
       # ------------------------------------------
+      # EKS / K8S ACCESS DIAGNOSTICS (read-only)
+      # ------------------------------------------
+      - name: EKS Access Diagnostics
+        id: eks-diagnostics
+        if: always()
+        continue-on-error: true
+        env:
+          EKS_CLUSTER_NAME: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set +e  # do not abort on individual failures
+
+          DIAG_PASS=0
+          DIAG_FAIL=0
+          DIAG_REPORT=""
+
+          run_diag() {
+            local label="$1"
+            shift
+            echo ""
+            echo "──────────────────────────────────────────"
+            echo "▶ ${label}"
+            echo "──────────────────────────────────────────"
+            OUTPUT=$("$@" 2>&1)
+            RC=$?
+            if [ $RC -eq 0 ]; then
+              echo "✅ ${label} — exit code ${RC}"
+              DIAG_PASS=$((DIAG_PASS + 1))
+              DIAG_REPORT="${DIAG_REPORT}| ${label} | ✅ Passed | ${RC} |\n"
+            else
+              echo "❌ ${label} — exit code ${RC}"
+              DIAG_FAIL=$((DIAG_FAIL + 1))
+              DIAG_REPORT="${DIAG_REPORT}| ${label} | ❌ Failed | ${RC} |\n"
+            fi
+            echo "$OUTPUT"
+            echo ""
+          }
+
+          # 1. AWS STS caller identity
+          run_diag "AWS STS get-caller-identity" \
+            aws sts get-caller-identity --output table
+
+          # 2. EKS describe-cluster (endpoint + VPC config only)
+          echo ""
+          echo "──────────────────────────────────────────"
+          echo "▶ EKS describe-cluster (endpoint + VPC config)"
+          echo "──────────────────────────────────────────"
+          EKS_DESC=$(aws eks describe-cluster \
+            --name "${EKS_CLUSTER_NAME}" \
+            --region "${AWS_REGION}" \
+            --query 'cluster.{name:name,endpoint:endpoint,status:status,vpcConfig:resourcesVpcConfig.{publicAccess:endpointPublicAccess,privateAccess:endpointPrivateAccess,publicCIDRs:publicAccessCidrs}}' \
+            --output json 2>&1)
+          EKS_RC=$?
+          if [ $EKS_RC -eq 0 ]; then
+            echo "✅ EKS describe-cluster — exit code ${EKS_RC}"
+            DIAG_PASS=$((DIAG_PASS + 1))
+            DIAG_REPORT="${DIAG_REPORT}| EKS describe-cluster | ✅ Passed | ${EKS_RC} |\n"
+          else
+            echo "❌ EKS describe-cluster — exit code ${EKS_RC}"
+            DIAG_FAIL=$((DIAG_FAIL + 1))
+            DIAG_REPORT="${DIAG_REPORT}| EKS describe-cluster | ❌ Failed | ${EKS_RC} |\n"
+          fi
+          echo "$EKS_DESC"
+          echo ""
+
+          # 3. kubectl current-context
+          run_diag "kubectl config current-context" \
+            kubectl config current-context
+
+          # 4. kubectl get namespaces (10s timeout)
+          run_diag "kubectl get namespaces" \
+            kubectl get ns --request-timeout=10s
+
+          # 5. kubectl get nodes -o wide (10s timeout)
+          run_diag "kubectl get nodes -o wide" \
+            kubectl get nodes -o wide --request-timeout=10s
+
+          # 6. kubectl get svc -A (15s timeout)
+          run_diag "kubectl get svc -A" \
+            kubectl get svc -A --request-timeout=15s
+
+          # Build step summary
+          echo ""
+          echo "==== DIAGNOSTICS SUMMARY ===="
+          echo "Passed: ${DIAG_PASS}  |  Failed: ${DIAG_FAIL}"
+
+          {
+            echo "## 🔍 EKS Access Diagnostics"
+            echo "**Environment:** \`${ENVIRONMENT}\` | **Cluster:** \`${EKS_CLUSTER_NAME}\` | **Region:** \`${AWS_REGION}\`"
+            echo ""
+            echo "| Check | Result | Exit Code |"
+            echo "|-------|--------|-----------|"
+            echo -e "${DIAG_REPORT}"
+            echo ""
+            if [ $DIAG_FAIL -gt 0 ]; then
+              echo "> ⚠️ **${DIAG_FAIL} diagnostic check(s) failed.** Review logs above to identify AWS auth, kube-context, network, or RBAC issues."
+            else
+              echo "> ✅ All ${DIAG_PASS} diagnostic checks passed — AWS/EKS access looks healthy."
+            fi
+            echo ""
+            echo "---"
+            echo ""
+          } >> $GITHUB_STEP_SUMMARY
+
+      # ------------------------------------------
       # OPA SANITY CHECK
       # ------------------------------------------
       - name: Check OPA Kubernetes prerequisites
