@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import json                                     # noqa: E402  # pylint: disable=wrong-import-position
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
-from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
+import base64                                   # noqa: E402  # pylint: disable=wrong-import-position
+from time import perf_counter, time             # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Any, Final                   # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError    # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.parse import urlencode              # noqa: E402  # pylint: disable=wrong-import-position
@@ -194,6 +195,34 @@ def _validate_json_schema(payload: Any, schema: dict[str, Any]) -> str | None:
             )
 
     return None
+
+
+def _decode_jwt_payload(token: str) -> dict[str, Any]:
+    """Helper: Decode JWT payload (without signature verification) and return JSON object."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise ValueError("invalid JWT format, expected 3 parts separated by '.'")
+
+    # Add padding if necessary for base64 decoding (JWTs often omit padding)
+    payload_b64 = parts[1]
+    payload_b64 += "=" * (-len(payload_b64) % 4)
+
+    decoded_payload = base64.urlsafe_b64decode(payload_b64.encode("utf-8")).decode("utf-8")
+    payload = json.loads(decoded_payload)
+    if not isinstance(payload, dict):
+        raise ValueError("JWT payload is not a JSON object")
+
+    return payload
+
+
+def _jwt_has_audience(jwt_payload: dict[str, Any], required_audience: str) -> bool:
+    """Helper: Return True if required audience is present in aud claim (string or list)."""
+    audience_claim = jwt_payload.get("aud")
+    if isinstance(audience_claim, str):
+        return audience_claim == required_audience
+    if isinstance(audience_claim, list):
+        return required_audience in audience_claim
+    return False
 
 
 def check_base_url() -> None:
@@ -697,6 +726,46 @@ def check_keycloak_authentication(test_case: str = "TC-PUB-KEYCLOAK-AUTH-001") -
             results.add_failed(
                 FUNCTION_NAME,
                 f"endpoint={token_url}; {schema_error}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        required_audience = "integration-hub-backend-core"
+        access_token = str(payload.get("access_token", ""))
+
+        try:
+            jwt_payload = _decode_jwt_payload(access_token)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            results.add_failed(
+                FUNCTION_NAME,
+                f"endpoint={token_url}; unable to decode retrieved access token payload: {type(exc).__name__}: {exc}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        # Validate that the access token contains the expected audience claim to ensure it's correctly issued for the intended recipient (the Integration Hub backend).
+        # Deactivated for now since the token issued by Keycloak in this environment doesn't include the aud claim, but we can re-enable this check in the future once the token configuration is updated to include it.
+        # if not _jwt_has_audience(jwt_payload, required_audience):
+        #     results.add_failed(
+        #         FUNCTION_NAME,
+        #         f"endpoint={token_url}; access token missing required audience claim '{required_audience}'",
+        #         response_time_ms,
+        #         test_case=test_case,
+        #     )
+        #     return
+
+        # Validate that the access token has a reasonable expiry time (e.g. at least 3 minutes from now) to ensure it's valid for use in subsequent authenticated requests.
+        token_exp = jwt_payload.get("exp")
+        min_expiry_epoch = int(time()) + 180
+        if not isinstance(token_exp, int) or token_exp <= min_expiry_epoch:
+            results.add_failed(
+                FUNCTION_NAME,
+                "endpoint={} ; access token exp claim is invalid or expires in less than 3 minutes (exp={})".format(
+                    token_url,
+                    token_exp,
+                ),
                 response_time_ms,
                 test_case=test_case,
             )
