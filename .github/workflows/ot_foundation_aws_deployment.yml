@@ -461,6 +461,13 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
+      - name: Import existing EKS Node Group (perf01 only)
+        if: inputs.environment == 'perf01'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "Importing existing EKS Node Group..."
+          tofu import module.eks.aws_eks_node_group.main "perf01-riai-eks:perf01-riai-eks-nodes" || echo "Import skipped (already in state)"
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
