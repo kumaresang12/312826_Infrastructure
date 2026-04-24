@@ -55,6 +55,8 @@ spec:
               value: "${postgresql_ssl_mode}"
             - name: AUDIT_DB_NAME
               value: "${database_name}"
+            - name: AUDIT_DB_SCHEMA
+              value: "${audit_db_schema}"
           volumeMounts:
             - name: init-script
               mountPath: /scripts
@@ -139,6 +141,8 @@ spec:
               value: "${postgresql_ssl_mode}"
             - name: AUDIT_DB_NAME
               value: "${database_name}"
+            - name: AUDIT_DB_SCHEMA
+              value: "${audit_db_schema}"
           volumeMounts:
             - name: flyway-migrations
               mountPath: /flyway/sql

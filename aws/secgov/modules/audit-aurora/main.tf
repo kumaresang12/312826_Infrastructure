@@ -46,6 +46,7 @@ resource "kubectl_manifest" "audit_db_init_script" {
     database_name     = var.audit_database_name
     audit_db_user     = var.audit_db_user
     audit_db_password = local.audit_db_password
+    audit_db_schema   = var.audit_db_schema
   })
 
   depends_on = [kubernetes_namespace.audit]

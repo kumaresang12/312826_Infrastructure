@@ -13,7 +13,7 @@
 -- ClickHouse equivalent. The schema structure is identical.
 -- ============================================================
 
-CREATE TABLE audit_events (
+CREATE TABLE ${audit_db_schema}.audit_events (
     -- ========================================
     -- Identity
     -- ========================================
