@@ -12,8 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import json                                     # noqa: E402  # pylint: disable=wrong-import-position
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
 from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
-from typing import Final                        # noqa: E402  # pylint: disable=wrong-import-position
+from typing import Any, Final                   # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError    # noqa: E402  # pylint: disable=wrong-import-position
+from urllib.parse import urlencode              # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import Request, urlopen     # noqa: E402  # pylint: disable=wrong-import-position
 
 from utilities.k8s_command_helpers import CloudProvider # noqa: E402  # pylint: disable=import-error
@@ -101,6 +102,12 @@ TEMPORAL_PUBLIC_BASE_URL: Final[str] = os.getenv(
 ).strip()
 
 
+INTEGRATION_HUB_ENDPOINT: Final[str] = os.getenv(
+    "INTEGRATION_HUB_ENDPOINT",
+    f"{BASE_RIAI_URL}/integration-hub"
+).strip()
+
+
 SIMULATED_FAILURE: Final[bool] = parse_bool_env("SIMULATED_FAILURE", default=False)
 
 
@@ -117,6 +124,71 @@ BROWSER_LIKE_REQUEST_HEADERS: Final[dict[str, str]] = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
 }
+
+
+# SSM parameter paths for dynamic configuration values needed in sanity checks (e.g. for Keycloak auth in future checks or other dynamic values).
+INTHUB_KEYCLOAK_URL_SSM_PATH: Final[str] = "/<env>/riai/integration_hub/keycloak/url"
+INTHUB_KEYCLOAK_REALM_SSM_PATH: Final[str] = "/<env>/riai/integration_hub/keycloak/realm"
+INTHUB_CLIENT_ID_SSM_PATH: Final[str] = "/<env>/riai/integration_hub/keycloak/backend_client_id"
+INTHUB_CLIENT_SECRET_SSM_PATH: Final[str] = "/<env>/riai/integration_hub/keycloak/backend_client_secret"
+
+
+def _get_ssm_parameter_value(environment_name: str, parameter_name: str) -> str:
+    """Helper: Resolve <env> in an SSM parameter path and return its decrypted value."""
+    resolved_parameter_name = parameter_name.replace("<env>", environment_name)
+
+    try:
+        boto3_module = __import__("boto3")
+        client_kwargs: dict[str, Any] = {}
+        if _base.REGION_NAME:
+            client_kwargs["region_name"] = _base.REGION_NAME
+
+        ssm_client = boto3_module.client("ssm", **client_kwargs)
+        response = ssm_client.get_parameter(Name=resolved_parameter_name, WithDecryption=True)
+        return str(response["Parameter"]["Value"])
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        logger.error("Failed to retrieve SSM parameter '%s': %s", resolved_parameter_name, exc)
+        logger.debug("Traceback details:", exc_info=True)
+        raise
+
+
+def _validate_json_schema(payload: Any, schema: dict[str, Any]) -> str | None:
+    """Helper: Validate payload against a lightweight JSON schema subset; return error text or None."""
+    if not isinstance(payload, dict):
+        return f"expected JSON object payload, got {type(payload).__name__}"
+
+    required_fields = schema.get("required", [])
+    properties = schema.get("properties", {})
+
+    missing_fields = [field for field in required_fields if field not in payload]
+    if missing_fields:
+        return f"response missing required fields: {missing_fields}"
+
+    for field_name, field_schema in properties.items():
+        if field_name not in payload:
+            continue
+
+        value = payload.get(field_name)
+        expected_type = field_schema.get("type")
+
+        type_matches = (
+            (expected_type == "string" and isinstance(value, str))
+            or (expected_type == "integer" and isinstance(value, int) and not isinstance(value, bool))
+            or (expected_type == "object" and isinstance(value, dict))
+            or expected_type is None
+        )
+        if not type_matches:
+            return (
+                f"field '{field_name}' has invalid type: expected {expected_type}, "
+                f"got {type(value).__name__}"
+            )
+
+        if "const" in field_schema and value != field_schema["const"]:
+            return (
+                f"field '{field_name}' expected value '{field_schema['const']}', got '{value}'"
+            )
+
+    return None
 
 
 def check_base_url() -> None:
@@ -491,6 +563,153 @@ def check_keycloak_public_endpoints() -> None:
     )
 
 
+def check_keycloak_authentication(test_case: str = "TC-PUB-KEYCLOAK-AUTH-001") -> None:
+    """Validate authentication against Keycloak public endpoint using dynamic credentials from SSM."""
+    FUNCTION_NAME: Final[str] = "KeyCloak [Authentication Check]"
+
+    logger.info(
+        "===> [%s] Checking KeyCloak authentication using AWS SSM parameters <===",
+        test_case
+    )
+
+    keycloak_url: str = _get_ssm_parameter_value(
+        _base.ENVIRONMENT_NAME,
+        INTHUB_KEYCLOAK_URL_SSM_PATH,
+    )
+
+    keycloak_realm: str = _get_ssm_parameter_value(
+        _base.ENVIRONMENT_NAME,
+        INTHUB_KEYCLOAK_REALM_SSM_PATH,
+    )
+
+    client_id: str = _get_ssm_parameter_value(
+        _base.ENVIRONMENT_NAME,
+        INTHUB_CLIENT_ID_SSM_PATH,
+    )
+
+    client_secret: str = _get_ssm_parameter_value(
+        _base.ENVIRONMENT_NAME,
+        INTHUB_CLIENT_SECRET_SSM_PATH,
+    )
+
+    logger.info(
+        "Resolved Integration Hub SSM parameter retrieval for environment %s: url=%s, realm=%s, client_id=%s, client_secret=%s",
+        _base.ENVIRONMENT_NAME,
+        keycloak_url,
+        keycloak_realm,
+        client_id,
+        "*****" if client_secret else "- not found -",
+    )
+
+    token_url: str = f"{keycloak_url.rstrip('/')}/realms/{keycloak_realm}/protocol/openid-connect/token"
+    logger.debug("[%s] Keycloak token URL: %s", test_case, token_url)
+
+    request_body = urlencode(
+        {
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "audience": "integration-hub-backend-core",
+        }
+    ).encode("utf-8")
+
+    # Response schema we expect from Keycloak token endpoint for client credentials grant
+    expected_token_response_schema: dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "access_token": {"type": "string"},
+            "expires_in": {"type": "integer"},
+            "refresh_expires_in": {"type": "integer"},
+            "token_type": {"type": "string", "const": "Bearer"},
+            "not-before-policy": {"type": "integer"},
+            "scope": {"type": "string"},
+        },
+        "required": [
+            "access_token",
+            "expires_in",
+            "refresh_expires_in",
+            "token_type",
+            "not-before-policy",
+            "scope",
+        ],
+    }
+
+    request_started_at: float = perf_counter()
+
+    try:
+        request = Request(
+            token_url,
+            data=request_body,
+            method="POST",
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+            },
+        )
+
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            status_code = response.status
+            response_body = response.read().decode("utf-8")
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+
+        if status_code != 200:
+            results.add_failed(
+                FUNCTION_NAME,
+                f"endpoint={token_url}; expected HTTP 200, got HTTP {status_code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        payload = json.loads(response_body)
+
+        schema_error = _validate_json_schema(payload, expected_token_response_schema)
+        if schema_error:
+            results.add_failed(
+                FUNCTION_NAME,
+                f"endpoint={token_url}; {schema_error}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={token_url}, HTTP status={status_code}, token_type={payload.get('token_type')}, scope={payload.get('scope')}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    except HTTPError as exc:
+        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={token_url}; expected HTTP 200, got HTTPError {exc.code}: {exc}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except URLError as exc:
+        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={token_url}; URLError: {exc.reason}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={token_url}; {type(exc).__name__}: {exc}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+
+
 def check_litellm_public_endpoints() -> None:
     """Validate LiteLLM public endpoints using reusable LiteLLM sanity checks."""
     
@@ -572,6 +791,78 @@ def check_temporal_public_endpoint(test_case: str = "TC-PUB-TEMPORAL-001") -> No
         logger.debug("Traceback details:", exc_info=True)
 
 
+def check_integration_hub_connectivity(test_case: str = "TC-PUB-INTHUB-001") -> None:
+    """Validate Integration Hub endpoint responsiveness (expected HTTP 401)."""
+    FUNCTION_NAME: Final[str] = "Integration Hub [Connectivity Check]"
+
+    logger.info(
+        "===> [%s] Checking Integration Hub endpoint at %s (expecting HTTP 401) <===",
+        test_case,
+        INTEGRATION_HUB_ENDPOINT,
+    )
+
+    request_started_at: float = perf_counter()
+
+    try:
+        request = Request(INTEGRATION_HUB_ENDPOINT, method="GET", headers=BROWSER_LIKE_REQUEST_HEADERS)
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            status_code = response.status
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+
+        if status_code != 401:
+            results.add_failed(
+                FUNCTION_NAME,
+                f"endpoint={INTEGRATION_HUB_ENDPOINT}; expected HTTP 401, got HTTP {status_code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        results.add_passed(
+            FUNCTION_NAME,
+            f"endpoint={INTEGRATION_HUB_ENDPOINT}, HTTP status={status_code}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    except HTTPError as exc:
+        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+
+        if exc.code == 401:
+            results.add_passed(
+                FUNCTION_NAME,
+                f"endpoint={INTEGRATION_HUB_ENDPOINT}, HTTP status={exc.code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={INTEGRATION_HUB_ENDPOINT}; expected HTTP 401, got HTTPError {exc.code}: {exc}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except URLError as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={INTEGRATION_HUB_ENDPOINT}; URLError: {exc.reason}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+    except (OSError, ValueError) as exc:
+        results.add_failed(
+            FUNCTION_NAME,
+            f"endpoint={INTEGRATION_HUB_ENDPOINT}; {type(exc).__name__}: {exc}",
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+
+
 def check_simulated_failure(test_case: str = "TC-SIM-FAIL-001") -> None:
     """Simulate a failure case for testing purposes."""
     FUNCTION_NAME: Final[str] = "Simulated Failure [Only Test]"
@@ -624,8 +915,17 @@ def sanity_monitor_main(simulated_failure: bool = SIMULATED_FAILURE) -> None:
     check_sec_api_public_health_endpoint()
     check_minio_public_health_endpoint()
     check_keycloak_public_endpoints()
+
+    # The Keycloak authentication check relies on dynamic credentials stored in AWS SSM which are only accessible
+    # in the devops11 environment, so we conditionally run this check only for that environment and skip it for others to avoid false failures.
+    if _base.ENVIRONMENT_NAME.lower() == "devops11":
+        check_keycloak_authentication()
+    else:
+        logger.info("Skipping keycloak authentication checks for environment: %s", _base.ENVIRONMENT_NAME)
+
     check_litellm_public_endpoints()
     check_temporal_public_endpoint()
+    check_integration_hub_connectivity()
 
     # Optionally run a simulated failure to validate alerting and downstream processing.
     logger.info("Simulated failure flag is set to: %s", simulated_failure)
