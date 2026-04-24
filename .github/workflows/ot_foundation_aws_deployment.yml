@@ -475,6 +475,7 @@ jobs:
           else
             echo "⚠️  Resource not in state - importing..."
             tofu import \
+              -target=module.eks.aws_eks_node_group.main \
               -var-file="tfvars/base.tfvars" \
               -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
               -var="environment_name=${{ inputs.environment }}" \
