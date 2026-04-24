@@ -149,6 +149,23 @@ runs:
         
         echo "✅ OpenTofu initialized"
 
+    # Debug step - always runs
+    - name: Debug Input Values
+      shell: bash
+      run: |
+        echo "========================================"
+        echo "🔍 DEBUG: Action Input Values"
+        echo "========================================"
+        echo "environment: '${{ inputs.environment }}'"
+        echo "application-name: '${{ inputs.application-name }}'"
+        echo "Condition check: environment=='perf01' && application-name=='eks'"
+        if [ "${{ inputs.environment }}" == "perf01" ] && [ "${{ inputs.application-name }}" == "eks" ]; then
+          echo "✅ Condition would be TRUE"
+        else
+          echo "❌ Condition is FALSE"
+        fi
+        echo "========================================"
+
     # Import existing EKS Node Group for perf01 (one-time fix)
     - name: Import EKS Node Group (perf01 only)
       if: ${{ inputs.environment == 'perf01' && inputs.application-name == 'eks' }}
