@@ -286,17 +286,10 @@ jobs:
         if: inputs.environment == 'perf01'
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
-          echo "Initializing OpenTofu backend before import..."
-          tofu init \
-            -backend-config="bucket=${{ vars.OT_STATE_BUCKET }}" \
-            -backend-config="key=eks_${{ inputs.environment }}.tfstate" \
-            -backend-config="region=${{ vars.AWS_REGION }}" \
-            -backend-config="encrypt=true" \
-            -reconfigure
-          
           echo "Checking if EKS Node Group needs import..."
+          echo "(Backend already initialized by opentofu-init action)"
           
-          # Check if resource is already in state (now checking S3 backend state)
+          # Check if resource is already in state
           if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
             echo "✅ Resource already in state - skipping import"
           else
