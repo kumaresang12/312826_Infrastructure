@@ -488,8 +488,22 @@ jobs:
               module.eks.aws_eks_node_group.main \
               "perf01-riai-eks:perf01-riai-eks-nodes" || true
             
+            # Push state to backend with a refresh-only apply
+            echo "Syncing imported state to backend..."
+            tofu apply -refresh-only -auto-approve \
+              -target=module.eks.aws_eks_node_group.main \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+              -var="environment_name=${{ inputs.environment }}" \
+              -var="client_id=${{ vars.CLIENT_ID }}" \
+              -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
+              -var="aws_region=${{ vars.AWS_REGION }}" \
+              -var="product=${{ vars.PRODUCT }}" \
+              -var="owner=${{ vars.OWNER }}" \
+              -var="dynatrace_api_url=https://placeholder.dynatrace.com" || true
+            
             # Verify import was successful by checking state again
-            if tofu state list | grep -q "module.eks.aws_eks_node_group.main"; then
+            if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
               echo "✅ Import successful - resource is now in state"
             else
               echo "❌ Import failed - resource still not in state"
