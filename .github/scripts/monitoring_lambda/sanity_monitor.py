@@ -630,7 +630,7 @@ def check_keycloak_authentication(test_case: str = "TC-PUB-KEYCLOAK-AUTH-001") -
     )
 
     token_url: str = f"{keycloak_url.rstrip('/')}/realms/{keycloak_realm}/protocol/openid-connect/token"
-    logger.debug("[%s] Keycloak token URL: %s", test_case, token_url)
+    logger.debug("Using Keycloak token URL to authenticate: %s", token_url)
 
     request_body = urlencode(
         {
