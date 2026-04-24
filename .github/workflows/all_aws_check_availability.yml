@@ -44,6 +44,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_integration_hub:
+        description: 'Check Integration Hub availability'
+        required: false
+        type: boolean
+        default: true
       check_temporal:
         description: 'Check Temporal availability'
         required: false
@@ -133,6 +138,8 @@ jobs:
       opa_duration: ${{ steps.results.outputs.opa_duration }}
       security_api_status: ${{ steps.results.outputs.security_api_status }}
       security_api_duration: ${{ steps.results.outputs.security_api_duration }}
+      integration_hub_status: ${{ steps.results.outputs.integration_hub_status }}
+      integration_hub_duration: ${{ steps.results.outputs.integration_hub_duration }}
       temporal_status: ${{ steps.results.outputs.temporal_status }}
       temporal_duration: ${{ steps.results.outputs.temporal_duration }}
       keycloak_status: ${{ steps.results.outputs.keycloak_status }}
@@ -471,6 +478,216 @@ jobs:
               ;;
             *)
               echo "| Overall result | ❌ FAILED | ${SECURITY_API_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
+      # INTEGRATION HUB SANITY CHECK
+      # ------------------------------------------
+      - name: Check Integration Hub Kubernetes prerequisites
+        id: integration-hub-prereq
+        if: always() && inputs.check_integration_hub == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          INTEGRATION_HUB_NAMESPACE: "integration-hub"
+          INTEGRATION_HUB_SERVICE_NAME: "integration-hub"
+          INTEGRATION_HUB_SERVICE_PORT: "8000"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running integration_hub_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_NAMESPACE=$INTEGRATION_HUB_NAMESPACE, INTEGRATION_HUB_SERVICE_NAME=$INTEGRATION_HUB_SERVICE_NAME, INTEGRATION_HUB_SERVICE_PORT=$INTEGRATION_HUB_SERVICE_PORT"
+          python .github/scripts/integration_hub/integration_hub_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Fetch Integration Hub auth/config from SSM
+        id: integration-hub-ssm
+        if: always() && inputs.check_integration_hub == true && steps.integration-hub-prereq.outcome == 'success'
+        run: |
+          set -euo pipefail
+          ENVIRONMENT="${{ inputs.environment }}"
+
+          SSM_BASE="/${ENVIRONMENT}/riai/integration_hub"
+          SSM_EXTERNAL_URL="${SSM_BASE}/external_url"
+          SSM_BACKEND_CLIENT_ID="${SSM_BASE}/keycloak/backend_client_id"
+          SSM_BACKEND_CLIENT_SECRET="${SSM_BASE}/keycloak/backend_client_secret"
+          SSM_CLIENT_ID="${SSM_BASE}/keycloak/client_id"
+          SSM_REALM="${SSM_BASE}/keycloak/realm"
+          SSM_KEYCLOAK_URL="${SSM_BASE}/keycloak/url"
+
+          echo "Fetching Integration Hub SSM parameters for environment: ${ENVIRONMENT}"
+
+          IH_EXTERNAL_URL=$(aws ssm get-parameter --name "${SSM_EXTERNAL_URL}" --query "Parameter.Value" --output text)
+          IH_BACKEND_CLIENT_ID=$(aws ssm get-parameter --name "${SSM_BACKEND_CLIENT_ID}" --with-decryption --query "Parameter.Value" --output text)
+          IH_BACKEND_CLIENT_SECRET=$(aws ssm get-parameter --name "${SSM_BACKEND_CLIENT_SECRET}" --with-decryption --query "Parameter.Value" --output text)
+          IH_CLIENT_ID=$(aws ssm get-parameter --name "${SSM_CLIENT_ID}" --query "Parameter.Value" --output text)
+          IH_REALM=$(aws ssm get-parameter --name "${SSM_REALM}" --query "Parameter.Value" --output text)
+          IH_KEYCLOAK_URL=$(aws ssm get-parameter --name "${SSM_KEYCLOAK_URL}" --query "Parameter.Value" --output text)
+
+          if [ -z "${IH_EXTERNAL_URL}" ]; then
+            echo "❌ Integration Hub external URL is empty for SSM parameter: ${SSM_EXTERNAL_URL}"
+            exit 1
+          fi
+
+          if [ -z "${IH_BACKEND_CLIENT_ID}" ]; then
+            echo "❌ Integration Hub backend client ID is empty for SSM parameter: ${SSM_BACKEND_CLIENT_ID}"
+            exit 1
+          fi
+
+          if [ -z "${IH_BACKEND_CLIENT_SECRET}" ]; then
+            echo "❌ Integration Hub backend client secret is empty for SSM parameter: ${SSM_BACKEND_CLIENT_SECRET}"
+            exit 1
+          fi
+
+          if [ -z "${IH_CLIENT_ID}" ]; then
+            echo "❌ Integration Hub client ID is empty for SSM parameter: ${SSM_CLIENT_ID}"
+            exit 1
+          fi
+
+          if [ -z "${IH_REALM}" ]; then
+            echo "❌ Integration Hub Keycloak realm is empty for SSM parameter: ${SSM_REALM}"
+            exit 1
+          fi
+
+          if [ -z "${IH_KEYCLOAK_URL}" ]; then
+            echo "❌ Integration Hub Keycloak URL is empty for SSM parameter: ${SSM_KEYCLOAK_URL}"
+            exit 1
+          fi
+
+          echo "::add-mask::${IH_BACKEND_CLIENT_SECRET}"
+
+          echo "integration_hub_external_url=${IH_EXTERNAL_URL}" >> $GITHUB_OUTPUT
+          echo "integration_hub_backend_client_id=${IH_BACKEND_CLIENT_ID}" >> $GITHUB_OUTPUT
+          echo "integration_hub_backend_client_secret=${IH_BACKEND_CLIENT_SECRET}" >> $GITHUB_OUTPUT
+          echo "integration_hub_client_id=${IH_CLIENT_ID}" >> $GITHUB_OUTPUT
+          echo "integration_hub_keycloak_realm=${IH_REALM}" >> $GITHUB_OUTPUT
+          echo "integration_hub_keycloak_url=${IH_KEYCLOAK_URL}" >> $GITHUB_OUTPUT
+
+          echo "📋 Integration Hub external URL retrieved from SSM"
+          echo "📋 Integration Hub backend client ID retrieved from SSM"
+          echo "📋 Integration Hub client ID retrieved from SSM"
+          echo "📋 Integration Hub Keycloak realm: ${IH_REALM}"
+          echo "📋 Integration Hub Keycloak URL: ${IH_KEYCLOAK_URL}"
+
+      - name: Port-forward Integration Hub service
+        id: integration-hub-port-forward
+        if: always() && inputs.check_integration_hub == true && steps.integration-hub-prereq.outcome == 'success'
+        run: |
+          echo "Starting kubectl port-forward to Integration Hub service..."
+          kubectl port-forward svc/integration-hub 18000:8000 -n integration-hub &
+          INTEGRATION_HUB_PF_PID=$!
+          echo "INTEGRATION_HUB_PF_PID=${INTEGRATION_HUB_PF_PID}" >> $GITHUB_ENV
+
+          INTEGRATION_HUB_READY=0
+          for i in $(seq 1 30); do
+            STATUS_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18000/health || true)
+            if [ "$STATUS_CODE" = "401" ] || [ "$STATUS_CODE" = "200" ] || [ "$STATUS_CODE" = "403" ]; then
+              INTEGRATION_HUB_READY=1
+              echo "✅ Integration Hub port-forward is ready (HTTP ${STATUS_CODE})"
+              break
+            fi
+            echo "Waiting for Integration Hub port-forward... (${i}/30)"
+            sleep 2
+          done
+
+          if [ "$INTEGRATION_HUB_READY" -ne 1 ]; then
+            echo "❌ Integration Hub port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Integration Hub service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run Integration Hub Sanity Script
+        id: integration-hub-sanity
+        if: always() && inputs.check_integration_hub == true && steps.integration-hub-prereq.outcome == 'success' && steps.integration-hub-ssm.outcome == 'success' && steps.integration-hub-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          INTEGRATION_HUB_ENDPOINT: "http://127.0.0.1:18000"
+          INTEGRATION_HUB_HEALTH_PATH: "/health"
+          INTEGRATION_HUB_KEYCLOAK_URL: ${{ steps.integration-hub-ssm.outputs.integration_hub_keycloak_url }}
+          INTEGRATION_HUB_KEYCLOAK_REALM: ${{ steps.integration-hub-ssm.outputs.integration_hub_keycloak_realm }}
+          INTEGRATION_HUB_BACKEND_CLIENT_ID: ${{ steps.integration-hub-ssm.outputs.integration_hub_backend_client_id }}
+          INTEGRATION_HUB_BACKEND_CLIENT_SECRET: ${{ steps.integration-hub-ssm.outputs.integration_hub_backend_client_secret }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running integration_hub_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
+          python .github/scripts/integration_hub/integration_hub_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Stop Integration Hub port-forward
+        if: always() && inputs.check_integration_hub == true
+        run: |
+          if [ -n "${INTEGRATION_HUB_PF_PID:-}" ]; then
+            echo "Stopping Integration Hub port-forward (PID: ${INTEGRATION_HUB_PF_PID})..."
+            kill "${INTEGRATION_HUB_PF_PID}" 2>/dev/null || true
+          fi
+
+      - name: Integration Hub Sanity Step Summary
+        if: always() && inputs.check_integration_hub == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          INTEGRATION_HUB_STATUS="$(derive_status \
+            "${{ steps.integration-hub-prereq.outcome }}" \
+            "${{ steps.integration-hub-ssm.outcome }}" \
+            "${{ steps.integration-hub-port-forward.outcome }}" \
+            "${{ steps.integration-hub-sanity.outcome }}")"
+
+          INTEGRATION_HUB_DURATION="${{ steps.integration-hub-sanity.outputs.duration }}"
+          if [ -z "$INTEGRATION_HUB_DURATION" ] || [ "$INTEGRATION_HUB_DURATION" = "null" ]; then
+            INTEGRATION_HUB_DURATION="${{ steps.integration-hub-prereq.outputs.duration }}"
+          fi
+          INTEGRATION_HUB_DURATION="${INTEGRATION_HUB_DURATION:-N/A}"
+
+          echo "## Integration Hub Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.integration-hub-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Integration Hub SSM config fetch | $(status_badge "${{ steps.integration-hub-ssm.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.integration-hub-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.integration-hub-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/integration-hub_summary.log ]; then
+            cat .github/scripts/__logs__/integration-hub_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$INTEGRATION_HUB_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${INTEGRATION_HUB_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${INTEGRATION_HUB_DURATION} | Integration Hub checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${INTEGRATION_HUB_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${INTEGRATION_HUB_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
@@ -2143,6 +2360,25 @@ jobs:
           echo "security_api_status=${SECURITY_API_STATUS}" >> $GITHUB_OUTPUT
           echo "security_api_duration=$(format_duration "${SECURITY_API_STATUS}" "${SECURITY_API_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
+          # --- Integration Hub (steps: integration-hub-prereq, integration-hub-ssm, integration-hub-port-forward, integration-hub-sanity) ---
+          if [ "${{ inputs.check_integration_hub }}" == "true" ]; then
+            INTEGRATION_HUB_STATUS="$(derive_status \
+              "${{ steps.integration-hub-prereq.outcome }}" \
+              "${{ steps.integration-hub-ssm.outcome }}" \
+              "${{ steps.integration-hub-port-forward.outcome }}" \
+              "${{ steps.integration-hub-sanity.outcome }}")"
+          else
+            INTEGRATION_HUB_STATUS="skipped"
+          fi
+
+          INTEGRATION_HUB_DURATION_RAW="${{ steps.integration-hub-sanity.outputs.duration }}"
+          if [ -z "$INTEGRATION_HUB_DURATION_RAW" ] || [ "$INTEGRATION_HUB_DURATION_RAW" = "null" ]; then
+            INTEGRATION_HUB_DURATION_RAW="${{ steps.integration-hub-prereq.outputs.duration }}"
+          fi
+
+          echo "integration_hub_status=${INTEGRATION_HUB_STATUS}" >> $GITHUB_OUTPUT
+          echo "integration_hub_duration=$(format_duration "${INTEGRATION_HUB_STATUS}" "${INTEGRATION_HUB_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
           # --- Temporal (steps: temporal-prereq, temporal-port-forward, temporal-sanity) ---
           if [ "${{ inputs.check_temporal }}" == "true" ]; then
             TEMPORAL_STATUS="$(derive_status \
@@ -2351,6 +2587,7 @@ jobs:
 
           emit_row "OPA"       "${{ steps.results.outputs.opa_status }}"       "${{ steps.results.outputs.opa_duration }}"
           emit_row "Security API" "${{ steps.results.outputs.security_api_status }}" "${{ steps.results.outputs.security_api_duration }}"
+          emit_row "Integration Hub" "${{ steps.results.outputs.integration_hub_status }}" "${{ steps.results.outputs.integration_hub_duration }}"
           emit_row "Temporal"  "${{ steps.results.outputs.temporal_status }}"  "${{ steps.results.outputs.temporal_duration }}"
           emit_row "Keycloak"  "${{ steps.results.outputs.keycloak_status }}"  "${{ steps.results.outputs.keycloak_duration }}"
           emit_row "Dynatrace" "${{ steps.results.outputs.dynatrace_status }}" "${{ steps.results.outputs.dynatrace_duration }}"
@@ -2378,7 +2615,7 @@ jobs:
         run: |
           mkdir -p sanity-logs-artifact
 
-          for component in opa security-api temporal keycloak dynatrace kafka milvus litellm redis minio aurora; do
+          for component in opa security-api integration-hub temporal keycloak dynatrace kafka milvus litellm redis minio aurora; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then
@@ -2404,6 +2641,8 @@ jobs:
             --arg opa_duration "${{ steps.results.outputs.opa_duration }}" \
             --arg security_api_status "${{ steps.results.outputs.security_api_status }}" \
             --arg security_api_duration "${{ steps.results.outputs.security_api_duration }}" \
+            --arg integration_hub_status "${{ steps.results.outputs.integration_hub_status }}" \
+            --arg integration_hub_duration "${{ steps.results.outputs.integration_hub_duration }}" \
             --arg temp_status "${{ steps.results.outputs.temporal_status }}" \
             --arg temp_duration "${{ steps.results.outputs.temporal_duration }}" \
             --arg kc_status "${{ steps.results.outputs.keycloak_status }}" \
@@ -2436,6 +2675,10 @@ jobs:
                 security_api: {
                   status: $security_api_status,
                   duration: $security_api_duration
+                },
+                integration_hub: {
+                  status: $integration_hub_status,
+                  duration: $integration_hub_duration
                 },
                 temporal: {
                   status: $temp_status,
