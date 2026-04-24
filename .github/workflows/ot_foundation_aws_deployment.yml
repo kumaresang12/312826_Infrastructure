@@ -488,6 +488,47 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
+      - name: Import existing EKS Node Group (perf01 only - before apply)
+        if: inputs.environment == 'perf01'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "Initializing backend to check state..."
+          tofu init \
+            -backend-config="bucket=${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}" \
+            -backend-config="key=eks_${{ inputs.environment }}.tfstate" \
+            -backend-config="region=${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}" \
+            -backend-config="encrypt=true" \
+            -reconfigure
+          
+          echo "Checking if EKS Node Group needs import..."
+          
+          # Check if resource is already in state
+          if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
+            echo "✅ Resource already in state - skipping import"
+          else
+            echo "⚠️  Resource not in state - importing..."
+            tofu import \
+              -target=module.eks.aws_eks_node_group.main \
+              -var-file="tfvars/base.tfvars" \
+              -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+              -var="environment_name=${{ inputs.environment }}" \
+              -var="client_id=${{ vars.CLIENT_ID }}" \
+              -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
+              -var="aws_region=${{ vars.AWS_REGION }}" \
+              -var="product=${{ vars.PRODUCT }}" \
+              -var="owner=${{ vars.OWNER }}" \
+              -var="dynatrace_api_url=https://placeholder.dynatrace.com" \
+              module.eks.aws_eks_node_group.main \
+              "perf01-riai-eks:perf01-riai-eks-nodes" || true
+            
+            # Verify import was successful
+            if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
+              echo "✅ Import successful - resource is now in state"
+            else
+              echo "⚠️  Import may have failed, but continuing..."
+            fi
+          fi
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
