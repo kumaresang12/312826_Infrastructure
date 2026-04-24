@@ -151,7 +151,7 @@ runs:
 
     # Import existing EKS Node Group for perf01 (one-time fix)
     - name: Import EKS Node Group (perf01 only)
-      if: inputs.environment == 'perf01' && inputs.application-name == 'eks'
+      if: ${{ inputs.environment == 'perf01' && inputs.application-name == 'eks' }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: |
