@@ -149,6 +149,41 @@ runs:
         
         echo "✅ OpenTofu initialized"
 
+    # Import existing EKS Node Group for perf01 (one-time fix)
+    - name: Import EKS Node Group (perf01 only)
+      if: inputs.environment == 'perf01' && inputs.application-name == 'eks'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        echo "🔍 Checking if EKS Node Group is in state..."
+        
+        if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
+          echo "✅ Resource already in state - nothing to do"
+          exit 0
+        fi
+        
+        echo "⚠️  Resource NOT in state - importing now..."
+        
+        tofu import \
+          -var-file="tfvars/base.tfvars" \
+          -var-file="tfvars/${{ inputs.environment-type }}.tfvars" \
+          -var="environment_name=${{ inputs.environment }}" \
+          -var="client_id=${{ inputs.client-id }}" \
+          -var="environment_type=${{ inputs.environment-type }}" \
+          -var="aws_region=${{ inputs.aws-region }}" \
+          -var="product=${{ inputs.product }}" \
+          -var="owner=${{ inputs.owner }}" \
+          -var="dynatrace_api_url=https://placeholder.dynatrace.com" \
+          module.eks.aws_eks_node_group.main \
+          "perf01-riai-eks:perf01-riai-eks-nodes"
+        
+        if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
+          echo "✅ Import successful!"
+        else
+          echo "❌ Import failed!"
+          exit 1
+        fi
+
     - name: Regenerate Plan
       id: plan
       shell: bash
