@@ -95,6 +95,11 @@ module "canvas" {
   canvas_path          = var.canvas_path
   environment_base_url = local.environment_base_url
 
+  # IRSA configuration
+  enable_irsa                 = var.canvas_enable_irsa
+  canvas_namespace            = var.canvas_namespace
+  canvas_service_account_name = var.canvas_service_account_name
+
   # Tags
   tags = local.common_tags
 }
