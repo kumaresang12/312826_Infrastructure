@@ -549,7 +549,7 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           echo "========================================"
-          echo "🔧 IMPORT: EKS Node Group for perf01"
+          echo "🔧 FORCE IMPORT: EKS Node Group for perf01"
           echo "========================================"
           
           echo "📦 Initializing OpenTofu..."
@@ -560,17 +560,16 @@ jobs:
             -backend-config="encrypt=true"
           
           echo ""
-          echo "📋 Current state list:"
-          tofu state list 2>&1 || echo "(empty or error)"
+          echo "📋 Current state (looking for node_group):"
+          tofu state list 2>&1 | grep -E "(node_group|eks_node)" || echo "NO node_group found in state"
           echo ""
           
-          echo "🔍 Checking for module.eks.aws_eks_node_group.main..."
-          if tofu state list 2>/dev/null | grep -q "module.eks.aws_eks_node_group.main"; then
-            echo "✅ Resource already in state - nothing to do"
-            exit 0
-          fi
+          # First, try to remove any partial/corrupted state entry
+          echo "🧹 Removing any existing state entry (if present)..."
+          tofu state rm module.eks.aws_eks_node_group.main 2>/dev/null || echo "(nothing to remove)"
           
-          echo "⚠️  Resource NOT in state - importing now..."
+          echo ""
+          echo "📥 Importing EKS Node Group..."
           tofu import \
             -var-file="tfvars/base.tfvars" \
             -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
@@ -586,10 +585,51 @@ jobs:
           
           echo ""
           echo "📋 State after import:"
-          tofu state list 2>&1 | grep -i node_group || echo "(not found)"
+          tofu state list 2>&1 | grep -E "(node_group|eks_node)" || echo "ERROR: still not found!"
+          
+          echo ""
+          echo "🔍 Verifying import with state show:"
+          tofu state show module.eks.aws_eks_node_group.main | head -20 || echo "ERROR: cannot show resource"
           echo "========================================"
 
+      # For perf01: Direct apply without composite action (bypasses caching issues)
+      - name: OpenTofu Apply (perf01 direct)
+        if: ${{ inputs.environment == 'perf01' }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "========================================"
+          echo "🚀 DIRECT APPLY for perf01"
+          echo "========================================"
+          
+          # Init is already done by import step, just verify
+          echo "📋 Verifying state contains node_group..."
+          tofu state list 2>&1 | grep -i "node_group" || echo "WARNING: node_group not found"
+          
+          echo ""
+          echo "🔄 Generating plan..."
+          tofu plan \
+            -var-file="tfvars/base.tfvars" \
+            -var-file="tfvars/${{ vars.ENVIRONMENT_TYPE }}.tfvars" \
+            -var="environment_name=${{ inputs.environment }}" \
+            -var="client_id=${{ vars.CLIENT_ID }}" \
+            -var="environment_type=${{ vars.ENVIRONMENT_TYPE }}" \
+            -var="aws_region=${{ vars.AWS_REGION }}" \
+            -var="product=${{ vars.PRODUCT }}" \
+            -var="owner=${{ vars.OWNER }}" \
+            -var="dynatrace_api_url=${{ vars.DYNATRACE_API_URL || 'https://placeholder.dynatrace.com' }}" \
+            -out=tfplan-direct
+          
+          echo ""
+          echo "🚀 Applying..."
+          tofu apply -auto-approve tfplan-direct
+          
+          echo "========================================"
+          echo "✅ Direct apply completed"
+          echo "========================================"
+
+      # For all other environments: Use composite action
       - name: OpenTofu Apply
+        if: ${{ inputs.environment != 'perf01' }}
         uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
