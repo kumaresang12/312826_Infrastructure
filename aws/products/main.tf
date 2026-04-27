@@ -63,6 +63,11 @@ module "marketplace" {
   marketplace_path       = var.marketplace_path
   environment_base_url   = local.environment_base_url
 
+  # ALB configuration (for .well-known listener rule)
+  alb_https_listener_arn         = local.alb_https_listener_arn
+  nginx_ingress_target_group_arn = local.nginx_ingress_target_group_arn
+  name_prefix                    = "${var.environment_name}-riai"
+
   # Tags
   tags = local.common_tags
 }

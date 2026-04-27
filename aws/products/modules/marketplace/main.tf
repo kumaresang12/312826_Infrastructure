@@ -586,3 +586,32 @@ resource "aws_ssm_parameter" "marketplace_external_url" {
 
   tags = local.module_tags
 }
+
+# =============================================================================
+# ALB Listener Rule - /.well-known/*/riai/marketplace-neumcp*
+# =============================================================================
+# Routes .well-known requests with /riai/marketplace-neumcp suffix to NGINX.
+# Other services' .well-known paths (e.g., /.well-known/*/litellm/*) are unaffected.
+# =============================================================================
+
+resource "aws_lb_listener_rule" "well_known_marketplace" {
+  count = var.alb_https_listener_arn != "" && var.nginx_ingress_target_group_arn != "" ? 1 : 0
+
+  listener_arn = var.alb_https_listener_arn
+  priority     = 400
+
+  action {
+    type             = "forward"
+    target_group_arn = var.nginx_ingress_target_group_arn
+  }
+
+  condition {
+    path_pattern {
+      values = ["/.well-known/*/riai/marketplace-neumcp*"]
+    }
+  }
+
+  tags = merge(var.tags, {
+    Name = "${var.name_prefix}-well-known-marketplace"
+  })
+}

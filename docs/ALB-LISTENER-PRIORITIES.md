@@ -15,6 +15,7 @@ This document tracks all ALB listener rule priorities to avoid conflicts.
 | 211 | Dynatrace RUM (canvas) | `/ruxitagentjs_*`, `/rb_*` + Referer: `*canvas-web*` | `aws/foundation` |
 | 300 | MinIO Console | `/minio-console`, `/minio-console/*` | `aws/minio` |
 | 301 | MinIO API | `/minio`, `/minio/*` | `aws/minio` |
+| 400 | .well-known Marketplace | `/.well-known/*/riai/marketplace-neumcp*` | `aws/products` |
 
 ## Architecture Note
 
