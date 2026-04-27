@@ -240,7 +240,7 @@ resource "aws_lb_listener_rule" "well_known_marketplace" {
   }
 
   tags = merge(var.tags, {
-    Name = ".well-known"
+    Name = "${var.name_prefix}-well-known-marketplace"
   })
 }
 
