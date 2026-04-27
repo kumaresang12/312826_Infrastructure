@@ -219,32 +219,6 @@ resource "aws_lb_listener_rule" "nginx_ingress" {
 }
 
 # -----------------------------------------------------------------------------
-# ALB Listener Rule - /.well-known/*/riai/marketplace-neumcp* forwards to NGINX
-# This ensures only .well-known requests whose path includes a segment starting
-# with /riai/marketplace-neumcp are routed to our NGINX target group. Other
-# services' .well-known paths (e.g., /.well-known/*/litellm/*) are unaffected.
-# -----------------------------------------------------------------------------
-resource "aws_lb_listener_rule" "well_known_marketplace" {
-  listener_arn = var.alb_https_listener_arn
-  priority     = 400
-
-  action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.nginx_ingress.arn
-  }
-
-  condition {
-    path_pattern {
-      values = ["/.well-known/*/riai/marketplace-neumcp*"]
-    }
-  }
-
-  tags = merge(var.tags, {
-    Name = "${var.name_prefix}-well-known-marketplace"
-  })
-}
-
-# -----------------------------------------------------------------------------
 # Auto-register EKS nodes into the NGINX target group
 # -----------------------------------------------------------------------------
 resource "aws_autoscaling_attachment" "nginx_ingress" {
