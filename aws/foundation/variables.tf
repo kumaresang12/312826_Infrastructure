@@ -533,12 +533,6 @@ variable "nginx_ingress_alb_path_patterns" {
   default     = ["/api", "/api/*"]
 }
 
-variable "nginx_ingress_enable_well_known_marketplace_rule" {
-  description = "Enable ALB listener rule for /.well-known/*/riai/marketplace-neumcp* path (Priority 400)"
-  type        = bool
-  default     = false
-}
-
 variable "nginx_ingress_replica_count" {
   description = "Number of NGINX Ingress Controller replicas"
   type        = number

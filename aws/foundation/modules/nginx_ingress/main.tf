@@ -225,8 +225,6 @@ resource "aws_lb_listener_rule" "nginx_ingress" {
 # (e.g., /.well-known/*/litellm/*) are unaffected.
 # -----------------------------------------------------------------------------
 resource "aws_lb_listener_rule" "well_known_marketplace" {
-  count = var.enable_well_known_marketplace_rule ? 1 : 0
-
   listener_arn = var.alb_https_listener_arn
   priority     = 400
 

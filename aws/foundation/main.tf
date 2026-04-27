@@ -336,11 +336,10 @@ module "nginx_ingress" {
   node_port_https = var.nginx_ingress_node_port_https
 
   # ALB integration
-  alb_https_listener_arn              = module.alb[0].https_listener_arn
-  alb_listener_rule_priority          = var.nginx_ingress_alb_rule_priority
-  alb_path_patterns                   = var.nginx_ingress_alb_path_patterns
-  enable_well_known_marketplace_rule  = var.nginx_ingress_enable_well_known_marketplace_rule
-  autoscaling_group_name              = module.eks.node_group_autoscaling_group_name
+  alb_https_listener_arn     = module.alb[0].https_listener_arn
+  alb_listener_rule_priority = var.nginx_ingress_alb_rule_priority
+  alb_path_patterns          = var.nginx_ingress_alb_path_patterns
+  autoscaling_group_name     = module.eks.node_group_autoscaling_group_name
 
   # Network
   vpc_id   = local.resolved_vpc_id
