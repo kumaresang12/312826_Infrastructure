@@ -36,6 +36,5 @@ locals {
     Product         = var.product
     Owner           = var.owner
     ManagedBy       = var.managed_by
-    airid           = "312826"
   }
 }
