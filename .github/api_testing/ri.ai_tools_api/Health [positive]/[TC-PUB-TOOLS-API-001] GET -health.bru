@@ -58,6 +58,8 @@ tests {
   test("Response body is not empty", function () {
     const body = res.getBody()
     expect(body).to.not.be.undefined
+    expect(body).to.be.an("object")
+    expect(Object.keys(body)).to.have.length.greaterThan(0)
   })
   
   test("Semantic check: status is 'healthy'", function () {

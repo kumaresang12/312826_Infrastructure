@@ -2544,7 +2544,7 @@ jobs:
         run: |
           mkdir -p sanity-logs-artifact
 
-          for component in opa security-api temporal keycloak dynatrace kafka milvus litellm redis minio aurora tools-api enterprise-memory; do
+          for component in opa security-api temporal keycloak dynatrace kafka milvus litellm redis minio aurora timescaledb tools-api enterprise-memory; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then

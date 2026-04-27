@@ -96,14 +96,14 @@ def check_root(test_case: str = "TC-PUB-EM-001") -> None:
     Security note: Only connects to the configured endpoint (external ALB or localhost).
     This is a read-only, unauthenticated check.
     """
-    health_url: str = f"{ENTERPRISE_MEMORY_ENDPOINT}/"
+    root_url: str = f"{ENTERPRISE_MEMORY_ENDPOINT}/"
     function_name: Final[str] = "Root Endpoint Check"
 
-    logger.info("===> [%s] Checking %s availability at %s <===", test_case, COMPONENT_NAME_FRIENDLY, health_url)
+    logger.info("===> [%s] Checking %s availability at %s <===", test_case, COMPONENT_NAME_FRIENDLY, root_url)
     request_started_at: float = perf_counter()
 
     try:
-        request = Request(health_url, method="GET", headers=REQUEST_HEADERS)
+        request = Request(root_url, method="GET", headers=REQUEST_HEADERS)
         with urlopen(request, timeout=ENTERPRISE_MEMORY_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
@@ -113,7 +113,7 @@ def check_root(test_case: str = "TC-PUB-EM-001") -> None:
                 logger.error("--> %s root endpoint returned non-200 status: %d", COMPONENT_NAME_FRIENDLY, status_code)
                 results.add_failed(
                     function_name,
-                    f"endpoint={health_url}; root endpoint returned non-200 status: {status_code}",
+                    f"endpoint={root_url}; root endpoint returned non-200 status: {status_code}",
                     response_time_ms,
                     test_case=test_case,
                 )
@@ -123,7 +123,7 @@ def check_root(test_case: str = "TC-PUB-EM-001") -> None:
                 logger.error("--> %s root endpoint returned empty response body", COMPONENT_NAME_FRIENDLY)
                 results.add_failed(
                     function_name,
-                    f"endpoint={health_url}; empty response body",
+                    f"endpoint={root_url}; empty response body",
                     response_time_ms,
                     test_case=test_case,
                 )
@@ -143,7 +143,7 @@ def check_root(test_case: str = "TC-PUB-EM-001") -> None:
                         )
                         results.add_failed(
                             function_name,
-                            f"endpoint={health_url}; unhealthy status value: {status_value}",
+                            f"endpoint={root_url}; unhealthy status value: {status_value}",
                             response_time_ms,
                             test_case=test_case,
                         )
@@ -165,7 +165,7 @@ def check_root(test_case: str = "TC-PUB-EM-001") -> None:
         logger.info("--> %s root endpoint check passed (Response time: %d ms)", COMPONENT_NAME_FRIENDLY, response_time_ms)
         results.add_passed(
             function_name,
-            f"endpoint={health_url}; {status_detail}",
+            f"endpoint={root_url}; {status_detail}",
             response_time_ms,
             test_case=test_case,
         )
@@ -177,19 +177,19 @@ def check_root(test_case: str = "TC-PUB-EM-001") -> None:
         masked_body = mask_sensitive_data(response_body)
         logger.debug("Response details: %s", masked_body)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"endpoint={health_url}; HTTPError: {exc}", response_time_ms, test_case=test_case)
+        results.add_failed(function_name, f"endpoint={root_url}; HTTPError: {exc}", response_time_ms, test_case=test_case)
 
     except URLError as exc:
         response_time_ms = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s root endpoint check failed: %s", COMPONENT_NAME_FRIENDLY, exc.reason)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"endpoint={health_url}; URLError: {exc.reason}", response_time_ms, test_case=test_case)
+        results.add_failed(function_name, f"endpoint={root_url}; URLError: {exc.reason}", response_time_ms, test_case=test_case)
 
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         response_time_ms = int((perf_counter() - request_started_at) * 1000)
         logger.error("--> %s root endpoint check failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(exc).__name__, exc)
         logger.debug("Traceback details:", exc_info=True)
-        results.add_failed(function_name, f"endpoint={health_url}; {type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
+        results.add_failed(function_name, f"endpoint={root_url}; {type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
 
 
 # ==========================================================================

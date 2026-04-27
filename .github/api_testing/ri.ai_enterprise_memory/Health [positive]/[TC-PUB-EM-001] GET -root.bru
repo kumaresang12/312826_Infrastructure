@@ -55,6 +55,14 @@ tests {
   test("Response body is not empty", function () {
     const body = res.getBody()
     expect(body).to.not.be.undefined
+    expect(body).to.not.be.null
+    if (typeof body === 'string') {
+      expect(body.trim()).to.not.equal('')
+    } else if (Array.isArray(body)) {
+      expect(body.length).to.be.greaterThan(0)
+    } else if (typeof body === 'object') {
+      expect(Object.keys(body).length).to.be.greaterThan(0)
+    }
   })
   
   test("Semantic check: status indicates healthy (if present)", function () {
