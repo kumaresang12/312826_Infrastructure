@@ -14,9 +14,9 @@ environment_type = "development"
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
-eks_desired_size   = 3
-eks_max_size       = 4
-eks_min_size       = 3
+eks_desired_size   = 6
+eks_max_size       = 10
+eks_min_size       = 6
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
@@ -39,7 +39,7 @@ efs_enable = true
 enable_aws_load_balancer_controller = true
 enable_external_dns                 = false
 enable_cert_manager                 = true
-enable_cluster_autoscaler           = true
+enable_cluster_autoscaler           = false
 enable_metrics_server               = true
 
 # Cluster Autoscaler image tag (should match Kubernetes version)
@@ -49,8 +49,8 @@ cluster_autoscaler_image_tag = "v1.34.0"
 external_dns_domain_filters = []
 
 # cert-manager configuration
-cert_manager_email           = ""
-cert_manager_enable_route53  = false
+cert_manager_email          = ""
+cert_manager_enable_route53 = false
 
 # =============================================================================
 # ALB Configuration
@@ -67,9 +67,17 @@ alb_enable_access_logs = false
 # =============================================================================
 
 enable_prisma_defender = true
+enable_dynatrace       = false
+enable_dynakube        = false
 
 # =============================================================================
 # WAF Configuration
 # =============================================================================
 
 alb_enable_waf = true
+
+# =============================================================================
+# CloudWatch Observability
+# =============================================================================
+
+eks_enable_cloudwatch_observability = true

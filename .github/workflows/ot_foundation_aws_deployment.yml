@@ -45,11 +45,6 @@ on:
         description: 'EKS maximum node count (overrides tfvars, leave empty for default)'
         required: false
         default: ''
-      enable_cloudwatch_observability:
-        description: 'Enable CloudWatch Observability add-on'
-        required: false
-        type: boolean
-        default: false
 
   # Enable calling from ot_riai_all master workflow
   workflow_call:
@@ -82,11 +77,6 @@ on:
         required: false
         type: string
         default: ''
-      enable_cloudwatch_observability:
-        description: 'Enable CloudWatch Observability add-on'
-        required: false
-        type: boolean
-        default: false
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -146,6 +136,9 @@ jobs:
       TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
       TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
       TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
+      # Dynatrace secrets (passed via TF_VAR_ prefix)
+      TF_VAR_dynatrace_api_token: ${{ secrets.DYNATRACE_API_TOKEN }}
+      TF_VAR_dynatrace_data_ingest_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
@@ -247,11 +240,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
           
-          # Optional CloudWatch Observability add-on (input > env var)
-          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
-          fi
           
+          # Dynatrace API URL
+          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
+          fi
           # Optional EKS node scaling overrides (input > env var > tfvars)
           EKS_DESIRED="${{ inputs.eks_desired_size }}"
           if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
@@ -328,6 +321,9 @@ jobs:
       TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
       TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
       TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
+      # Dynatrace secrets (passed via TF_VAR_ prefix)
+      TF_VAR_dynatrace_api_token: ${{ secrets.DYNATRACE_API_TOKEN }}
+      TF_VAR_dynatrace_data_ingest_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     
     steps:
       - name: Checkout Repository
@@ -411,11 +407,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
           
-          # Optional CloudWatch Observability add-on (input > env var)
-          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
-          fi
           
+          # Dynatrace API URL
+          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
+          fi
           # Optional EKS node scaling overrides (input > env var > tfvars)
           EKS_DESIRED="${{ inputs.eks_desired_size }}"
           if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
@@ -517,6 +513,19 @@ jobs:
           commit_message: "chore: Update EKS outputs for ${{ inputs.environment }} [skip ci]"
           file_pattern: "environments/${{ inputs.environment }}/outputs/eks.yaml"
 
+      - name: Tag deployment
+        continue-on-error: true
+        run: |
+          TAG="foundation-${{ inputs.environment }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f -a "$TAG" \
+            -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -m "Actor: ${{ github.actor }}" \
+            -m "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -m "Ref: ${{ github.ref_name }}"
+          git push origin "$TAG" --force
+
   # ============================================
   # JOB 3: OPENTOFU DESTROY
   # ============================================
@@ -532,6 +541,18 @@ jobs:
       id-token: write
       contents: read
     
+    env:
+      # Prisma Cloud Defender secrets (passed via TF_VAR_ prefix)
+      TF_VAR_prisma_defender_service_parameter: ${{ secrets.PRISMA_DEFENDER_SERVICE_PARAMETER }}
+      TF_VAR_prisma_defender_ca_pem: ${{ secrets.PRISMA_DEFENDER_CA_PEM }}
+      TF_VAR_prisma_defender_client_cert_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_CERT_PEM }}
+      TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
+      TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
+      TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
+      # Dynatrace secrets (passed via TF_VAR_ prefix)
+      TF_VAR_dynatrace_api_token: ${{ secrets.DYNATRACE_API_TOKEN }}
+      TF_VAR_dynatrace_data_ingest_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -613,11 +634,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
           fi
           
-          # Optional CloudWatch Observability add-on (input > env var)
-          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
-          fi
           
+          # Dynatrace API URL
+          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
+          fi
           # Optional EKS node scaling overrides (input > env var > tfvars)
           EKS_DESIRED="${{ inputs.eks_desired_size }}"
           if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi

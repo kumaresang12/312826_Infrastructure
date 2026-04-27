@@ -28,6 +28,11 @@ data "aws_ssm_parameter" "keycloak_external_url" {
   name  = "${local.ssm_prefix}/keycloak/external_url"
 }
 
+data "aws_ssm_parameter" "keycloak_admin_user" {
+  count           = var.enable_tenant_setup ? 1 : 0
+  name            = "${local.ssm_prefix}/keycloak/admin_user"
+  with_decryption = true
+}
 # -----------------------------------------------------------------------------
 # Kafka Cluster Configuration (from Kafka pipeline)
 # -----------------------------------------------------------------------------

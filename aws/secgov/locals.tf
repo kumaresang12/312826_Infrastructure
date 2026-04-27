@@ -17,6 +17,7 @@ locals {
   # Keycloak external URL — always sourced from SSM; used for outputs and SSM writes
   # so downstream consumers receive the stable ingress URL, not a CI tunnel address.
   keycloak_external_url = var.enable_tenant_setup ? data.aws_ssm_parameter.keycloak_external_url[0].value : ""
+  keycloak_admin_user    = var.enable_tenant_setup ? data.aws_ssm_parameter.keycloak_admin_user[0].value : ""
 
   # URL used by the Keycloak provider and tenant module. In CI/CD the override takes
   # precedence so the runner can reach Keycloak via a kubectl port-forward tunnel.

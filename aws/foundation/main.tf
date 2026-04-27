@@ -1,6 +1,6 @@
 # Configure the AWS Provider
 provider "aws" {
-  region  = var.aws_region
+  region = var.aws_region
   #profile = "coe_test"
 }
 
@@ -9,7 +9,7 @@ provider "helm" {
   kubernetes {
     host                   = module.eks.cluster_endpoint
     cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
-    
+
     exec {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "aws"
@@ -24,7 +24,7 @@ provider "helm" {
 provider "kubernetes" {
   host                   = module.eks.cluster_endpoint
   cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
-  
+
   exec {
     api_version = "client.authentication.k8s.io/v1beta1"
     command     = "aws"
@@ -46,38 +46,38 @@ module "eks" {
 
   cluster_name       = local.eks_cluster_name
   kubernetes_version = var.kubernetes_version
-  
+
   # Use EKS subnets (resolved from SSM or variables)
   subnet_ids = local.resolved_eks_subnet_ids
-  
+
   # Use EKS subnets for worker nodes
   node_subnet_ids = local.resolved_eks_subnet_ids
 
   # Access configuration
-  endpoint_private_access           = var.eks_endpoint_private_access
-  endpoint_public_access            = var.eks_endpoint_public_access
+  endpoint_private_access = var.eks_endpoint_private_access
+  endpoint_public_access  = var.eks_endpoint_public_access
   # Note: public_access_cidrs must contain only public IPs - private CIDRs (RFC 1918) are not allowed by AWS
   public_access_cidrs               = var.eks_public_access_cidrs
   access_config_authentication_mode = var.eks_access_config_authentication_mode
 
   # Security Group configuration
-  vpc_id                              = local.resolved_vpc_id
-  vpc_cidr                            = local.resolved_vpc_cidr
-  vpn_cidr                            = var.vpn_cidr
-  create_additional_security_group    = var.eks_create_additional_security_group
-  additional_security_group_name      = var.eks_additional_security_group_name
-  additional_security_group_rules     = var.eks_additional_security_group_rules
+  vpc_id                           = local.resolved_vpc_id
+  vpc_cidr                         = local.resolved_vpc_cidr
+  vpn_cidr                         = var.vpn_cidr
+  create_additional_security_group = var.eks_create_additional_security_group
+  additional_security_group_name   = var.eks_additional_security_group_name
+  additional_security_group_rules  = var.eks_additional_security_group_rules
 
   # Node group configuration
-  node_group_name     = var.eks_node_group_name
-  kubernetes_labels   = var.eks_kubernetes_labels
-  capacity_type       = var.eks_capacity_type
-  instance_types      = var.eks_instance_types
-  ami_type            = var.ami_type
-  desired_size        = var.eks_desired_size
-  max_size            = var.eks_max_size
-  min_size            = var.eks_min_size
-  disk_size           = var.eks_disk_size
+  node_group_name   = var.eks_node_group_name
+  kubernetes_labels = var.eks_kubernetes_labels
+  capacity_type     = var.eks_capacity_type
+  instance_types    = var.eks_instance_types
+  ami_type          = var.ami_type
+  desired_size      = var.eks_desired_size
+  max_size          = var.eks_max_size
+  min_size          = var.eks_min_size
+  disk_size         = var.eks_disk_size
 
   # EKS Add-ons configuration
   enable_coredns                  = var.eks_enable_coredns
@@ -101,16 +101,16 @@ module "efs" {
 
   # Network configuration
   vpc_id = local.resolved_vpc_id
-  
+
   # Use EKS subnets for EFS mount targets (where the workloads will run)
   subnet_ids = local.resolved_eks_subnet_ids
 
   # EFS configuration
-  performance_mode                 = var.efs_performance_mode
-  throughput_mode                  = var.efs_throughput_mode
-  provisioned_throughput_in_mibps  = var.efs_provisioned_throughput_in_mibps
-  encrypted                        = var.efs_encrypted
-  
+  performance_mode                = var.efs_performance_mode
+  throughput_mode                 = var.efs_throughput_mode
+  provisioned_throughput_in_mibps = var.efs_provisioned_throughput_in_mibps
+  encrypted                       = var.efs_encrypted
+
   # Security configuration - allow access from VPC CIDR
   create_security_group = true
   allowed_cidr_blocks   = [local.resolved_vpc_cidr]
@@ -132,9 +132,9 @@ data "aws_elb_service_account" "main" {}
 
 resource "aws_s3_bucket" "alb_logs" {
   count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
-  
+
   bucket = local.alb_logs_bucket_name
-  
+
   tags = merge(local.common_tags, {
     Name        = local.alb_logs_bucket_name
     Description = "ALB access logs storage"
@@ -143,9 +143,9 @@ resource "aws_s3_bucket" "alb_logs" {
 
 resource "aws_s3_bucket_versioning" "alb_logs" {
   count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
-  
+
   bucket = aws_s3_bucket.alb_logs[0].id
-  
+
   versioning_configuration {
     status = "Disabled"
   }
@@ -153,9 +153,9 @@ resource "aws_s3_bucket_versioning" "alb_logs" {
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
   count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
-  
+
   bucket = aws_s3_bucket.alb_logs[0].id
-  
+
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
@@ -165,9 +165,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
 
 resource "aws_s3_bucket_public_access_block" "alb_logs" {
   count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
-  
+
   bucket = aws_s3_bucket.alb_logs[0].id
-  
+
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -176,13 +176,13 @@ resource "aws_s3_bucket_public_access_block" "alb_logs" {
 
 resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
   count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
-  
+
   bucket = aws_s3_bucket.alb_logs[0].id
-  
+
   rule {
     id     = "delete-old-logs"
     status = "Enabled"
-    
+
     expiration {
       days = 90
     }
@@ -191,9 +191,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
 
 resource "aws_s3_bucket_policy" "alb_logs" {
   count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
-  
+
   bucket = aws_s3_bucket.alb_logs[0].id
-  
+
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -238,9 +238,9 @@ module "alb" {
   enable_deletion_protection = var.alb_enable_deletion_protection
 
   # Security configuration
-  create_security_group         = var.alb_create_security_group
-  ingress_cidr_blocks           = var.alb_ingress_cidr_blocks
-  security_group_ids            = [module.eks.cluster_security_group_id]
+  create_security_group = var.alb_create_security_group
+  ingress_cidr_blocks   = var.alb_ingress_cidr_blocks
+  security_group_ids    = [module.eks.cluster_security_group_id]
 
   # SSL/TLS configuration
   certificate_arn = var.alb_certificate_arn
@@ -270,38 +270,38 @@ module "helm_addons" {
   source = "./modules/helm_addons"
 
   # Cluster information
-  cluster_name                        = local.eks_cluster_name
-  cluster_endpoint                    = module.eks.cluster_endpoint
-  cluster_certificate_authority_data  = module.eks.cluster_certificate_authority_data
-  oidc_provider_arn                   = module.eks.oidc_provider_arn
-  oidc_provider_url                   = module.eks.oidc_provider_url
-  vpc_id                              = local.resolved_vpc_id
-  aws_region                          = var.aws_region
+  cluster_name                       = local.eks_cluster_name
+  cluster_endpoint                   = module.eks.cluster_endpoint
+  cluster_certificate_authority_data = module.eks.cluster_certificate_authority_data
+  oidc_provider_arn                  = module.eks.oidc_provider_arn
+  oidc_provider_url                  = module.eks.oidc_provider_url
+  vpc_id                             = local.resolved_vpc_id
+  aws_region                         = var.aws_region
 
   # AWS Load Balancer Controller
-  enable_aws_load_balancer_controller       = var.enable_aws_load_balancer_controller
+  enable_aws_load_balancer_controller        = var.enable_aws_load_balancer_controller
   aws_load_balancer_controller_chart_version = var.aws_load_balancer_controller_chart_version
 
   # ExternalDNS
-  enable_external_dns           = var.enable_external_dns
-  external_dns_chart_version    = var.external_dns_chart_version
-  external_dns_domain_filters   = var.external_dns_domain_filters
-  external_dns_source           = var.external_dns_source
+  enable_external_dns         = var.enable_external_dns
+  external_dns_chart_version  = var.external_dns_chart_version
+  external_dns_domain_filters = var.external_dns_domain_filters
+  external_dns_source         = var.external_dns_source
 
   # cert-manager
-  enable_cert_manager           = var.enable_cert_manager
-  cert_manager_chart_version    = var.cert_manager_chart_version
-  cert_manager_email            = var.cert_manager_email
-  cert_manager_enable_route53   = var.cert_manager_enable_route53
+  enable_cert_manager         = var.enable_cert_manager
+  cert_manager_chart_version  = var.cert_manager_chart_version
+  cert_manager_email          = var.cert_manager_email
+  cert_manager_enable_route53 = var.cert_manager_enable_route53
 
   # Cluster Autoscaler
-  enable_cluster_autoscaler         = var.enable_cluster_autoscaler
-  cluster_autoscaler_chart_version  = var.cluster_autoscaler_chart_version
-  cluster_autoscaler_image_tag      = var.cluster_autoscaler_image_tag
+  enable_cluster_autoscaler        = var.enable_cluster_autoscaler
+  cluster_autoscaler_chart_version = var.cluster_autoscaler_chart_version
+  cluster_autoscaler_image_tag     = var.cluster_autoscaler_image_tag
 
   # Metrics Server
-  enable_metrics_server         = var.enable_metrics_server
-  metrics_server_chart_version  = var.metrics_server_chart_version
+  enable_metrics_server        = var.enable_metrics_server
+  metrics_server_chart_version = var.metrics_server_chart_version
 
   tags = local.common_tags
 
@@ -393,4 +393,99 @@ module "prisma" {
   install_bundle           = var.prisma_defender_install_bundle
 
   depends_on = [module.eks]
+}
+
+# =============================================================================
+# Dynatrace Operator Module
+# =============================================================================
+# Deploys Dynatrace Operator and DynKube CR for full-stack EKS observability.
+# Credentials are provided via GitHub Secrets (DYNATRACE_API_TOKEN,
+# DYNATRACE_DATA_INGEST_TOKEN).
+# =============================================================================
+module "dynatrace" {
+  count  = var.enable_dynatrace ? 1 : 0
+  source = "./modules/dynatrace"
+
+  enable_dynakube             = var.enable_dynakube
+  dynakube_name               = "${var.environment_name}-${lower(var.client_id)}-eks"
+  dynatrace_api_url           = var.dynatrace_api_url
+  dynatrace_api_token         = var.dynatrace_api_token
+  dynatrace_data_ingest_token = var.dynatrace_data_ingest_token
+  operator_chart_version      = var.dynatrace_operator_chart_version
+  skip_cert_check             = var.dynatrace_skip_cert_check
+  activegate_capabilities     = var.dynatrace_activegate_capabilities
+  activegate_resources        = var.dynatrace_activegate_resources
+  enable_log_monitoring       = var.dynatrace_enable_log_monitoring
+  enable_metadata_enrichment  = var.dynatrace_enable_metadata_enrichment
+
+  depends_on = [module.eks]
+}
+
+# =============================================================================
+# Dynatrace RUM Agent - ALB Listener Rules
+# =============================================================================
+# Routes Dynatrace RUM JS agent requests (/ruxitagentjs_*, /rb_*) to the
+# correct application path based on the Referer header.
+# Uses 302 redirect (compatible with AWS provider ~> 5.0).
+# =============================================================================
+resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
+  count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+  listener_arn = module.alb[0].https_listener_arn
+  priority     = 210
+
+  action {
+    type = "redirect"
+    redirect {
+      path        = "/riai/marketplace-ui/#{path}"
+      status_code = "HTTP_302"
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/ruxitagentjs_*", "/rb_*"]
+    }
+  }
+
+  condition {
+    http_header {
+      http_header_name = "Referer"
+      values           = ["*marketplace-ui*"]
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "${local.name_prefix}-dt-rum-marketplace"
+  })
+}
+
+resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
+  count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+  listener_arn = module.alb[0].https_listener_arn
+  priority     = 211
+
+  action {
+    type = "redirect"
+    redirect {
+      path        = "/riai/canvas-web/#{path}"
+      status_code = "HTTP_302"
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/ruxitagentjs_*", "/rb_*"]
+    }
+  }
+
+  condition {
+    http_header {
+      http_header_name = "Referer"
+      values           = ["*canvas-web*"]
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "${local.name_prefix}-dt-rum-canvas"
+  })
 }

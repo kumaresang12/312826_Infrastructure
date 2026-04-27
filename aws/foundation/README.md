@@ -275,3 +275,66 @@ After EKS deployment, the following pipelines can use the SSM outputs:
 - **Milvus**: Uses EKS cluster info and EFS storage
 
 Each downstream pipeline reads from SSM parameters populated by this EKS pipeline.
+
+## Dynatrace Operator (Optional)
+
+Deploys the [Dynatrace Operator](https://docs.dynatrace.com/docs/ingest-from/setup-on-k8s/reference/dynakube-parameters) and DynKube custom resource for full-stack EKS observability.
+
+### Two-Phase Deployment
+
+Dynatrace requires a **two-phase deployment** on new environments. This is due to a Terraform/Helm provider limitation: both providers validate CRDs at plan time, so the DynKube custom resource cannot be deployed in the same run that installs the operator (which registers the CRD).
+
+Two feature flags control the deployment:
+
+| Flag | Purpose |
+|------|---------|
+| `enable_dynatrace` | Phase 1 — deploys the operator, namespace, and tokens secret. Registers the DynaKube CRD. |
+| `enable_dynakube` | Phase 2 — deploys the DynKube custom resource. Requires the CRD to already exist. |
+
+#### New environment setup
+
+1. Set `enable_dynatrace = true` and `enable_dynakube = false` in the environment tfvars
+2. Run `tofu apply` — this deploys the operator and registers the CRD
+3. Set `enable_dynakube = true`
+4. Run `tofu apply` again — this deploys the DynKube CR
+
+#### Subsequent applies
+
+After the initial two-phase setup, both flags stay `true`. All future applies work in a single run.
+
+### What it deploys
+
+- `dynatrace` namespace
+- Dynatrace Operator Helm chart
+- DynKube CR in `cloudNativeFullStack` mode (OneAgent DaemonSet + code injection)
+- ActiveGate with `routing`, `kubernetes-monitoring`, `dynatrace-api`
+- Log monitoring and metadata enrichment enabled
+
+### Prerequisites
+
+#### GitHub Secrets (per repository)
+
+| Secret | Description |
+|--------|-------------|
+| `DYNATRACE_API_TOKEN` | Dynatrace API token (scopes: `activeGateTokenManagement.create`, `entities.read`, `settings.read`, `settings.write`, `DataExport`, `InstallerDownload`) |
+| `DYNATRACE_DATA_INGEST_TOKEN` | Dynatrace data ingest token (scopes: `metrics.ingest`, `logs.ingest`) |
+
+#### GitHub Variables (per environment or repository)
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `DYNATRACE_API_URL` | Dynatrace tenant API URL, **must include `/api` path** | `https://abc12345.live.dynatrace.com/api` |
+
+> The `/api` suffix is required by the DynKube CR. See [DynaKube parameters](https://docs.dynatrace.com/docs/ingest-from/setup-on-k8s/reference/dynakube-parameters) for details.
+
+### Configuration
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `enable_dynatrace` | Phase 1 — deploy operator | `false` |
+| `enable_dynakube` | Phase 2 — deploy DynKube CR | `false` |
+| `dynatrace_skip_cert_check` | Skip TLS cert validation | `false` |
+| `dynatrace_operator_chart_version` | Helm chart version | `1.4.1` |
+| `dynatrace_activegate_resources` | ActiveGate CPU/memory | 500m/6Gi |
+| `dynatrace_enable_log_monitoring` | Enable log monitoring | `true` |
+| `dynatrace_enable_metadata_enrichment` | Enable metadata enrichment | `true` |

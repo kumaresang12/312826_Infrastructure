@@ -39,7 +39,7 @@ efs_enable = true
 enable_aws_load_balancer_controller = true
 enable_external_dns                 = false
 enable_cert_manager                 = true
-enable_cluster_autoscaler           = true
+enable_cluster_autoscaler           = false
 enable_metrics_server               = true
 
 # Cluster Autoscaler image tag (should match Kubernetes version)
@@ -49,8 +49,8 @@ cluster_autoscaler_image_tag = "v1.34.0"
 external_dns_domain_filters = []
 
 # cert-manager configuration
-cert_manager_email           = ""
-cert_manager_enable_route53  = false
+cert_manager_email          = ""
+cert_manager_enable_route53 = false
 
 # =============================================================================
 # ALB Configuration
@@ -67,3 +67,5 @@ alb_enable_access_logs = false
 # =============================================================================
 
 enable_prisma_defender = true
+enable_dynatrace       = false
+enable_dynakube        = false

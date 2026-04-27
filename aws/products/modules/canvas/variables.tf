@@ -103,6 +103,28 @@ variable "environment_base_url" {
 }
 
 # -----------------------------------------------------------------------------
+# IRSA Configuration
+# -----------------------------------------------------------------------------
+
+variable "enable_irsa" {
+  description = "Enable IRSA (IAM Roles for Service Accounts) for the Canvas backend. Requires EKS OIDC provider SSM parameters to be populated by the Foundation pipeline."
+  type        = bool
+  default     = false
+}
+
+variable "canvas_namespace" {
+  description = "Kubernetes namespace where the Canvas backend runs (used to scope the IRSA trust policy)"
+  type        = string
+  default     = "canvas"
+}
+
+variable "canvas_service_account_name" {
+  description = "Kubernetes service account name for the Canvas backend (used in the IRSA trust policy). The service account itself is created by the application pipeline."
+  type        = string
+  default     = "canvas-backend"
+}
+
+# -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------
 

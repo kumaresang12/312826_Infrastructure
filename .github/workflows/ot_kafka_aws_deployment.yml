@@ -454,6 +454,19 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           kubectl get svc -n kafka >> $GITHUB_STEP_SUMMARY || true
 
+      - name: Tag deployment
+        continue-on-error: true
+        run: |
+          TAG="kafka-${{ inputs.environment }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f -a "$TAG" \
+            -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -m "Actor: ${{ github.actor }}" \
+            -m "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -m "Ref: ${{ github.ref_name }}"
+          git push origin "$TAG" --force
+
       - name: Restore cluster access (cleanup runner IP)
         if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev

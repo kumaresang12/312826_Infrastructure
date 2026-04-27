@@ -106,3 +106,12 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+# ==============================================================================
+# Audit Schema Configuration
+# ==============================================================================
+variable "audit_db_schema" {
+  description = "Schema to use for audit tables"
+  type        = string
+  default     = "secgov_audit"
+}
