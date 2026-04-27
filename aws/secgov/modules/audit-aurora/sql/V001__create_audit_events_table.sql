@@ -13,7 +13,6 @@
 -- ClickHouse equivalent. The schema structure is identical.
 -- ============================================================
 
--- Create table only if it doesn't already exist in target schema
 CREATE TABLE audit_events (
     -- ========================================
     -- Identity
