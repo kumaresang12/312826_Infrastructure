@@ -34,9 +34,9 @@ resource "kubernetes_secret" "openviking_api_keys" {
   }
 
   data = {
-    root-api-key      = local.resolved_root_api_key
-    embedding-api-key = local.resolved_embedding_api_key
-    vlm-api-key       = local.resolved_vlm_api_key
+    "root-api-key"      = local.resolved_root_api_key
+    "embedding-api-key" = local.resolved_embedding_api_key
+    "vlm-api-key"       = local.resolved_vlm_api_key
   }
 
   type = "Opaque"
