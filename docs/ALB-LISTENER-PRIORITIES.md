@@ -11,8 +11,11 @@ This document tracks all ALB listener rule priorities to avoid conflicts.
 | 120 | Milvus | `/milvus`, `/milvus/*` | `aws/milvus` |
 | 130 | LiteLLM | `/litellm`, `/litellm/*` | `aws/litellm` |
 | 200 | nginx-ingress | `/api`, `/api/*` | `aws/foundation` |
+| 210 | Dynatrace RUM (marketplace) | `/ruxitagentjs_*`, `/rb_*` + Referer: `*marketplace-ui*` | `aws/foundation` |
+| 211 | Dynatrace RUM (canvas) | `/ruxitagentjs_*`, `/rb_*` + Referer: `*canvas-web*` | `aws/foundation` |
 | 300 | MinIO Console | `/minio-console`, `/minio-console/*` | `aws/minio` |
 | 301 | MinIO API | `/minio`, `/minio/*` | `aws/minio` |
+| 400 | .well-known Marketplace | `/.well-known/*/riai/marketplace-neumcp*` | `aws/products` |
 
 ## Architecture Note
 
@@ -37,7 +40,7 @@ This pattern allows:
 | Range | Purpose |
 |-------|---------|
 | 100-199 | Core Services (Keycloak, Temporal, Milvus) |
-| 200 | nginx-ingress (catch-all, should be lower priority than specific paths) |
+| 200-299 | nginx-ingress catch-all + Observability (Dynatrace RUM) |
 | 300-399 | Storage Services (MinIO) |
 | 400-499 | Future Services |
 

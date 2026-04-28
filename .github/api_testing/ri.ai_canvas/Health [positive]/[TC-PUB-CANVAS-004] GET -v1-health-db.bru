@@ -1,5 +1,5 @@
 meta {
-  name: GET /v1/health/db
+  name: [TC-PUB-CANVAS-004] GET /v1/health/db
   type: http
   seq: 2
 }
@@ -50,11 +50,11 @@ tests {
     const body = res.getBody()
     const checkedAtMs = Date.parse(body.checked_at)
     expect(Number.isNaN(checkedAtMs), "checked_at must be a valid ISO-8601 timestamp").to.equal(false)
-
+  
     const nowMs = Date.now()
     const lowerBoundMs = nowMs - defaultTimeDeltaMs
     const upperBoundMs = nowMs + 100
-
+  
     expect(
       checkedAtMs >= lowerBoundMs,
       `checked_at must not be older than current_time - ${defaultTimeDeltaMs} ms; checked_at=${checkedAtMs}, lower_bound=${lowerBoundMs}`

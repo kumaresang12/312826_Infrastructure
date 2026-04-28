@@ -15,7 +15,7 @@ environment_type = "performance"
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
 eks_desired_size   = 10
-eks_max_size       = 15
+eks_max_size       = 10
 eks_min_size       = 10
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
@@ -39,7 +39,7 @@ efs_enable = true
 enable_aws_load_balancer_controller = true
 enable_external_dns                 = false
 enable_cert_manager                 = true
-enable_cluster_autoscaler           = true
+enable_cluster_autoscaler           = false
 enable_metrics_server               = true
 
 # Cluster Autoscaler image tag (should match Kubernetes version)
@@ -94,3 +94,9 @@ enable_dynakube        = true
 # =============================================================================
 
 alb_enable_waf = true
+
+# =============================================================================
+# CloudWatch Observability
+# =============================================================================
+
+eks_enable_cloudwatch_observability = true

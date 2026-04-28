@@ -132,7 +132,7 @@ jobs:
             exit 1
           fi
 
-          awk -v url="$BASE_URL" '
+          awk -v url="$CANVAS_BASE_URL" '
             /^[[:space:]]*canvasBaseUrl:[[:space:]]*/ {
               sub(/:.*/, ": " url)
               found=1

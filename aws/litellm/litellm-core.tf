@@ -108,9 +108,10 @@ resource "helm_release" "litellm" {
         masterKey = local.litellm_master_key
         envVars = merge(
           {
-            LITELLM_MASTER_KEY = local.litellm_master_key
-            UI_USERNAME        = local.litellm_ui_username
-            UI_PASSWORD        = local.litellm_ui_password
+            LITELLM_MASTER_KEY          = local.litellm_master_key
+            UI_USERNAME                  = local.litellm_ui_username
+            UI_PASSWORD                  = local.litellm_ui_password
+            MCP_TOOL_PREFIX_SEPARATOR    = "_-_"
           },
           local.effective_database_mode == "external" && local.database_url != "" ? {
             DATABASE_URL = local.database_url
@@ -451,7 +452,7 @@ resource "aws_lb_target_group" "litellm" {
     path                = local.effective_health_check_path
     port                = "traffic-port"
     protocol            = "HTTP"
-    matcher             = "200-404"
+    matcher             = "200"
   }
 
   tags = merge(local.common_tags, {

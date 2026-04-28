@@ -489,7 +489,7 @@ variable "litellm_root_path" {
 variable "litellm_health_check_path" {
   description = "Health check path for LiteLLM target group (relative to root_path)"
   type        = string
-  default     = "/health"
+  default     = "/health/readiness"
 }
 
 variable "litellm_health_check_interval" {

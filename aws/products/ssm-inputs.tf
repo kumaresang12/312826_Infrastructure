@@ -64,4 +64,23 @@ locals {
   keycloak_oidc_provider         = trimspace(data.aws_ssm_parameter.keycloak_oidc_provider.value)
   keycloak_enable_oidc_mappers   = local.keycloak_oidc_provider != ""
   keycloak_pkce_enabled_for_apps = lower(trimspace(data.aws_ssm_parameter.keycloak_pkce_enabled.value)) == "true"
+
+  # ALB Configuration (for marketplace .well-known listener rule)
+  alb_https_listener_arn      = try(data.aws_ssm_parameter.alb_https_listener_arn[0].value, "")
+  nginx_ingress_target_group_arn = try(data.aws_ssm_parameter.nginx_ingress_target_group_arn[0].value, "")
+}
+
+# -----------------------------------------------------------------------------
+# ALB Configuration (from Foundation pipeline)
+# Required for marketplace .well-known listener rule
+# -----------------------------------------------------------------------------
+
+data "aws_ssm_parameter" "alb_https_listener_arn" {
+  count = var.enable_marketplace ? 1 : 0
+  name  = "${local.ssm_prefix}/alb/https_listener_arn"
+}
+
+data "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
+  count = var.enable_marketplace ? 1 : 0
+  name  = "${local.ssm_prefix}/nginx_ingress/target_group_arn"
 }

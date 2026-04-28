@@ -334,3 +334,9 @@ variable "oidc_identity_provider_client_auth_method" {
   default     = "client_secret_post"
 }
 
+variable "oidc_identity_provider_scopes" {
+  description = "Additional scopes to request from the OIDC provider"
+  type        = string
+  default     = "access_as_user"
+}
+
