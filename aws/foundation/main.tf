@@ -259,6 +259,8 @@ module "alb" {
 
   tags = local.common_tags
 
+  airid = var.airid
+
   depends_on = [
     module.eks,
     aws_s3_bucket.alb_logs
