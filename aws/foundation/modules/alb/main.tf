@@ -99,7 +99,8 @@ resource "aws_lb" "this" {
   }
 
   tags = merge(var.tags, {
-    Name = var.name
+    Name  = var.name
+    airid = var.airid
   })
 }
 
