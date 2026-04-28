@@ -367,14 +367,14 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
   validate_signature            = true
   store_token                   = true
   add_read_token_role_on_create = true
-  disable_user_info             = false
+  disable_user_info             = true
   disable_type_claim_check      = true
   backchannel_supported         = false
   sync_mode                     = var.oidc_identity_provider_sync_mode
   default_scopes                = "openid api://${var.oidc_identity_provider_client_id}/${var.oidc_identity_provider_scopes}"
   extra_config = {
     clientAuthMethod    = var.oidc_identity_provider_client_auth_method
-    isAccessTokenJWT    = "false"  
+    isAccessTokenJWT    = "true"  
   }
 
   depends_on = [keycloak_realm.riai]
