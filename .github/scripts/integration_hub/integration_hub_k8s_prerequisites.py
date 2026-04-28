@@ -49,7 +49,7 @@ REGION_NAME: Final[str] = os.getenv("REGION_NAME", "")
 
 # Core service identifiers
 INTEGRATION_HUB_NAMESPACE: Final[str] = os.getenv("INTEGRATION_HUB_NAMESPACE", "integration-hub")
-INTEGRATION_HUB_SERVICE_NAME: Final[str] = os.getenv("INTEGRATION_HUB_SERVICE_NAME", "integration-hub-api")
+INTEGRATION_HUB_SERVICE_NAME: Final[str] = os.getenv("INTEGRATION_HUB_SERVICE_NAME", "integration-hub")
 
 # Expected service port — None when env var is unset (reports available ports)
 _SERVICE_PORT_RAW: Final[str | None] = os.getenv("INTEGRATION_HUB_SERVICE_PORT")

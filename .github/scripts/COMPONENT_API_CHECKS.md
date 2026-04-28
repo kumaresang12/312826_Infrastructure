@@ -23,7 +23,7 @@ These checks validate that the underlying Kubernetes resources are healthy **bef
 
 | Component | Script | Namespace | Service | Default Port |
 |-----------|--------|-----------|---------|--------------|
-| **Integration Hub** | `integration_hub/integration_hub_k8s_prerequisites.py` | `integration-hub` | `integration-hub-api` | `8000` (configurable) |
+| **Integration Hub** | `integration_hub/integration_hub_k8s_prerequisites.py` | `integration-hub` | `integration-hub` | `8000` (configurable) |
 | **Enterprise Memory** | `enterprise_memory/enterprise_memory_k8s_prerequisites.py` | `enterprise-memory` | `enterprise-memory-app` | `8000` (configurable) |
 
 Each K8s validation script checks (per resource: PASS / FAIL / WARN):
@@ -92,9 +92,9 @@ export REGION_NAME="us-east-1"
 
 # Core (defaults are usually correct; override only when non-standard):
 # export INTEGRATION_HUB_NAMESPACE="integration-hub"
-# export INTEGRATION_HUB_SERVICE_NAME="integration-hub-api"
+# export INTEGRATION_HUB_SERVICE_NAME="integration-hub"
 # export INTEGRATION_HUB_SERVICE_PORT="8000"        # omit to list available ports
-# export INTEGRATION_HUB_DEPLOYMENT_NAME="integration-hub-api"
+# export INTEGRATION_HUB_DEPLOYMENT_NAME="integration-hub"
 
 # Optional extended checks:
 # export INTEGRATION_HUB_EXPECTED_INGRESS_HOST="demo01.riai-le.accenture.com"
@@ -159,7 +159,7 @@ python .github/scripts/enterprise_memory/enterprise_memory_k8s_prerequisites.py
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `INTEGRATION_HUB_NAMESPACE` | `integration-hub` | Kubernetes namespace |
-| `INTEGRATION_HUB_SERVICE_NAME` | `integration-hub-api` | Kubernetes service name |
+| `INTEGRATION_HUB_SERVICE_NAME` | `integration-hub` | Kubernetes service name |
 | `INTEGRATION_HUB_SERVICE_PORT` | _(unset — lists ports)_ | Expected service port; set to validate specific port |
 | `INTEGRATION_HUB_DEPLOYMENT_NAME` | _(= service name)_ | Deployment name |
 | `INTEGRATION_HUB_EXPECTED_INGRESS_HOST` | _(empty)_ | Expected ingress host (optional) |
