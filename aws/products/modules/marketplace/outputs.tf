@@ -12,14 +12,14 @@ output "keycloak_client_id" {
   value       = keycloak_openid_client.marketplace.client_id
 }
 
-output "keycloak_backend_client_id" {
-  description = "Keycloak client ID for Marketplace"
-  value       = keycloak_openid_client.marketplace_backend.client_id
-}
-
 output "keycloak_client_uuid" {
   description = "Keycloak client internal UUID"
   value       = keycloak_openid_client.marketplace.id
+}
+
+output "keycloak_backend_client_uuid" {
+  description = "Keycloak client internal UUID for Marketplace backend client"
+  value       = keycloak_openid_client.marketplace_backend.id
 }
 
 output "keycloak_realm" {
