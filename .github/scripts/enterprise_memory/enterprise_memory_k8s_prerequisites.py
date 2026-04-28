@@ -37,7 +37,6 @@ from typing import Final                        # noqa: E402  # pylint: disable=
 # Local imports
 from utilities.k8s_prerequisite_checks import (  # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
     KubernetesPrerequisiteChecks,
-    ServiceCheckConfig,
 )
 from utilities.utility import parse_bool_env     # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 

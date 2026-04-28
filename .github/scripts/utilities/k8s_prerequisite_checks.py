@@ -175,6 +175,10 @@ class KubernetesPrerequisiteChecks(SanityBase):
                     "-o", r"jsonpath={range .spec.ports[*]}{.port}{'\n'}{end}",
                     timeout=self.timeout_seconds, check=False,
                 )
+                if result.returncode != 0:
+                    note = (result.stderr or result.stdout or "failed to read service ports").strip()
+                    self.results.add_warned(function_name, f"could not list ports: {note}")
+                    return True
                 ports = [p.strip() for p in (result.stdout or "").splitlines() if p.strip()]
                 self.results.add_passed(function_name, f"available ports: {', '.join(ports) or '(none)'}")
             except (subprocess.TimeoutExpired, OSError) as exc:
@@ -509,10 +513,7 @@ class KubernetesPrerequisiteChecks(SanityBase):
 
             if result.returncode != 0:
                 note = (result.stderr or "failed to list ingress resources").strip()
-                if expected_host:
-                    self.results.add_warned(function_name, f"cannot query ingress: {note}")
-                else:
-                    self.results.add_passed(function_name, "ingress query returned no results (none expected)")
+                self.results.add_warned(function_name, f"cannot query ingress: {note}")
                 return True
 
             data = json.loads(result.stdout or "{}")
