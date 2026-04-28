@@ -52,6 +52,11 @@ variable "openviking_chart_path" {
   description = "Path to the OpenViking Helm chart (cloned by workflow)"
   type        = string
   default     = ""  # Set by workflow after cloning repo
+
+  validation {
+    condition     = trimspace(var.openviking_chart_path) != ""
+    error_message = "openviking_chart_path must be set to the path of the OpenViking Helm chart. Ensure the workflow/user provides a non-empty chart path."
+  }
 }
 
 variable "openviking_image_repository" {
