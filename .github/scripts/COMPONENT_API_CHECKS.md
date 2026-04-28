@@ -5,10 +5,45 @@ These checks are designed to be reusable across GitHub Actions workflows, monito
 
 ## Components
 
+### API Sanity Checks (HTTP)
+
 | Component | Script | Health Endpoint | Auth | Test Case |
 |-----------|--------|-----------------|------|-----------|
 | **Tools API** | `tools_api/tools_api_sanity.py` | `GET /health` | None (public) | TC-PUB-TOOLS-API-001 |
 | **Enterprise Memory** | `enterprise_memory/enterprise_memory_sanity.py` | `GET /` | None (public) | TC-PUB-EM-001 |
+
+### Kubernetes Component Validation Checks
+
+These checks validate that the underlying Kubernetes resources are healthy **before** any HTTP-level test runs. They use the shared `KubernetesPrerequisiteChecks` framework from `utilities/k8s_prerequisite_checks.py`.
+
+> **Important:** K8s validation and API sanity checks are different layers.
+> K8s checks verify infrastructure resources (namespaces, deployments, pods, secrets);
+> API checks verify that HTTP endpoints respond correctly.
+> Both layers run independently.
+
+| Component | Script | Namespace | Service | Default Port |
+|-----------|--------|-----------|---------|--------------|
+| **Integration Hub** | `integration_hub/integration_hub_k8s_prerequisites.py` | `integration-hub` | `integration-hub-api` | `8000` (configurable) |
+| **Enterprise Memory** | `enterprise_memory/enterprise_memory_k8s_prerequisites.py` | `enterprise-memory` | `enterprise-memory-app` | `8000` (configurable) |
+
+Each K8s validation script checks (per resource: PASS / FAIL / WARN):
+
+| # | Check | Behaviour |
+|---|-------|-----------|
+| 1 | Required environment variables | FAIL if missing |
+| 2 | Namespace exists | FAIL if missing; stops remaining checks |
+| 3 | Service exists | FAIL if missing |
+| 4 | Service port | FAIL if expected port absent; lists available ports if env var is unset |
+| 5 | Service endpoints | FAIL if no backing endpoints |
+| 6 | Deployment exists, replicas ready | FAIL if not ready; WARN if 0 desired replicas |
+| 7 | Pod health (Running / Ready) | FAIL if pods not ready |
+| 8 | Container restart count | WARN if restarts ≥ threshold (default 5) |
+| 9 | Ingress resources | WARN if expected host/path mismatch; never hard-fails |
+| 10 | ConfigMaps exist (key names only) | FAIL if expected ConfigMap missing |
+| 11 | Secrets exist (by name only) | FAIL if expected Secret missing; values never printed |
+| 12 | Recent pod logs | Diagnostic only (masked); collected when pods are unhealthy |
+
+All operations are **read-only** — no `kubectl apply/delete/patch/edit`.
 
 ## How to Run Locally
 
@@ -48,7 +83,58 @@ export ENTERPRISE_MEMORY_ENDPOINT="http://127.0.0.1:8000"
 python .github/scripts/enterprise_memory/enterprise_memory_sanity.py
 ```
 
+### Integration Hub (K8s Validation)
+
+```bash
+# Requires an active kubectl context pointing at the target EKS cluster
+export ENVIRONMENT_NAME="demo01"
+export REGION_NAME="us-east-1"
+
+# Core (defaults are usually correct; override only when non-standard):
+# export INTEGRATION_HUB_NAMESPACE="integration-hub"
+# export INTEGRATION_HUB_SERVICE_NAME="integration-hub-api"
+# export INTEGRATION_HUB_SERVICE_PORT="8000"        # omit to list available ports
+# export INTEGRATION_HUB_DEPLOYMENT_NAME="integration-hub-api"
+
+# Optional extended checks:
+# export INTEGRATION_HUB_EXPECTED_INGRESS_HOST="demo01.riai-le.accenture.com"
+# export INTEGRATION_HUB_EXPECTED_INGRESS_PATH="/riai/integration-hub"
+# export INTEGRATION_HUB_EXPECTED_CONFIGMAPS="ih-config,ih-feature-flags"
+# export INTEGRATION_HUB_EXPECTED_SECRETS="ih-db-credentials,ih-api-key"
+# export INTEGRATION_HUB_RESTART_WARN_THRESHOLD="5"
+# export INTEGRATION_HUB_COLLECT_LOGS="true"
+# export INTEGRATION_HUB_LOG_TAIL_LINES="50"
+
+python .github/scripts/integration_hub/integration_hub_k8s_prerequisites.py
+```
+
+### Enterprise Memory (K8s Validation)
+
+```bash
+export ENVIRONMENT_NAME="demo01"
+export REGION_NAME="us-east-1"
+
+# Core:
+# export ENTERPRISE_MEMORY_NAMESPACE="enterprise-memory"
+# export ENTERPRISE_MEMORY_SERVICE_NAME="enterprise-memory-app"
+# export ENTERPRISE_MEMORY_SERVICE_PORT="8000"       # omit to list available ports
+# export ENTERPRISE_MEMORY_DEPLOYMENT_NAME="enterprise-memory-app"
+
+# Optional extended checks:
+# export ENTERPRISE_MEMORY_EXPECTED_INGRESS_HOST="demo01.riai-le.accenture.com"
+# export ENTERPRISE_MEMORY_EXPECTED_INGRESS_PATH="/riai/enterprise-memory"
+# export ENTERPRISE_MEMORY_EXPECTED_CONFIGMAPS="em-config"
+# export ENTERPRISE_MEMORY_EXPECTED_SECRETS="em-db-credentials"
+# export ENTERPRISE_MEMORY_RESTART_WARN_THRESHOLD="5"
+# export ENTERPRISE_MEMORY_COLLECT_LOGS="true"
+# export ENTERPRISE_MEMORY_LOG_TAIL_LINES="50"
+
+python .github/scripts/enterprise_memory/enterprise_memory_k8s_prerequisites.py
+```
+
 ## Environment Variables
+
+### API Sanity Checks
 
 | Variable | Component | Default | Description |
 |----------|-----------|---------|-------------|
@@ -58,6 +144,47 @@ python .github/scripts/enterprise_memory/enterprise_memory_sanity.py
 | `ENTERPRISE_MEMORY_CONNECTION_TIMEOUT` | Enterprise Memory | `15` | HTTP timeout in seconds |
 | `REGION_NAME` | Both | `unknown-region` | AWS region for logging context |
 | `ENVIRONMENT_NAME` | Both | `unknown-environment` | Environment name for logging context |
+
+### K8s Component Validation Checks
+
+**Core variables** (both components):
+
+| Variable | Component | Default | Description |
+|----------|-----------|---------|-------------|
+| `ENVIRONMENT_NAME` | Both | _(empty)_ | Environment name for logging context |
+| `REGION_NAME` | Both | _(empty)_ | AWS region for logging context |
+
+**Integration Hub:**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `INTEGRATION_HUB_NAMESPACE` | `integration-hub` | Kubernetes namespace |
+| `INTEGRATION_HUB_SERVICE_NAME` | `integration-hub-api` | Kubernetes service name |
+| `INTEGRATION_HUB_SERVICE_PORT` | _(unset — lists ports)_ | Expected service port; set to validate specific port |
+| `INTEGRATION_HUB_DEPLOYMENT_NAME` | _(= service name)_ | Deployment name |
+| `INTEGRATION_HUB_EXPECTED_INGRESS_HOST` | _(empty)_ | Expected ingress host (optional) |
+| `INTEGRATION_HUB_EXPECTED_INGRESS_PATH` | _(empty)_ | Expected ingress path (optional) |
+| `INTEGRATION_HUB_EXPECTED_CONFIGMAPS` | _(empty)_ | Comma-separated ConfigMap names (optional) |
+| `INTEGRATION_HUB_EXPECTED_SECRETS` | _(empty)_ | Comma-separated Secret names (optional; values never printed) |
+| `INTEGRATION_HUB_RESTART_WARN_THRESHOLD` | `5` | Restart count threshold for WARN |
+| `INTEGRATION_HUB_COLLECT_LOGS` | `false` | Collect pod logs when pods are unhealthy |
+| `INTEGRATION_HUB_LOG_TAIL_LINES` | `50` | Number of log lines to collect |
+
+**Enterprise Memory:**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ENTERPRISE_MEMORY_NAMESPACE` | `enterprise-memory` | Kubernetes namespace |
+| `ENTERPRISE_MEMORY_SERVICE_NAME` | `enterprise-memory-app` | Kubernetes service name |
+| `ENTERPRISE_MEMORY_SERVICE_PORT` | _(unset — lists ports)_ | Expected service port; set to validate specific port |
+| `ENTERPRISE_MEMORY_DEPLOYMENT_NAME` | _(= service name)_ | Deployment name |
+| `ENTERPRISE_MEMORY_EXPECTED_INGRESS_HOST` | _(empty)_ | Expected ingress host (optional) |
+| `ENTERPRISE_MEMORY_EXPECTED_INGRESS_PATH` | _(empty)_ | Expected ingress path (optional) |
+| `ENTERPRISE_MEMORY_EXPECTED_CONFIGMAPS` | _(empty)_ | Comma-separated ConfigMap names (optional) |
+| `ENTERPRISE_MEMORY_EXPECTED_SECRETS` | _(empty)_ | Comma-separated Secret names (optional; values never printed) |
+| `ENTERPRISE_MEMORY_RESTART_WARN_THRESHOLD` | `5` | Restart count threshold for WARN |
+| `ENTERPRISE_MEMORY_COLLECT_LOGS` | `false` | Collect pod logs when pods are unhealthy |
+| `ENTERPRISE_MEMORY_LOG_TAIL_LINES` | `50` | Number of log lines to collect |
 
 ## Expected Successful Output
 
@@ -142,6 +269,11 @@ Bruno request collections are available for manual testing in a GUI:
 
 - **Public endpoints only:** Only unauthenticated endpoints are tested (Tools API `/health`, Enterprise Memory `/`).
 - **Keycloak audience claim issue:** Keycloak-generated access tokens currently lack the expected audience claim, which causes 401 responses on protected endpoints. This blocks authenticated endpoint testing, including Enterprise Memory `/health`.
+- **K8s checks require kubectl context:** The K8s validation scripts require an active `kubectl` context with read permissions to namespaces, services, deployments, pods, endpoints, ingress, configmaps, and secrets. In the workflow, this is handled automatically via `aws eks update-kubeconfig`.
+- **K8s checks are read-only:** No `kubectl apply`, `delete`, `patch`, or `edit` commands are used. All operations are safe to run against production clusters.
+- **Secret values never exposed:** Secret checks verify existence by name only; values are never decoded or printed. Pod log output is passed through `mask_sensitive_data()`.
+- **WARN status:** K8s validation reports `WARNED` for non-critical issues (high restart counts, missing optional ingress). WARN does not cause the overall check to fail.
 - **TODO:** Add authenticated checks (including Enterprise Memory `/health`) after the Keycloak client configuration is fixed (audience mapper).
 - **TODO:** Validate additional Enterprise Memory response fields once the health schema is stabilised.
 - **TODO:** Add checks for additional Tools API endpoints (e.g., tool listing) once public/stable endpoints are confirmed.
+- **TODO:** Add K8s validation for Tools API once its Kubernetes resource names/namespace are confirmed.

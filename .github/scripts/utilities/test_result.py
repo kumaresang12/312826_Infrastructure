@@ -9,6 +9,7 @@ class TestStatus(Enum):
 
     PASSED = "PASSED"
     FAILED = "FAILED"
+    WARNED = "WARNED"
     SKIPPED = "SKIPPED"
 
 
@@ -31,6 +32,10 @@ class TestResult:
     def add_skipped(self, check_name: str, details: str, response_time_ms: int | None = None, test_case: str | None = None) -> None:
         """Record a check as intentionally skipped (e.g. missing credentials)."""
         self.add_result(check_name, TestStatus.SKIPPED, details, response_time_ms, test_case)
+
+    def add_warned(self, check_name: str, details: str, response_time_ms: int | None = None, test_case: str | None = None) -> None:
+        """Record a warning — informational; does not cause overall FAILURE."""
+        self.add_result(check_name, TestStatus.WARNED, details, response_time_ms, test_case)
 
     # --- Core recording -------------------------------------------------------
 
@@ -138,10 +143,15 @@ class TestResult:
           4. Empty result set -> PASSED
         """
         has_passed = False
+        has_warned = False
         for details in self.__results.values():
             status: TestStatus = details["status"]  # type: ignore[assignment]
             if status == TestStatus.FAILED:
                 return TestStatus.FAILED
             if status == TestStatus.PASSED:
                 has_passed = True
-        return TestStatus.PASSED if has_passed else TestStatus.SKIPPED
+            if status == TestStatus.WARNED:
+                has_warned = True
+        if has_passed or has_warned:
+            return TestStatus.PASSED
+        return TestStatus.SKIPPED
