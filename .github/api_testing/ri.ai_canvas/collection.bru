@@ -203,6 +203,10 @@ tests {
     expect(responseText).to.not.include('sql')
   })
   
+  test('[Information Exposure] Response Body does not contain any "stack trace"', function () {
+    expect(responseText).to.not.include('stack trace')
+  })
+  
   test('[Information Exposure] Response Body does not contain any "BEARER TOKEN" error', function () {
     expect(responseText).to.not.include('bearer:')
   })

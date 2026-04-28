@@ -55,6 +55,8 @@ spec:
               value: "${postgresql_ssl_mode}"
             - name: AUDIT_DB_NAME
               value: "${database_name}"
+            - name: AUDIT_DB_SCHEMA
+              value: "${audit_db_schema}"
           volumeMounts:
             - name: init-script
               mountPath: /scripts
@@ -139,6 +141,8 @@ spec:
               value: "${postgresql_ssl_mode}"
             - name: AUDIT_DB_NAME
               value: "${database_name}"
+            - name: AUDIT_DB_SCHEMA
+              value: "${audit_db_schema}"
           volumeMounts:
             - name: flyway-migrations
               mountPath: /flyway/sql
@@ -156,6 +160,7 @@ spec:
                 -user="$PGUSER" \
                 -password="$PGPASSWORD" \
                 -locations="filesystem:/flyway/sql" \
+                -placeholders.audit_db_schema="$AUDIT_DB_SCHEMA" \
                 -baselineOnMigrate=true \
                 -baselineVersion=${flyway_baseline_version} \
                 info
@@ -168,6 +173,7 @@ spec:
                 -user="$PGUSER" \
                 -password="$PGPASSWORD" \
                 -locations="filesystem:/flyway/sql" \
+                -placeholders.audit_db_schema="$AUDIT_DB_SCHEMA" \
                 -baselineOnMigrate=true \
                 -baselineVersion=${flyway_baseline_version} \
                 migrate

@@ -259,6 +259,8 @@ module "alb" {
 
   tags = local.common_tags
 
+  airid = var.airid
+
   depends_on = [
     module.eks,
     aws_s3_bucket.alb_logs
@@ -419,4 +421,73 @@ module "dynatrace" {
   enable_metadata_enrichment  = var.dynatrace_enable_metadata_enrichment
 
   depends_on = [module.eks]
+}
+
+# =============================================================================
+# Dynatrace RUM Agent - ALB Listener Rules
+# =============================================================================
+# Routes Dynatrace RUM JS agent requests (/ruxitagentjs_*, /rb_*) to the
+# correct application path based on the Referer header.
+# Uses 302 redirect (compatible with AWS provider ~> 5.0).
+# =============================================================================
+resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
+  count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+  listener_arn = module.alb[0].https_listener_arn
+  priority     = 210
+
+  action {
+    type = "redirect"
+    redirect {
+      path        = "/riai/marketplace-ui/#{path}"
+      status_code = "HTTP_302"
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/ruxitagentjs_*", "/rb_*"]
+    }
+  }
+
+  condition {
+    http_header {
+      http_header_name = "Referer"
+      values           = ["*marketplace-ui*"]
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "${local.name_prefix}-dt-rum-marketplace"
+  })
+}
+
+resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
+  count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
+  listener_arn = module.alb[0].https_listener_arn
+  priority     = 211
+
+  action {
+    type = "redirect"
+    redirect {
+      path        = "/riai/canvas-web/#{path}"
+      status_code = "HTTP_302"
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/ruxitagentjs_*", "/rb_*"]
+    }
+  }
+
+  condition {
+    http_header {
+      http_header_name = "Referer"
+      values           = ["*canvas-web*"]
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "${local.name_prefix}-dt-rum-canvas"
+  })
 }

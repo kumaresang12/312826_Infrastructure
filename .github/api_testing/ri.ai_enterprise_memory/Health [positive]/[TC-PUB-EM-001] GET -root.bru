@@ -1,0 +1,83 @@
+meta {
+  name: [TC-PUB-EM-001] GET / (root)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{enterpriseMemoryBaseUrl}}/
+  body: none
+  auth: inherit
+}
+
+docs {
+  # Enterprise Memory — Public Root Endpoint Check
+  
+  Component check for Enterprise Memory availability.
+  
+  - **Endpoint:** GET /riai/enterprise-memory/
+  - **Expected:** HTTP 200 (non-empty body; JSON with status field if available)
+  - **Auth:** None (public endpoint)
+  
+  ## Why GET / instead of GET /health?
+  
+  The /health endpoint may require authentication and can return 401.
+  The root endpoint (/) is publicly accessible and returns HTTP 200 when
+  the service is running. This makes it suitable for unauthenticated
+  component availability checks.
+  
+  ## Body validation note
+  
+  The response format has not been formally stabilised across all environments.
+  We validate HTTP 200 + non-empty response. If the response is JSON and contains
+  a "status" field, we check that it indicates healthy/ok/up.
+  
+  ## Limitations
+  
+  - /health and other protected endpoints are **not tested** because
+    Keycloak-generated access tokens currently lack the expected audience claim,
+    which causes 401 responses.
+  - Authenticated checks (including /health) will be added after Keycloak
+    client configuration is fixed (audience mapper).
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "200")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+}
+
+tests {
+  test("Status code is 200", function () {
+    expect(res.getStatus()).to.equal(200)
+  })
+  
+  test("Response body is not empty", function () {
+    const body = res.getBody()
+    expect(body).to.not.be.undefined
+    expect(body).to.not.be.null
+    if (typeof body === 'string') {
+      expect(body.trim()).to.not.equal('')
+    } else if (Array.isArray(body)) {
+      expect(body.length).to.be.greaterThan(0)
+    } else if (typeof body === 'object') {
+      expect(Object.keys(body).length).to.be.greaterThan(0)
+    }
+  })
+  
+  test("Semantic check: status indicates healthy (if present)", function () {
+    const body = res.getBody()
+    if (body && typeof body === 'object' && body.status) {
+      const healthyValues = ["healthy", "ok", "up"]
+      expect(
+        healthyValues.includes(String(body.status).toLowerCase()),
+        `Expected status to be one of ${healthyValues.join(', ')}, got: ${body.status}`
+      ).to.be.true
+    }
+  })
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

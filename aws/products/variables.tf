@@ -150,6 +150,24 @@ variable "canvas_path" {
   default     = "/riai/canvas"
 }
 
+variable "canvas_enable_irsa" {
+  description = "Enable IRSA for the Canvas backend service account"
+  type        = bool
+  default     = false
+}
+
+variable "canvas_namespace" {
+  description = "Kubernetes namespace where the Canvas backend runs (used to scope the IRSA trust policy)"
+  type        = string
+  default     = "canvas"
+}
+
+variable "canvas_service_account_name" {
+  description = "Kubernetes service account name for the Canvas backend (used in the IRSA trust policy)"
+  type        = string
+  default     = "canvas-backend"
+}
+
 # -----------------------------------------------------------------------------
 # Control Tower Configuration
 # -----------------------------------------------------------------------------

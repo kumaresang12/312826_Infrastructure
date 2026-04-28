@@ -45,11 +45,6 @@ on:
         description: 'EKS maximum node count (overrides tfvars, leave empty for default)'
         required: false
         default: ''
-      enable_cloudwatch_observability:
-        description: 'Enable CloudWatch Observability add-on'
-        required: false
-        type: boolean
-        default: false
 
   # Enable calling from ot_riai_all master workflow
   workflow_call:
@@ -82,11 +77,6 @@ on:
         required: false
         type: string
         default: ''
-      enable_cloudwatch_observability:
-        description: 'Enable CloudWatch Observability add-on'
-        required: false
-        type: boolean
-        default: false
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -226,6 +216,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          fi
+          
           # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
@@ -248,11 +243,6 @@ jobs:
           fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
-          fi
-          
-          # Optional CloudWatch Observability add-on (input > env var)
-          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
           fi
           
           
@@ -398,6 +388,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          fi
+          
           # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
@@ -420,11 +415,6 @@ jobs:
           fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
-          fi
-          
-          # Optional CloudWatch Observability add-on (input > env var)
-          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
           fi
           
           
@@ -631,6 +621,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          fi
+          
           # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
@@ -652,11 +647,6 @@ jobs:
           fi
           if [ -n "$ALB_CERT_ARN" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
-          fi
-          
-          # Optional CloudWatch Observability add-on (input > env var)
-          if [ "${{ inputs.enable_cloudwatch_observability }}" == "true" ] || [ "${{ vars.ENABLE_CLOUDWATCH_OBSERVABILITY }}" == "true" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_cloudwatch_observability=true"$'\n'
           fi
           
           

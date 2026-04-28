@@ -49,3 +49,14 @@ output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Canvas Keycloak URL"
   value       = aws_ssm_parameter.canvas_keycloak_url.name
 }
+
+# IRSA outputs
+output "irsa_role_arn" {
+  description = "IAM role ARN for Canvas backend IRSA. Null when IRSA is disabled. The application pipeline uses this ARN to annotate the Kubernetes ServiceAccount."
+  value       = var.enable_irsa ? aws_iam_role.canvas_backend[0].arn : null
+}
+
+output "ssm_irsa_role_arn_path" {
+  description = "SSM parameter path for the Canvas backend IRSA role ARN. Null when IRSA is disabled."
+  value       = var.enable_irsa ? aws_ssm_parameter.canvas_irsa_role_arn[0].name : null
+}

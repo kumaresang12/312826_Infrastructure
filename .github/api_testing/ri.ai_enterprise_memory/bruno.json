@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "ri.ai_enterprise_memory",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

@@ -117,6 +117,12 @@ variable "tags" {
   default     = {}
 }
 
+variable "airid" {
+  description = "Accenture AIR ID for cost allocation tagging"
+  type        = string
+  default     = "312826"
+}
+
 # =============================================================================
 # Security Headers Configuration
 # =============================================================================
@@ -149,7 +155,7 @@ variable "x_frame_options_header" {
 variable "content_security_policy_header" {
   description = "Value for the Content-Security-Policy header. This baseline is intentionally permissive to avoid breaking UIs. Applications should override with stricter policies via NGINX annotations or app-level config."
   type        = string
-  default     = "default-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src * data: blob:; font-src * data:; connect-src *; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'"
+  default     = "default-src 'self' 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js-cdn.dynatrace.com; img-src * data: blob:; font-src * data:; connect-src *; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-ancestors 'self'"
 }
 
 variable "server_header_enabled" {

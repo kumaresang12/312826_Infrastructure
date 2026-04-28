@@ -1,0 +1,74 @@
+meta {
+  name: [TC-PUB-TOOLS-API-001] GET /health
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{toolsApiBaseUrl}}/health
+  body: none
+  auth: inherit
+}
+
+docs {
+  # Tools API — Public Health Check
+  
+  Component check for Tools API availability.
+  
+  - **Endpoint:** GET /riai/tools/health
+  - **Expected:** HTTP 200 with JSON body `{"status":"healthy","region":"US-EAST"}`
+  - **Auth:** None (public endpoint)
+  
+  ## Limitations
+  
+  - Authenticated/protected endpoints are **not tested** in this version.
+  - Keycloak-generated access tokens currently lack the expected audience claim,
+    which causes 401 responses on protected endpoints.
+  - Authenticated checks will be added after Keycloak client configuration is fixed.
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "200")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  
+  const HTTP200_ResponseSchema = {
+    type: "object",
+    properties: {
+      status: {
+        type: "string",
+        enum: ["healthy"]
+      },
+      region: {
+        type: "string"
+      }
+    },
+    required: ["status"],
+    additionalProperties: true
+  }
+  
+  bru.setVar("responseSchema", HTTP200_ResponseSchema)
+}
+
+tests {
+  test("Status code is 200", function () {
+    expect(res.getStatus()).to.equal(200)
+  })
+  
+  test("Response body is not empty", function () {
+    const body = res.getBody()
+    expect(body).to.not.be.undefined
+    expect(body).to.be.an("object")
+    expect(Object.keys(body)).to.have.length.greaterThan(0)
+  })
+  
+  test("Semantic check: status is 'healthy'", function () {
+    const body = res.getBody()
+    expect(body.status, "Expected /health status to be 'healthy'").to.equal("healthy")
+  })
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
