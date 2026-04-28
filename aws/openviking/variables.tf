@@ -223,15 +223,6 @@ variable "use_secrets_from_ssm" {
 # Extra Environment Variables
 # =============================================================================
 
-variable "extra_env" {
-  description = "Additional environment variables for OpenViking"
-  type        = list(object({
-    name  = string
-    value = string
-  }))
-  default = []
-}
-
 # =============================================================================
 # ALB Integration (optional)
 # =============================================================================
