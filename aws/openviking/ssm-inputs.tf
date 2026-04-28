@@ -63,18 +63,21 @@ data "aws_ssm_parameter" "environment_base_url" {
 # API Keys from SSM (Optional)
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "root_api_key" {
-  count = var.use_secrets_from_ssm ? 1 : 0
-  name  = "${local.ssm_prefix}/openviking/root_api_key"
+  count           = var.use_secrets_from_ssm ? 1 : 0
+  name            = "${local.ssm_prefix}/openviking/root_api_key"
+  with_decryption = true
 }
 
 data "aws_ssm_parameter" "embedding_api_key" {
-  count = var.use_secrets_from_ssm ? 1 : 0
-  name  = "${local.ssm_prefix}/openviking/embedding_api_key"
+  count           = var.use_secrets_from_ssm ? 1 : 0
+  name            = "${local.ssm_prefix}/openviking/embedding_api_key"
+  with_decryption = true
 }
 
 data "aws_ssm_parameter" "vlm_api_key" {
-  count = var.use_secrets_from_ssm ? 1 : 0
-  name  = "${local.ssm_prefix}/openviking/vlm_api_key"
+  count           = var.use_secrets_from_ssm ? 1 : 0
+  name            = "${local.ssm_prefix}/openviking/vlm_api_key"
+  with_decryption = true
 }
 
 # -----------------------------------------------------------------------------
