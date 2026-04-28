@@ -33,7 +33,6 @@ litellm_resources = {
 #   /{environment_name}/riai/aurora/port
 #   /{environment_name}/riai/aurora/master_username
 #   /{environment_name}/riai/aurora/master_password
-#   /{environment_name}/riai/aurora/database_name
 litellm_database_mode = "external"
 
 # Embedded PostgreSQL Resources - Not needed for external mode
