@@ -232,16 +232,6 @@ variable "extra_env" {
   default = []
 }
 
-variable "extra_env_from_secrets" {
-  description = "Additional environment variables from Kubernetes secrets"
-  type        = list(object({
-    name       = string
-    secret_name = string
-    secret_key  = string
-  }))
-  default = []
-}
-
 # =============================================================================
 # ALB Integration (optional)
 # =============================================================================
