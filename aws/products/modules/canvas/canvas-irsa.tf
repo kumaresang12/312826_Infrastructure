@@ -228,8 +228,8 @@ data "aws_iam_policy_document" "canvas_agent_deployment" {
       "s3:ListBucket"
     ]
     resources = [
-      "arn:aws:s3:::builder-agent-artefacts",
-      "arn:aws:s3:::builder-agent-artefacts/*"
+      "arn:aws:s3:::${local.builder_agent_artefacts_bucket}",
+      "arn:aws:s3:::${local.builder_agent_artefacts_bucket}/*"
     ]
   }
 

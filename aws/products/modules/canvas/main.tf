@@ -30,6 +30,8 @@ locals {
   # Canvas Keycloak role/group names
   canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
   canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
+  # S3 bucket for builder agent artefacts
+  builder_agent_artefacts_bucket = "riai-${var.environment_name}-builder-agent-artefacts"
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "canvas"
@@ -363,6 +365,55 @@ resource "aws_ssm_parameter" "canvas_external_url" {
   type        = "String"
   value       = local.canvas_external_url
   description = "canvas external URL"
+
+  tags = local.module_tags
+}
+
+# =============================================================================
+# S3 Bucket: Builder Agent Artefacts
+# =============================================================================
+
+resource "aws_s3_bucket" "builder_agent_artefacts" {
+  bucket = local.builder_agent_artefacts_bucket
+
+  tags = merge(local.module_tags, {
+    Name        = local.builder_agent_artefacts_bucket
+    Description = "Canvas builder agent artefacts storage"
+  })
+}
+
+resource "aws_s3_bucket_versioning" "builder_agent_artefacts" {
+  bucket = aws_s3_bucket.builder_agent_artefacts.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "builder_agent_artefacts" {
+  bucket = aws_s3_bucket.builder_agent_artefacts.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "builder_agent_artefacts" {
+  bucket = aws_s3_bucket.builder_agent_artefacts.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_ssm_parameter" "canvas_builder_agent_artefacts_bucket" {
+  name        = "${local.ssm_prefix}/canvas/builder_agent_artefacts_bucket"
+  type        = "String"
+  value       = aws_s3_bucket.builder_agent_artefacts.bucket
+  description = "S3 bucket name for Canvas builder agent artefacts"
 
   tags = local.module_tags
 }
