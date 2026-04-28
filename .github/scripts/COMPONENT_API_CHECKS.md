@@ -23,6 +23,7 @@ These checks validate that the underlying Kubernetes resources are healthy **bef
 
 | Component | Script | Namespace | Service | Default Port |
 |-----------|--------|-----------|---------|--------------|
+| **Tools API** | `tools_api/tools_api_k8s_prerequisites.py` | `tools` | `tools-api` | `8000` (configurable) |
 | **Integration Hub** | `integration_hub/integration_hub_k8s_prerequisites.py` | `integration-hub` | `integration-hub` | `8000` (configurable) |
 | **Enterprise Memory** | `enterprise_memory/enterprise_memory_k8s_prerequisites.py` | `enterprise-memory` | `enterprise-memory-app` | `8000` (configurable) |
 
@@ -132,6 +133,30 @@ export REGION_NAME="us-east-1"
 python .github/scripts/enterprise_memory/enterprise_memory_k8s_prerequisites.py
 ```
 
+### Tools API (K8s Validation)
+
+```bash
+export ENVIRONMENT_NAME="demo01"
+export REGION_NAME="us-east-1"
+
+# Core (defaults are usually correct; override only when non-standard):
+# export TOOLS_API_NAMESPACE="tools"
+# export TOOLS_API_SERVICE_NAME="tools-api"
+# export TOOLS_API_SERVICE_PORT="8000"               # omit to list available ports
+# export TOOLS_API_DEPLOYMENT_NAME="tools-api"
+
+# Optional extended checks:
+# export TOOLS_API_EXPECTED_INGRESS_HOST="demo01.riai-le.accenture.com"
+# export TOOLS_API_EXPECTED_INGRESS_PATH="/riai/tools"
+# export TOOLS_API_EXPECTED_CONFIGMAPS="tools-api-config"
+# export TOOLS_API_EXPECTED_SECRETS="tools-api-credentials"
+# export TOOLS_API_RESTART_WARN_THRESHOLD="5"
+# export TOOLS_API_COLLECT_LOGS="true"
+# export TOOLS_API_LOG_TAIL_LINES="50"
+
+python .github/scripts/tools_api/tools_api_k8s_prerequisites.py
+```
+
 ## Environment Variables
 
 ### API Sanity Checks
@@ -185,6 +210,22 @@ python .github/scripts/enterprise_memory/enterprise_memory_k8s_prerequisites.py
 | `ENTERPRISE_MEMORY_RESTART_WARN_THRESHOLD` | `5` | Restart count threshold for WARN |
 | `ENTERPRISE_MEMORY_COLLECT_LOGS` | `false` | Collect pod logs when pods are unhealthy |
 | `ENTERPRISE_MEMORY_LOG_TAIL_LINES` | `50` | Number of log lines to collect |
+
+**Tools API:**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TOOLS_API_NAMESPACE` | `tools` | Kubernetes namespace |
+| `TOOLS_API_SERVICE_NAME` | `tools-api` | Kubernetes service name |
+| `TOOLS_API_SERVICE_PORT` | _(unset — lists ports)_ | Expected service port; set to validate specific port |
+| `TOOLS_API_DEPLOYMENT_NAME` | _(= service name)_ | Deployment name |
+| `TOOLS_API_EXPECTED_INGRESS_HOST` | _(empty)_ | Expected ingress host (optional) |
+| `TOOLS_API_EXPECTED_INGRESS_PATH` | _(empty)_ | Expected ingress path (optional) |
+| `TOOLS_API_EXPECTED_CONFIGMAPS` | _(empty)_ | Comma-separated ConfigMap names (optional) |
+| `TOOLS_API_EXPECTED_SECRETS` | _(empty)_ | Comma-separated Secret names (optional; values never printed) |
+| `TOOLS_API_RESTART_WARN_THRESHOLD` | `5` | Restart count threshold for WARN |
+| `TOOLS_API_COLLECT_LOGS` | `false` | Collect pod logs when pods are unhealthy |
+| `TOOLS_API_LOG_TAIL_LINES` | `50` | Number of log lines to collect |
 
 ## Expected Successful Output
 
@@ -276,4 +317,3 @@ Bruno request collections are available for manual testing in a GUI:
 - **TODO:** Add authenticated checks (including Enterprise Memory `/health`) after the Keycloak client configuration is fixed (audience mapper).
 - **TODO:** Validate additional Enterprise Memory response fields once the health schema is stabilised.
 - **TODO:** Add checks for additional Tools API endpoints (e.g., tool listing) once public/stable endpoints are confirmed.
-- **TODO:** Add K8s validation for Tools API once its Kubernetes resource names/namespace are confirmed.
