@@ -1,2 +1,2 @@
-# Note: Keep this file empty to ensure the directory is tracked by git
-# Environment-specific tfvars are committed, but any generated files should be ignored
+# Keep this file (it may be comments-only) so this directory is tracked by git
+# Environment-specific tfvars are committed; add ignore patterns below for any generated files if needed
