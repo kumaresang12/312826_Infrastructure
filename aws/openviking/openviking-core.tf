@@ -4,8 +4,9 @@
 # Deploys OpenViking vector database server on EKS using the official Helm chart
 # Reference: https://github.com/volcengine/OpenViking/tree/main/deploy/helm
 #
-# Note: The Helm chart is not published to a registry, so we install from
-# the GitHub release tarball directly.
+# Note: The Helm chart is not published to a registry. The workflow clones
+# the OpenViking repository at the specified version tag and installs from
+# the local chart path in that checkout.
 # =============================================================================
 
 # Create Kubernetes namespace for OpenViking
