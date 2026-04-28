@@ -147,7 +147,7 @@ The module writes the following SSM parameters:
 | `/{env}/riai/openviking/host` | Internal service host |
 | `/{env}/riai/openviking/port` | Service port |
 | `/{env}/riai/openviking/external_url` | External URL (if domain configured) |
-| `/{env}/riai/openviking/helm_version` | Deployed Helm chart version |
+| `/{env}/riai/openviking/version` | Deployed Helm chart version |
 | `/{env}/riai/openviking/helm_status` | Helm release status |
 
 ## Connecting to OpenViking
