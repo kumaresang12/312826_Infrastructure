@@ -186,7 +186,7 @@ resource "aws_rds_cluster" "aurora" {
   
   tags = merge(local.common_tags, {
     Name  = local.aurora_cluster_name
-    airid = "312826"
+    airid = var.airid
   })
 
   lifecycle {
@@ -215,7 +215,7 @@ resource "aws_rds_cluster_instance" "aurora_writer" {
   
   tags = merge(local.common_tags, {
     Name  = local.aurora_instance_name
-    airid = "312826"
+    airid = var.airid
   })
 
   depends_on = [
