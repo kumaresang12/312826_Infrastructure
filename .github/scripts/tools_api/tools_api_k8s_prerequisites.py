@@ -1,7 +1,7 @@
 """Kubernetes component validation for tools-api.
 
 This is the tools-api-specific entrypoint that reuses the shared
-Kubernetes prerequisite helper for common and extended service checks.
+Kubernetes prerequisite helper for simple and extended service checks.
 
 Validates:
   - Namespace exists
