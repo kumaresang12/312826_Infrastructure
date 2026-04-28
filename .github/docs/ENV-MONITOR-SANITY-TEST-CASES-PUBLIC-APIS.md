@@ -10,8 +10,10 @@ This document defines QA test cases for the public sanity checks executed by the
   2. OPA public health endpoint
   3. MinIO public health and console endpoints
   4. Keycloak public endpoints
-  5. LiteLLM public endpoints
-  6. Temporal public endpoint
+  5. Keycloak authentication token endpoint (environment-specific)
+  6. LiteLLM public endpoints
+  7. Temporal public endpoint
+  8. Integration Hub connectivity endpoint
 - Optional test: simulated failure (only when `SIMULATED_FAILURE=true`)
 - Timeout for all HTTP checks: `CONNECTION_TIMEOUT` (default `15` seconds)
 
@@ -22,8 +24,10 @@ This document defines QA test cases for the public sanity checks executed by the
 - MinIO public base: `https://<env>-minio.riai-le.accenture.com`
 - MinIO public console target base: `https://<env>.riai-le.accenture.com/minio-console`
 - Keycloak public base: `https://<env>.riai-le.accenture.com/keycloak`
+- Keycloak token endpoint pattern: `<keycloak_url>/realms/<keycloak_realm>/protocol/openid-connect/token` (where values are resolved from SSM)
 - LiteLLM public base: `http://<env>.riai-le.accenture.com`
 - Temporal public endpoint: `https://<env>.riai-le.accenture.com/temporal`
+- Integration Hub connectivity endpoint: `https://<env>.riai-le.accenture.com/riai/integration-hub`
 
 ## Test Cases
 
@@ -44,13 +48,16 @@ This document defines QA test cases for the public sanity checks executed by the
 | TC-PUB-KEYCLOAK-001 | KeyCloak | `<keycloak_base>/health/ready` and `<keycloak_base>/health/live` | HTTP GET | For both endpoints: HTTP `200`; JSON field `status` equals `UP` (case-insensitive); payload includes list field `checks` or `events` | Pass only if both ready and live checks pass |
 | TC-PUB-KEYCLOAK-002 | KeyCloak | `<keycloak_base>/realms/<realm>/.well-known/openid-configuration` | HTTP GET | HTTP `200`; JSON contains keys: `issuer`, `authorization_endpoint`, `token_endpoint`, `jwks_uri`; `issuer` ends with `/realms/<realm>` | Pass if all required keys exist and issuer suffix matches |
 | TC-PUB-KEYCLOAK-003 | KeyCloak | `<keycloak_base>/realms/<realm>` | HTTP GET | HTTP `200`; response must be valid JSON realm metadata | Pass if status is `200` and JSON parsing succeeds |
+| TC-PUB-KEYCLOAK-AUTH-001 | KeyCloak | `<keycloak_url>/realms/<keycloak_realm>/protocol/openid-connect/token` | HTTP POST (`application/x-www-form-urlencoded`) | Body includes `grant_type=client_credentials`, `client_id`, `client_secret`, `audience=integration-hub-backend-core`; expected HTTP `200`; JSON schema assertions: required fields `access_token`, `expires_in`, `refresh_expires_in`, `token_type`, `not-before-policy`, `scope`; type assertions for each field; `token_type == "Bearer"` | Pass if HTTP is `200` and all schema assertions are true |
 | TC-PUB-LITELLM-001 | LITELLM | `<litellm_public_base>/litellm/public/model_hub/info` | HTTP GET | HTTP `200`; JSON contains keys `docs_title`, `custom_docs_description`, `litellm_version`, `useful_links`; `docs_title == "LiteLLM API"`; `custom_docs_description == null`; `useful_links == {}`; `litellm_version` matches regex `^\d+\.\d+\.\d+$` | Pass if all assertions are true |
 | TC-PUB-LITELLM-002 | LITELLM | `<litellm_public_base>/litellm/health/liveliness` and `<litellm_public_base>/litellm/health/readiness` | HTTP GET | Both endpoints return HTTP `200` | Pass only if both liveliness and readiness checks return `200` |
 | TC-PUB-TEMPORAL-001 | Temporal | `https://<env>.riai-le.accenture.com/temporal` | HTTP GET | HTTP `200` expected from Temporal public login/UI endpoint | Pass if status is `200` |
+| TC-PUB-INTHUB-001 | Integration Hub | `https://<env>.riai-le.accenture.com/riai/integration-hub` | HTTP GET | Endpoint is expected to be auth-protected and responsive with HTTP `401` | Pass if status is `401` (including `HTTPError 401`) |
 
 ## Additional Notes for QA
 - Some checks use browser-like request headers (`User-Agent`, `Accept`, `Accept-Language`) to match real browser access behavior for public UI endpoints.
 - Failure handling includes transport and protocol errors (`HTTPError`, `URLError`, JSON parse and value validation errors).
+- `TC-PUB-KEYCLOAK-AUTH-001` currently runs only for `devops11` in the monitor implementation.
 - The simulated failure test is not part of normal success criteria and should remain disabled for production monitoring runs.
 
 ## Optional Simulated Failure Test (Non-Production)

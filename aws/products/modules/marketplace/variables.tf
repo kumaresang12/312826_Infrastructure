@@ -96,6 +96,28 @@ variable "environment_base_url" {
 }
 
 # -----------------------------------------------------------------------------
+# ALB Configuration (for .well-known listener rule)
+# -----------------------------------------------------------------------------
+
+variable "alb_https_listener_arn" {
+  description = "ARN of the ALB HTTPS listener (from foundation)"
+  type        = string
+  default     = ""
+}
+
+variable "nginx_ingress_target_group_arn" {
+  description = "ARN of the NGINX Ingress target group (from foundation)"
+  type        = string
+  default     = ""
+}
+
+variable "name_prefix" {
+  description = "Prefix for resource naming (e.g., devops01-riai)"
+  type        = string
+  default     = ""
+}
+
+# -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------
 
