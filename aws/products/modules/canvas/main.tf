@@ -221,9 +221,9 @@ resource "keycloak_openid_client_service_account_role" "canvas_has_marketplace_a
   count = var.marketplace_client_id != null ? 1 : 0
 
   realm_id                    = var.keycloak_realm_name
-  service_account_client_id   = keycloak_openid_client.canvas_backend.service_account_user_id
+  service_account_user_id     = keycloak_openid_client.canvas_backend.service_account_user_id
   client_id                   = var.marketplace_client_id
-  role_id                     = var.marketplace_backend_admin_role
+  role                        = var.marketplace_backend_admin_role
 }
 
 # =============================================================================
