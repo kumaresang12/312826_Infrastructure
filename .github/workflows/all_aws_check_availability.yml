@@ -69,6 +69,16 @@ on:
         required: false
         type: boolean
         default: true
+      check_tools_api:
+        description: 'Check Tools API availability'
+        required: false
+        type: boolean
+        default: true
+      check_enterprise_memory:
+        description: 'Check Enterprise Memory availability'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   id-token: write
@@ -153,6 +163,10 @@ jobs:
       timescaledb_duration: ${{ steps.results.outputs.timescaledb_duration }}
       aurora_status: ${{ steps.results.outputs.aurora_status }}
       aurora_duration: ${{ steps.results.outputs.aurora_duration }}
+      tools_api_status: ${{ steps.results.outputs.tools_api_status }}
+      tools_api_duration: ${{ steps.results.outputs.tools_api_duration }}
+      enterprise_memory_status: ${{ steps.results.outputs.enterprise_memory_status }}
+      enterprise_memory_duration: ${{ steps.results.outputs.enterprise_memory_duration }}
 
     steps:
       # ------------------------------------------
@@ -2095,6 +2109,136 @@ jobs:
           fi
 
       # ------------------------------------------
+      # TOOLS API SANITY CHECK
+      # ------------------------------------------
+      - name: Run Tools API Sanity Script
+        id: tools-api-sanity
+        if: always() && inputs.check_tools_api == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          TOOLS_API_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/tools"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running tools_api_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_ENDPOINT=$TOOLS_API_ENDPOINT"
+          python .github/scripts/tools_api/tools_api_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Tools API Sanity Step Summary
+        if: always() && inputs.check_tools_api == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          TOOLS_API_STATUS="$(derive_status \
+            "${{ steps.tools-api-sanity.outcome }}")"
+
+          TOOLS_API_DURATION="${{ steps.tools-api-sanity.outputs.duration }}"
+          TOOLS_API_DURATION="${TOOLS_API_DURATION:-N/A}"
+
+          echo "## Tools API Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/tools-api_summary.log ]; then
+            cat .github/scripts/__logs__/tools-api_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$TOOLS_API_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${TOOLS_API_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${TOOLS_API_DURATION} | Tools API checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${TOOLS_API_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${TOOLS_API_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
+      # ENTERPRISE MEMORY SANITY CHECK
+      # ------------------------------------------
+      - name: Run Enterprise Memory Sanity Script
+        id: enterprise-memory-sanity
+        if: always() && inputs.check_enterprise_memory == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENTERPRISE_MEMORY_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/enterprise-memory"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running enterprise_memory_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_ENDPOINT=$ENTERPRISE_MEMORY_ENDPOINT"
+          python .github/scripts/enterprise_memory/enterprise_memory_sanity.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Enterprise Memory Sanity Step Summary
+        if: always() && inputs.check_enterprise_memory == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          EM_STATUS="$(derive_status \
+            "${{ steps.enterprise-memory-sanity.outcome }}")"
+
+          EM_DURATION="${{ steps.enterprise-memory-sanity.outputs.duration }}"
+          EM_DURATION="${EM_DURATION:-N/A}"
+
+          echo "## Enterprise Memory Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/enterprise-memory_summary.log ]; then
+            cat .github/scripts/__logs__/enterprise-memory_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$EM_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${EM_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${EM_DURATION} | Enterprise Memory checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${EM_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${EM_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
       # COMPUTE SANITY RESULTS (single source of truth)
       # ------------------------------------------
       # Derives effective status & duration for each component
@@ -2314,6 +2458,26 @@ jobs:
           echo "aurora_status=${AURORA_STATUS}" >> $GITHUB_OUTPUT
           echo "aurora_duration=$(format_duration "${AURORA_STATUS}" "${AURORA_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
+          # --- Tools API (steps: tools-api-sanity) ---
+          if [ "${{ inputs.check_tools_api }}" == "true" ]; then
+            TOOLS_API_STATUS="$(derive_status \
+              "${{ steps.tools-api-sanity.outcome }}")"
+          else
+            TOOLS_API_STATUS="skipped"
+          fi
+          echo "tools_api_status=${TOOLS_API_STATUS}" >> $GITHUB_OUTPUT
+          echo "tools_api_duration=$(format_duration "${TOOLS_API_STATUS}" "${{ steps.tools-api-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Enterprise Memory (steps: enterprise-memory-sanity) ---
+          if [ "${{ inputs.check_enterprise_memory }}" == "true" ]; then
+            EM_STATUS="$(derive_status \
+              "${{ steps.enterprise-memory-sanity.outcome }}")"
+          else
+            EM_STATUS="skipped"
+          fi
+          echo "enterprise_memory_status=${EM_STATUS}" >> $GITHUB_OUTPUT
+          echo "enterprise_memory_duration=$(format_duration "${EM_STATUS}" "${{ steps.enterprise-memory-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
       # ------------------------------------------
       # FINAL SUMMARY TABLE (after all checks)
       # ------------------------------------------
@@ -2361,6 +2525,8 @@ jobs:
           emit_row "MinIO"     "${{ steps.results.outputs.minio_status }}"     "${{ steps.results.outputs.minio_duration }}"
           emit_row "TimescaleDB" "${{ steps.results.outputs.timescaledb_status }}" "${{ steps.results.outputs.timescaledb_duration }}"
           emit_row "Aurora"    "${{ steps.results.outputs.aurora_status }}"    "${{ steps.results.outputs.aurora_duration }}"
+          emit_row "Tools API" "${{ steps.results.outputs.tools_api_status }}" "${{ steps.results.outputs.tools_api_duration }}"
+          emit_row "Enterprise Memory" "${{ steps.results.outputs.enterprise_memory_status }}" "${{ steps.results.outputs.enterprise_memory_duration }}"
 
       # ------------------------------------------
       # SHARED CLEANUP (final)
@@ -2378,7 +2544,7 @@ jobs:
         run: |
           mkdir -p sanity-logs-artifact
 
-          for component in opa security-api temporal keycloak dynatrace kafka milvus litellm redis minio aurora; do
+          for component in opa security-api temporal keycloak dynatrace kafka milvus litellm redis minio aurora timescaledb tools-api enterprise-memory; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then
@@ -2424,6 +2590,10 @@ jobs:
             --arg timescaledb_duration "${{ steps.results.outputs.timescaledb_duration }}" \
             --arg aurora_status "${{ steps.results.outputs.aurora_status }}" \
             --arg aurora_duration "${{ steps.results.outputs.aurora_duration }}" \
+            --arg tools_api_status "${{ steps.results.outputs.tools_api_status }}" \
+            --arg tools_api_duration "${{ steps.results.outputs.tools_api_duration }}" \
+            --arg em_status "${{ steps.results.outputs.enterprise_memory_status }}" \
+            --arg em_duration "${{ steps.results.outputs.enterprise_memory_duration }}" \
             '{
               environment: $environment,
               region: $region,
@@ -2476,6 +2646,14 @@ jobs:
                 aurora: {
                   status: $aurora_status,
                   duration: $aurora_duration
+                },
+                tools_api: {
+                  status: $tools_api_status,
+                  duration: $tools_api_duration
+                },
+                enterprise_memory: {
+                  status: $em_status,
+                  duration: $em_duration
                 }
               }
             }' > sanity-logs-artifact/summary.json
