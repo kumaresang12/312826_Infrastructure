@@ -131,36 +131,6 @@ resource "helm_release" "adot_collector" {
     value = var.adot_resources.limits_memory
   }
 
-  # ---------------------------------------------------------------------------
-  # DaemonSet hostPath volume — required when adot_deployment_mode = "daemonset"
-  # Mounts the node's pod log directory so the filelog receiver can scrape
-  # audit-consumer stdout and forward it to CloudWatch Logs.
-  # ---------------------------------------------------------------------------
-  set {
-    name  = "extraVolumes[0].name"
-    value = "varlogpods"
-  }
-  set {
-    name  = "extraVolumes[0].hostPath.path"
-    value = "/var/log/pods"
-  }
-  set {
-    name  = "extraVolumes[0].hostPath.type"
-    value = "Directory"
-  }
-  set {
-    name  = "extraVolumeMounts[0].name"
-    value = "varlogpods"
-  }
-  set {
-    name  = "extraVolumeMounts[0].mountPath"
-    value = "/var/log/pods"
-  }
-  set {
-    name  = "extraVolumeMounts[0].readOnly"
-    value = "true"
-  }
-
   depends_on = [
     kubernetes_namespace.adot,
     kubernetes_service_account.adot_collector,
