@@ -26,6 +26,9 @@ kafka_sasl_username = "secgov-app"
 kafka_topic_partitions = {
   audit_events          = 3
   decision_audit_events = 3
+  otel_logs             = 6
+  otel_metrics          = 6
+  otel_traces           = 6
 }
 
 # Keep null to use environment-based defaults in the module.
