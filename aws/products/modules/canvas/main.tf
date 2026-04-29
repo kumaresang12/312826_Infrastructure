@@ -30,8 +30,8 @@ locals {
   # Canvas Keycloak role/group names
   canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
   canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
-  # S3 bucket for builder agent artefacts
-  builder_agent_artefacts_bucket = "riai-${var.environment_name}-builder-agent-artefacts"
+  # S3 bucket for builder agent artifacts
+  builder_agent_artifacts_bucket = "riai-${var.environment_name}-builder-agent-artifacts"
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "canvas"
