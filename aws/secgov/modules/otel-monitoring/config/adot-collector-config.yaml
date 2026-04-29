@@ -46,7 +46,7 @@ receivers:
 
   filelog/audit_events_consumer:
     include:
-      - /var/log/pods/audit-events-consumer_*/*/*.log
+      - /var/log/pods/audit-events_*/*/*.log
     start_at: beginning
     include_file_path: true
     operators:
@@ -65,7 +65,7 @@ receivers:
 
   filelog/decision_audit_consumer:
     include:
-      - /var/log/pods/decision-audit-consumer_*/*/*.log
+      - /var/log/pods/decision-audit-events_*/*/*.log
     start_at: beginning
     include_file_path: true
     operators:
