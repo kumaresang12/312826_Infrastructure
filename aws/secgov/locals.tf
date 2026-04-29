@@ -45,12 +45,27 @@ locals {
       topic_name = "secgov.decision.audit.events"
       partitions = var.kafka_topic_partitions.decision_audit_events
     }
+    "secgov-otel-logs" = {
+      topic_name = "secgov.otel.logs"
+      partitions = var.kafka_topic_partitions.otel_logs
+    }
+    "secgov-otel-metrics" = {
+      topic_name = "secgov.otel.metrics"
+      partitions = var.kafka_topic_partitions.otel_metrics
+    }
+    "secgov-otel-traces" = {
+      topic_name = "secgov.otel.traces"
+      partitions = var.kafka_topic_partitions.otel_traces
+    }
   }
 
   # Consumer groups for ACL configuration
   secgov_consumer_groups = [
     "domain-event-router-group",
     "audit-events-consumer-group",
-    "decision-audit-consumer-group"
+    "decision-audit-consumer-group",
+    "otel-logs-consumer-group",
+    "otel-metrics-consumer-group",
+    "otel-traces-consumer-group"
   ]
 }

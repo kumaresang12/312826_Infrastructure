@@ -181,6 +181,12 @@ variable "enable_kafka_topics" {
   default     = true
 }
 
+variable "enable_kafka_user" {
+  description = "Enable creation of Kafka user with SASL authentication. Set to false for PLAINTEXT connections."
+  type        = bool
+  default     = false
+}
+
 variable "kafka_sasl_username" {
   description = "SASL username for SecGov Kafka access"
   type        = string
@@ -204,18 +210,27 @@ variable "kafka_topic_partitions" {
   type = object({
     audit_events          = number
     decision_audit_events = number
+    otel_logs             = number
+    otel_metrics          = number
+    otel_traces           = number
   })
   default = {
     audit_events          = 3
     decision_audit_events = 3
+    otel_logs             = 6
+    otel_metrics          = 6
+    otel_traces           = 6
   }
 
   validation {
     condition = (
       var.kafka_topic_partitions.audit_events >= 3 &&
-      var.kafka_topic_partitions.decision_audit_events >= 3
+      var.kafka_topic_partitions.decision_audit_events >= 3 &&
+      var.kafka_topic_partitions.otel_logs >= 3 &&
+      var.kafka_topic_partitions.otel_metrics >= 3 &&
+      var.kafka_topic_partitions.otel_traces >= 3
     )
-    error_message = "Both SecGov topics must use at least 3 partitions."
+    error_message = "All SecGov and OpenTelemetry topics must use at least 3 partitions."
   }
 }
 
@@ -290,7 +305,7 @@ variable "kafka_topic_segment_bytes" {
 variable "kafka_security_protocol" {
   description = "Kafka security protocol for SecGov producers/consumers"
   type        = string
-  default     = "SASL_PLAINTEXT"
+  default     = "PLAINTEXT"
 }
 
 variable "kafka_sasl_mechanism" {
