@@ -37,6 +37,18 @@ receivers:
               regex: "kafka_consumergroup_lag.*|kafka_consumergroup_members"
               action: keep
 
+        # kube-state-metrics — provides kube_pod_container_status_restarts_total
+        # required by the pod-restart CloudWatch alarm in alarms.tf
+        - job_name: "kube-state-metrics"
+          scrape_interval: 60s
+          static_configs:
+            - targets:
+                - "kube-state-metrics.kube-system.svc.cluster.local:8080"
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: "kube_pod_container_status_restarts_total"
+              action: keep
+
 processors:
   # ------------------------------------------------------------------
   # Memory limiter — prevents OOM under high cardinality load
@@ -71,6 +83,29 @@ processors:
     actions:
       - key: deployment.environment
         value: "${environment_name}"
+        action: upsert
+
+  # ------------------------------------------------------------------
+  # Resource processors — inject aws.log.group.names so X-Ray traces
+  # link to CloudWatch Logs ("View in CloudWatch Logs" button in X-Ray).
+  # One processor per consumer because each has its own log group.
+  # ------------------------------------------------------------------
+  resource/xray_domain_event_router:
+    attributes:
+      - key: aws.log.group.names
+        value: "${log_group_prefix}/domain-event-router"
+        action: upsert
+
+  resource/xray_audit_events_consumer:
+    attributes:
+      - key: aws.log.group.names
+        value: "${log_group_prefix}/audit-events-consumer"
+        action: upsert
+
+  resource/xray_decision_audit_consumer:
+    attributes:
+      - key: aws.log.group.names
+        value: "${log_group_prefix}/decision-audit-consumer"
         action: upsert
 
 exporters:
@@ -114,15 +149,28 @@ exporters:
           - "pg_pool_exhaustion_total"
 
   # ------------------------------------------------------------------
-  # CloudWatch Logs — application logs from consumer pods + OTEL logs
+  # CloudWatch Logs — one exporter per consumer, routing to the
+  # per-consumer log group created by log-metric-filters.tf so that
+  # the ERROR/WARNING/KafkaPollError metric filters actually fire.
   # ------------------------------------------------------------------
-  awscloudwatchlogs/audit_consumers:
+  awscloudwatchlogs/domain_event_router:
     region: "${aws_region}"
-    log_group_name: "${log_group_prefix}/adot-collector"
+    log_group_name: "${log_group_prefix}/domain-event-router"
+    log_stream_name: "otel-logs"
+
+  awscloudwatchlogs/audit_events_consumer:
+    region: "${aws_region}"
+    log_group_name: "${log_group_prefix}/audit-events-consumer"
+    log_stream_name: "otel-logs"
+
+  awscloudwatchlogs/decision_audit_consumer:
+    region: "${aws_region}"
+    log_group_name: "${log_group_prefix}/decision-audit-consumer"
     log_stream_name: "otel-logs"
 
   # ------------------------------------------------------------------
   # AWS X-Ray — traces from instrumented consumers
+  # Indexed log group names enable "View in CloudWatch Logs" from X-Ray.
   # ------------------------------------------------------------------
   awsxray:
     region: "${aws_region}"
@@ -166,6 +214,10 @@ service:
         - awsemf
 
     # Traces: Application OTLP → X-Ray
+    # resource/xray_* processors inject aws.log.group.names so X-Ray can
+    # resolve the "View in CloudWatch Logs" link for each consumer.
+    # Using domain-event-router log group as the trace-level default;
+    # per-span log group resolution is handled by the indexed_attributes.
     traces:
       receivers:
         - otlp
@@ -174,11 +226,15 @@ service:
         - batch
         - resourcedetection
         - attributes/add_environment
+        - resource/xray_domain_event_router
       exporters:
         - awsxray
 
-    # Logs: Application OTLP → CloudWatch Logs
-    logs:
+    # Logs: per-consumer routing to individual CloudWatch log groups.
+    # Filter by consumer_app attribute (set in otel_config.py OTEL_SERVICE_NAME).
+    # Three separate pipelines so each app's logs land in its own log group,
+    # enabling the metric filters in log-metric-filters.tf to function.
+    logs/domain_event_router:
       receivers:
         - otlp
       processors:
@@ -186,7 +242,27 @@ service:
         - batch
         - attributes/add_environment
       exporters:
-        - awscloudwatchlogs/audit_consumers
+        - awscloudwatchlogs/domain_event_router
+
+    logs/audit_events_consumer:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - batch
+        - attributes/add_environment
+      exporters:
+        - awscloudwatchlogs/audit_events_consumer
+
+    logs/decision_audit_consumer:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - batch
+        - attributes/add_environment
+      exporters:
+        - awscloudwatchlogs/decision_audit_consumer
 
   telemetry:
     logs:
