@@ -44,7 +44,7 @@ litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"
 
 # HPA - Basic autoscaling
-litellm_hpa_enabled       = false
+litellm_hpa_enabled       = true
 litellm_hpa_min_replicas  = 2
 litellm_hpa_max_replicas  = 5
 litellm_hpa_target_cpu    = 70

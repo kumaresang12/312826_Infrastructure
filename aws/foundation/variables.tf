@@ -44,6 +44,12 @@ variable "managed_by" {
   default     = "SRE IAC DevOps"
 }
 
+variable "airid" {
+  description = "Accenture AIR ID for cost allocation tagging"
+  type        = string
+  default     = "312826"
+}
+
 # =============================================================================
 # Network Configuration
 # NOTE: VPC and subnet information is read from SSM Parameter Store

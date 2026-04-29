@@ -117,6 +117,12 @@ variable "tags" {
   default     = {}
 }
 
+variable "airid" {
+  description = "Accenture AIR ID for cost allocation tagging"
+  type        = string
+  default     = "312826"
+}
+
 # =============================================================================
 # Security Headers Configuration
 # =============================================================================

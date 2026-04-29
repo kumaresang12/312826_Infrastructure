@@ -167,6 +167,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          fi
+          
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -248,6 +253,11 @@ jobs:
           # Optional managed_by variable
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
           fi
           
           # Store in environment file for next step
@@ -393,6 +403,11 @@ jobs:
           # Optional managed_by variable
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
           fi
           
           # Store in environment file for next step

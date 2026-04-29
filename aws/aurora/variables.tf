@@ -51,6 +51,12 @@ variable "managed_by" {
   default     = "SRE IAC DevOps"
 }
 
+variable "airid" {
+  description = "Accenture AIR ID for cost allocation tagging"
+  type        = string
+  default     = "312826"
+}
+
 # Project Configuration
 variable "project_name" {
   description = "Project name used for resource naming"

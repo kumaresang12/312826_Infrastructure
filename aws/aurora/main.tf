@@ -185,7 +185,8 @@ resource "aws_rds_cluster" "aurora" {
   apply_immediately             = var.apply_immediately
   
   tags = merge(local.common_tags, {
-    Name = local.aurora_cluster_name
+    Name  = local.aurora_cluster_name
+    airid = var.airid
   })
 
   lifecycle {
@@ -213,7 +214,8 @@ resource "aws_rds_cluster_instance" "aurora_writer" {
   apply_immediately             = var.apply_immediately
   
   tags = merge(local.common_tags, {
-    Name = local.aurora_instance_name
+    Name  = local.aurora_instance_name
+    airid = var.airid
   })
 
   depends_on = [

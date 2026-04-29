@@ -216,6 +216,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           fi
           
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          fi
+          
           # EKS public access CIDRs - use provided value or default to runner IP only
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
@@ -381,6 +386,11 @@ jobs:
           # Optional managed_by variable
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
           fi
           
           # EKS public access CIDRs - use provided value or default to runner IP only
@@ -609,6 +619,11 @@ jobs:
           # Optional managed_by variable
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
           fi
           
           # EKS public access CIDRs - use provided value or default to runner IP only
