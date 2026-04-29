@@ -554,7 +554,50 @@ variable "otel_alert_email" {
 
 # =============================================================================
 # OTel Consumer Application Configuration
+# Defaults mirror the values hard-coded in k8s/base/deployment.yaml so that
+# every environment variable has a corresponding SSM parameter that can be
+# overridden per environment via tfvars without touching the K8s manifests.
 # =============================================================================
+
+# ── General ──────────────────────────────────────────────────────────────────
+
+variable "otel_consumer_pythonunbuffered" {
+  description = "Disable Python output buffering in the otel-consumer container (PYTHONUNBUFFERED)"
+  type        = string
+  default     = "1"
+}
+
+variable "otel_consumer_log_level" {
+  description = "Application log level for the otel-consumer (LOG_LEVEL)"
+  type        = string
+  default     = "INFO"
+}
+
+variable "otel_consumer_opa_authz_policy" {
+  description = "OPA policy path used for authorisation decisions by the otel-consumer (OPA_AUTHZ_POLICY)"
+  type        = string
+  default     = "/v1/data/authz/v1/decision/decision"
+}
+
+variable "otel_consumer_opa_policy_version" {
+  description = "OPA policy schema version declared in decision requests (OPA_POLICY_VERSION)"
+  type        = string
+  default     = "v1.0.0"
+}
+
+variable "otel_consumer_cors_origins" {
+  description = "JSON array of allowed CORS origins for the otel-consumer (CORS_ORIGINS)"
+  type        = string
+  default     = "[\"http://localhost:3000\", \"http://127.0.0.1:3000\"]"
+}
+
+variable "otel_consumer_enable_security_headers" {
+  description = "Whether the otel-consumer injects security response headers (ENABLE_SECURITY_HEADERS)"
+  type        = string
+  default     = "true"
+}
+
+# ── OpenTelemetry ─────────────────────────────────────────────────────────────
 
 variable "otel_consumer_otel_enabled" {
   description = "Enable OTel instrumentation in the otel-consumer (OTEL_ENABLED)"

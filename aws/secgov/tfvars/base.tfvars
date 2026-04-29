@@ -113,6 +113,15 @@ otel_consumer_otel_logs_exporter            = "otlp"
 otel_consumer_otel_exporter_otlp_protocol   = "grpc"
 otel_consumer_otel_xray_log_correlation     = "true"
 
+# ── General ──────────────────────────────────────────────────────────────────
+otel_consumer_pythonunbuffered        = "1"
+otel_consumer_log_level               = "INFO"
+otel_consumer_opa_authz_policy        = "/v1/data/authz/v1/decision/decision"
+otel_consumer_opa_policy_version      = "v1.0.0"
+# Override in staging/production tfvars with the actual browser-facing origin.
+otel_consumer_cors_origins            = "[\"http://localhost:3000\", \"http://127.0.0.1:3000\"]"
+otel_consumer_enable_security_headers = "true"
+
 # =============================================================================
 # OTel Monitoring Configuration
 # =============================================================================

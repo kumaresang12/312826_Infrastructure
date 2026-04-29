@@ -908,3 +908,73 @@ resource "aws_ssm_parameter" "otel_consumer_otel_xray_log_correlation" {
 
   tags = local.common_tags
 }
+
+# =============================================================================
+# OTel Consumer — Application Environment Variables
+# One SSM parameter per env var in k8s/base/deployment.yaml.
+# Defaults match the hard-coded values in the manifest; override per-environment
+# via the otel_consumer_* variables in the corresponding tfvars file.
+# Path convention: /${environment_name}/riai/secgov/otel_consumer/<VAR_NAME_lower>
+# =============================================================================
+
+# ── General ──────────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "otel_consumer_pythonunbuffered" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/pythonunbuffered"
+  type        = "String"
+  value       = var.otel_consumer_pythonunbuffered
+  description = "Disable Python output buffering in the otel-consumer container (PYTHONUNBUFFERED)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_log_level" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/log_level"
+  type        = "String"
+  value       = var.otel_consumer_log_level
+  description = "Application log level for the otel-consumer (LOG_LEVEL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_opa_authz_policy" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/opa_authz_policy"
+  type        = "String"
+  value       = var.otel_consumer_opa_authz_policy
+  description = "OPA policy path used for authorisation decisions by the otel-consumer (OPA_AUTHZ_POLICY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_opa_policy_version" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/opa_policy_version"
+  type        = "String"
+  value       = var.otel_consumer_opa_policy_version
+  description = "OPA policy schema version declared in decision requests (OPA_POLICY_VERSION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_cors_origins" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/cors_origins"
+  type        = "String"
+  value       = var.otel_consumer_cors_origins
+  description = "JSON array of allowed CORS origins for the otel-consumer (CORS_ORIGINS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_enable_security_headers" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/enable_security_headers"
+  type        = "String"
+  value       = var.otel_consumer_enable_security_headers
+  description = "Toggle security response headers in the otel-consumer (ENABLE_SECURITY_HEADERS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
