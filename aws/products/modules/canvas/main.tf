@@ -374,10 +374,10 @@ resource "aws_ssm_parameter" "canvas_external_url" {
 # =============================================================================
 
 resource "aws_s3_bucket" "builder_agent_artefacts" {
-  bucket = local.builder_agent_artefacts_bucket
+  bucket = local.builder_agent_artifacts_bucket
 
   tags = merge(local.module_tags, {
-    Name        = local.builder_agent_artefacts_bucket
+    Name        = local.builder_agent_artifacts_bucket
     Description = "Canvas builder agent artefacts storage"
   })
 }
@@ -394,7 +394,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "builder_agent_artefacts" {
   bucket = aws_s3_bucket.builder_agent_artefacts.id
 
   rule {
-    id     = "builder-agent-artefacts-lifecycle"
+    id     = "builder-agent-artifacts-lifecycle"
     status = "Enabled"
 
     noncurrent_version_expiration {
@@ -426,8 +426,8 @@ resource "aws_s3_bucket_public_access_block" "builder_agent_artefacts" {
   restrict_public_buckets = true
 }
 
-resource "aws_ssm_parameter" "canvas_builder_agent_artefacts_bucket" {
-  name        = "${local.ssm_prefix}/canvas/builder_agent_artefacts_bucket"
+resource "aws_ssm_parameter" "canvas_builder_agent_artifacts_bucket" {
+  name        = "${local.ssm_prefix}/canvas/builder_agent_artifacts_bucket"
   type        = "String"
   value       = aws_s3_bucket.builder_agent_artefacts.bucket
   description = "S3 bucket name for Canvas builder agent artefacts"

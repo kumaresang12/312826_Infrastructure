@@ -62,12 +62,12 @@ output "ssm_irsa_role_arn_path" {
 }
 
 # Builder agent artefacts bucket outputs
-output "builder_agent_artefacts_bucket" {
+output "builder_agent_artifacts_bucket" {
   description = "S3 bucket name for Canvas builder agent artefacts"
   value       = aws_s3_bucket.builder_agent_artefacts.bucket
 }
 
-output "ssm_builder_agent_artefacts_bucket_path" {
+output "ssm_builder_agent_artifacts_bucket_path" {
   description = "SSM parameter path for the Canvas builder agent artefacts bucket name"
-  value       = aws_ssm_parameter.canvas_builder_agent_artefacts_bucket.name
+  value       = aws_ssm_parameter.canvas_builder_agent_artifacts_bucket.name
 }
