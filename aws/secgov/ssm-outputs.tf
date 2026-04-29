@@ -763,3 +763,64 @@ resource "aws_ssm_parameter" "control_plane_api_otel_xray_log_correlation" {
 
   tags = local.common_tags
 }
+
+# =============================================================================
+# OTel Consumer — Kafka Topic References
+# =============================================================================
+# Domi's otel-consumer reads from these Kafka topics (Kafka → ADOT bridge).
+# The workflow should map:
+#   KAFKA_TOPIC_TRACES   ← /${env}/riai/secgov/otel_consumer/kafka_topic_traces
+#   KAFKA_TOPIC_LOGS     ← /${env}/riai/secgov/otel_consumer/kafka_topic_logs
+#   KAFKA_TOPIC_METRICS  ← /${env}/riai/secgov/otel_consumer/kafka_topic_metrics
+#   OTEL_EXPORTER_OTLP_ENDPOINT ← /${env}/riai/otel/otlp_endpoint  (already exists)
+#   KEYCLOAK_REALM       ← /${env}/riai/secgov/keycloak_realm_name  (already exists)
+#   NOTE: workflow currently uses /riai/keycloak/realm — must be corrected.
+# =============================================================================
+
+resource "aws_ssm_parameter" "otel_consumer_kafka_topic_traces" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/kafka_topic_traces"
+  type        = "String"
+  value       = "otel-traces"
+  description = "Kafka topic the otel-consumer reads OTel trace spans from (KAFKA_TOPIC_TRACES)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_kafka_topic_logs" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/kafka_topic_logs"
+  type        = "String"
+  value       = "otel-logs"
+  description = "Kafka topic the otel-consumer reads OTel log records from (KAFKA_TOPIC_LOGS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_kafka_topic_metrics" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/kafka_topic_metrics"
+  type        = "String"
+  value       = "otel-metrics"
+  description = "Kafka topic the otel-consumer reads OTel metric data from (KAFKA_TOPIC_METRICS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otlp_endpoint" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otlp_endpoint"
+  type        = "String"
+  value       = module.otel_monitoring[0].adot_otlp_endpoint
+  description = "OTLP gRPC endpoint the otel-consumer forwards signals to (OTEL_EXPORTER_OTLP_ENDPOINT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
