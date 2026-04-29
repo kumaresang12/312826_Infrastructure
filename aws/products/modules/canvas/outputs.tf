@@ -60,3 +60,14 @@ output "ssm_irsa_role_arn_path" {
   description = "SSM parameter path for the Canvas backend IRSA role ARN. Null when IRSA is disabled."
   value       = var.enable_irsa ? aws_ssm_parameter.canvas_irsa_role_arn[0].name : null
 }
+
+# Builder agent artefacts bucket outputs
+output "builder_agent_artifacts_bucket" {
+  description = "S3 bucket name for Canvas builder agent artefacts"
+  value       = aws_s3_bucket.builder_agent_artefacts.bucket
+}
+
+output "ssm_builder_agent_artifacts_bucket_path" {
+  description = "SSM parameter path for the Canvas builder agent artefacts bucket name"
+  value       = aws_ssm_parameter.canvas_builder_agent_artifacts_bucket.name
+}
