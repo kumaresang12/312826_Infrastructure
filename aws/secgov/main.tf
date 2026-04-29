@@ -35,6 +35,14 @@ provider "kubectl" {
   load_config_file       = false
 }
 
+provider "helm" {
+  kubernetes {
+    host                   = data.aws_eks_cluster.cluster.endpoint
+    cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
+    token                  = data.aws_eks_cluster_auth.cluster.token
+  }
+}
+
 # Keycloak provider — connects to the existing Keycloak instance in the cluster.
 # initial_login = false so the provider does not fail when enable_tenant_setup = false
 # (keycloak_provider_url is empty string in that case and no resources are created).
@@ -230,6 +238,61 @@ module "audit_aurora" {
   flyway_image            = var.flyway_image
   db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
   flyway_baseline_version = var.flyway_baseline_version
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Sub-Module: OTel Monitoring
+# Deploys the ADOT Collector on EKS and provisions CloudWatch alarms,
+# dashboards, log groups, and metric filters for the three audit consumer
+# applications (domain-event-router, audit-events-consumer,
+# decision-audit-consumer). Enabled when enable_otel_monitoring = true.
+# =============================================================================
+
+module "otel_monitoring" {
+  count  = var.enable_otel_monitoring ? 1 : 0
+  source = "./modules/otel-monitoring"
+
+  # AWS / Environment
+  aws_region       = var.aws_region
+  environment_name = var.environment_name
+  client_id        = var.client_id
+
+  # EKS / OIDC — sourced from SSM via secgov locals
+  eks_cluster_name      = local.eks_cluster_name
+  eks_oidc_provider_arn = local.eks_oidc_provider_arn
+  eks_oidc_provider_url = local.eks_oidc_provider_url
+
+  # ADOT Collector
+  adot_namespace            = var.adot_namespace
+  adot_service_account_name = var.adot_service_account_name
+  adot_release_name         = var.adot_release_name
+  adot_chart_version        = var.adot_chart_version
+  adot_image_tag            = var.adot_image_tag
+  adot_deployment_mode      = var.adot_deployment_mode
+  adot_resources            = var.adot_resources
+
+  # Kafka
+  kafka_namespace     = var.kafka_namespace
+  kafka_cluster_name  = var.kafka_cluster_name
+  kafka_exporter_port = var.kafka_exporter_port
+
+  # Consumer Applications
+  consumer_namespace        = var.secgov_namespace
+  consumer_log_group_prefix = coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")
+  log_retention_days        = var.otel_log_retention_days
+
+  # CloudWatch
+  cloudwatch_metric_namespace = coalesce(var.otel_cloudwatch_metric_namespace, "RIAI/${var.environment_name}/AuditConsumers")
+
+  # Alarm Thresholds
+  consumer_lag_threshold            = var.otel_consumer_lag_threshold
+  lag_alarm_evaluation_periods      = var.otel_lag_alarm_evaluation_periods
+  pod_restart_threshold             = var.otel_pod_restart_threshold
+  no_consumption_evaluation_periods = var.otel_no_consumption_evaluation_periods
+  pg_error_threshold                = var.otel_pg_error_threshold
+  alert_email                       = var.otel_alert_email
 
   tags = local.common_tags
 }
