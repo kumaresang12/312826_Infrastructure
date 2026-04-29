@@ -475,6 +475,67 @@ jobs:
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
           TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
 
+      - name: Restart ADOT Collector and wait for Running state
+        run: |
+          ADOT_NAMESPACE="adot"
+          ADOT_RELEASE="adot-collector"
+          DEPLOYMENT_NAME="${ADOT_RELEASE}-opentelemetry-collector"
+          TIMEOUT_SECONDS=180
+
+          echo "=> Checking ADOT Collector deployment in namespace: ${ADOT_NAMESPACE}"
+
+          # Skip gracefully if the ADOT namespace or deployment does not exist yet
+          # (happens when enable_otel_monitoring=false for this environment)
+          if ! kubectl get namespace "${ADOT_NAMESPACE}" > /dev/null 2>&1; then
+            echo "⚠️  Namespace '${ADOT_NAMESPACE}' not found — ADOT monitoring not enabled for this environment. Skipping restart."
+            exit 0
+          fi
+
+          if ! kubectl get deployment "${DEPLOYMENT_NAME}" -n "${ADOT_NAMESPACE}" > /dev/null 2>&1; then
+            echo "⚠️  Deployment '${DEPLOYMENT_NAME}' not found in '${ADOT_NAMESPACE}' — skipping restart."
+            exit 0
+          fi
+
+          echo "=> Rolling restart of deployment/${DEPLOYMENT_NAME} to pick up updated ConfigMap..."
+          kubectl rollout restart deployment/"${DEPLOYMENT_NAME}" -n "${ADOT_NAMESPACE}"
+
+          echo "=> Waiting up to ${TIMEOUT_SECONDS}s for rollout to complete..."
+          if kubectl rollout status deployment/"${DEPLOYMENT_NAME}" \
+              -n "${ADOT_NAMESPACE}" \
+              --timeout="${TIMEOUT_SECONDS}s"; then
+            echo "✅ Rollout completed successfully"
+          else
+            echo "❌ Rollout did not complete within ${TIMEOUT_SECONDS}s"
+            echo "=> Current pod state:"
+            kubectl get pods -n "${ADOT_NAMESPACE}" -l "app.kubernetes.io/instance=${ADOT_RELEASE}"
+            kubectl describe deployment "${DEPLOYMENT_NAME}" -n "${ADOT_NAMESPACE}" | tail -20
+            exit 1
+          fi
+
+          echo "=> Verifying pod is in Running state..."
+          # Allow a brief settle time after rollout status reports complete
+          RUNNING_PODS=$(kubectl get pods -n "${ADOT_NAMESPACE}" \
+            -l "app.kubernetes.io/instance=${ADOT_RELEASE}" \
+            --field-selector=status.phase=Running \
+            -o jsonpath='{.items[*].metadata.name}')
+
+          if [ -z "$RUNNING_PODS" ]; then
+            echo "❌ No Running pods found for ${DEPLOYMENT_NAME}"
+            kubectl get pods -n "${ADOT_NAMESPACE}" -l "app.kubernetes.io/instance=${ADOT_RELEASE}"
+            exit 1
+          fi
+
+          POD_COUNT=$(echo "$RUNNING_PODS" | wc -w | tr -d ' ')
+          echo "✅ ADOT Collector is Running (${POD_COUNT} pod(s)): ${RUNNING_PODS}"
+
+          echo ""
+          echo "============================================"
+          echo "✅ ADOT Collector restarted and healthy!"
+          echo "   Namespace:  ${ADOT_NAMESPACE}"
+          echo "   Deployment: ${DEPLOYMENT_NAME}"
+          echo "   Running pods: ${POD_COUNT}"
+          echo "============================================"
+
       - name: Verify SecGov Deployment
         run: |
           ENV="${{ inputs.environment }}"
