@@ -503,7 +503,7 @@ resource "aws_ssm_parameter" "control_plane_api_kafka_sasl_username" {
 }
 
 resource "aws_ssm_parameter" "control_plane_api_kafka_sasl_password" {
-  count = var.enable_kafka_topics ? 1 : 0
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_sasl_password"
   type        = "SecureString"
