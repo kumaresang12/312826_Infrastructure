@@ -125,14 +125,14 @@ module "kafka_topic" {
 # =============================================================================
 
 resource "random_password" "secgov_kafka_sasl_password" {
-  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
+  count = var.enable_kafka_topics ? 1 : 0
 
   length  = 32
   special = true
 }
 
 resource "kubernetes_secret_v1" "secgov_kafka_user_password" {
-  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
+  count = var.enable_kafka_topics ? 1 : 0
 
   metadata {
     name      = "${var.kafka_sasl_username}-password"
