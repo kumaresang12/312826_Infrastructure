@@ -116,13 +116,6 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "bedrock-claude-sonnet-3-7"
-    litellm_params = {
-      model           = "bedrock/us.anthropic.claude-3-7-sonnet-20250219-v1:0"
-      aws_region_name = "us-east-1"
-    }
-  },
-  {
     model_name = "qwen.qwen3-next-80b-a3b"
     litellm_params = {
       model           = "bedrock/qwen.qwen3-next-80b-a3b"
@@ -142,7 +135,7 @@ litellm_model_list = [
       model = "auto_router/complexity_router"
       complexity_router_config = {
         tiers = {
-          SIMPLE    = "bedrock-claude-sonnet-3-7"
+          SIMPLE    = "bedrock-claude-haiku-4-5"
           MEDIUM    = "bedrock-claude-haiku-4-5"
           COMPLEX   = "bedrock-claude-sonnet-4-5"
           REASONING = "bedrock-claude-sonnet-4-5"
