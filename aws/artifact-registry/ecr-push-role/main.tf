@@ -120,6 +120,8 @@ resource "aws_iam_role_policy" "github_actions_ecr_push" {
           "ecr:CompleteLayerUpload",
           "ecr:DescribeRepositories",
           "ecr:CreateRepository",
+          "ecr:TagResource",
+          "ecr:PutLifecyclePolicy",
           "ecr:DescribeImages",
           "ecr:ListImages"
         ]
