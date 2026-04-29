@@ -150,11 +150,11 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_username" {
 }
 
 resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
-  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
+  count = var.enable_kafka_topics ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/kafka/sasl_password"
   type        = "SecureString"
-  value       = random_password.secgov_kafka_sasl_password[0].result
+  value       = var.enable_kafka_user ? random_password.secgov_kafka_sasl_password[0].result : "plaintext-no-password-needed"
   description = "Kafka SASL password for SecGov producers/consumers (SCRAM-SHA-512)"
   overwrite   = true
 
@@ -503,11 +503,11 @@ resource "aws_ssm_parameter" "control_plane_api_kafka_sasl_username" {
 }
 
 resource "aws_ssm_parameter" "control_plane_api_kafka_sasl_password" {
-  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
+  count = var.enable_kafka_topics ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_sasl_password"
   type        = "SecureString"
-  value       = random_password.secgov_kafka_sasl_password[0].result
+  value       = var.enable_kafka_user ? random_password.secgov_kafka_sasl_password[0].result : "plaintext-no-password-needed"
   description = "SASL password for the control-plane-api Kafka producer (KAFKA_SASL_PASSWORD)"
   overwrite   = true
 
