@@ -2118,6 +2118,27 @@ jobs:
       # ------------------------------------------
       # TOOLS API SANITY CHECK
       # ------------------------------------------
+      - name: Check Tools API Kubernetes prerequisites
+        id: tools-api-prereq
+        if: always() && inputs.check_tools_api == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          TOOLS_API_NAMESPACE: "tools"
+          TOOLS_API_SERVICE_NAME: "tools-api"
+          TOOLS_API_DEPLOYMENT_NAME: "tools-api"
+          TOOLS_API_SERVICE_PORT: "8000"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running tools_api_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_NAMESPACE=$TOOLS_API_NAMESPACE, TOOLS_API_SERVICE_NAME=$TOOLS_API_SERVICE_NAME, TOOLS_API_SERVICE_PORT=$TOOLS_API_SERVICE_PORT"
+          python .github/scripts/tools_api/tools_api_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
       - name: Run Tools API Sanity Script
         id: tools-api-sanity
         if: always() && inputs.check_tools_api == true
@@ -2142,13 +2163,25 @@ jobs:
           source .github/scripts/utilities/workflow_summary_helpers.sh
 
           TOOLS_API_STATUS="$(derive_status \
+            "${{ steps.tools-api-prereq.outcome }}" \
             "${{ steps.tools-api-sanity.outcome }}")"
 
           TOOLS_API_DURATION="${{ steps.tools-api-sanity.outputs.duration }}"
+          if [ -z "$TOOLS_API_DURATION" ] || [ "$TOOLS_API_DURATION" = "null" ]; then
+            TOOLS_API_DURATION="${{ steps.tools-api-prereq.outputs.duration }}"
+          fi
           TOOLS_API_DURATION="${TOOLS_API_DURATION:-N/A}"
 
           echo "## Tools API Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.tools-api-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "${{ steps.tools-api-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
@@ -2572,15 +2605,22 @@ jobs:
           echo "aurora_status=${AURORA_STATUS}" >> $GITHUB_OUTPUT
           echo "aurora_duration=$(format_duration "${AURORA_STATUS}" "${AURORA_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
-          # --- Tools API (steps: tools-api-sanity) ---
+          # --- Tools API (steps: tools-api-prereq, tools-api-sanity) ---
           if [ "${{ inputs.check_tools_api }}" == "true" ]; then
             TOOLS_API_STATUS="$(derive_status \
+              "${{ steps.tools-api-prereq.outcome }}" \
               "${{ steps.tools-api-sanity.outcome }}")"
           else
             TOOLS_API_STATUS="skipped"
           fi
+
+          TOOLS_API_DURATION_RAW="${{ steps.tools-api-sanity.outputs.duration }}"
+          if [ -z "$TOOLS_API_DURATION_RAW" ] || [ "$TOOLS_API_DURATION_RAW" = "null" ]; then
+            TOOLS_API_DURATION_RAW="${{ steps.tools-api-prereq.outputs.duration }}"
+          fi
+
           echo "tools_api_status=${TOOLS_API_STATUS}" >> $GITHUB_OUTPUT
-          echo "tools_api_duration=$(format_duration "${TOOLS_API_STATUS}" "${{ steps.tools-api-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+          echo "tools_api_duration=$(format_duration "${TOOLS_API_STATUS}" "${TOOLS_API_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
           # --- Enterprise Memory (steps: enterprise-memory-prereq, enterprise-memory-sanity) ---
           if [ "${{ inputs.check_enterprise_memory }}" == "true" ]; then
