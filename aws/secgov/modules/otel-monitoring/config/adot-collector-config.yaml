@@ -239,6 +239,7 @@ exporters:
   awsxray:
     region: "${aws_region}"
     indexed_attributes:
+      - "deployment.environment"
       - "trace_id"
       - "request_id"
       - "consumer_group"
