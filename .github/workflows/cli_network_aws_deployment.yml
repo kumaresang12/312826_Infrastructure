@@ -100,15 +100,15 @@ jobs:
           fi
           
           # Calculate subnet CIDRs from VPC_BLOCK
-          # VPC_BLOCK format: 10.112.0.0/21 -> extract "10.112" as base
+          # VPC_BLOCK format: 10.112.0.0/16 -> extract "10.112" as base
           VPC_BASE=$(echo "$VPC_BLOCK" | cut -d'.' -f1-2)
           
-          PUBLIC_SUBNET_01="${VPC_BASE}.0.0/24"
-          PUBLIC_SUBNET_02="${VPC_BASE}.1.0/24"
-          PRIVATE_SUBNET_01="${VPC_BASE}.2.0/24"
-          PRIVATE_SUBNET_02="${VPC_BASE}.3.0/24"
-          PRIVATE_SUBNET_03="${VPC_BASE}.4.0/24"
-          PRIVATE_SUBNET_04="${VPC_BASE}.5.0/24"
+          PUBLIC_SUBNET_01="${VPC_BASE}.0.0/22"
+          PUBLIC_SUBNET_02="${VPC_BASE}.4.0/22"
+          PRIVATE_SUBNET_01="${VPC_BASE}.64.0/18"
+          PRIVATE_SUBNET_02="${VPC_BASE}.128.0/18"
+          PRIVATE_SUBNET_03="${VPC_BASE}.192.0/22"
+          PRIVATE_SUBNET_04="${VPC_BASE}.196.0/22"
           
           # Write to GITHUB_OUTPUT
           echo "aws_region=$AWS_REGION" >> "$GITHUB_OUTPUT"
