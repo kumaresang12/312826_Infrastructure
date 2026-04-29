@@ -150,7 +150,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_username" {
 }
 
 resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
-  count = var.enable_kafka_topics ? 1 : 0
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/kafka/sasl_password"
   type        = "SecureString"
