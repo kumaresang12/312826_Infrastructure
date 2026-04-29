@@ -390,6 +390,23 @@ resource "aws_s3_bucket_versioning" "builder_agent_artefacts" {
   }
 }
 
+resource "aws_s3_bucket_lifecycle_configuration" "builder_agent_artefacts" {
+  bucket = aws_s3_bucket.builder_agent_artefacts.id
+
+  rule {
+    id     = "builder-agent-artefacts-lifecycle"
+    status = "Enabled"
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "builder_agent_artefacts" {
   bucket = aws_s3_bucket.builder_agent_artefacts.id
 
