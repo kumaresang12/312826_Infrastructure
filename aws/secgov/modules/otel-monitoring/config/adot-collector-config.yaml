@@ -18,6 +18,71 @@ receivers:
         endpoint: "0.0.0.0:4318"
 
   # ------------------------------------------------------------------
+  # File log — scrapes pod stdout/stderr from the node's container log
+  # files. Requires ADOT deployed as a DaemonSet so each node's
+  # /var/log/pods directory is accessible via a hostPath volume.
+  # One sub-receiver per namespace+app so each log stream can be
+  # routed to the correct CloudWatch log group via the service.name
+  # resource attribute injected by the resource_attribute operator.
+  # ------------------------------------------------------------------
+  filelog/domain_event_router:
+    include:
+      - /var/log/pods/audit-domain-event-router_*/*/*.log
+    start_at: beginning
+    include_file_path: true
+    operators:
+      - type: json_parser
+        id: parse_containerd
+        parse_from: body
+        timestamp:
+          parse_from: attributes.time
+          layout: "%Y-%m-%dT%H:%M:%S.%LZ"
+      - type: move
+        from: attributes.log
+        to: body
+      - type: add
+        field: resource["service.name"]
+        value: domain-event-router
+
+  filelog/audit_events_consumer:
+    include:
+      - /var/log/pods/audit-events-consumer_*/*/*.log
+    start_at: beginning
+    include_file_path: true
+    operators:
+      - type: json_parser
+        id: parse_containerd
+        parse_from: body
+        timestamp:
+          parse_from: attributes.time
+          layout: "%Y-%m-%dT%H:%M:%S.%LZ"
+      - type: move
+        from: attributes.log
+        to: body
+      - type: add
+        field: resource["service.name"]
+        value: audit-events-consumer
+
+  filelog/decision_audit_consumer:
+    include:
+      - /var/log/pods/decision-audit-consumer_*/*/*.log
+    start_at: beginning
+    include_file_path: true
+    operators:
+      - type: json_parser
+        id: parse_containerd
+        parse_from: body
+        timestamp:
+          parse_from: attributes.time
+          layout: "%Y-%m-%dT%H:%M:%S.%LZ"
+      - type: move
+        from: attributes.log
+        to: body
+      - type: add
+        field: resource["service.name"]
+        value: decision-audit-consumer
+
+  # ------------------------------------------------------------------
   # Prometheus scrape — collects consumer group lag from the Strimzi
   # built-in kafkaExporter. Strimzi creates the service automatically
   # as: {cluster_name}-kafka-exporter.{namespace}.svc.cluster.local
@@ -352,6 +417,7 @@ service:
     logs/domain_event_router:
       receivers:
         - otlp
+        - filelog/domain_event_router
       processors:
         - memory_limiter
         - batch
@@ -363,6 +429,7 @@ service:
     logs/audit_events_consumer:
       receivers:
         - otlp
+        - filelog/audit_events_consumer
       processors:
         - memory_limiter
         - batch
@@ -374,6 +441,7 @@ service:
     logs/decision_audit_consumer:
       receivers:
         - otlp
+        - filelog/decision_audit_consumer
       processors:
         - memory_limiter
         - batch

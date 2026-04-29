@@ -136,7 +136,7 @@ adot_service_account_name = "adot-collector"
 adot_release_name         = "adot-collector"
 adot_chart_version        = "0.108.0"
 adot_image_tag            = "v0.43.1"
-adot_deployment_mode      = "deployment"
+adot_deployment_mode      = "daemonset"
 
 adot_resources = {
   requests_cpu    = "200m"
