@@ -100,7 +100,7 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "claude-sonnet-4-5"
+    model_name = "azure-claude-sonnet-4-5"
     litellm_params = {
       model       = "azure_ai/claude-sonnet-4-5"
       api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
@@ -108,7 +108,7 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "claude-sonnet-4-6"
+    model_name = "azure-claude-sonnet-4-6"
     litellm_params = {
       model       = "azure_ai/claude-sonnet-4-6"
       api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
