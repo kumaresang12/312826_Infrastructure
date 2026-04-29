@@ -477,9 +477,10 @@ variable "kafka_exporter_port" {
 }
 
 variable "otel_consumer_log_group_prefix" {
-  description = "CloudWatch Logs group prefix for audit consumer logs"
+  description = "CloudWatch Logs group prefix for audit consumer logs. Defaults to /riai/{environment_name}/audit-consumers when not set, ensuring each environment gets isolated log groups."
   type        = string
-  default     = "/riai/audit-consumers"
+  default     = null
+  nullable    = true
 }
 
 variable "otel_log_retention_days" {
@@ -494,9 +495,10 @@ variable "otel_log_retention_days" {
 }
 
 variable "otel_cloudwatch_metric_namespace" {
-  description = "CloudWatch metric namespace for audit consumer custom metrics"
+  description = "CloudWatch metric namespace for audit consumer custom metrics. Defaults to RIAI/{environment_name}/AuditConsumers when not set, ensuring each environment's metrics are isolated."
   type        = string
-  default     = "RIAI/AuditConsumers"
+  default     = null
+  nullable    = true
 }
 
 variable "otel_consumer_lag_threshold" {

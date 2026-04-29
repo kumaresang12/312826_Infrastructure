@@ -280,11 +280,11 @@ module "otel_monitoring" {
 
   # Consumer Applications
   consumer_namespace        = var.secgov_namespace
-  consumer_log_group_prefix = var.otel_consumer_log_group_prefix
+  consumer_log_group_prefix = coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")
   log_retention_days        = var.otel_log_retention_days
 
   # CloudWatch
-  cloudwatch_metric_namespace = var.otel_cloudwatch_metric_namespace
+  cloudwatch_metric_namespace = coalesce(var.otel_cloudwatch_metric_namespace, "RIAI/${var.environment_name}/AuditConsumers")
 
   # Alarm Thresholds
   consumer_lag_threshold            = var.otel_consumer_lag_threshold

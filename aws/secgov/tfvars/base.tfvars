@@ -128,11 +128,9 @@ adot_resources = {
 kafka_exporter_port = 9404
 
 # Consumer Log Groups
-otel_consumer_log_group_prefix = "/riai/audit-consumers"
 otel_log_retention_days        = 30
 
 # CloudWatch
-otel_cloudwatch_metric_namespace = "RIAI/AuditConsumers"
 
 # Alarm Thresholds (conservative defaults — tighten per env)
 otel_consumer_lag_threshold            = 1000
