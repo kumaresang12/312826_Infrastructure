@@ -824,3 +824,87 @@ resource "aws_ssm_parameter" "otel_consumer_otlp_endpoint" {
 
   tags = local.common_tags
 }
+
+# =============================================================================
+# OTel Consumer — OTel SDK Configuration
+# =============================================================================
+
+resource "aws_ssm_parameter" "otel_consumer_otel_enabled" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_enabled"
+  type        = "String"
+  value       = var.otel_consumer_otel_enabled
+  description = "Enable OTel instrumentation in the otel-consumer (OTEL_ENABLED)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otel_service_name" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_service_name"
+  type        = "String"
+  value       = var.otel_consumer_otel_service_name
+  description = "OTel service name for the otel-consumer (OTEL_SERVICE_NAME)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otel_environment" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_environment"
+  type        = "String"
+  value       = var.environment_name
+  description = "OTel deployment environment for the otel-consumer (OTEL_ENVIRONMENT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otel_traces_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_traces_exporter"
+  type        = "String"
+  value       = var.otel_consumer_otel_traces_exporter
+  description = "OTel traces exporter for the otel-consumer (OTEL_TRACES_EXPORTER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otel_metrics_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_metrics_exporter"
+  type        = "String"
+  value       = var.otel_consumer_otel_metrics_exporter
+  description = "OTel metrics exporter for the otel-consumer (OTEL_METRICS_EXPORTER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otel_logs_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_logs_exporter"
+  type        = "String"
+  value       = var.otel_consumer_otel_logs_exporter
+  description = "OTel logs exporter for the otel-consumer (OTEL_LOGS_EXPORTER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otel_exporter_otlp_protocol" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_exporter_otlp_protocol"
+  type        = "String"
+  value       = var.otel_consumer_otel_exporter_otlp_protocol
+  description = "OTLP transport protocol for the otel-consumer (OTEL_EXPORTER_OTLP_PROTOCOL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otel_xray_log_correlation" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_xray_log_correlation"
+  type        = "String"
+  value       = var.otel_consumer_otel_xray_log_correlation
+  description = "Enable X-Ray trace ID injection into logs for the otel-consumer (OTEL_XRAY_LOG_CORRELATION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}

@@ -104,6 +104,15 @@ control_plane_api_otel_exporter_otlp_endpoint = "http://adot-collector-opentelem
 control_plane_api_otel_exporter_otlp_protocol = "grpc"
 control_plane_api_otel_xray_log_correlation   = "true"
 
+# ── OTel Consumer OpenTelemetry ───────────────────────────────────────────────
+otel_consumer_otel_enabled                  = "true"
+otel_consumer_otel_service_name             = "otel-consumer"
+otel_consumer_otel_traces_exporter          = "otlp"
+otel_consumer_otel_metrics_exporter         = "otlp"
+otel_consumer_otel_logs_exporter            = "otlp"
+otel_consumer_otel_exporter_otlp_protocol   = "grpc"
+otel_consumer_otel_xray_log_correlation     = "true"
+
 # =============================================================================
 # OTel Monitoring Configuration
 # =============================================================================

@@ -553,6 +553,52 @@ variable "otel_alert_email" {
 }
 
 # =============================================================================
+# OTel Consumer Application Configuration
+# =============================================================================
+
+variable "otel_consumer_otel_enabled" {
+  description = "Enable OTel instrumentation in the otel-consumer (OTEL_ENABLED)"
+  type        = string
+  default     = "true"
+}
+
+variable "otel_consumer_otel_service_name" {
+  description = "OTel service name for the otel-consumer (OTEL_SERVICE_NAME)"
+  type        = string
+  default     = "otel-consumer"
+}
+
+variable "otel_consumer_otel_traces_exporter" {
+  description = "OTel traces exporter for the otel-consumer (OTEL_TRACES_EXPORTER)"
+  type        = string
+  default     = "otlp"
+}
+
+variable "otel_consumer_otel_metrics_exporter" {
+  description = "OTel metrics exporter for the otel-consumer (OTEL_METRICS_EXPORTER)"
+  type        = string
+  default     = "otlp"
+}
+
+variable "otel_consumer_otel_logs_exporter" {
+  description = "OTel logs exporter for the otel-consumer (OTEL_LOGS_EXPORTER)"
+  type        = string
+  default     = "otlp"
+}
+
+variable "otel_consumer_otel_exporter_otlp_protocol" {
+  description = "OTLP transport protocol for the otel-consumer (OTEL_EXPORTER_OTLP_PROTOCOL)"
+  type        = string
+  default     = "grpc"
+}
+
+variable "otel_consumer_otel_xray_log_correlation" {
+  description = "Enable X-Ray trace ID injection into logs for the otel-consumer (OTEL_XRAY_LOG_CORRELATION)"
+  type        = string
+  default     = "true"
+}
+
+# =============================================================================
 # Control Plane API — Application Configuration
 # Defaults mirror the values hard-coded in k8s/base/deployment.yaml so that
 # every environment variable has a corresponding SSM parameter that can be
