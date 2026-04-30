@@ -341,100 +341,69 @@ resource "aws_ssm_parameter" "otel_irsa_role_arn" {
 }
 
 # =============================================================================
-# Control Plane API — Environment-Specific Variables
-# The kustomization base patch injects 4 env vars via envsubst at deploy time.
-# CI/CD reads each from its authoritative SSM path — no republishing needed:
-#
-#   KEYCLOAK_URL        ← /${env}/riai/secgov/keycloak_url
-#                          (aws_ssm_parameter.keycloak_url above)
-#   KEYCLOAK_REALM      ← /${env}/riai/secgov/keycloak_realm_name
-#                          (aws_ssm_parameter.keycloak_realm_name above)
-#   OPA_URL             ← /${env}/riai/opa/endpoint
-#                          (OPA pipeline — data.aws_ssm_parameter.opa_endpoint)
-#   KAFKA_BOOTSTRAP_SERVERS ← below (secgov-scoped convenience copy)
-# =============================================================================
-
-# Kafka bootstrap servers
-# Source: Kafka pipeline (aws/kafka/ssm-outputs.tf → /${env}/riai/kafka/bootstrap_servers)
-# Value format: kafka-cluster-kafka-bootstrap.kafka.svc.cluster.local:9092
-resource "aws_ssm_parameter" "control_plane_api_kafka_bootstrap_servers" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_bootstrap_servers"
-  type        = "String"
-  value       = data.aws_ssm_parameter.kafka_bootstrap_servers[0].value
-  description = "Kafka bootstrap servers for control-plane-api (KAFKA_BOOTSTRAP_SERVERS env var)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-# =============================================================================
-# Control Plane API — Full Application Environment Variables
-# One SSM parameter per env var in k8s/base/deployment.yaml.
-# CI/CD reads these and passes them as environment substitution variables to
-# `kustomize build | envsubst | kubectl apply` so no values are hardcoded in
-# the K8s manifests or kustomization overlays.
-# Path convention: /${environment_name}/riai/secgov/control_plane_api/<VAR_NAME_lower>
+# Shared Application Variables — control-plane-api and otel-consumer
+# Single SSM parameter per env var at /riai/secgov/<var_name>.
+# Both services read from these unified paths. Override per-environment
+# via the unified variables in the corresponding tfvars file.
 # =============================================================================
 
 # ── General ──────────────────────────────────────────────────────────────────
 
-resource "aws_ssm_parameter" "control_plane_api_pythonunbuffered" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/pythonunbuffered"
+resource "aws_ssm_parameter" "pythonunbuffered" {
+  name        = "${local.ssm_prefix}/secgov/pythonunbuffered"
   type        = "String"
-  value       = var.control_plane_api_pythonunbuffered
-  description = "Disable Python output buffering in the control-plane-api container (PYTHONUNBUFFERED)"
+  value       = var.pythonunbuffered
+  description = "Disable Python output buffering (PYTHONUNBUFFERED)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_log_level" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/log_level"
+resource "aws_ssm_parameter" "log_level" {
+  name        = "${local.ssm_prefix}/secgov/log_level"
   type        = "String"
-  value       = var.control_plane_api_log_level
-  description = "Application log level for the control-plane-api (LOG_LEVEL)"
+  value       = var.log_level
+  description = "Application log level for all SecGov services (LOG_LEVEL)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_opa_authz_policy" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/opa_authz_policy"
+resource "aws_ssm_parameter" "opa_authz_policy" {
+  name        = "${local.ssm_prefix}/secgov/opa_authz_policy"
   type        = "String"
-  value       = var.control_plane_api_opa_authz_policy
+  value       = var.opa_authz_policy
   description = "OPA policy path used for authorisation decisions (OPA_AUTHZ_POLICY)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_opa_policy_version" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/opa_policy_version"
+resource "aws_ssm_parameter" "opa_policy_version" {
+  name        = "${local.ssm_prefix}/secgov/opa_policy_version"
   type        = "String"
-  value       = var.control_plane_api_opa_policy_version
-  description = "OPA policy schema version declared in decision requests (OPA_POLICY_VERSION)"
+  value       = var.opa_policy_version
+  description = "OPA policy schema version (OPA_POLICY_VERSION)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_cors_origins" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/cors_origins"
+resource "aws_ssm_parameter" "cors_origins" {
+  name        = "${local.ssm_prefix}/secgov/cors_origins"
   type        = "String"
-  value       = var.control_plane_api_cors_origins
-  description = "JSON array of allowed CORS origins for the control-plane-api (CORS_ORIGINS)"
+  value       = var.cors_origins
+  description = "JSON array of allowed CORS origins (CORS_ORIGINS)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_enable_security_headers" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/enable_security_headers"
+resource "aws_ssm_parameter" "enable_security_headers" {
+  name        = "${local.ssm_prefix}/secgov/enable_security_headers"
   type        = "String"
-  value       = var.control_plane_api_enable_security_headers
-  description = "Toggle security response headers in the control-plane-api (ENABLE_SECURITY_HEADERS)"
+  value       = var.enable_security_headers
+  description = "Toggle security response headers (ENABLE_SECURITY_HEADERS)"
   overwrite   = true
 
   tags = local.common_tags
@@ -442,73 +411,53 @@ resource "aws_ssm_parameter" "control_plane_api_enable_security_headers" {
 
 # ── Kafka ─────────────────────────────────────────────────────────────────────
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_serialization" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_serialization"
+resource "aws_ssm_parameter" "kafka_serialization" {
+  name        = "${local.ssm_prefix}/secgov/kafka_serialization"
   type        = "String"
-  value       = var.control_plane_api_kafka_serialization
-  description = "Kafka message serialization format for the control-plane-api (KAFKA_SERIALIZATION)"
+  value       = var.kafka_serialization
+  description = "Kafka message serialization format (KAFKA_SERIALIZATION)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_schema_registry_url" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_schema_registry_url"
+resource "aws_ssm_parameter" "kafka_schema_registry_url" {
+  name        = "${local.ssm_prefix}/secgov/kafka_schema_registry_url"
   type        = "String"
-  value       = var.control_plane_api_kafka_schema_registry_url
-  description = "Schema Registry URL used by the control-plane-api (KAFKA_SCHEMA_REGISTRY_URL)"
+  value       = var.kafka_schema_registry_url
+  description = "Schema Registry URL (KAFKA_SCHEMA_REGISTRY_URL)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_security_protocol" {
-  count = var.enable_kafka_topics ? 1 : 0
+# ── Kafka OTel Topics ─────────────────────────────────────────────────────────
 
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_security_protocol"
+resource "aws_ssm_parameter" "kafka_topic_traces" {
+  name        = "${local.ssm_prefix}/secgov/kafka_topic_traces"
   type        = "String"
-  # Source from the kafka pipeline's SSM output — single source of truth.
-  # aws/kafka/ssm-outputs.tf writes /${env}/riai/kafka/security_protocol;
-  # secgov reads it via data.aws_ssm_parameter.kafka_security_protocol.
-  value       = data.aws_ssm_parameter.kafka_security_protocol[0].value
-  description = "Kafka security protocol for the control-plane-api producer (KAFKA_SECURITY_PROTOCOL)"
+  value       = var.kafka_topic_traces
+  description = "Kafka topic for OTel trace events (KAFKA_TOPIC_TRACES)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_sasl_mechanism" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_sasl_mechanism"
+resource "aws_ssm_parameter" "kafka_topic_logs" {
+  name        = "${local.ssm_prefix}/secgov/kafka_topic_logs"
   type        = "String"
-  # kafka pipeline does not publish sasl_mechanism to SSM, so we own it here.
-  value       = var.kafka_sasl_mechanism
-  description = "SASL mechanism for the control-plane-api Kafka producer (KAFKA_SASL_MECHANISM)"
+  value       = var.kafka_topic_logs
+  description = "Kafka topic for OTel log events (KAFKA_TOPIC_LOGS)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_sasl_username" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_sasl_username"
+resource "aws_ssm_parameter" "kafka_topic_metrics" {
+  name        = "${local.ssm_prefix}/secgov/kafka_topic_metrics"
   type        = "String"
-  value       = var.kafka_sasl_username
-  description = "SASL username for the control-plane-api Kafka producer (KAFKA_SASL_USERNAME)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_kafka_sasl_password" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_sasl_password"
-  type        = "SecureString"
-  value       = var.enable_kafka_user ? random_password.secgov_kafka_sasl_password[0].result : "plaintext-no-password-needed"
-  description = "SASL password for the control-plane-api Kafka producer (KAFKA_SASL_PASSWORD)"
+  value       = var.kafka_topic_metrics
+  description = "Kafka topic for OTel metric events (KAFKA_TOPIC_METRICS)"
   overwrite   = true
 
   tags = local.common_tags
@@ -516,92 +465,92 @@ resource "aws_ssm_parameter" "control_plane_api_kafka_sasl_password" {
 
 # ── Kafka Producer ────────────────────────────────────────────────────────────
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_producer_enable_idempotence" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_producer_enable_idempotence"
+resource "aws_ssm_parameter" "kafka_producer_enable_idempotence" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_enable_idempotence"
   type        = "String"
-  value       = var.control_plane_api_kafka_producer_enable_idempotence
-  description = "Enable idempotent Kafka producer in the control-plane-api (KAFKA_PRODUCER_ENABLE_IDEMPOTENCE)"
+  value       = var.kafka_producer_enable_idempotence
+  description = "Enable idempotent Kafka producer (KAFKA_PRODUCER_ENABLE_IDEMPOTENCE)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_producer_acks" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_producer_acks"
+resource "aws_ssm_parameter" "kafka_producer_acks" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_acks"
   type        = "String"
-  value       = var.control_plane_api_kafka_producer_acks
-  description = "Kafka producer acknowledgement mode for the control-plane-api (KAFKA_PRODUCER_ACKS)"
+  value       = var.kafka_producer_acks
+  description = "Producer acknowledgement mode (KAFKA_PRODUCER_ACKS)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_producer_retries" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_producer_retries"
+resource "aws_ssm_parameter" "kafka_producer_retries" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_retries"
   type        = "String"
-  value       = var.control_plane_api_kafka_producer_retries
-  description = "Number of producer retries on transient failures (KAFKA_PRODUCER_RETRIES)"
+  value       = var.kafka_producer_retries
+  description = "Producer retries on transient failures (KAFKA_PRODUCER_RETRIES)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_producer_retry_backoff_ms" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_producer_retry_backoff_ms"
+resource "aws_ssm_parameter" "kafka_producer_retry_backoff_ms" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_retry_backoff_ms"
   type        = "String"
-  value       = var.control_plane_api_kafka_producer_retry_backoff_ms
-  description = "Backoff in ms between Kafka producer retries (KAFKA_PRODUCER_RETRY_BACKOFF_MS)"
+  value       = var.kafka_producer_retry_backoff_ms
+  description = "Backoff in ms between producer retries (KAFKA_PRODUCER_RETRY_BACKOFF_MS)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_producer_linger_ms" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_producer_linger_ms"
+resource "aws_ssm_parameter" "kafka_producer_linger_ms" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_linger_ms"
   type        = "String"
-  value       = var.control_plane_api_kafka_producer_linger_ms
-  description = "Linger time in ms before the Kafka producer sends a batch (KAFKA_PRODUCER_LINGER_MS)"
+  value       = var.kafka_producer_linger_ms
+  description = "Linger time in ms before the producer sends a batch (KAFKA_PRODUCER_LINGER_MS)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_producer_batch_size" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_producer_batch_size"
+resource "aws_ssm_parameter" "kafka_producer_batch_size" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_batch_size"
   type        = "String"
-  value       = var.control_plane_api_kafka_producer_batch_size
-  description = "Maximum bytes per Kafka producer batch (KAFKA_PRODUCER_BATCH_SIZE)"
+  value       = var.kafka_producer_batch_size
+  description = "Maximum bytes per producer batch (KAFKA_PRODUCER_BATCH_SIZE)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_producer_compression_type" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_producer_compression_type"
+resource "aws_ssm_parameter" "kafka_producer_compression_type" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_compression_type"
   type        = "String"
-  value       = var.control_plane_api_kafka_producer_compression_type
+  value       = var.kafka_producer_compression_type
   description = "Compression algorithm used by the Kafka producer (KAFKA_PRODUCER_COMPRESSION_TYPE)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_producer_flush_timeout_seconds" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_producer_flush_timeout_seconds"
+resource "aws_ssm_parameter" "kafka_producer_flush_timeout_seconds" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_flush_timeout_seconds"
   type        = "String"
-  value       = var.control_plane_api_kafka_producer_flush_timeout_seconds
+  value       = var.kafka_producer_flush_timeout_seconds
   description = "Seconds to wait when flushing the producer buffer on shutdown (KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-# ── Kafka Topics ──────────────────────────────────────────────────────────────
+# ── Kafka Audit Topics ────────────────────────────────────────────────────────
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_audit_topic" {
+resource "aws_ssm_parameter" "kafka_audit_topic" {
   count = var.enable_kafka_topics ? 1 : 0
 
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_audit_topic"
+  name        = "${local.ssm_prefix}/secgov/kafka_audit_topic"
   type        = "String"
   value       = local.kafka_topic_definitions["secgov-audit-events"].topic_name
   description = "Kafka topic name for SecGov audit events (KAFKA_AUDIT_TOPIC)"
@@ -610,62 +559,32 @@ resource "aws_ssm_parameter" "control_plane_api_kafka_audit_topic" {
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_topic_traces" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_topic_traces"
-  type        = "String"
-  value       = var.control_plane_api_kafka_topic_traces
-  description = "Kafka topic name for OTel trace events (KAFKA_TOPIC_TRACES)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_kafka_topic_logs" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_topic_logs"
-  type        = "String"
-  value       = var.control_plane_api_kafka_topic_logs
-  description = "Kafka topic name for OTel log events (KAFKA_TOPIC_LOGS)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_kafka_topic_metrics" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_topic_metrics"
-  type        = "String"
-  value       = var.control_plane_api_kafka_topic_metrics
-  description = "Kafka topic name for OTel metric events (KAFKA_TOPIC_METRICS)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
 # ── Kafka Decision Audit ──────────────────────────────────────────────────────
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_decision_audit_service" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_decision_audit_service"
+resource "aws_ssm_parameter" "kafka_decision_audit_service" {
+  name        = "${local.ssm_prefix}/secgov/kafka_decision_audit_service"
   type        = "String"
-  value       = var.control_plane_api_kafka_decision_audit_service
+  value       = var.kafka_decision_audit_service
   description = "Logical service name stamped on decision audit events (KAFKA_DECISION_AUDIT_SERVICE)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_decision_audit_event_version" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_decision_audit_event_version"
+resource "aws_ssm_parameter" "kafka_decision_audit_event_version" {
+  name        = "${local.ssm_prefix}/secgov/kafka_decision_audit_event_version"
   type        = "String"
-  value       = var.control_plane_api_kafka_decision_audit_event_version
+  value       = var.kafka_decision_audit_event_version
   description = "Schema version for decision audit events (KAFKA_DECISION_AUDIT_EVENT_VERSION)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "control_plane_api_kafka_decision_audit_event_type_base" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/kafka_decision_audit_event_type_base"
+resource "aws_ssm_parameter" "kafka_decision_audit_event_type_base" {
+  name        = "${local.ssm_prefix}/secgov/kafka_decision_audit_event_type_base"
   type        = "String"
-  value       = var.control_plane_api_kafka_decision_audit_event_type_base
+  value       = var.kafka_decision_audit_event_type_base
   description = "Base event type string for decision audit events (KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE)"
   overwrite   = true
 
@@ -674,11 +593,11 @@ resource "aws_ssm_parameter" "control_plane_api_kafka_decision_audit_event_type_
 
 # ── OpenTelemetry ─────────────────────────────────────────────────────────────
 
-resource "aws_ssm_parameter" "control_plane_api_otel_enabled" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_enabled"
+resource "aws_ssm_parameter" "otel_enabled" {
+  name        = "${local.ssm_prefix}/secgov/otel_enabled"
   type        = "String"
-  value       = var.control_plane_api_otel_enabled
-  description = "Master switch for the OTel SDK in the control-plane-api (OTEL_ENABLED)"
+  value       = var.otel_enabled
+  description = "Master switch for the OTel SDK (OTEL_ENABLED)"
   overwrite   = true
 
   tags = local.common_tags
@@ -688,152 +607,7 @@ resource "aws_ssm_parameter" "control_plane_api_otel_service_name" {
   name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_service_name"
   type        = "String"
   value       = var.control_plane_api_otel_service_name
-  description = "OTel service name reported to the collector (OTEL_SERVICE_NAME)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_otel_environment" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_environment"
-  type        = "String"
-  value       = var.environment_name
-  description = "Deployment environment tag sent with all OTel telemetry (OTEL_ENVIRONMENT)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_otel_traces_exporter" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_traces_exporter"
-  type        = "String"
-  value       = var.control_plane_api_otel_traces_exporter
-  description = "OTel traces exporter protocol for the control-plane-api (OTEL_TRACES_EXPORTER)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_otel_metrics_exporter" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_metrics_exporter"
-  type        = "String"
-  value       = var.control_plane_api_otel_metrics_exporter
-  description = "OTel metrics exporter protocol for the control-plane-api (OTEL_METRICS_EXPORTER)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_otel_logs_exporter" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_logs_exporter"
-  type        = "String"
-  value       = var.control_plane_api_otel_logs_exporter
-  description = "OTel logs exporter protocol for the control-plane-api (OTEL_LOGS_EXPORTER)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_otel_exporter_otlp_endpoint" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_exporter_otlp_endpoint"
-  type        = "String"
-  value       = var.control_plane_api_otel_exporter_otlp_endpoint
-  description = "OTLP gRPC endpoint the control-plane-api sends telemetry to (OTEL_EXPORTER_OTLP_ENDPOINT)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_otel_exporter_otlp_protocol" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_exporter_otlp_protocol"
-  type        = "String"
-  value       = var.control_plane_api_otel_exporter_otlp_protocol
-  description = "OTLP transport protocol used by the control-plane-api (OTEL_EXPORTER_OTLP_PROTOCOL)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "control_plane_api_otel_xray_log_correlation" {
-  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_xray_log_correlation"
-  type        = "String"
-  value       = var.control_plane_api_otel_xray_log_correlation
-  description = "Enable X-Ray trace ID injection into logs for the control-plane-api (OTEL_XRAY_LOG_CORRELATION)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-# =============================================================================
-# OTel Consumer — Kafka Topic References
-# =============================================================================
-# Domi's otel-consumer reads from these Kafka topics (Kafka → ADOT bridge).
-# The workflow should map:
-#   KAFKA_TOPIC_TRACES   ← /${env}/riai/secgov/otel_consumer/kafka_topic_traces
-#   KAFKA_TOPIC_LOGS     ← /${env}/riai/secgov/otel_consumer/kafka_topic_logs
-#   KAFKA_TOPIC_METRICS  ← /${env}/riai/secgov/otel_consumer/kafka_topic_metrics
-#   OTEL_EXPORTER_OTLP_ENDPOINT ← /${env}/riai/otel/otlp_endpoint  (already exists)
-#   KEYCLOAK_REALM       ← /${env}/riai/secgov/keycloak_realm_name  (already exists)
-#   NOTE: workflow currently uses /riai/keycloak/realm — must be corrected.
-# =============================================================================
-
-resource "aws_ssm_parameter" "otel_consumer_kafka_topic_traces" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/kafka_topic_traces"
-  type        = "String"
-  value       = "otel-traces"
-  description = "Kafka topic the otel-consumer reads OTel trace spans from (KAFKA_TOPIC_TRACES)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "otel_consumer_kafka_topic_logs" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/kafka_topic_logs"
-  type        = "String"
-  value       = "otel-logs"
-  description = "Kafka topic the otel-consumer reads OTel log records from (KAFKA_TOPIC_LOGS)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "otel_consumer_kafka_topic_metrics" {
-  count = var.enable_kafka_topics ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/kafka_topic_metrics"
-  type        = "String"
-  value       = "otel-metrics"
-  description = "Kafka topic the otel-consumer reads OTel metric data from (KAFKA_TOPIC_METRICS)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "otel_consumer_otlp_endpoint" {
-  count = var.enable_otel_monitoring ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/otlp_endpoint"
-  type        = "String"
-  value       = module.otel_monitoring[0].adot_otlp_endpoint
-  description = "OTLP gRPC endpoint the otel-consumer forwards signals to (OTEL_EXPORTER_OTLP_ENDPOINT)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-# =============================================================================
-# OTel Consumer — OTel SDK Configuration
-# =============================================================================
-
-resource "aws_ssm_parameter" "otel_consumer_otel_enabled" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_enabled"
-  type        = "String"
-  value       = var.otel_consumer_otel_enabled
-  description = "Enable OTel instrumentation in the otel-consumer (OTEL_ENABLED)"
+  description = "OTel service name for the control-plane-api (OTEL_SERVICE_NAME)"
   overwrite   = true
 
   tags = local.common_tags
@@ -849,132 +623,74 @@ resource "aws_ssm_parameter" "otel_consumer_otel_service_name" {
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "otel_consumer_otel_environment" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_environment"
+resource "aws_ssm_parameter" "otel_environment" {
+  name        = "${local.ssm_prefix}/secgov/otel_environment"
   type        = "String"
   value       = var.environment_name
-  description = "OTel deployment environment for the otel-consumer (OTEL_ENVIRONMENT)"
+  description = "Deployment environment tag sent with all OTel telemetry (OTEL_ENVIRONMENT)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "otel_consumer_otel_traces_exporter" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_traces_exporter"
+resource "aws_ssm_parameter" "otel_traces_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_traces_exporter"
   type        = "String"
-  value       = var.otel_consumer_otel_traces_exporter
-  description = "OTel traces exporter for the otel-consumer (OTEL_TRACES_EXPORTER)"
+  value       = var.otel_traces_exporter
+  description = "OTel traces exporter protocol (OTEL_TRACES_EXPORTER)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "otel_consumer_otel_metrics_exporter" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_metrics_exporter"
+resource "aws_ssm_parameter" "otel_metrics_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_metrics_exporter"
   type        = "String"
-  value       = var.otel_consumer_otel_metrics_exporter
-  description = "OTel metrics exporter for the otel-consumer (OTEL_METRICS_EXPORTER)"
+  value       = var.otel_metrics_exporter
+  description = "OTel metrics exporter protocol (OTEL_METRICS_EXPORTER)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "otel_consumer_otel_logs_exporter" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_logs_exporter"
+resource "aws_ssm_parameter" "otel_logs_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_logs_exporter"
   type        = "String"
-  value       = var.otel_consumer_otel_logs_exporter
-  description = "OTel logs exporter for the otel-consumer (OTEL_LOGS_EXPORTER)"
+  value       = var.otel_logs_exporter
+  description = "OTel logs exporter protocol (OTEL_LOGS_EXPORTER)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "otel_consumer_otel_exporter_otlp_protocol" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_exporter_otlp_protocol"
+resource "aws_ssm_parameter" "otel_exporter_otlp_endpoint" {
+  name        = "${local.ssm_prefix}/secgov/otel_exporter_otlp_endpoint"
   type        = "String"
-  value       = var.otel_consumer_otel_exporter_otlp_protocol
-  description = "OTLP transport protocol for the otel-consumer (OTEL_EXPORTER_OTLP_PROTOCOL)"
+  value       = var.otel_exporter_otlp_endpoint
+  description = "OTLP gRPC endpoint for all SecGov services (OTEL_EXPORTER_OTLP_ENDPOINT)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "otel_consumer_otel_xray_log_correlation" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_xray_log_correlation"
+resource "aws_ssm_parameter" "otel_exporter_otlp_protocol" {
+  name        = "${local.ssm_prefix}/secgov/otel_exporter_otlp_protocol"
   type        = "String"
-  value       = var.otel_consumer_otel_xray_log_correlation
-  description = "Enable X-Ray trace ID injection into logs for the otel-consumer (OTEL_XRAY_LOG_CORRELATION)"
+  value       = var.otel_exporter_otlp_protocol
+  description = "OTLP transport protocol (OTEL_EXPORTER_OTLP_PROTOCOL)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-# =============================================================================
-# OTel Consumer — Application Environment Variables
-# One SSM parameter per env var in k8s/base/deployment.yaml.
-# Defaults match the hard-coded values in the manifest; override per-environment
-# via the otel_consumer_* variables in the corresponding tfvars file.
-# Path convention: /${environment_name}/riai/secgov/otel_consumer/<VAR_NAME_lower>
-# =============================================================================
-
-# ── General ──────────────────────────────────────────────────────────────────
-
-resource "aws_ssm_parameter" "otel_consumer_pythonunbuffered" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/pythonunbuffered"
+resource "aws_ssm_parameter" "otel_xray_log_correlation" {
+  name        = "${local.ssm_prefix}/secgov/otel_xray_log_correlation"
   type        = "String"
-  value       = var.otel_consumer_pythonunbuffered
-  description = "Disable Python output buffering in the otel-consumer container (PYTHONUNBUFFERED)"
+  value       = var.otel_xray_log_correlation
+  description = "Enable X-Ray trace ID injection into logs (OTEL_XRAY_LOG_CORRELATION)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "otel_consumer_log_level" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/log_level"
-  type        = "String"
-  value       = var.otel_consumer_log_level
-  description = "Application log level for the otel-consumer (LOG_LEVEL)"
-  overwrite   = true
 
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "otel_consumer_opa_authz_policy" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/opa_authz_policy"
-  type        = "String"
-  value       = var.otel_consumer_opa_authz_policy
-  description = "OPA policy path used for authorisation decisions by the otel-consumer (OPA_AUTHZ_POLICY)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "otel_consumer_opa_policy_version" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/opa_policy_version"
-  type        = "String"
-  value       = var.otel_consumer_opa_policy_version
-  description = "OPA policy schema version declared in decision requests (OPA_POLICY_VERSION)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "otel_consumer_cors_origins" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/cors_origins"
-  type        = "String"
-  value       = var.otel_consumer_cors_origins
-  description = "JSON array of allowed CORS origins for the otel-consumer (CORS_ORIGINS)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "otel_consumer_enable_security_headers" {
-  name        = "${local.ssm_prefix}/secgov/otel_consumer/enable_security_headers"
-  type        = "String"
-  value       = var.otel_consumer_enable_security_headers
-  description = "Toggle security response headers in the otel-consumer (ENABLE_SECURITY_HEADERS)"
-  overwrite   = true
-
-  tags = local.common_tags
-}

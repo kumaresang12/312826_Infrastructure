@@ -553,56 +553,166 @@ variable "otel_alert_email" {
 }
 
 # =============================================================================
-# OTel Consumer Application Configuration
-# Defaults mirror the values hard-coded in k8s/base/deployment.yaml so that
-# every environment variable has a corresponding SSM parameter that can be
-# overridden per environment via tfvars without touching the K8s manifests.
+# Shared Application Configuration
+# A single set of variables shared by control-plane-api and otel-consumer.
+# Every variable maps 1:1 to a unified SSM parameter under
+# /${env}/riai/secgov/<var_name>. Override per-environment in tfvars files.
 # =============================================================================
 
 # ── General ──────────────────────────────────────────────────────────────────
 
-variable "otel_consumer_pythonunbuffered" {
-  description = "Disable Python output buffering in the otel-consumer container (PYTHONUNBUFFERED)"
+variable "pythonunbuffered" {
+  description = "Disable Python output buffering (PYTHONUNBUFFERED)"
   type        = string
   default     = "1"
 }
 
-variable "otel_consumer_log_level" {
-  description = "Application log level for the otel-consumer (LOG_LEVEL)"
+variable "log_level" {
+  description = "Application log level for all SecGov services (LOG_LEVEL)"
   type        = string
   default     = "INFO"
 }
 
-variable "otel_consumer_opa_authz_policy" {
-  description = "OPA policy path used for authorisation decisions by the otel-consumer (OPA_AUTHZ_POLICY)"
+variable "opa_authz_policy" {
+  description = "OPA policy path used for authorisation decisions (OPA_AUTHZ_POLICY)"
   type        = string
   default     = "/v1/data/authz/v1/decision/decision"
 }
 
-variable "otel_consumer_opa_policy_version" {
+variable "opa_policy_version" {
   description = "OPA policy schema version declared in decision requests (OPA_POLICY_VERSION)"
   type        = string
   default     = "v1.0.0"
 }
 
-variable "otel_consumer_cors_origins" {
-  description = "JSON array of allowed CORS origins for the otel-consumer (CORS_ORIGINS)"
+variable "cors_origins" {
+  description = "JSON array of allowed CORS origins (CORS_ORIGINS)"
   type        = string
   default     = "[\"http://localhost:3000\", \"http://127.0.0.1:3000\"]"
 }
 
-variable "otel_consumer_enable_security_headers" {
-  description = "Whether the otel-consumer injects security response headers (ENABLE_SECURITY_HEADERS)"
+variable "enable_security_headers" {
+  description = "Toggle security response headers (ENABLE_SECURITY_HEADERS)"
   type        = string
   default     = "true"
 }
 
-# ── OpenTelemetry ─────────────────────────────────────────────────────────────
+# ── Kafka ─────────────────────────────────────────────────────────────────────
 
-variable "otel_consumer_otel_enabled" {
-  description = "Enable OTel instrumentation in the otel-consumer (OTEL_ENABLED)"
+variable "kafka_serialization" {
+  description = "Kafka message serialization format (KAFKA_SERIALIZATION)"
+  type        = string
+  default     = "json"
+}
+
+variable "kafka_schema_registry_url" {
+  description = "Schema Registry URL (KAFKA_SCHEMA_REGISTRY_URL)"
+  type        = string
+  default     = "http://localhost:8081"
+}
+
+# ── Kafka OTel Topics ─────────────────────────────────────────────────────────
+
+variable "kafka_topic_traces" {
+  description = "Kafka topic name for OTel trace events (KAFKA_TOPIC_TRACES)"
+  type        = string
+  default     = "otel-traces"
+}
+
+variable "kafka_topic_logs" {
+  description = "Kafka topic name for OTel log events (KAFKA_TOPIC_LOGS)"
+  type        = string
+  default     = "otel-logs"
+}
+
+variable "kafka_topic_metrics" {
+  description = "Kafka topic name for OTel metric events (KAFKA_TOPIC_METRICS)"
+  type        = string
+  default     = "otel-metrics"
+}
+
+# ── Kafka Producer ────────────────────────────────────────────────────────────
+
+variable "kafka_producer_enable_idempotence" {
+  description = "Enable idempotent Kafka producer (KAFKA_PRODUCER_ENABLE_IDEMPOTENCE)"
   type        = string
   default     = "true"
+}
+
+variable "kafka_producer_acks" {
+  description = "Producer acknowledgement mode (KAFKA_PRODUCER_ACKS)"
+  type        = string
+  default     = "all"
+}
+
+variable "kafka_producer_retries" {
+  description = "Number of producer retries on transient failures (KAFKA_PRODUCER_RETRIES)"
+  type        = string
+  default     = "3"
+}
+
+variable "kafka_producer_retry_backoff_ms" {
+  description = "Backoff in ms between producer retries (KAFKA_PRODUCER_RETRY_BACKOFF_MS)"
+  type        = string
+  default     = "100"
+}
+
+variable "kafka_producer_linger_ms" {
+  description = "Linger time in ms before the producer sends a batch (KAFKA_PRODUCER_LINGER_MS)"
+  type        = string
+  default     = "5"
+}
+
+variable "kafka_producer_batch_size" {
+  description = "Maximum bytes per producer batch (KAFKA_PRODUCER_BATCH_SIZE)"
+  type        = string
+  default     = "16384"
+}
+
+variable "kafka_producer_compression_type" {
+  description = "Producer message compression algorithm (KAFKA_PRODUCER_COMPRESSION_TYPE)"
+  type        = string
+  default     = "snappy"
+}
+
+variable "kafka_producer_flush_timeout_seconds" {
+  description = "Seconds to wait when flushing the producer buffer on shutdown (KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS)"
+  type        = string
+  default     = "10.0"
+}
+
+# ── Kafka Decision Audit ──────────────────────────────────────────────────────
+
+variable "kafka_decision_audit_service" {
+  description = "Logical service name stamped on decision audit events (KAFKA_DECISION_AUDIT_SERVICE)"
+  type        = string
+  default     = "decision-service"
+}
+
+variable "kafka_decision_audit_event_version" {
+  description = "Schema version for decision audit events (KAFKA_DECISION_AUDIT_EVENT_VERSION)"
+  type        = string
+  default     = "1.0"
+}
+
+variable "kafka_decision_audit_event_type_base" {
+  description = "Base event type string for decision audit events (KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE)"
+  type        = string
+  default     = "policy.decision.made"
+}
+
+# ── OpenTelemetry ─────────────────────────────────────────────────────────────
+
+variable "otel_enabled" {
+  description = "Master switch to activate the OTel SDK (OTEL_ENABLED)"
+  type        = string
+  default     = "true"
+}
+
+variable "control_plane_api_otel_service_name" {
+  description = "OTel service name for the control-plane-api (OTEL_SERVICE_NAME)"
+  type        = string
+  default     = "control-plane-api"
 }
 
 variable "otel_consumer_otel_service_name" {
@@ -611,231 +721,39 @@ variable "otel_consumer_otel_service_name" {
   default     = "otel-consumer"
 }
 
-variable "otel_consumer_otel_traces_exporter" {
-  description = "OTel traces exporter for the otel-consumer (OTEL_TRACES_EXPORTER)"
+variable "otel_traces_exporter" {
+  description = "OTel traces exporter protocol (OTEL_TRACES_EXPORTER)"
   type        = string
   default     = "otlp"
 }
 
-variable "otel_consumer_otel_metrics_exporter" {
-  description = "OTel metrics exporter for the otel-consumer (OTEL_METRICS_EXPORTER)"
+variable "otel_metrics_exporter" {
+  description = "OTel metrics exporter protocol (OTEL_METRICS_EXPORTER)"
   type        = string
   default     = "otlp"
 }
 
-variable "otel_consumer_otel_logs_exporter" {
-  description = "OTel logs exporter for the otel-consumer (OTEL_LOGS_EXPORTER)"
+variable "otel_logs_exporter" {
+  description = "OTel logs exporter protocol (OTEL_LOGS_EXPORTER)"
   type        = string
   default     = "otlp"
 }
 
-variable "otel_consumer_otel_exporter_otlp_protocol" {
-  description = "OTLP transport protocol for the otel-consumer (OTEL_EXPORTER_OTLP_PROTOCOL)"
-  type        = string
-  default     = "grpc"
-}
-
-variable "otel_consumer_otel_xray_log_correlation" {
-  description = "Enable X-Ray trace ID injection into logs for the otel-consumer (OTEL_XRAY_LOG_CORRELATION)"
-  type        = string
-  default     = "true"
-}
-
-# =============================================================================
-# Control Plane API — Application Configuration
-# Defaults mirror the values hard-coded in k8s/base/deployment.yaml so that
-# every environment variable has a corresponding SSM parameter that can be
-# overridden per environment via tfvars without touching the K8s manifests.
-# =============================================================================
-
-# ── General ──────────────────────────────────────────────────────────────────
-
-variable "control_plane_api_log_level" {
-  description = "Log level for the control-plane-api application (LOG_LEVEL)"
-  type        = string
-  default     = "INFO"
-}
-
-variable "control_plane_api_opa_authz_policy" {
-  description = "OPA policy path used for authorisation decisions (OPA_AUTHZ_POLICY)"
-  type        = string
-  default     = "/v1/data/authz/v1/decision/decision"
-}
-
-variable "control_plane_api_opa_policy_version" {
-  description = "OPA policy schema version declared in decision requests (OPA_POLICY_VERSION)"
-  type        = string
-  default     = "v1.0.0"
-}
-
-variable "control_plane_api_cors_origins" {
-  description = "JSON array of allowed CORS origins for the control-plane-api (CORS_ORIGINS)"
-  type        = string
-  default     = "[\"http://localhost:3000\", \"http://127.0.0.1:3000\"]"
-}
-
-variable "control_plane_api_enable_security_headers" {
-  description = "Whether the control-plane-api injects security response headers (ENABLE_SECURITY_HEADERS)"
-  type        = string
-  default     = "true"
-}
-
-# ── Kafka ─────────────────────────────────────────────────────────────────────
-
-variable "control_plane_api_kafka_serialization" {
-  description = "Message serialization format for the control-plane-api Kafka producer (KAFKA_SERIALIZATION)"
-  type        = string
-  default     = "json"
-}
-
-variable "control_plane_api_kafka_schema_registry_url" {
-  description = "Schema Registry URL used by the control-plane-api (KAFKA_SCHEMA_REGISTRY_URL)"
-  type        = string
-  default     = "http://localhost:8081"
-}
-
-# ── Kafka Producer ────────────────────────────────────────────────────────────
-
-variable "control_plane_api_kafka_producer_enable_idempotence" {
-  description = "Enable idempotent producer on the control-plane-api Kafka producer (KAFKA_PRODUCER_ENABLE_IDEMPOTENCE)"
-  type        = string
-  default     = "true"
-}
-
-variable "control_plane_api_kafka_producer_acks" {
-  description = "Producer acknowledgement mode (KAFKA_PRODUCER_ACKS)"
-  type        = string
-  default     = "all"
-}
-
-variable "control_plane_api_kafka_producer_retries" {
-  description = "Number of producer retries on transient failures (KAFKA_PRODUCER_RETRIES)"
-  type        = string
-  default     = "3"
-}
-
-variable "control_plane_api_kafka_producer_retry_backoff_ms" {
-  description = "Backoff in milliseconds between producer retries (KAFKA_PRODUCER_RETRY_BACKOFF_MS)"
-  type        = string
-  default     = "100"
-}
-
-variable "control_plane_api_kafka_producer_linger_ms" {
-  description = "Time in milliseconds the producer will wait before sending a batch (KAFKA_PRODUCER_LINGER_MS)"
-  type        = string
-  default     = "5"
-}
-
-variable "control_plane_api_kafka_producer_batch_size" {
-  description = "Maximum number of bytes per producer batch (KAFKA_PRODUCER_BATCH_SIZE)"
-  type        = string
-  default     = "16384"
-}
-
-variable "control_plane_api_kafka_producer_compression_type" {
-  description = "Producer message compression algorithm (KAFKA_PRODUCER_COMPRESSION_TYPE)"
-  type        = string
-  default     = "snappy"
-}
-
-variable "control_plane_api_kafka_producer_flush_timeout_seconds" {
-  description = "Seconds to wait when flushing the producer buffer on shutdown (KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS)"
-  type        = string
-  default     = "10.0"
-}
-
-# ── Kafka Topics ──────────────────────────────────────────────────────────────
-
-variable "control_plane_api_kafka_topic_traces" {
-  description = "Kafka topic name for OTel trace events (KAFKA_TOPIC_TRACES)"
-  type        = string
-  default     = "otel-traces"
-}
-
-variable "control_plane_api_kafka_topic_logs" {
-  description = "Kafka topic name for OTel log events (KAFKA_TOPIC_LOGS)"
-  type        = string
-  default     = "otel-logs"
-}
-
-variable "control_plane_api_kafka_topic_metrics" {
-  description = "Kafka topic name for OTel metric events (KAFKA_TOPIC_METRICS)"
-  type        = string
-  default     = "otel-metrics"
-}
-
-# ── Kafka Decision Audit ──────────────────────────────────────────────────────
-
-variable "control_plane_api_kafka_decision_audit_service" {
-  description = "Logical service name stamped on decision audit events (KAFKA_DECISION_AUDIT_SERVICE)"
-  type        = string
-  default     = "decision-service"
-}
-
-variable "control_plane_api_kafka_decision_audit_event_version" {
-  description = "Schema version for decision audit events (KAFKA_DECISION_AUDIT_EVENT_VERSION)"
-  type        = string
-  default     = "1.0"
-}
-
-variable "control_plane_api_kafka_decision_audit_event_type_base" {
-  description = "Base event type string for decision audit events (KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE)"
-  type        = string
-  default     = "policy.decision.made"
-}
-
-# ── OpenTelemetry ─────────────────────────────────────────────────────────────
-
-variable "control_plane_api_otel_enabled" {
-  description = "Master switch to activate the OTel SDK in the control-plane-api (OTEL_ENABLED)"
-  type        = string
-  default     = "true"
-}
-
-variable "control_plane_api_otel_exporter_otlp_endpoint" {
-  description = "OTLP gRPC endpoint the control-plane-api sends telemetry to (OTEL_EXPORTER_OTLP_ENDPOINT)"
+variable "otel_exporter_otlp_endpoint" {
+  description = "OTLP gRPC endpoint for all SecGov services (OTEL_EXPORTER_OTLP_ENDPOINT)"
   type        = string
   default     = "http://adot-collector-opentelemetry-collector.adot.svc.cluster.local:4317"
 }
 
-variable "control_plane_api_pythonunbuffered" {
-  description = "Disable Python output buffering in the control-plane-api container (PYTHONUNBUFFERED)"
-  type        = string
-  default     = "1"
-}
-
-variable "control_plane_api_otel_service_name" {
-  description = "OTel service name reported by the control-plane-api to the collector (OTEL_SERVICE_NAME)"
-  type        = string
-  default     = "control-plane-api"
-}
-
-variable "control_plane_api_otel_traces_exporter" {
-  description = "OTel traces exporter protocol for the control-plane-api (OTEL_TRACES_EXPORTER)"
-  type        = string
-  default     = "otlp"
-}
-
-variable "control_plane_api_otel_metrics_exporter" {
-  description = "OTel metrics exporter protocol for the control-plane-api (OTEL_METRICS_EXPORTER)"
-  type        = string
-  default     = "otlp"
-}
-
-variable "control_plane_api_otel_logs_exporter" {
-  description = "OTel logs exporter protocol for the control-plane-api (OTEL_LOGS_EXPORTER)"
-  type        = string
-  default     = "otlp"
-}
-
-variable "control_plane_api_otel_exporter_otlp_protocol" {
-  description = "OTLP transport protocol used by the control-plane-api (OTEL_EXPORTER_OTLP_PROTOCOL)"
+variable "otel_exporter_otlp_protocol" {
+  description = "OTLP transport protocol (OTEL_EXPORTER_OTLP_PROTOCOL)"
   type        = string
   default     = "grpc"
 }
 
-variable "control_plane_api_otel_xray_log_correlation" {
-  description = "Enable X-Ray trace ID injection into logs for the control-plane-api (OTEL_XRAY_LOG_CORRELATION)"
+variable "otel_xray_log_correlation" {
+  description = "Enable X-Ray trace ID injection into logs (OTEL_XRAY_LOG_CORRELATION)"
   type        = string
   default     = "true"
 }
+
