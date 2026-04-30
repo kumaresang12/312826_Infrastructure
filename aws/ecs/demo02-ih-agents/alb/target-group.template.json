@@ -1,0 +1,41 @@
+{
+    "Name": "${TARGET_GROUP_NAME}",
+    "Protocol": "HTTP",
+    "Port": 8000,
+    "VpcId": "${VPC_ID}",
+    "HealthCheckProtocol": "HTTP",
+    "HealthCheckPort": "traffic-port",
+    "HealthCheckEnabled": true,
+    "HealthCheckPath": "/api/health",
+    "HealthCheckIntervalSeconds": 15,
+    "HealthCheckTimeoutSeconds": 5,
+    "HealthyThresholdCount": 2,
+    "UnhealthyThresholdCount": 2,
+    "Matcher": {
+        "HttpCode": "200"
+    },
+    "TargetType": "ip",
+    "IpAddressType": "ipv4",
+    "Tags": [
+        {
+            "Key": "Owner",
+            "Value": "${OWNER_TAG}"
+        },
+        {
+            "Key": "Environment", 
+            "Value": "${ENVIRONMENT_TAG}"
+        },
+        {
+            "Key": "Project",
+            "Value": "${PROJECT_TAG}"
+        },
+        {
+            "Key": "AgentType",
+            "Value": "${AGENT_TYPE}"
+        },
+        {
+            "Key": "airid",
+            "Value": "${AIRID_TAG}"
+        }
+    ]
+}

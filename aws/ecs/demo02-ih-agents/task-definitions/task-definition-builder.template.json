@@ -1,0 +1,164 @@
+{
+    "family": "${TASK_FAMILY}",
+    "taskRoleArn": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/${TASK_ROLE_NAME}",
+    "executionRoleArn": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/${EXECUTION_ROLE_NAME}",
+    "networkMode": "awsvpc",
+    "requiresCompatibilities": ["FARGATE"],
+    "cpu": "${TASK_CPU}",
+    "memory": "${TASK_MEMORY}",
+    "containerDefinitions": [
+        {
+            "name": "agent",
+            "image": "${ECR_IMAGE}",
+            "cpu": 0,
+            "essential": true,
+            "portMappings": [
+                {
+                    "containerPort": ${CONTAINER_PORT},
+                    "hostPort": ${CONTAINER_PORT},
+                    "protocol": "tcp"
+                }
+            ],
+            "command": [
+                "uvicorn",
+                "app:app",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "${CONTAINER_PORT}",
+                "--workers",
+                "${UVICORN_WORKERS}"
+            ],
+            "environment": [
+                {
+                    "name": "MODEL_ID",
+                    "value": "${MODEL_ID_BUILDER}"
+                },
+                {
+                    "name": "AWS_REGION",
+                    "value": "${AWS_REGION}"
+                },
+                {
+                    "name": "OUTPUT_FORMAT",
+                    "value": "md"
+                },
+                {
+                    "name": "AGENT_SKILLS_PATH",
+                    "value": "./skills/agents"
+                },
+                {
+                    "name": "AGENT_TYPE",
+                    "value": "${AGENT_TYPE}"
+                },
+                {
+                    "name": "UVICORN_LOG_LEVEL",
+                    "value": "info"
+                },
+                {
+                    "name": "MAX_TOKENS",
+                    "value": "${MAX_TOKENS_BUILDER}"
+                },
+                {
+                    "name": "BEDROCK_AUTH_MODE",
+                    "value": "role"
+                },
+                {
+                    "name": "BEDROCK_CONNECT_TIMEOUT",
+                    "value": "${BEDROCK_CONNECT_TIMEOUT}"
+                },
+                {
+                    "name": "BEDROCK_READ_TIMEOUT",
+                    "value": "${BEDROCK_READ_TIMEOUT}"
+                },
+                {
+                    "name": "BUILD_MAX_TOKENS",
+                    "value": "${BUILD_MAX_TOKENS}"
+                },
+                {
+                    "name": "S3_BUCKET_NAME",
+                    "value": "${ARTIFACT_BUCKET}"
+                },
+                {
+                    "name": "S3_BUILDS_PREFIX",
+                    "value": "${S3_BUILDS_PREFIX}"
+                },
+                {
+                    "name": "BUILDS_BASE_DIR",
+                    "value": "${BUILDS_BASE_DIR}"
+                },
+                {
+                    "name": "DEPLOY_TARGET",
+                    "value": "${DEPLOY_TARGET}"
+                },
+                {
+                    "name": "LAMBDA_FUNCTION_NAME",
+                    "value": "${LAMBDA_FUNCTION_NAME}"
+                },
+                {
+                    "name": "LAMBDA_RUNTIME",
+                    "value": "${LAMBDA_RUNTIME}"
+                },
+                {
+                    "name": "LAMBDA_MEMORY",
+                    "value": "${LAMBDA_MEMORY}"
+                },
+                {
+                    "name": "LAMBDA_TIMEOUT",
+                    "value": "${LAMBDA_TIMEOUT}"
+                },
+                {
+                    "name": "GITLAB_ENABLED",
+                    "value": "${GITLAB_ENABLED}"
+                },
+                {
+                    "name": "GITLAB_URL",
+                    "value": "${GITLAB_URL}"
+                },
+                {
+                    "name": "GITLAB_PAT",
+                    "value": "${GITLAB_PAT}"
+                },
+                {
+                    "name": "GITLAB_NAMESPACE",
+                    "value": "${GITLAB_NAMESPACE}"
+                }
+            ],
+            "mountPoints": [],
+            "volumesFrom": [],
+            "logConfiguration": {
+                "logDriver": "awslogs",
+                "options": {
+                    "awslogs-group": "/ecs/${CLUSTER_NAME}/${AGENT_TYPE}",
+                    "awslogs-region": "${AWS_REGION}",
+                    "awslogs-stream-prefix": "ecs",
+                    "awslogs-create-group": "true"
+                }
+            },
+            "systemControls": []
+        }
+    ],
+    "volumes": [],
+    "placementConstraints": [],
+    "tags": [
+        {
+            "key": "Owner",
+            "value": "${OWNER_TAG}"
+        },
+        {
+            "key": "Environment",
+            "value": "${ENVIRONMENT_TAG}"
+        },
+        {
+            "key": "Project",
+            "value": "${PROJECT_TAG}"
+        },
+        {
+            "key": "AgentType",
+            "value": "${AGENT_TYPE}"
+        },
+        {
+            "key": "airid",
+            "value": "${AIRID_TAG}"
+        }
+    ]
+}

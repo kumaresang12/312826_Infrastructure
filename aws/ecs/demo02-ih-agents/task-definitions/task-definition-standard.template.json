@@ -1,0 +1,104 @@
+{
+    "family": "${TASK_FAMILY}",
+    "taskRoleArn": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/${TASK_ROLE_NAME}",
+    "executionRoleArn": "arn:aws:iam::${AWS_ACCOUNT_ID}:role/${EXECUTION_ROLE_NAME}",
+    "networkMode": "awsvpc",
+    "requiresCompatibilities": ["FARGATE"],
+    "cpu": "${TASK_CPU}",
+    "memory": "${TASK_MEMORY}",
+    "containerDefinitions": [
+        {
+            "name": "agent",
+            "image": "${ECR_IMAGE}",
+            "cpu": 0,
+            "essential": true,
+            "portMappings": [
+                {
+                    "containerPort": ${CONTAINER_PORT},
+                    "hostPort": ${CONTAINER_PORT},
+                    "protocol": "tcp"
+                }
+            ],
+            "command": [
+                "uvicorn",
+                "app:app",
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "${CONTAINER_PORT}",
+                "--workers",
+                "${UVICORN_WORKERS}"
+            ],
+            "environment": [
+                {
+                    "name": "MODEL_ID",
+                    "value": "${MODEL_ID_STANDARD}"
+                },
+                {
+                    "name": "AWS_REGION",
+                    "value": "${AWS_REGION}"
+                },
+                {
+                    "name": "OUTPUT_FORMAT",
+                    "value": "md"
+                },
+                {
+                    "name": "AGENT_SKILLS_PATH",
+                    "value": "./skills/agents"
+                },
+                {
+                    "name": "AGENT_TYPE",
+                    "value": "${AGENT_TYPE}"
+                },
+                {
+                    "name": "UVICORN_LOG_LEVEL",
+                    "value": "info"
+                },
+                {
+                    "name": "MAX_TOKENS",
+                    "value": "${MAX_TOKENS_STANDARD}"
+                },
+                {
+                    "name": "BEDROCK_AUTH_MODE",
+                    "value": "role"
+                }
+            ],
+            "mountPoints": [],
+            "volumesFrom": [],
+            "logConfiguration": {
+                "logDriver": "awslogs",
+                "options": {
+                    "awslogs-group": "/ecs/${CLUSTER_NAME}/${AGENT_TYPE}",
+                    "awslogs-region": "${AWS_REGION}",
+                    "awslogs-stream-prefix": "ecs",
+                    "awslogs-create-group": "true"
+                }
+            },
+            "systemControls": []
+        }
+    ],
+    "volumes": [],
+    "placementConstraints": [],
+    "tags": [
+        {
+            "key": "Owner",
+            "value": "${OWNER_TAG}"
+        },
+        {
+            "key": "Environment",
+            "value": "${ENVIRONMENT_TAG}"
+        },
+        {
+            "key": "Project",
+            "value": "${PROJECT_TAG}"
+        },
+        {
+            "key": "AgentType",
+            "value": "${AGENT_TYPE}"
+        },
+        {
+            "key": "airid",
+            "value": "${AIRID_TAG}"
+        }
+    ]
+}
