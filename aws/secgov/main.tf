@@ -293,9 +293,9 @@ module "otel_monitoring" {
   kafka_sasl_mechanism     = var.kafka_sasl_mechanism
   kafka_sasl_username      = var.enable_kafka_user ? var.kafka_sasl_username : ""
   kafka_sasl_password      = var.enable_kafka_user ? random_password.secgov_kafka_sasl_password[0].result : ""
-  kafka_otel_topic_logs    = coalesce(var.control_plane_api_kafka_topic_logs, "otel-logs")
-  kafka_otel_topic_traces  = coalesce(var.control_plane_api_kafka_topic_traces, "otel-traces")
-  kafka_otel_topic_metrics = coalesce(var.control_plane_api_kafka_topic_metrics, "otel-metrics")
+  kafka_otel_topic_logs    = coalesce(var.kafka_topic_logs, "otel-logs")
+  kafka_otel_topic_traces  = coalesce(var.kafka_topic_traces, "otel-traces")
+  kafka_otel_topic_metrics = coalesce(var.kafka_topic_metrics, "otel-metrics")
 
   # Consumer Applications
   consumer_namespace        = var.secgov_namespace
