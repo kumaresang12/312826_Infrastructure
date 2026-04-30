@@ -159,19 +159,73 @@ processors:
 
 exporters:
   # ------------------------------------------------------------------
-  # CloudWatch EMF — structured metrics with dimensions
-  # Consumer lag (from Prometheus) and custom app metrics land here
+  # CloudWatch EMF — structured metrics with dimensions.
+  # Namespace matches the POC (OTEL/CustomMetrics) so Harry's dashboards
+  # and alarms work without changes.
   # ------------------------------------------------------------------
   awsemf:
     region: "${aws_region}"
-    namespace: "${cloudwatch_namespace}"
+    namespace: "OTEL/CustomMetrics"
     log_group_name: "/aws/otel/${environment_name}/metrics"
     log_stream_name: "adot-collector"
     resource_to_telemetry_conversion:
       enabled: true
     dimension_rollup_option: NoDimensionRollup
     metric_declarations:
-      # Kafka consumer group lag (from kafka-exporter via Prometheus)
+      # ---- HTTP server metrics (FastAPI auto-instrumentation) --------
+      # Matches: OTelLib + all HTTP semantic convention dimensions
+      - dimensions:
+          - - "OTelLib"
+            - "deployment.environment"
+            - "http.flavor"
+            - "http.host"
+            - "http.method"
+            - "http.scheme"
+            - "http.server_name"
+            - "http.status_code"
+            - "http.target"
+            - "net.host.port"
+            - "service.name"
+            - "service.version"
+            - "telemetry.sdk.language"
+            - "telemetry.sdk.name"
+            - "telemetry.sdk.version"
+        metric_name_selectors:
+          - "http.server.duration"
+          - "http.server.request.size"
+          - "http.server.response.size"
+
+      # ---- HTTP client metrics (outbound requests) -------------------
+      - dimensions:
+          - - "OTelLib"
+            - "deployment.environment"
+            - "http.flavor"
+            - "http.host"
+            - "http.method"
+            - "http.scheme"
+            - "http.status_code"
+            - "net.peer.name"
+            - "net.peer.port"
+            - "service.name"
+            - "service.version"
+            - "telemetry.sdk.language"
+            - "telemetry.sdk.name"
+            - "telemetry.sdk.version"
+        metric_name_selectors:
+          - "http.client.duration"
+
+      # ---- Simplified service-level rollup ---------------------------
+      - dimensions:
+          - - "OTelLib"
+            - "deployment.environment"
+            - "service.name"
+            - "http.status_code"
+            - "http.method"
+        metric_name_selectors:
+          - "http.server.duration"
+          - "http.client.duration"
+
+      # ---- Kafka consumer group lag (Prometheus scrape) --------------
       - dimensions:
           - - "consumergroup"
             - "topic"
@@ -179,14 +233,14 @@ exporters:
           - "kafka_consumergroup_lag"
           - "kafka_consumergroup_lag_sum"
 
-      # Pod restart count (from kube-state-metrics via Prometheus)
+      # ---- Pod restart count (kube-state-metrics) --------------------
       - dimensions:
           - - "pod"
             - "namespace"
         metric_name_selectors:
           - "kube_pod_container_status_restarts_total"
 
-      # Application custom metrics (from OTLP receiver — consumer instrumentation)
+      # ---- Application custom metrics (consumer instrumentation) -----
       - dimensions:
           - - "consumer_app"
             - "consumer_group"
