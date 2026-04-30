@@ -3,6 +3,17 @@
 # =============================================================================
 
 # =============================================================================
+# Imports — adopt pre-existing AWS resources into Terraform state
+# =============================================================================
+
+# The ADOT collector creates this log group at runtime before Terraform manages it.
+# This import adopts the existing group so apply does not fail with ResourceAlreadyExistsException.
+import {
+  to = module.otel_monitoring[0].aws_cloudwatch_log_group.application_logs
+  id = "${coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")}/application-logs"
+}
+
+# =============================================================================
 # EKS Cluster Data Source
 # =============================================================================
 
