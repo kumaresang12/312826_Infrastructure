@@ -60,6 +60,8 @@ litellm_model_secrets = {
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-openai", secret_key = "endpoint" }
   AZURE_CLAUDEOPUS46_API_KEY = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "api_key" }
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
+  AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
+  AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry", secret_key = "endpoint" }
 }
 
 # =============================================================================
@@ -67,11 +69,27 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
-    model_name = "claude-opus-4-6"
+    model_name = "azure-claude-opus-4-6"
     litellm_params = {
       model       = "azure_ai/claude-opus-4-6-sbx"
       api_key     = "os.environ/AZURE_CLAUDEOPUS46_API_KEY"
       api_base    = "os.environ/AZURE_CLAUDEOPUS46_ENDPOINT"
+    }
+  },
+  {
+    model_name = "azure-claude-sonnet-4-5"
+    litellm_params = {
+      model       = "azure_ai/claude-sonnet-4-5"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+    }
+  },
+  {
+    model_name = "azure-claude-sonnet-4-6"
+    litellm_params = {
+      model       = "azure_ai/claude-sonnet-4-6"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
     }
   },
   {
@@ -120,7 +138,28 @@ litellm_model_list = [
   {
     model_name = "bedrock-claude-sonnet-4-5"
     litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-4-6"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-4-5-us"
+    litellm_params = {
       model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-4-6-us"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-sonnet-4-6"
       aws_region_name = "us-east-1"
     }
   },
