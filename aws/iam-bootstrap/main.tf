@@ -45,8 +45,8 @@ locals {
   environment_patterns = {
     production  = ["prod01"]
     staging     = ["uat01", "demo01", "demo02", "perf01", "sec01"]
-    engineering = ["dev01", "test01"]
-    sandbox     = ["devops*"]
+    engineering = ["dev01", "test01", "umpdev*"]
+    sandbox     = ["devops*", "umpsbx*"]
   }
 
   # Get environment patterns for the current account type

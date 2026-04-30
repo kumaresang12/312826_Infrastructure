@@ -100,15 +100,50 @@ jobs:
           fi
           
           # Calculate subnet CIDRs from VPC_BLOCK
-          # VPC_BLOCK format: 10.112.0.0/21 -> extract "10.112" as base
+          # Extract VPC base (first two octets) and prefix length
           VPC_BASE=$(echo "$VPC_BLOCK" | cut -d'.' -f1-2)
+          VPC_PREFIX=$(echo "$VPC_BLOCK" | cut -d'/' -f2)
+          VPC_THIRD_OCTET=$(echo "$VPC_BLOCK" | cut -d'.' -f3)
           
-          PUBLIC_SUBNET_01="${VPC_BASE}.0.0/24"
-          PUBLIC_SUBNET_02="${VPC_BASE}.1.0/24"
-          PRIVATE_SUBNET_01="${VPC_BASE}.2.0/24"
-          PRIVATE_SUBNET_02="${VPC_BASE}.3.0/24"
-          PRIVATE_SUBNET_03="${VPC_BASE}.4.0/24"
-          PRIVATE_SUBNET_04="${VPC_BASE}.5.0/24"
+          # Validate VPC_BLOCK format and alignment
+          if ! echo "$VPC_BLOCK" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$'; then
+            echo "❌ ERROR: Invalid VPC_BLOCK format: $VPC_BLOCK"
+            echo "   Expected format: x.x.x.x/prefix (e.g., 10.112.0.0/16)"
+            exit 1
+          fi
+          
+          # Validate prefix length - this subnet layout requires /16
+          if [ "$VPC_PREFIX" != "16" ]; then
+            echo "❌ ERROR: VPC_BLOCK must be a /16 CIDR for this subnet layout"
+            echo "   Current: $VPC_BLOCK (/$VPC_PREFIX)"
+            echo "   Required: x.y.0.0/16"
+            echo ""
+            echo "   The subnet layout uses:"
+            echo "     - Public:  /22 subnets at .0.0 and .4.0"
+            echo "     - Private: /18 subnets at .64.0 and .128.0"
+            echo "     - Private: /22 subnets at .192.0 and .196.0"
+            echo "   These require a /16 VPC to fit within the address space."
+            exit 1
+          fi
+          
+          # Validate alignment (third octet must be 0 for /16)
+          if [ "$VPC_THIRD_OCTET" != "0" ]; then
+            echo "❌ ERROR: VPC_BLOCK /16 must be aligned (third octet must be 0)"
+            echo "   Current: $VPC_BLOCK"
+            echo "   Expected: ${VPC_BASE}.0.0/16"
+            exit 1
+          fi
+          
+          # Subnet layout for /16 VPC:
+          #   Public:  2x /22 = 2048 IPs  (0.0-3.255, 4.0-7.255)
+          #   Private: 2x /18 = 32768 IPs (64.0-127.255, 128.0-191.255)
+          #   Private: 2x /22 = 2048 IPs  (192.0-195.255, 196.0-199.255)
+          PUBLIC_SUBNET_01="${VPC_BASE}.0.0/22"
+          PUBLIC_SUBNET_02="${VPC_BASE}.4.0/22"
+          PRIVATE_SUBNET_01="${VPC_BASE}.64.0/18"
+          PRIVATE_SUBNET_02="${VPC_BASE}.128.0/18"
+          PRIVATE_SUBNET_03="${VPC_BASE}.192.0/22"
+          PRIVATE_SUBNET_04="${VPC_BASE}.196.0/22"
           
           # Write to GITHUB_OUTPUT
           echo "aws_region=$AWS_REGION" >> "$GITHUB_OUTPUT"
