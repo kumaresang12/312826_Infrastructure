@@ -273,10 +273,18 @@ module "otel_monitoring" {
   adot_deployment_mode      = var.adot_deployment_mode
   adot_resources            = var.adot_resources
 
-  # Kafka
-  kafka_namespace     = var.kafka_namespace
-  kafka_cluster_name  = var.kafka_cluster_name
-  kafka_exporter_port = var.kafka_exporter_port
+  # Kafka — Prometheus scrape config + OTel Kafka receivers
+  kafka_namespace          = var.kafka_namespace
+  kafka_cluster_name       = var.kafka_cluster_name
+  kafka_exporter_port      = var.kafka_exporter_port
+  kafka_bootstrap_servers  = var.enable_kafka_topics ? data.aws_ssm_parameter.kafka_bootstrap_servers[0].value : "${var.kafka_cluster_name}-kafka-bootstrap.${var.kafka_namespace}.svc.cluster.local:9092"
+  kafka_security_protocol  = var.kafka_security_protocol
+  kafka_sasl_mechanism     = var.kafka_sasl_mechanism
+  kafka_sasl_username      = var.enable_kafka_user ? var.kafka_sasl_username : ""
+  kafka_sasl_password      = var.enable_kafka_user ? random_password.secgov_kafka_sasl_password[0].result : ""
+  kafka_otel_topic_logs    = coalesce(var.control_plane_api_kafka_topic_logs, "otel-logs")
+  kafka_otel_topic_traces  = coalesce(var.control_plane_api_kafka_topic_traces, "otel-traces")
+  kafka_otel_topic_metrics = coalesce(var.control_plane_api_kafka_topic_metrics, "otel-metrics")
 
   # Consumer Applications
   consumer_namespace        = var.secgov_namespace

@@ -60,13 +60,21 @@ resource "kubernetes_config_map" "adot_collector_config" {
 
   data = {
     "relay" = templatefile("${path.module}/config/adot-collector-config.yaml", {
-      aws_region           = var.aws_region
-      environment_name     = var.environment_name
-      cloudwatch_namespace = var.cloudwatch_metric_namespace
-      log_group_prefix     = var.consumer_log_group_prefix
-      kafka_namespace      = var.kafka_namespace
-      kafka_cluster_name   = var.kafka_cluster_name
-      kafka_exporter_port  = var.kafka_exporter_port
+      aws_region               = var.aws_region
+      environment_name         = var.environment_name
+      cloudwatch_namespace     = var.cloudwatch_metric_namespace
+      log_group_prefix         = var.consumer_log_group_prefix
+      kafka_namespace          = var.kafka_namespace
+      kafka_cluster_name       = var.kafka_cluster_name
+      kafka_exporter_port      = var.kafka_exporter_port
+      kafka_bootstrap_servers  = var.kafka_bootstrap_servers
+      kafka_security_protocol  = var.kafka_security_protocol
+      kafka_sasl_mechanism     = var.kafka_sasl_mechanism
+      kafka_sasl_username      = var.kafka_sasl_username
+      kafka_sasl_password      = var.kafka_sasl_password
+      kafka_otel_topic_logs    = var.kafka_otel_topic_logs
+      kafka_otel_topic_traces  = var.kafka_otel_topic_traces
+      kafka_otel_topic_metrics = var.kafka_otel_topic_metrics
     })
   }
 

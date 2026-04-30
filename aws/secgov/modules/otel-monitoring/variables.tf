@@ -123,6 +123,55 @@ variable "kafka_exporter_port" {
   default     = 9404
 }
 
+variable "kafka_bootstrap_servers" {
+  description = "Kafka bootstrap servers for the ADOT kafkareceiver (e.g. kafka-cluster-kafka-bootstrap.kafka.svc.cluster.local:9092)"
+  type        = string
+}
+
+variable "kafka_security_protocol" {
+  description = "Kafka security protocol for the ADOT kafkareceiver (PLAINTEXT or SASL_PLAINTEXT)"
+  type        = string
+  default     = "PLAINTEXT"
+}
+
+variable "kafka_sasl_mechanism" {
+  description = "SASL mechanism for the ADOT kafkareceiver (PLAIN, SCRAM-SHA-256, etc.). Ignored when kafka_security_protocol is PLAINTEXT."
+  type        = string
+  default     = "PLAIN"
+}
+
+variable "kafka_sasl_username" {
+  description = "SASL username for the ADOT kafkareceiver. Leave empty when kafka_security_protocol is PLAINTEXT."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "kafka_sasl_password" {
+  description = "SASL password for the ADOT kafkareceiver. Leave empty when kafka_security_protocol is PLAINTEXT."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "kafka_otel_topic_logs" {
+  description = "Kafka topic that the control-plane-api KafkaLogExporter writes to"
+  type        = string
+  default     = "otel-logs"
+}
+
+variable "kafka_otel_topic_traces" {
+  description = "Kafka topic that the control-plane-api KafkaSpanExporter writes to"
+  type        = string
+  default     = "otel-traces"
+}
+
+variable "kafka_otel_topic_metrics" {
+  description = "Kafka topic that the control-plane-api KafkaMetricExporter writes to"
+  type        = string
+  default     = "otel-metrics"
+}
+
 # -----------------------------------------------------------------------------
 # Consumer Applications
 # -----------------------------------------------------------------------------
