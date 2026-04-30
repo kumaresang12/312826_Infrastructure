@@ -270,7 +270,6 @@ data "aws_iam_policy_document" "canvas_agent_deployment" {
       "ecr:InitiateLayerUpload",
       "ecr:UploadLayerPart",
       "ecr:CompleteLayerUpload",
-      "ecr:DescribeRepositories",
       "ecr:TagResource",
       "ecr:PutLifecyclePolicy",
       "ecr:DescribeImages",
