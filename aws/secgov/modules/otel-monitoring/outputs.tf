@@ -42,11 +42,9 @@ output "cloudwatch_dashboard_name" {
   value       = aws_cloudwatch_dashboard.audit_consumers.dashboard_name
 }
 
-output "consumer_log_groups" {
-  description = "Map of consumer name → CloudWatch Logs group name"
-  value = {
-    for k, v in aws_cloudwatch_log_group.consumer_logs : k => v.name
-  }
+output "application_log_group" {
+  description = "CloudWatch Logs group name for all application logs"
+  value       = aws_cloudwatch_log_group.application_logs.name
 }
 
 output "alarm_arns" {
