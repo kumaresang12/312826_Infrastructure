@@ -62,6 +62,7 @@ resource "kubernetes_config_map" "adot_collector_config" {
     "relay" = templatefile("${path.module}/config/adot-collector-config.yaml", {
       aws_region               = var.aws_region
       environment_name         = var.environment_name
+      cloudwatch_namespace     = var.cloudwatch_metric_namespace
       log_group_prefix         = var.consumer_log_group_prefix
       kafka_namespace          = var.kafka_namespace
       kafka_cluster_name       = var.kafka_cluster_name

@@ -165,7 +165,7 @@ exporters:
   # ------------------------------------------------------------------
   awsemf:
     region: "${aws_region}"
-    namespace: "OTEL/CustomMetrics"
+    namespace: "${cloudwatch_namespace}"
     log_group_name: "/aws/otel/${environment_name}/metrics"
     log_stream_name: "adot-collector"
     resource_to_telemetry_conversion:
