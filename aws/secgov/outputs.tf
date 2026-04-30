@@ -78,9 +78,9 @@ output "otel_cloudwatch_metric_namespace" {
   value       = var.enable_otel_monitoring ? module.otel_monitoring[0].cloudwatch_metric_namespace : null
 }
 
-output "otel_consumer_log_groups" {
-  description = "Map of consumer app name → CloudWatch log group name"
-  value       = var.enable_otel_monitoring ? module.otel_monitoring[0].consumer_log_groups : null
+output "otel_application_log_group" {
+  description = "CloudWatch log group name for all application logs"
+  value       = var.enable_otel_monitoring ? module.otel_monitoring[0].application_log_group : null
 }
 
 output "kafka_topics" {
