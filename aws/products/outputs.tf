@@ -24,6 +24,7 @@ output "enabled_products" {
     var.enable_control_tower ? "control-tower" : "",
     var.enable_enterprise_memory ? "enterprise-memory" : "",
     var.enable_integration_hub ? "integration-hub" : "",
+    var.enable_ump ? "ump" : "",
   ])
 }
 
@@ -129,6 +130,26 @@ output "integration_hub_url" {
 output "integration_hub_keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL for Integration Hub"
   value       = var.enable_integration_hub ? module.integration_hub[0].keycloak_issuer_url : null
+  sensitive   = true
+}
+
+# =============================================================================
+# UMP Outputs (conditional)
+# =============================================================================
+
+output "ump_enabled" {
+  description = "Whether UMP is enabled"
+  value       = var.enable_ump
+}
+
+output "ump_url" {
+  description = "UMP application URL"
+  value       = var.enable_ump ? module.ump[0].ump_url : null
+}
+
+output "ump_keycloak_issuer_url" {
+  description = "Keycloak OIDC issuer URL for UMP"
+  value       = var.enable_ump ? module.ump[0].keycloak_issuer_url : null
   sensitive   = true
 }
 

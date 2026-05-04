@@ -66,6 +66,11 @@ on:
         required: true
         type: boolean
         default: true
+      enable_ump:
+        description: '📊 Enable UMP'
+        required: true
+        type: boolean
+        default: true
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
@@ -114,6 +119,11 @@ on:
         default: false
       enable_connectors:
         description: 'Enable Connectors'
+        required: false
+        type: boolean
+        default: false
+      enable_ump:
+        description: 'Enable UMP'
         required: false
         type: boolean
         default: false
@@ -216,6 +226,13 @@ jobs:
             ENABLED_PRODUCTS="${ENABLED_PRODUCTS}connectors,"
           else
             echo "  ❌ Connectors: DISABLED"
+          fi
+          
+          if [ "${{ inputs.enable_ump }}" == "true" ]; then
+            echo "  ✅ UMP: ENABLED"
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}ump,"
+          else
+            echo "  ❌ UMP: DISABLED"
           fi
           
           echo ""
@@ -330,6 +347,12 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
           if [ "${{ inputs.enable_connectors }}" == "true" ]; then
             ENABLED_PRODUCTS="${ENABLED_PRODUCTS}connectors,"
+          fi
+          
+          # UMP
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ inputs.enable_ump }}"$'\n'
+          if [ "${{ inputs.enable_ump }}" == "true" ]; then
+            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}ump,"
           fi
           
           # Optional domain name
@@ -460,6 +483,9 @@ jobs:
           
           # Connectors
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
+          
+          # UMP
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ inputs.enable_ump }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -613,6 +639,9 @@ jobs:
           
           # Connectors
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
+          
+          # UMP
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ inputs.enable_ump }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
