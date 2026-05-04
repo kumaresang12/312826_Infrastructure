@@ -45,7 +45,7 @@ RUN npm install -g \
 # is missing columns (e.g., source_url on LiteLLM_MCPServerTable), causing
 # runtime errors when the Prisma client expects them.
 RUN pip install --no-cache-dir \
-    "litellm-proxy-extras>=0.4.65" \
+    "litellm-proxy-extras==0.4.65" \
     mcp-server-fetch \
     skillz
 
