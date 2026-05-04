@@ -406,6 +406,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "builder_agent_artefacts" {
     id     = "builder-agent-artifacts-lifecycle"
     status = "Enabled"
 
+    # Empty filter applies to all objects in the bucket
+    filter {}
+
     noncurrent_version_expiration {
       noncurrent_days = 30
     }
