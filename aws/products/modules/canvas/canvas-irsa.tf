@@ -241,6 +241,8 @@ data "aws_iam_policy_document" "canvas_agent_deployment" {
       "lambda:UpdateFunctionConfiguration",
       "lambda:GetFunction",
       "lambda:GetFunctionConfiguration",
+      "lambda:GetFunctionUrlConfig",
+      "lambda:CreateFunctionUrlConfig",
       "lambda:PublishVersion",
       "lambda:ListVersionsByFunction",
       "lambda:GetFunctionUrlConfig",
@@ -251,6 +253,28 @@ data "aws_iam_policy_document" "canvas_agent_deployment" {
       "lambda:RemovePermission",
       "lambda:GetPolicy"
     ]
+    resources = ["*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "ecr:DescribeRepositories",
+      "ecr:CreateRepository",
+      "ecr:GetAuthorizationToken",
+      "ecr:PutImage",
+      "ecr:BatchUploadLayerPart",
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:BatchGetImage",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:TagResource",
+      "ecr:PutLifecyclePolicy",
+      "ecr:DescribeImages",
+      "ecr:ListImages"
+   ]
     resources = ["*"]
   }
 
