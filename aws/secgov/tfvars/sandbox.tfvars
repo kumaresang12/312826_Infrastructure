@@ -70,7 +70,7 @@ otel_xray_log_correlation   = "true"
 
 # OTel Monitoring — enabled in sandbox for early validation
 enable_otel_monitoring                 = true
-otel_alert_email                       = ""
+otel_alert_email                       = "sofia.l.m.valenzuela@accenture.com"
 otel_consumer_lag_threshold            = 5000  # more lenient for sandbox load
 otel_lag_alarm_evaluation_periods      = 5
 otel_pod_restart_threshold             = 5
