@@ -3,8 +3,7 @@
 # =============================================================================
 
 resource "aws_sns_topic" "audit_consumer_alerts" {
-  name              = "riai-${var.environment_name}-audit-consumer-alerts"
-  kms_master_key_id = "alias/aws/sns"
+  name = "riai-${var.environment_name}-audit-consumer-alerts"
 
   tags = merge(var.tags, {
     Name = "riai-${var.environment_name}-audit-consumer-alerts"
