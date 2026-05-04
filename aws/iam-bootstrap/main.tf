@@ -867,6 +867,7 @@ data "aws_iam_policy_document" "kms_access" {
       "kms:GetKeyPolicy",
       "kms:GetKeyRotationStatus",
       "kms:ListResourceTags",
+      "kms:PutKeyPolicy",
       "kms:TagResource",
       "kms:UntagResource",
       "kms:EnableKeyRotation",
