@@ -12,9 +12,13 @@ data "aws_caller_identity" "sns" {}
 # policies and therefore block CloudWatch from publishing to encrypted topics.
 # -----------------------------------------------------------------------------
 resource "aws_kms_key" "sns_alerts" {
-  description             = "CMK for riai-${var.environment_name} audit consumer alert SNS topic"
-  deletion_window_in_days = 7
-  enable_key_rotation     = true
+  description                        = "CMK for riai-${var.environment_name} audit consumer alert SNS topic"
+  deletion_window_in_days            = 7
+  enable_key_rotation                = true
+  # Required when supplying a custom key policy — bypasses the AWS static
+  # validation that would otherwise reject a policy whose root-account principal
+  # is only known at apply time (dynamic account ID interpolation).
+  bypass_policy_lockout_safety_check = true
 
   policy = jsonencode({
     Version = "2012-10-17"
