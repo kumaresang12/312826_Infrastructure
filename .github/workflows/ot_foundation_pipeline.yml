@@ -12,6 +12,9 @@
 # Each environment requires manual approval before deployment begins.
 # Approval is controlled via GitHub Environments with required reviewers
 # configured on each target environment (devops18, dev01, demo01, etc.).
+# The reusable workflow (ot_foundation_aws_deployment.yml) sets
+# `environment:` on its apply/destroy jobs, which triggers the approval
+# gate — no separate approve-* jobs needed in this pipeline.
 #
 # Prerequisites:
 #   1. Enable "Required reviewers" on each target GitHub Environment
@@ -36,7 +39,7 @@ on:
         default: 'plan'
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
   actions: read
 
@@ -48,16 +51,8 @@ jobs:
   # ==========================================================================
   # STAGE 1: devops18 (Sandbox)
   # ==========================================================================
-  approve-devops18:
-    name: "🔐 Approve: devops18"
-    runs-on: ubuntu-latest
-    environment: devops18
-    steps:
-      - run: echo "✅ Deployment to devops18 approved"
-
   deploy-devops18:
     name: "🚀 Deploy: devops18"
-    needs: approve-devops18
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: devops18
@@ -67,17 +62,9 @@ jobs:
   # ==========================================================================
   # STAGE 2: dev01 (Development)
   # ==========================================================================
-  approve-dev01:
-    name: "🔐 Approve: dev01"
-    needs: deploy-devops18
-    runs-on: ubuntu-latest
-    environment: dev01
-    steps:
-      - run: echo "✅ Deployment to dev01 approved"
-
   deploy-dev01:
     name: "🚀 Deploy: dev01"
-    needs: approve-dev01
+    needs: deploy-devops18
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: dev01
@@ -89,17 +76,9 @@ jobs:
   # ==========================================================================
 
   # --- demo01 ---
-  approve-demo01:
-    name: "🔐 Approve: demo01"
-    needs: deploy-dev01
-    runs-on: ubuntu-latest
-    environment: demo01
-    steps:
-      - run: echo "✅ Deployment to demo01 approved"
-
   deploy-demo01:
     name: "🚀 Deploy: demo01"
-    needs: approve-demo01
+    needs: deploy-dev01
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: demo01
@@ -107,17 +86,9 @@ jobs:
     secrets: inherit
 
   # --- demo02 ---
-  approve-demo02:
-    name: "🔐 Approve: demo02"
-    needs: deploy-dev01
-    runs-on: ubuntu-latest
-    environment: demo02
-    steps:
-      - run: echo "✅ Deployment to demo02 approved"
-
   deploy-demo02:
     name: "🚀 Deploy: demo02"
-    needs: approve-demo02
+    needs: deploy-dev01
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: demo02
@@ -125,17 +96,9 @@ jobs:
     secrets: inherit
 
   # --- perf01 ---
-  approve-perf01:
-    name: "🔐 Approve: perf01"
-    needs: deploy-dev01
-    runs-on: ubuntu-latest
-    environment: perf01
-    steps:
-      - run: echo "✅ Deployment to perf01 approved"
-
   deploy-perf01:
     name: "🚀 Deploy: perf01"
-    needs: approve-perf01
+    needs: deploy-dev01
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: perf01
@@ -143,17 +106,9 @@ jobs:
     secrets: inherit
 
   # --- uat01 ---
-  approve-uat01:
-    name: "🔐 Approve: uat01"
-    needs: deploy-dev01
-    runs-on: ubuntu-latest
-    environment: uat01
-    steps:
-      - run: echo "✅ Deployment to uat01 approved"
-
   deploy-uat01:
     name: "🚀 Deploy: uat01"
-    needs: approve-uat01
+    needs: deploy-dev01
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
       environment: uat01
