@@ -252,7 +252,7 @@ data "aws_iam_policy_document" "canvas_agent_deployment" {
       "lambda:AddPermission",
       "lambda:RemovePermission",
       "lambda:GetPolicy",
-      "lambda:DeleteFunction
+      "lambda:DeleteFunction"
     ]
     resources = ["*"]
   }
@@ -275,7 +275,7 @@ data "aws_iam_policy_document" "canvas_agent_deployment" {
       "ecr:PutLifecyclePolicy",
       "ecr:DescribeImages",
       "ecr:ListImages",
-      "codebuild:StartBuild",      
+      "codebuild:StartBuild",
       "codebuild:BatchGetBuilds"
    ]
     resources = ["*"]
