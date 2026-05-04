@@ -21,7 +21,8 @@ receivers:
   # Prometheus scrape — collects consumer group lag from the Strimzi
   # built-in kafkaExporter. Strimzi creates the service automatically
   # as: {cluster_name}-kafka-exporter.{namespace}.svc.cluster.local
-  # Port 9308 is fixed by the Strimzi kafkaExporter spec.
+  # The scrape port is configurable via ${kafka_exporter_port}
+  # (default: 9404 for Strimzi kafkaExporter in this module).
   # ------------------------------------------------------------------
   prometheus:
     config:

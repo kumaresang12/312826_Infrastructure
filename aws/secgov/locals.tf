@@ -46,15 +46,18 @@ locals {
       partitions = var.kafka_topic_partitions.decision_audit_events
     }
     "secgov-otel-logs" = {
-      topic_name = "secgov.otel.logs"
+      # Must match var.kafka_topic_logs default ("otel-logs") and ADOT receiver topic.
+      topic_name = var.kafka_topic_logs
       partitions = var.kafka_topic_partitions.otel_logs
     }
     "secgov-otel-metrics" = {
-      topic_name = "secgov.otel.metrics"
+      # Must match var.kafka_topic_metrics default ("otel-metrics") and ADOT receiver topic.
+      topic_name = var.kafka_topic_metrics
       partitions = var.kafka_topic_partitions.otel_metrics
     }
     "secgov-otel-traces" = {
-      topic_name = "secgov.otel.traces"
+      # Must match var.kafka_topic_traces default ("otel-traces") and ADOT receiver topic.
+      topic_name = var.kafka_topic_traces
       partitions = var.kafka_topic_partitions.otel_traces
     }
   }
@@ -66,6 +69,10 @@ locals {
     "decision-audit-consumer-group",
     "otel-logs-consumer-group",
     "otel-metrics-consumer-group",
-    "otel-traces-consumer-group"
+    "otel-traces-consumer-group",
+    # ADOT Kafka receiver group_ids — must be in ACL list when SASL/ACLs are enabled.
+    "adot-otel-logs",
+    "adot-otel-metrics",
+    "adot-otel-traces"
   ]
 }

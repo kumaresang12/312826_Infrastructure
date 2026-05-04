@@ -231,8 +231,8 @@ resource "kubectl_manifest" "kafka_cluster" {
 
       # ------------------------------------------------------------------
       # Strimzi built-in Kafka Exporter — exposes consumer group lag
-      # metrics on port 9308 as a Prometheus /metrics endpoint.
-      # Service: kafka-cluster-kafka-exporter.kafka.svc.cluster.local:9308
+      # metrics on port 9404 as a Prometheus /metrics endpoint.
+      # Service: kafka-cluster-kafka-exporter.kafka.svc.cluster.local:9404
       # Scraped by ADOT prometheus receiver in the otel-monitoring module.
       # ------------------------------------------------------------------
       kafkaExporter:
@@ -258,7 +258,7 @@ resource "kubectl_manifest" "kafka_cluster" {
 # Kafka Exporter Service
 # Strimzi 0.49+ creates the kafka-exporter Deployment but does NOT create its
 # Service automatically. We create it explicitly so the ADOT prometheus
-# receiver can scrape consumer-group lag metrics at port 9308.
+# receiver can scrape consumer-group lag metrics at port 9404.
 # Selector matches the labels Strimzi applies to the kafka-exporter pods.
 # -----------------------------------------------------------------------------
 resource "kubernetes_service" "kafka_exporter" {

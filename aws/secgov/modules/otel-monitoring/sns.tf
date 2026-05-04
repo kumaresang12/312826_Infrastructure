@@ -12,13 +12,9 @@ data "aws_caller_identity" "sns" {}
 # policies and therefore block CloudWatch from publishing to encrypted topics.
 # -----------------------------------------------------------------------------
 resource "aws_kms_key" "sns_alerts" {
-  description                        = "CMK for riai-${var.environment_name} audit consumer alert SNS topic"
-  deletion_window_in_days            = 7
-  enable_key_rotation                = true
-  # Required when supplying a custom key policy — bypasses the AWS static
-  # validation that would otherwise reject a policy whose root-account principal
-  # is only known at apply time (dynamic account ID interpolation).
-  bypass_policy_lockout_safety_check = true
+  description             = "CMK for riai-${var.environment_name} audit consumer alert SNS topic"
+  deletion_window_in_days = 7
+  enable_key_rotation     = true
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -35,14 +31,36 @@ resource "aws_kms_key" "sns_alerts" {
       },
       {
         # CloudWatch must encrypt the message payload before publishing to SNS.
+        # Also needs kms:Decrypt to read back the envelope key on re-publish.
         Sid    = "AllowCloudWatchEncrypt"
         Effect = "Allow"
         Principal = {
           Service = "cloudwatch.amazonaws.com"
         }
         Action = [
-          "kms:GenerateDataKey",
+          "kms:GenerateDataKey*",
           "kms:Decrypt"
+        ]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "aws:SourceAccount" = data.aws_caller_identity.sns.account_id
+          }
+        }
+      },
+      {
+        # CloudWatch Logs service also needs access to encrypt log events.
+        Sid    = "AllowCloudWatchLogsEncrypt"
+        Effect = "Allow"
+        Principal = {
+          Service = "logs.amazonaws.com"
+        }
+        Action = [
+          "kms:Encrypt",
+          "kms:Decrypt",
+          "kms:ReEncrypt*",
+          "kms:GenerateDataKey*",
+          "kms:DescribeKey"
         ]
         Resource = "*"
         Condition = {

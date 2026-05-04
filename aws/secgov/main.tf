@@ -8,9 +8,14 @@
 
 # The ADOT collector creates this log group at runtime before Terraform manages it.
 # This import adopts the existing group so apply does not fail with ResourceAlreadyExistsException.
+# The for_each makes the import conditional — it is skipped when enable_otel_monitoring = false
+# (module count = 0) so plans in non-monitoring environments do not fail.
 import {
+  for_each = var.enable_otel_monitoring ? {
+    application_logs = "${coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")}/application-logs"
+  } : {}
   to = module.otel_monitoring[0].aws_cloudwatch_log_group.application_logs
-  id = "${coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")}/application-logs"
+  id = each.value
 }
 
 # =============================================================================
@@ -136,14 +141,16 @@ module "kafka_topic" {
 # =============================================================================
 
 resource "random_password" "secgov_kafka_sasl_password" {
-  count = var.enable_kafka_topics ? 1 : 0
+  # Only generate a password when a SASL Kafka user is actually being created.
+  # Gating on enable_kafka_user avoids an unused secret in PLAINTEXT environments.
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   length  = 32
   special = true
 }
 
 resource "kubernetes_secret_v1" "secgov_kafka_user_password" {
-  count = var.enable_kafka_topics ? 1 : 0
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   metadata {
     name      = "${var.kafka_sasl_username}-password"

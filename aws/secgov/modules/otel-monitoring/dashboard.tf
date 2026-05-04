@@ -124,32 +124,22 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
       },
 
       # -----------------------------------------------------------------------
-      # Row 2 (right): Application Error Rate (from CloudWatch Logs metric filters)
+      # Row 2 (right): Application Logs — link to the shared log group
+      # The ErrorCount metric filter widget was removed because no
+      # aws_cloudwatch_log_metric_filter resources emit that metric.
+      # Use CloudWatch Logs Insights directly on the log group below.
       # -----------------------------------------------------------------------
       {
-        type   = "metric"
+        type   = "log"
         x      = 12
         y      = 6
         width  = 12
         height = 6
         properties = {
-          title  = "Application Error Count (from Logs)"
-          view   = "timeSeries"
-          region = var.aws_region
-          period = 60
-          stat   = "Sum"
-          metrics = [
-            ["${var.cloudwatch_metric_namespace}/Logs", "ErrorCount",
-             "ConsumerApp", "domain-event-router",
-             { label = "domain-event-router errors", color = "#d62728" }],
-            ["${var.cloudwatch_metric_namespace}/Logs", "ErrorCount",
-             "ConsumerApp", "audit-events-consumer",
-             { label = "audit-events-consumer errors", color = "#9467bd" }],
-            ["${var.cloudwatch_metric_namespace}/Logs", "ErrorCount",
-             "ConsumerApp", "decision-audit-consumer",
-             { label = "decision-audit-consumer errors", color = "#8c564b" }]
-          ]
-          yAxis = { left = { min = 0 } }
+          title   = "Application Logs"
+          region  = var.aws_region
+          view    = "table"
+          query   = "SOURCE '${var.consumer_log_group_prefix}/application-logs' | fields @timestamp, @message | sort @timestamp desc | limit 50"
         }
       },
 

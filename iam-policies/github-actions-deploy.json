@@ -165,13 +165,41 @@
       ]
     },
     {
-      "Sid": "KMSAccess",
+      "Sid": "KMSAccessAwsManaged",
       "Effect": "Allow",
       "Action": [
         "kms:DescribeKey",
         "kms:GenerateDataKey"
       ],
       "Resource": "arn:aws:kms:${AWS_REGION}:${ACCOUNT_ID}:alias/aws/sns"
+    },
+    {
+      "Sid": "KMSManageCMK",
+      "Effect": "Allow",
+      "Action": [
+        "kms:CreateKey",
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:GetKeyRotationStatus",
+        "kms:ListResourceTags",
+        "kms:PutKeyPolicy",
+        "kms:CreateAlias",
+        "kms:DeleteAlias",
+        "kms:ListAliases",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:EnableKeyRotation",
+        "kms:ScheduleKeyDeletion",
+        "kms:GenerateDataKey",
+        "kms:Decrypt",
+        "kms:Encrypt"
+      ],
+      "Resource": "arn:aws:kms:${AWS_REGION}:${ACCOUNT_ID}:key/*",
+      "Condition": {
+        "StringLike": {
+          "aws:ResourceTag/Name": "riai-*-sns-alerts-key"
+        }
+      }
     }
   ]
 }

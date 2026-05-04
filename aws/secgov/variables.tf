@@ -488,7 +488,9 @@ variable "adot_resources" {
 variable "kafka_exporter_port" {
   description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
   type        = number
-  default     = 9308
+  # Strimzi kafkaExporter and the explicit kubernetes_service in aws/kafka/kafka-core.tf
+  # both use port 9404. The previous default of 9308 would silently produce no metrics.
+  default     = 9404
 }
 
 variable "otel_consumer_log_group_prefix" {

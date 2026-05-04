@@ -52,15 +52,6 @@ data "aws_ssm_parameter" "kafka_ssl_ca_location" {
 }
 
 # -----------------------------------------------------------------------------
-# OPA Internal Endpoint (from OPA pipeline)
-# Required so control-plane-api can reach OPA without hardcoding the URL.
-# Written by ot_opa_aws_deployment via aws/opa/ssm-outputs.tf.
-# -----------------------------------------------------------------------------
-data "aws_ssm_parameter" "opa_endpoint" {
-  name = "${local.ssm_prefix}/opa/endpoint"
-}
-
-# -----------------------------------------------------------------------------
 # Aurora/PostgreSQL Configuration (from Aurora pipeline)
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "aurora_endpoint" {
