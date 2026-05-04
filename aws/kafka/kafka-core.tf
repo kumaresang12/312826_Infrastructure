@@ -19,6 +19,13 @@ resource "kubernetes_namespace" "kafka" {
       "app.kubernetes.io/managed-by" = var.managed_by
     }
   }
+
+  lifecycle {
+    ignore_changes = [
+      # Dynatrace OneAgent Operator adds this label dynamically
+      metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
