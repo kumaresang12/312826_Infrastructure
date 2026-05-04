@@ -928,6 +928,8 @@ data "aws_iam_policy_document" "cloudwatch_logs_access" {
       "logs:PutMetricFilter",
       "logs:DeleteMetricFilter",
       "logs:DescribeMetricFilters",
+      "logs:AssociateKmsKey",
+      "logs:DisassociateKmsKey",
       "logs:PutResourcePolicy",
       "logs:DeleteResourcePolicy",
       "logs:DescribeResourcePolicies",
