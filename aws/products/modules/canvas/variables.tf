@@ -80,6 +80,18 @@ variable "keycloak_client_id_backend" {
   default     = "canvas-backend-core"
 }
 
+variable "marketplace_client_id" {
+  description = "Keycloak client ID for Marketplace (passed from parent module)"
+  type        = string
+  default     = ""
+}
+
+variable "marketplace_backend_admin_role" {
+  description = "Name of the Marketplace Backend admin role created in Keycloak (passed from parent module)"
+  type        = string
+  default     = ""
+}
+
 # -----------------------------------------------------------------------------
 # URL Configuration
 # -----------------------------------------------------------------------------

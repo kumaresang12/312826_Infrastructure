@@ -95,6 +95,10 @@ module "canvas" {
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
   pkce_code_challenge_method              = local.keycloak_pkce_enabled_for_apps ? "S256" : ""
 
+  # Pass Marketplace Keycloak client info for role mapping (if Marketplace is enabled)
+  marketplace_client_id           = var.enable_marketplace ? module.marketplace[0].keycloak_backend_client_uuid : ""
+  marketplace_backend_admin_role  = var.enable_marketplace ? module.marketplace[0].backend_admin_role : ""
+
   # URL configuration
   domain_name          = var.domain_name
   canvas_path          = var.canvas_path
