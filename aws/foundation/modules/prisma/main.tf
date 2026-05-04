@@ -21,6 +21,13 @@ resource "kubernetes_namespace" "twistlock" {
       "app.kubernetes.io/managed-by" = "opentofu"
     }
   }
+
+  lifecycle {
+    ignore_changes = [
+      # Dynatrace OneAgent Operator adds this label dynamically
+      metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
