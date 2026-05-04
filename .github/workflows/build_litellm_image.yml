@@ -33,10 +33,10 @@ on:
         type: string
         default: 'us-east-1'
       litellm_version:
-        description: 'Base LiteLLM version tag (default: v1.82.3)'
+        description: 'Base LiteLLM version tag (default: v1.83.7-stable)'
         required: false
         type: string
-        default: 'v1.82.3'
+        default: 'v1.83.7-stable'
       image_tag:
         description: 'Custom image tag (default: auto-generated from date/sha)'
         required: false
@@ -168,7 +168,7 @@ jobs:
         id: meta
         run: |
           # Determine base LiteLLM version
-          LITELLM_VERSION="${{ inputs.litellm_version || 'v1.82.3' }}"
+          LITELLM_VERSION="${{ inputs.litellm_version || 'v1.83.7-stable' }}"
           
           # Generate image tag
           if [ -n "${{ inputs.image_tag }}" ]; then

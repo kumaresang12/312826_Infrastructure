@@ -32,7 +32,7 @@ Run the `build_litellm_image.yml` workflow:
 3. Configure the build:
    - `aws_account`: Target AWS account (SANDBOX, ENGINEERING, PRODUCTION)
    - `aws_region`: AWS region (default: `eu-west-1`)
-   - `litellm_version`: Base LiteLLM version (default: `v1.82.3`)
+   - `litellm_version`: Base LiteLLM version (default: `v1.83.7-stable`)
    - `image_tag`: Custom tag (auto-generated if empty)
 
 The workflow will:
