@@ -739,19 +739,17 @@ jobs:
           echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-          echo "Phase 0:              Phase 1 (Parallel):           Approval:              Phase 2:" >> $GITHUB_STEP_SUMMARY
-          echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak" >> $GITHUB_STEP_SUMMARY
+          echo "Phase 0:              Phase 1 (Parallel):           Approval:              Phase 2:                Phase 3:" >> $GITHUB_STEP_SUMMARY
+          echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak"           └── Products>> $GITHUB_STEP_SUMMARY
           echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     │ (Manual Step)   │    ├── OPA" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     └─────────────────┘    ├── MinIO" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Redis" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── LiteLLM" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Kafka" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            ├── SecGov (after Kafka)" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── SecGov" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            └── Temporal" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Phase 3:" >> $GITHUB_STEP_SUMMARY
-          echo "└── Products (Keycloak clients and configurations)" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Check for Failures
