@@ -13,6 +13,7 @@
 #     - Keycloak (needs Foundation + Aurora)
 #     - Temporal (needs Foundation + Aurora + Keycloak)
 #     - Milvus, OPA (need Foundation only)
+#   Phase 3: Products (Keycloak clients and product configurations)
 #
 # See .github/docs/workflow-dependency-map.md for dependency analysis.
 # =============================================================================
@@ -102,6 +103,11 @@ on:
         required: false
         type: boolean
         default: true
+      deploy_products:
+        description: 'Products (Keycloak clients and configurations)'
+        required: false
+        type: boolean
+        default: true
         
 # =============================================================================
 # Required Permissions for GITHUB_TOKEN
@@ -158,6 +164,7 @@ jobs:
           echo "  LiteLLM: ${{ inputs.deploy_litellm }}"
           echo "  Kafka: ${{ inputs.deploy_kafka }}"
           echo "  SecGov: ${{ inputs.deploy_secgov }}"
+          echo "  Products: ${{ inputs.deploy_products }}"
 
   # ==========================================================================
   # PHASE 0: NETWORK INFRASTRUCTURE
@@ -456,6 +463,39 @@ jobs:
       environment: ${{ inputs.environment }}
       stage: ${{ inputs.stage }}
     secrets: inherit
+
+  # ==========================================================================
+  # PHASE 3: PRODUCTS DEPLOYMENT
+  # ==========================================================================
+  
+  # --------------------------------------------------------------------------
+  # Products: Keycloak clients and product-specific configurations
+  # Depends on: All infrastructure modules must be ready
+  # Runs after SecGov as the final deployment phase
+  # --------------------------------------------------------------------------
+  products:
+    name: Products
+    needs: [foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov]
+    if: |
+      always() &&
+      inputs.deploy_products &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped') &&
+      (needs.temporal.result == 'success' || needs.temporal.result == 'skipped') &&
+      (needs.milvus.result == 'success' || needs.milvus.result == 'skipped') &&
+      (needs.opa.result == 'success' || needs.opa.result == 'skipped') &&
+      (needs.minio.result == 'success' || needs.minio.result == 'skipped') &&
+      (needs.redis.result == 'success' || needs.redis.result == 'skipped') &&
+      (needs.litellm.result == 'success' || needs.litellm.result == 'skipped') &&
+      (needs.kafka.result == 'success' || needs.kafka.result == 'skipped') &&
+      (needs.secgov.result == 'success' || needs.secgov.result == 'skipped')
+    uses: ./.github/workflows/ot_products_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
     
   # ==========================================================================
   # SUMMARY: Deployment Status Report
@@ -465,7 +505,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov, products]
     if: always()
     steps:
       - name: Calculate Duration
@@ -678,6 +718,24 @@ jobs:
           esac
           
           echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 3: Products" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Enabled Products |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|------------------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Products status
+          PRODUCTS_STATUS="${{ needs.products.result }}"
+          PRODUCTS_ENABLED="${{ needs.products.outputs.enabled_products }}"
+          [ -z "$PRODUCTS_ENABLED" ] && PRODUCTS_ENABLED="-"
+          case "$PRODUCTS_STATUS" in
+            success) echo "| Products | ✅ Success | $PRODUCTS_ENABLED |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Products | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Products | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Products | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Products | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Execution Phases" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
@@ -690,8 +748,9 @@ jobs:
           echo "                                              │                            ├── LiteLLM" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Kafka" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── SecGov (after Kafka)" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            └── Temporal" >> $GITHUB_STEP_SUMMARY
-          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            └── Temporal" >> $GITHUB_STEP_SUMMARY          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Phase 3:" >> $GITHUB_STEP_SUMMARY
+          echo "└── Products (Keycloak clients and configurations)" >> $GITHUB_STEP_SUMMARY          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Check for Failures
         id: check-failures
@@ -733,6 +792,9 @@ jobs:
           fi
           if [ "${{ needs.secgov.result }}" == "failure" ]; then
             FAILURES="${FAILURES}SecGov, "
+          fi
+          if [ "${{ needs.products.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Products, "
           fi
           
           if [ -n "$FAILURES" ]; then
