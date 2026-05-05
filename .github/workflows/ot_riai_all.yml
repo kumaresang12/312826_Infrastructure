@@ -39,7 +39,7 @@ on:
           - destroy
         default: 'plan'
       deploy_network:
-        description: 'Network (VPC, Subnets, Transit Gateway)'
+        description: 'Network (VPC, Subnets, ...)'
         required: false
         type: boolean
         default: false
@@ -54,7 +54,7 @@ on:
         type: boolean
         default: true
       require_dns_approval:
-        description: 'Require DNS Approval step before deploying services'
+        description: 'DNS Approval (Manual step)'
         required: false
         type: boolean
         default: false
@@ -740,7 +740,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "Phase 0:              Phase 1 (Parallel):           Approval:              Phase 2:                Phase 3:" >> $GITHUB_STEP_SUMMARY
-          echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak"           └── Products>> $GITHUB_STEP_SUMMARY
+          echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak            └── Products">> $GITHUB_STEP_SUMMARY
           echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     │ (Manual Step)   │    ├── OPA" >> $GITHUB_STEP_SUMMARY
           echo "                                              │     └─────────────────┘    ├── MinIO" >> $GITHUB_STEP_SUMMARY
