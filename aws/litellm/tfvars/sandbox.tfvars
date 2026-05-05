@@ -164,9 +164,16 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "qwen.qwen3-next-80b-a3b"
+    model_name = "bedrock-qwen.qwen3-next-80b-a3b"
     litellm_params = {
       model           = "bedrock/qwen.qwen3-next-80b-a3b"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-qwen.qwen3-vl-235b-a22b"
+    litellm_params = {
+      model           = "bedrock/qwen.qwen3-vl-235b-a22b"
       aws_region_name = "us-east-1"
     }
   },
