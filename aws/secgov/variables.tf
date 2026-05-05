@@ -554,6 +554,12 @@ variable "otel_alert_email" {
   default     = ""
 }
 
+variable "import_adot_log_group" {
+  description = "Set to true in environments where ADOT pre-created the CloudWatch log group before Terraform managed it (guards against ResourceAlreadyExistsException). Defaults to false — safe for fresh environments. On the first apply after setting true, Terraform adopts the existing log group into state; revert to false afterwards. Requires OpenTofu >= 1.7.0."
+  type        = bool
+  default     = false
+}
+
 # =============================================================================
 # Shared Application Configuration
 # A single set of variables shared by control-plane-api and otel-consumer.

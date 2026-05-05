@@ -44,12 +44,22 @@ kafka_decision_audit_service         = "decision-service"
 kafka_decision_audit_event_version   = "1.0"
 kafka_decision_audit_event_type_base = "policy.decision.made"
 
-otel_enabled                         = "true"
+otel_enabled                         = "false"
 control_plane_api_otel_service_name  = "control-plane-api"
 otel_consumer_otel_service_name      = "otel-consumer"
-otel_traces_exporter                 = "kafka"
-otel_metrics_exporter                = "kafka"
-otel_logs_exporter                   = "kafka"
+otel_traces_exporter                 = "none" # Original value was "kafka"
+otel_metrics_exporter                = "none" # Original value was "kafka"
+otel_logs_exporter                   = "none" # Original value was "kafka"
 otel_exporter_otlp_endpoint = "http://adot-collector-opentelemetry-collector.adot.svc.cluster.local:4317"
 otel_exporter_otlp_protocol = "grpc"
 otel_xray_log_correlation   = "true"
+
+# OTel Monitoring — disabled in test; enable when validating observability pipeline
+enable_otel_monitoring                 = false
+otel_alert_email                       = ""
+otel_consumer_lag_threshold            = 2000
+otel_lag_alarm_evaluation_periods      = 5
+otel_pod_restart_threshold             = 5
+otel_no_consumption_evaluation_periods = 3
+otel_pg_error_threshold                = 10
+otel_log_retention_days                = 14

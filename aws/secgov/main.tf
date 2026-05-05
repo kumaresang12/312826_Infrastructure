@@ -3,22 +3,6 @@
 # =============================================================================
 
 # =============================================================================
-# Imports — adopt pre-existing AWS resources into Terraform state
-# =============================================================================
-
-# The ADOT collector creates this log group at runtime before Terraform manages it.
-# This import adopts the existing group so apply does not fail with ResourceAlreadyExistsException.
-# The for_each makes the import conditional — it is skipped when enable_otel_monitoring = false
-# (module count = 0) so plans in non-monitoring environments do not fail.
-import {
-  for_each = var.enable_otel_monitoring ? {
-    application_logs = "${coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")}/application-logs"
-  } : {}
-  to = module.otel_monitoring[0].aws_cloudwatch_log_group.application_logs
-  id = each.value
-}
-
-# =============================================================================
 # EKS Cluster Data Source
 # =============================================================================
 
@@ -258,6 +242,21 @@ module "audit_aurora" {
   flyway_baseline_version = var.flyway_baseline_version
 
   tags = local.common_tags
+}
+
+# =============================================================================
+# Config-driven import: adopt an existing CloudWatch log group that ADOT
+# created before Terraform began managing it (ResourceAlreadyExistsException
+# guard). Set import_adot_log_group = true in the environment tfvars, run
+# `tofu apply`, then revert to false. The for_each makes this a no-op for
+# fresh environments where the log group does not yet exist.
+# Requires OpenTofu >= 1.7.0 (for_each support in import blocks).
+# =============================================================================
+
+import {
+  for_each = var.enable_otel_monitoring && var.import_adot_log_group ? toset(["this"]) : toset([])
+  to       = module.otel_monitoring[0].aws_cloudwatch_log_group.application_logs
+  id       = "${coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")}/application-logs"
 }
 
 # =============================================================================
