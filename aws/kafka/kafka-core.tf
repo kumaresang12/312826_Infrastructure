@@ -228,6 +228,23 @@ resource "kubectl_manifest" "kafka_cluster" {
             limits:
               cpu: ${var.kafka_topic_operator_resources.limits.cpu}
               memory: ${var.kafka_topic_operator_resources.limits.memory}
+
+      # ------------------------------------------------------------------
+      # Strimzi built-in Kafka Exporter — exposes consumer group lag
+      # metrics on port 9404 as a Prometheus /metrics endpoint.
+      # Service: kafka-cluster-kafka-exporter.kafka.svc.cluster.local:9404
+      # Scraped by ADOT prometheus receiver in the otel-monitoring module.
+      # ------------------------------------------------------------------
+      kafkaExporter:
+        topicRegex: ".*"
+        groupRegex: ".*"
+        resources:
+          requests:
+            cpu: "200m"
+            memory: "64Mi"
+          limits:
+            cpu: "500m"
+            memory: "128Mi"
   YAML
 
   depends_on = [
@@ -235,6 +252,45 @@ resource "kubectl_manifest" "kafka_cluster" {
     kubernetes_config_map.kafka_metrics,
     kubectl_manifest.kafka_nodepool
   ]
+}
+
+# -----------------------------------------------------------------------------
+# Kafka Exporter Service
+# Strimzi 0.49+ creates the kafka-exporter Deployment but does NOT create its
+# Service automatically. We create it explicitly so the ADOT prometheus
+# receiver can scrape consumer-group lag metrics at port 9404.
+# Selector matches the labels Strimzi applies to the kafka-exporter pods.
+# -----------------------------------------------------------------------------
+resource "kubernetes_service" "kafka_exporter" {
+  count = var.kafka_metrics_enabled ? 1 : 0
+
+  metadata {
+    name      = "${var.kafka_cluster_name}-kafka-exporter"
+    namespace = var.kafka_namespace
+    labels = {
+      "strimzi.io/cluster" = var.kafka_cluster_name
+      "app"                = "kafka-exporter"
+      "managed-by"         = var.managed_by
+    }
+  }
+
+  spec {
+    selector = {
+      "strimzi.io/cluster" = var.kafka_cluster_name
+      "strimzi.io/name"    = "${var.kafka_cluster_name}-kafka-exporter"
+    }
+
+    port {
+      name        = "metrics"
+      port        = 9404
+      target_port = 9404
+      protocol    = "TCP"
+    }
+
+    type = "ClusterIP"
+  }
+
+  depends_on = [kubectl_manifest.kafka_cluster]
 }
 
 # -----------------------------------------------------------------------------

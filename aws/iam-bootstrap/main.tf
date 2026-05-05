@@ -867,6 +867,7 @@ data "aws_iam_policy_document" "kms_access" {
       "kms:GetKeyPolicy",
       "kms:GetKeyRotationStatus",
       "kms:ListResourceTags",
+      "kms:PutKeyPolicy",
       "kms:TagResource",
       "kms:UntagResource",
       "kms:EnableKeyRotation",
@@ -924,14 +925,95 @@ data "aws_iam_policy_document" "cloudwatch_logs_access" {
       "logs:TagResource",
       "logs:UntagResource",
       "logs:ListTagsForResource",
+      "logs:PutMetricFilter",
+      "logs:DeleteMetricFilter",
+      "logs:DescribeMetricFilters",
+      "logs:AssociateKmsKey",
+      "logs:DisassociateKmsKey",
       "logs:PutResourcePolicy",
       "logs:DeleteResourcePolicy",
       "logs:DescribeResourcePolicies",
       "logs:CreateLogDelivery",
-      "logs:DeleteLogDelivery",
+      "logs:DeleteLogDelivery"
     ]
     resources = ["*"]
   }
+}
+
+# =============================================================================
+# SNS Access Policy
+# =============================================================================
+# Required for creating alert topics (e.g., CloudWatch alarm notifications)
+
+data "aws_iam_policy_document" "sns_access" {
+  count = var.enable_sns_access ? 1 : 0
+
+  statement {
+    sid    = "SNSTopicManagement"
+    effect = "Allow"
+    actions = [
+      "sns:CreateTopic",
+      "sns:DeleteTopic",
+      "sns:GetTopicAttributes",
+      "sns:SetTopicAttributes",
+      "sns:ListTagsForResource",
+      "sns:TagResource",
+      "sns:UntagResource",
+      "sns:Subscribe",
+      "sns:Unsubscribe",
+      "sns:GetSubscriptionAttributes",
+      "sns:SetSubscriptionAttributes",
+      "sns:GetDataProtectionPolicy",
+      "sns:PutDataProtectionPolicy"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "sns_access" {
+  count = var.enable_sns_access ? 1 : 0
+
+  name   = "sns-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.sns_access[0].json
+}
+
+# =============================================================================
+# CloudWatch Alarms and Dashboards Access Policy
+# =============================================================================
+# Required for creating/managing CloudWatch alarms and dashboards
+
+data "aws_iam_policy_document" "cloudwatch_alarms_access" {
+  count = var.enable_cloudwatch_alarms_access ? 1 : 0
+
+  statement {
+    sid    = "CloudWatchAlarmsAndDashboards"
+    effect = "Allow"
+    actions = [
+      "cloudwatch:PutMetricAlarm",
+      "cloudwatch:DeleteAlarms",
+      "cloudwatch:DescribeAlarms",
+      "cloudwatch:DescribeAlarmsForMetric",
+      "cloudwatch:EnableAlarmActions",
+      "cloudwatch:DisableAlarmActions",
+      "cloudwatch:PutDashboard",
+      "cloudwatch:DeleteDashboards",
+      "cloudwatch:GetDashboard",
+      "cloudwatch:ListDashboards",
+      "cloudwatch:ListTagsForResource",
+      "cloudwatch:TagResource",
+      "cloudwatch:UntagResource"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "cloudwatch_alarms_access" {
+  count = var.enable_cloudwatch_alarms_access ? 1 : 0
+
+  name   = "cloudwatch-alarms-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.cloudwatch_alarms_access[0].json
 }
 
 resource "aws_iam_role_policy" "cloudwatch_logs_access" {
