@@ -224,8 +224,11 @@ resource "aws_s3_bucket_policy" "alb_logs" {
         Principal = {
           AWS = "*"
         }
-        Action   = "s3:*"
-        Resource = "${aws_s3_bucket.alb_logs[0].arn}/*"
+        Action = "s3:*"
+        Resource = [
+          aws_s3_bucket.alb_logs[0].arn,
+          "${aws_s3_bucket.alb_logs[0].arn}/*"
+        ]
         Condition = {
           Bool = {
             "aws:SecureTransport" = "false"
