@@ -56,7 +56,7 @@ otel_exporter_otlp_protocol = "grpc"
 otel_xray_log_correlation   = "true"
 
 # OTel Monitoring — enabled in staging with production-like thresholds
-enable_otel_monitoring                 = true
+enable_otel_monitoring                 = false
 otel_alert_email                       = ""
 otel_consumer_lag_threshold            = 1000
 otel_lag_alarm_evaluation_periods      = 5
