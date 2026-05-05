@@ -179,6 +179,23 @@ jobs:
           fi
           echo "✅ Required secrets are configured"
 
+      # Read admin_user from SSM if it exists (for credential rotation support)
+      # If SSM parameter doesn't exist, Terraform will use the default "admin" value
+      - name: Read Keycloak Admin User from SSM
+        id: ssm-admin-user
+        run: |
+          SSM_PARAM="/${{ inputs.environment }}/riai/keycloak/admin_user"
+          echo "📋 Checking SSM parameter: ${SSM_PARAM}"
+          
+          ADMIN_USER=$(aws ssm get-parameter --name "${SSM_PARAM}" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || true)
+          
+          if [ -n "${ADMIN_USER}" ] && [ "${ADMIN_USER}" != "None" ]; then
+            echo "✅ Found admin_user in SSM: ${ADMIN_USER}"
+            echo "keycloak_admin_user=${ADMIN_USER}" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ SSM parameter not found - Terraform will use default 'admin' value"
+          fi
+
       - name: Build Additional Variables
         id: vars
         env:
@@ -190,6 +207,11 @@ jobs:
           TF_VAR_oidc_identity_provider_client_secret: ${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}
         run: |
           ADDITIONAL_VARS=""
+          
+          # Keycloak admin user (from SSM if rotated, otherwise use Terraform default)
+          if [ -n "${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_user=${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}"$'\n'
+          fi
           
           # Keycloak-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
@@ -386,10 +408,31 @@ jobs:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      # Read admin_user from SSM if it exists (for credential rotation support)
+      - name: Read Keycloak Admin User from SSM
+        id: ssm-admin-user
+        run: |
+          SSM_PARAM="/${{ inputs.environment }}/riai/keycloak/admin_user"
+          echo "📋 Checking SSM parameter: ${SSM_PARAM}"
+          
+          ADMIN_USER=$(aws ssm get-parameter --name "${SSM_PARAM}" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || true)
+          
+          if [ -n "${ADMIN_USER}" ] && [ "${ADMIN_USER}" != "None" ]; then
+            echo "✅ Found admin_user in SSM: ${ADMIN_USER}"
+            echo "keycloak_admin_user=${ADMIN_USER}" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ SSM parameter not found - Terraform will use default 'admin' value"
+          fi
+
       - name: Build Additional Variables
         id: vars
         run: |
           ADDITIONAL_VARS=""
+          
+          # Keycloak admin user (from SSM if rotated, otherwise use Terraform default)
+          if [ -n "${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_user=${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}"$'\n'
+          fi
           
           # Keycloak-specific secrets as variables
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
@@ -623,10 +666,31 @@ jobs:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      # Read admin_user from SSM if it exists (for credential rotation support)
+      - name: Read Keycloak Admin User from SSM
+        id: ssm-admin-user
+        run: |
+          SSM_PARAM="/${{ inputs.environment }}/riai/keycloak/admin_user"
+          echo "📋 Checking SSM parameter: ${SSM_PARAM}"
+          
+          ADMIN_USER=$(aws ssm get-parameter --name "${SSM_PARAM}" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || true)
+          
+          if [ -n "${ADMIN_USER}" ] && [ "${ADMIN_USER}" != "None" ]; then
+            echo "✅ Found admin_user in SSM: ${ADMIN_USER}"
+            echo "keycloak_admin_user=${ADMIN_USER}" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ SSM parameter not found - Terraform will use default 'admin' value"
+          fi
+
       - name: Build Additional Variables
         id: vars
         run: |
           ADDITIONAL_VARS=""
+          
+          # Keycloak admin user (from SSM if rotated, otherwise use Terraform default)
+          if [ -n "${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_user=${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}"$'\n'
+          fi
           
           # Keycloak-specific secrets as variables (required for plan consistency)
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
