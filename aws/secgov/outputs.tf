@@ -49,6 +49,40 @@ output "keycloak_issuer_url" {
   sensitive   = true
 }
 
+# =============================================================================
+# OTel Monitoring Outputs (null when enable_otel_monitoring = false)
+# =============================================================================
+
+output "otel_adot_otlp_endpoint" {
+  description = "OTLP gRPC endpoint of the ADOT Collector (use in app OTel SDK config)"
+  value       = var.enable_otel_monitoring ? module.otel_monitoring[0].adot_otlp_endpoint : null
+}
+
+output "otel_adot_namespace" {
+  description = "Kubernetes namespace where the ADOT Collector is deployed"
+  value       = var.enable_otel_monitoring ? module.otel_monitoring[0].adot_namespace : null
+}
+
+output "otel_adot_irsa_role_arn" {
+  description = "IAM Role ARN for the ADOT Collector IRSA"
+  value       = var.enable_otel_monitoring ? module.otel_monitoring[0].adot_irsa_role_arn : null
+}
+
+output "otel_sns_topic_arn" {
+  description = "SNS topic ARN for OTel monitoring alarm notifications"
+  value       = var.enable_otel_monitoring ? module.otel_monitoring[0].sns_topic_arn : null
+}
+
+output "otel_cloudwatch_metric_namespace" {
+  description = "CloudWatch custom metric namespace for audit consumer pipeline"
+  value       = var.enable_otel_monitoring ? module.otel_monitoring[0].cloudwatch_metric_namespace : null
+}
+
+output "otel_application_log_group" {
+  description = "CloudWatch log group name for all application logs"
+  value       = var.enable_otel_monitoring ? module.otel_monitoring[0].application_log_group : null
+}
+
 output "kafka_topics" {
   description = "Kafka topics provisioned for SecGov"
   value       = var.enable_kafka_topics ? [for topic in values(local.kafka_topic_definitions) : topic.topic_name] : []
