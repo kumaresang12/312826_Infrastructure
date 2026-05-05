@@ -56,7 +56,7 @@
     "ump": {
       "displayName": "UMP",
       "description": "Unified Marketing Platform",
-      "modules": ["foundation", "aurora", "keycloak", "litellm"]
+      "modules": ["foundation", "aurora", "keycloak", "litellm", "temporal", "milvus", "redis", "minio"]
     },
     "full_platform": {
       "displayName": "Full Platform",
