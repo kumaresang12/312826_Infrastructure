@@ -396,6 +396,38 @@ resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_j
   depends_on = [keycloak_oidc_identity_provider.external_oidc]
 }
 
+resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_first_name" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+ 
+  realm                   = keycloak_realm.riai.id
+  name                    = "first-name-attribute-importer"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  claim_name              = "given_name"
+  user_attribute          = "firstName"
+ 
+  extra_config = {
+    syncMode = "FORCE"
+  }
+ 
+  depends_on = [keycloak_oidc_identity_provider.external_oidc]
+}
+ 
+resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_last_name" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+ 
+  realm                   = keycloak_realm.riai.id
+  name                    = "last-name-attribute-importer"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  claim_name              = "family_name"
+  user_attribute          = "lastName"
+ 
+  extra_config = {
+    syncMode = "FORCE"
+  }
+ 
+  depends_on = [keycloak_oidc_identity_provider.external_oidc]
+}
+
 # =============================================================================
 # Realm Roles
 # =============================================================================
