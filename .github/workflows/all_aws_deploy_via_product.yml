@@ -22,6 +22,7 @@
 #   Phase 1 (Parallel, after Network): Foundation + Aurora
 #   Manual Approval: DNS configuration for ALB
 #   Phase 2 (Sequential): Keycloak → Temporal → Milvus → OPA → MinIO → Redis → LiteLLM → Kafka
+#   Phase 3: Products (Keycloak clients and product configurations)
 #
 # See .github/config/product-matrix.json for product definitions and module mappings.
 # =============================================================================
@@ -52,7 +53,7 @@ on:
       # Configure in: Settings → Environments → [env] → Variables
       # Format: Comma-separated list (e.g., "tools,connectors,canvas")
       # Available products: tools, connectors, control_tower, integration_hub,
-      #                     canvas, ent_memory, marketplace, full_platform
+      #                     canvas, ent_memory, marketplace, ump, full_platform
       # -------------------------------------------------------------------------
 
 # =============================================================================
@@ -472,6 +473,34 @@ jobs:
     secrets: inherit
 
   # ==========================================================================
+  # PHASE 3: PRODUCTS DEPLOYMENT
+  # Deploys Keycloak clients and product-specific configurations after
+  # all infrastructure modules are ready.
+  # ==========================================================================
+  products:
+    name: Products
+    needs: [init, network, foundation, aurora, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.temporal.result == 'success' || needs.temporal.result == 'skipped') &&
+      (needs.milvus.result == 'success' || needs.milvus.result == 'skipped') &&
+      (needs.opa.result == 'success' || needs.opa.result == 'skipped') &&
+      (needs.minio.result == 'success' || needs.minio.result == 'skipped') &&
+      (needs.redis.result == 'success' || needs.redis.result == 'skipped') &&
+      (needs.litellm.result == 'success' || needs.litellm.result == 'skipped') &&
+      (needs.kafka.result == 'success' || needs.kafka.result == 'skipped')
+    uses: ./.github/workflows/ot_products_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
   # SUMMARY: Deployment Status Report
   # This job runs for all stages (info, plan, apply) to show configuration
   # and deployment outcomes. For 'info' stage, it provides a preview of what
@@ -483,7 +512,7 @@ jobs:
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka]
+    needs: [init, network, foundation, aurora, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, products]
     if: always()
     steps:
       - name: Checkout repository
@@ -702,6 +731,24 @@ jobs:
             cancelled) echo "| Kafka | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| Kafka | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 3: Products" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Enabled Products |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|------------------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Products status
+          PRODUCTS_STATUS="${{ needs.products.result }}"
+          PRODUCTS_ENABLED="${{ needs.products.outputs.enabled_products }}"
+          [ -z "$PRODUCTS_ENABLED" ] && PRODUCTS_ENABLED="-"
+          case "$PRODUCTS_STATUS" in
+            success) echo "| Products | ✅ Success | $PRODUCTS_ENABLED |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Products | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Products | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Products | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Products | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
 
       - name: Check for Failures
         run: |
@@ -739,6 +786,9 @@ jobs:
           fi
           if [ "${{ needs.kafka.result }}" == "failure" ]; then
             FAILURES="${FAILURES}Kafka, "
+          fi
+          if [ "${{ needs.products.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Products, "
           fi
           
           if [ -n "$FAILURES" ]; then

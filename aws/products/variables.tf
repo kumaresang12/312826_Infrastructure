@@ -62,6 +62,12 @@ variable "enable_integration_hub" {
   default     = false
 }
 
+variable "enable_ump" {
+  description = "Enable UMP (Unified Marketing Platform) product deployment"
+  type        = bool
+  default     = false
+}
+
 variable "enable_tools" {
   description = "Enable Tools component Keycloak role/group/mappers deployment"
   type        = bool
@@ -196,6 +202,16 @@ variable "integration_hub_path" {
   description = "URL path for Integration Hub (e.g., /integration-hub)"
   type        = string
   default     = "/riai/integration-hub"
+}
+
+# -----------------------------------------------------------------------------
+# UMP Configuration
+# -----------------------------------------------------------------------------
+
+variable "ump_path" {
+  description = "URL path for UMP (e.g., /riai/ump)"
+  type        = string
+  default     = "/riai/ump"
 }
 
 # -----------------------------------------------------------------------------
