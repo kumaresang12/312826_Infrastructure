@@ -69,7 +69,7 @@ otel_exporter_otlp_protocol = "grpc"
 otel_xray_log_correlation   = "true"
 
 # OTel Monitoring — enabled in sandbox for early validation
-enable_otel_monitoring                 = true
+enable_otel_monitoring                 = false
 # Leave unset in source control; configure subscriptions out-of-band
 # or override with a team-managed address via deployment-specific inputs.
 otel_alert_email                       = ""
