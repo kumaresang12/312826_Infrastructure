@@ -1,8 +1,14 @@
 # =============================================================================
 # GitHub Actions Workflow for Products Deployment
 # =============================================================================
-# Deploys application products (Marketplace, etc.) using OpenTofu
-# Uses feature flags to selectively enable/disable products
+# Deploys application products (Marketplace, Canvas, etc.) using OpenTofu
+# Products are read from PRODUCTS_INSTALLED environment variable per environment.
+#
+# Configure in: Settings → Environments → [env] → Variables → PRODUCTS_INSTALLED
+# Format: Comma-separated list of product keys (e.g., "marketplace,canvas,control_tower")
+#
+# Available products: marketplace, canvas, control_tower, ent_memory,
+#                     integration_hub, tools, connectors, ump
 #
 # This workflow does NOT deploy to EKS - it only configures Keycloak clients
 # and related resources via external APIs.
@@ -24,53 +30,19 @@ on:
         required: true
         type: choice
         options:
+          - info
           - plan
           - apply
           - destroy
         default: 'plan'
-      # ---------------------------------------------
-      # Product Feature Flags
-      # ---------------------------------------------
-      enable_marketplace:
-        description: '📦 Enable Marketplace'
-        required: true
-        type: boolean
-        default: true
-      enable_canvas:
-        description: '🎨 Enable Canvas'
-        required: true
-        type: boolean
-        default: true
-      enable_control_tower:
-        description: '🗼 Enable Control Tower'
-        required: true
-        type: boolean
-        default: true
-      enable_enterprise_memory:
-        description: '🧠 Enable Enterprise Memory'
-        required: true
-        type: boolean
-        default: true
-      enable_integration_hub:
-        description: '🔗 Enable Integration Hub'
-        required: true
-        type: boolean
-        default: true
-      enable_tools:
-        description: '🔧 Enable Tools'
-        required: true
-        type: boolean
-        default: true
-      enable_connectors:
-        description: '🔌 Enable Connectors'
-        required: true
-        type: boolean
-        default: true
-      enable_ump:
-        description: '📊 Enable UMP'
-        required: true
-        type: boolean
-        default: true
+      # -------------------------------------------------------------------------
+      # Product Selection
+      # Products are read from PRODUCTS_INSTALLED environment variable.
+      # Configure in: Settings → Environments → [env] → Variables
+      # Format: Comma-separated list (e.g., "marketplace,canvas,control_tower")
+      # Available products: marketplace, canvas, control_tower, ent_memory,
+      #                     integration_hub, tools, connectors, ump
+      # -------------------------------------------------------------------------
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
@@ -84,49 +56,9 @@ on:
         required: true
         type: string
       stage:
-        description: 'Deployment Stage (plan, apply, destroy)'
+        description: 'Deployment Stage (info, plan, apply, destroy)'
         required: true
         type: string
-      enable_marketplace:
-        description: 'Enable Marketplace'
-        required: false
-        type: boolean
-        default: true
-      enable_canvas:
-        description: 'Enable Canvas'
-        required: false
-        type: boolean
-        default: false
-      enable_control_tower:
-        description: 'Enable Control Tower'
-        required: false
-        type: boolean
-        default: false
-      enable_enterprise_memory:
-        description: 'Enable Enterprise Memory'
-        required: false
-        type: boolean
-        default: false
-      enable_integration_hub:
-        description: 'Enable Integration Hub'
-        required: false
-        type: boolean
-        default: false
-      enable_tools:
-        description: 'Enable Tools'
-        required: false
-        type: boolean
-        default: false
-      enable_connectors:
-        description: 'Enable Connectors'
-        required: false
-        type: boolean
-        default: false
-      enable_ump:
-        description: 'Enable UMP'
-        required: false
-        type: boolean
-        default: false
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
@@ -138,7 +70,7 @@ on:
         value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
       enabled_products:
         description: 'Comma-separated list of enabled products'
-        value: ${{ jobs.opentofu-plan.outputs.enabled_products }}
+        value: ${{ jobs.resolve-products.outputs.enabled_products }}
 
 env:
   TOFU_VERSION: '1.10.6'
@@ -151,11 +83,164 @@ permissions:
 
 jobs:
   # ============================================
-  # JOB 0: VALIDATE ENVIRONMENT
+  # JOB 0: RESOLVE PRODUCTS FROM ENVIRONMENT
+  # ============================================
+  resolve-products:
+    name: Resolve Products
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      enable_marketplace: ${{ steps.resolve.outputs.enable_marketplace }}
+      enable_canvas: ${{ steps.resolve.outputs.enable_canvas }}
+      enable_control_tower: ${{ steps.resolve.outputs.enable_control_tower }}
+      enable_enterprise_memory: ${{ steps.resolve.outputs.enable_enterprise_memory }}
+      enable_integration_hub: ${{ steps.resolve.outputs.enable_integration_hub }}
+      enable_tools: ${{ steps.resolve.outputs.enable_tools }}
+      enable_connectors: ${{ steps.resolve.outputs.enable_connectors }}
+      enable_ump: ${{ steps.resolve.outputs.enable_ump }}
+      enabled_products: ${{ steps.resolve.outputs.enabled_products }}
+    steps:
+      - name: Resolve Products from PRODUCTS_INSTALLED
+        id: resolve
+        env:
+          PRODUCTS_INSTALLED: ${{ vars.PRODUCTS_INSTALLED }}
+        run: |
+          echo "📦 Resolving product selections from PRODUCTS_INSTALLED..."
+          echo ""
+          
+          # Read products from environment variable
+          if [ -z "$PRODUCTS_INSTALLED" ]; then
+            echo "❌ Error: PRODUCTS_INSTALLED variable not set for environment ${{ inputs.environment }}"
+            echo ""
+            echo "Please configure PRODUCTS_INSTALLED in:"
+            echo "Settings → Environments → ${{ inputs.environment }} → Variables"
+            echo ""
+            echo "Format: Comma-separated list of product keys"
+            echo "Example: marketplace,canvas,control_tower"
+            echo ""
+            echo "Available products: marketplace, canvas, control_tower, ent_memory,"
+            echo "                    integration_hub, tools, connectors, ump"
+            exit 1
+          fi
+          
+          echo "📋 PRODUCTS_INSTALLED: $PRODUCTS_INSTALLED"
+          echo ""
+          
+          # Initialize product flags
+          MARKETPLACE=false
+          CANVAS=false
+          CONTROL_TOWER=false
+          ENTERPRISE_MEMORY=false
+          INTEGRATION_HUB=false
+          TOOLS=false
+          CONNECTORS=false
+          UMP=false
+          
+          ENABLED_PRODUCTS=""
+          
+          # Parse comma-separated product list and set flags
+          IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
+          for product in "${PRODUCTS[@]}"; do
+            # Trim whitespace
+            product=$(echo "$product" | xargs | tr '[:upper:]' '[:lower:]')
+            if [ -n "$product" ]; then
+              case "$product" in
+                marketplace)
+                  MARKETPLACE=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Marketplace, "
+                  echo "  ✅ Marketplace: ENABLED"
+                  ;;
+                canvas)
+                  CANVAS=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Canvas, "
+                  echo "  ✅ Canvas: ENABLED"
+                  ;;
+                control_tower)
+                  CONTROL_TOWER=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Control Tower, "
+                  echo "  ✅ Control Tower: ENABLED"
+                  ;;
+                ent_memory|enterprise_memory)
+                  ENTERPRISE_MEMORY=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Enterprise Memory, "
+                  echo "  ✅ Enterprise Memory: ENABLED"
+                  ;;
+                integration_hub)
+                  INTEGRATION_HUB=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Integration Hub, "
+                  echo "  ✅ Integration Hub: ENABLED"
+                  ;;
+                tools)
+                  TOOLS=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Tools, "
+                  echo "  ✅ Tools: ENABLED"
+                  ;;
+                connectors)
+                  CONNECTORS=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Connectors, "
+                  echo "  ✅ Connectors: ENABLED"
+                  ;;
+                ump)
+                  UMP=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}UMP, "
+                  echo "  ✅ UMP: ENABLED"
+                  ;;
+                full_platform)
+                  # Enable all products
+                  MARKETPLACE=true
+                  CANVAS=true
+                  CONTROL_TOWER=true
+                  ENTERPRISE_MEMORY=true
+                  INTEGRATION_HUB=true
+                  TOOLS=true
+                  CONNECTORS=true
+                  UMP=true
+                  ENABLED_PRODUCTS="Marketplace, Canvas, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP"
+                  echo "  ✅ Full Platform: ALL PRODUCTS ENABLED"
+                  ;;
+                *)
+                  echo "  ⚠️  Warning: Unknown product '${product}', skipping"
+                  ;;
+              esac
+            fi
+          done
+          
+          # Remove trailing comma
+          ENABLED_PRODUCTS="${ENABLED_PRODUCTS%, }"
+          
+          echo ""
+          echo "📋 Products Configuration:"
+          echo "  Environment: ${{ inputs.environment }}"
+          echo "  Stage: ${{ inputs.stage }}"
+          echo "  Enabled Products: $ENABLED_PRODUCTS"
+          echo ""
+          
+          # Set outputs
+          echo "enable_marketplace=$MARKETPLACE" >> $GITHUB_OUTPUT
+          echo "enable_canvas=$CANVAS" >> $GITHUB_OUTPUT
+          echo "enable_control_tower=$CONTROL_TOWER" >> $GITHUB_OUTPUT
+          echo "enable_enterprise_memory=$ENTERPRISE_MEMORY" >> $GITHUB_OUTPUT
+          echo "enable_integration_hub=$INTEGRATION_HUB" >> $GITHUB_OUTPUT
+          echo "enable_tools=$TOOLS" >> $GITHUB_OUTPUT
+          echo "enable_connectors=$CONNECTORS" >> $GITHUB_OUTPUT
+          echo "enable_ump=$UMP" >> $GITHUB_OUTPUT
+          echo "enabled_products=$ENABLED_PRODUCTS" >> $GITHUB_OUTPUT
+          
+          # Validate at least one product was selected
+          if [ -z "$ENABLED_PRODUCTS" ]; then
+            echo ""
+            echo "⚠️ Warning: No valid products selected. Please check PRODUCTS_INSTALLED value."
+            exit 1
+          fi
+
+  # ============================================
+  # JOB 1: VALIDATE ENVIRONMENT
   # ============================================
   validate-environment:
     name: Validate Environment
     runs-on: ubuntu-latest
+    needs: resolve-products
+    if: inputs.stage != 'info'
       
     steps:
       - name: Checkout Repository
@@ -176,85 +261,77 @@ jobs:
         run: |
           echo "📦 Selected Products for deployment:"
           echo "====================================="
+          echo ""
+          echo "🎯 Enabled Products: ${{ needs.resolve-products.outputs.enabled_products }}"
+          echo ""
           
-          ENABLED_PRODUCTS=""
-          
-          if [ "${{ inputs.enable_marketplace }}" == "true" ]; then
+          echo "Product flags:"
+          if [ "${{ needs.resolve-products.outputs.enable_marketplace }}" == "true" ]; then
             echo "  ✅ Marketplace: ENABLED"
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}marketplace,"
           else
             echo "  ❌ Marketplace: DISABLED"
           fi
           
-          if [ "${{ inputs.enable_canvas }}" == "true" ]; then
+          if [ "${{ needs.resolve-products.outputs.enable_canvas }}" == "true" ]; then
             echo "  ✅ Canvas: ENABLED"
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}canvas,"
           else
             echo "  ❌ Canvas: DISABLED"
           fi
           
-          if [ "${{ inputs.enable_control_tower }}" == "true" ]; then
+          if [ "${{ needs.resolve-products.outputs.enable_control_tower }}" == "true" ]; then
             echo "  ✅ Control Tower: ENABLED"
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}control-tower,"
           else
             echo "  ❌ Control Tower: DISABLED"
           fi
           
-          if [ "${{ inputs.enable_enterprise_memory }}" == "true" ]; then
+          if [ "${{ needs.resolve-products.outputs.enable_enterprise_memory }}" == "true" ]; then
             echo "  ✅ Enterprise Memory: ENABLED"
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}enterprise-memory,"
           else
             echo "  ❌ Enterprise Memory: DISABLED"
           fi
           
-          if [ "${{ inputs.enable_integration_hub }}" == "true" ]; then
+          if [ "${{ needs.resolve-products.outputs.enable_integration_hub }}" == "true" ]; then
             echo "  ✅ Integration Hub: ENABLED"
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}integration-hub,"
           else
             echo "  ❌ Integration Hub: DISABLED"
           fi
           
-          if [ "${{ inputs.enable_tools }}" == "true" ]; then
+          if [ "${{ needs.resolve-products.outputs.enable_tools }}" == "true" ]; then
             echo "  ✅ Tools: ENABLED"
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}tools,"
           else
             echo "  ❌ Tools: DISABLED"
           fi
           
-          if [ "${{ inputs.enable_connectors }}" == "true" ]; then
+          if [ "${{ needs.resolve-products.outputs.enable_connectors }}" == "true" ]; then
             echo "  ✅ Connectors: ENABLED"
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}connectors,"
           else
             echo "  ❌ Connectors: DISABLED"
           fi
           
-          if [ "${{ inputs.enable_ump }}" == "true" ]; then
+          if [ "${{ needs.resolve-products.outputs.enable_ump }}" == "true" ]; then
             echo "  ✅ UMP: ENABLED"
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}ump,"
           else
             echo "  ❌ UMP: DISABLED"
           fi
-          
-          echo ""
-          if [ -z "$ENABLED_PRODUCTS" ]; then
-            echo "⚠️  WARNING: No products selected for deployment!"
-          fi
 
   # ============================================
-  # JOB 1: OPENTOFU PLAN
+  # JOB 2: OPENTOFU PLAN
   # ============================================
   opentofu-plan:
     name: OpenTofu Plan - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: validate-environment
+    needs: [resolve-products, validate-environment]
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
       contents: read
-    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      (needs.validate-environment.result == 'success' || needs.validate-environment.result == 'skipped')
     outputs:
       plan_summary: ${{ steps.plan.outputs.plan_summary }}
-      enabled_products: ${{ steps.products.outputs.enabled_products }}
+      enabled_products: ${{ needs.resolve-products.outputs.enabled_products }}
     
     steps:
       - name: Checkout Repository
@@ -302,58 +379,19 @@ jobs:
         id: products
         run: |
           ADDITIONAL_VARS=""
-          ENABLED_PRODUCTS=""
           
           # Keycloak admin password from environment secrets
           ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
-          # Marketplace
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
-          if [ "${{ inputs.enable_marketplace }}" == "true" ]; then
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}marketplace,"
-          fi
-          
-          # Canvas
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ inputs.enable_canvas }}"$'\n'
-          if [ "${{ inputs.enable_canvas }}" == "true" ]; then
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}canvas,"
-          fi
-          
-          # Control Tower
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ inputs.enable_control_tower }}"$'\n'
-          if [ "${{ inputs.enable_control_tower }}" == "true" ]; then
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}control-tower,"
-          fi
-          
-          # Enterprise Memory
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ inputs.enable_enterprise_memory }}"$'\n'
-          if [ "${{ inputs.enable_enterprise_memory }}" == "true" ]; then
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}enterprise-memory,"
-          fi
-          
-          # Integration Hub
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ inputs.enable_integration_hub }}"$'\n'
-          if [ "${{ inputs.enable_integration_hub }}" == "true" ]; then
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}integration-hub,"
-          fi
-          
-          # Tools
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ inputs.enable_tools }}"$'\n'
-          if [ "${{ inputs.enable_tools }}" == "true" ]; then
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}tools,"
-          fi
-          
-          # Connectors
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
-          if [ "${{ inputs.enable_connectors }}" == "true" ]; then
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}connectors,"
-          fi
-          
-          # UMP
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ inputs.enable_ump }}"$'\n'
-          if [ "${{ inputs.enable_ump }}" == "true" ]; then
-            ENABLED_PRODUCTS="${ENABLED_PRODUCTS}ump,"
-          fi
+          # Product flags from resolved outputs
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ needs.resolve-products.outputs.enable_control_tower }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ needs.resolve-products.outputs.enable_enterprise_memory }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ needs.resolve-products.outputs.enable_integration_hub }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -376,11 +414,6 @@ jobs:
           if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
-
-          # Remove trailing comma from enabled products
-          ENABLED_PRODUCTS="${ENABLED_PRODUCTS%,}"
-          
-          echo "enabled_products=${ENABLED_PRODUCTS}" >> $GITHUB_OUTPUT
           
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
@@ -389,6 +422,8 @@ jobs:
           
           echo "📋 Product variables:"
           echo "$ADDITIONAL_VARS" | grep -v "keycloak_admin_password"
+          echo ""
+          echo "🎯 Enabled Products: ${{ needs.resolve-products.outputs.enabled_products }}"
 
       - name: OpenTofu Plan
         id: plan
@@ -414,12 +449,12 @@ jobs:
           retention-days: 5
 
   # ============================================
-  # JOB 2: OPENTOFU APPLY
+  # JOB 3: OPENTOFU APPLY
   # ============================================
   opentofu-apply:
     name: OpenTofu Apply - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: opentofu-plan
+    needs: [resolve-products, opentofu-plan]
     if: inputs.stage == 'apply'
     environment: 
       name: ${{ inputs.environment }}
@@ -463,29 +498,15 @@ jobs:
           # Keycloak admin password from environment secrets
           ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
-          # Marketplace
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
-          
-          # Canvas
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ inputs.enable_canvas }}"$'\n'
-          
-          # Control Tower
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ inputs.enable_control_tower }}"$'\n'
-          
-          # Enterprise Memory
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ inputs.enable_enterprise_memory }}"$'\n'
-          
-          # Integration Hub
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ inputs.enable_integration_hub }}"$'\n'
-          
-          # Tools
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ inputs.enable_tools }}"$'\n'
-          
-          # Connectors
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
-          
-          # UMP
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ inputs.enable_ump }}"$'\n'
+          # Product flags from resolved outputs
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ needs.resolve-products.outputs.enable_control_tower }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ needs.resolve-products.outputs.enable_enterprise_memory }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ needs.resolve-products.outputs.enable_integration_hub }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -512,6 +533,8 @@ jobs:
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
+          
+          echo "🎯 Enabled Products: ${{ needs.resolve-products.outputs.enabled_products }}"
 
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
@@ -543,7 +566,7 @@ jobs:
           echo "# Products Deployment Outputs" > "$OUTPUT_DIR/products.yaml"
           echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/products.yaml"
           echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/products.yaml"
-          echo "# Enabled Products: ${{ needs.opentofu-plan.outputs.enabled_products }}" >> "$OUTPUT_DIR/products.yaml"
+          echo "# Enabled Products: ${{ needs.resolve-products.outputs.enabled_products }}" >> "$OUTPUT_DIR/products.yaml"
           echo "" >> "$OUTPUT_DIR/products.yaml"
           
           tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/products.yaml"
@@ -570,12 +593,12 @@ jobs:
           git push origin "$TAG" --force
 
   # ============================================
-  # JOB 3: OPENTOFU DESTROY
+  # JOB 4: OPENTOFU DESTROY
   # ============================================
   opentofu-destroy:
     name: OpenTofu Destroy - ${{ inputs.environment }}
     runs-on: ubuntu-latest
-    needs: opentofu-plan
+    needs: [resolve-products, opentofu-plan]
     if: inputs.stage == 'destroy'
     environment: 
       name: ${{ inputs.environment }}
@@ -619,29 +642,15 @@ jobs:
           # Keycloak admin password from environment secrets
           ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           
-          # Marketplace
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ inputs.enable_marketplace }}"$'\n'
-          
-          # Canvas
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ inputs.enable_canvas }}"$'\n'
-          
-          # Control Tower
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ inputs.enable_control_tower }}"$'\n'
-          
-          # Enterprise Memory
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ inputs.enable_enterprise_memory }}"$'\n'
-          
-          # Integration Hub
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ inputs.enable_integration_hub }}"$'\n'
-          
-          # Tools
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ inputs.enable_tools }}"$'\n'
-          
-          # Connectors
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ inputs.enable_connectors }}"$'\n'
-          
-          # UMP
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ inputs.enable_ump }}"$'\n'
+          # Product flags from resolved outputs
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ needs.resolve-products.outputs.enable_control_tower }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ needs.resolve-products.outputs.enable_enterprise_memory }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ needs.resolve-products.outputs.enable_integration_hub }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -668,6 +677,8 @@ jobs:
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
+          
+          echo "🎯 Products to destroy: ${{ needs.resolve-products.outputs.enabled_products }}"
 
       - name: OpenTofu Apply (Destroy)
         uses: ./.github/actions/opentofu-apply
@@ -686,3 +697,169 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+
+  # ============================================
+  # JOB 5: DEPLOYMENT SUMMARY
+  # ============================================
+  summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    needs: [resolve-products, validate-environment, opentofu-plan, opentofu-apply, opentofu-destroy]
+    if: always()
+    steps:
+      - name: Generate Deployment Summary
+        run: |
+          echo "# 📦 Products Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| **Environment** | \`${{ inputs.environment }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Stage** | \`${{ inputs.stage }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Run ID** | \`${{ github.run_id }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Add info stage notice
+          if [ "${{ inputs.stage }}" == "info" ]; then
+            echo "> 📋 **Info Mode**: This is a preview only. No infrastructure changes were executed." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "## Enabled Products" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "${{ needs.resolve-products.outputs.enabled_products }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          echo "### Product Flags" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Product | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|--------|" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "${{ needs.resolve-products.outputs.enable_marketplace }}" == "true" ]; then
+            echo "| Marketplace | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Marketplace | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_canvas }}" == "true" ]; then
+            echo "| Canvas | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Canvas | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_control_tower }}" == "true" ]; then
+            echo "| Control Tower | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Control Tower | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_enterprise_memory }}" == "true" ]; then
+            echo "| Enterprise Memory | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Enterprise Memory | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_integration_hub }}" == "true" ]; then
+            echo "| Integration Hub | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Integration Hub | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_tools }}" == "true" ]; then
+            echo "| Tools | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Tools | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_connectors }}" == "true" ]; then
+            echo "| Connectors | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Connectors | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_ump }}" == "true" ]; then
+            echo "| UMP | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| UMP | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Job Status" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Job | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----|--------|" >> $GITHUB_STEP_SUMMARY
+          
+          RESOLVE_STATUS="${{ needs.resolve-products.result }}"
+          case "$RESOLVE_STATUS" in
+            success) echo "| Resolve Products | ✅ Success |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Resolve Products | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Resolve Products | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Resolve Products | ⚠️ $RESOLVE_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          VALIDATE_STATUS="${{ needs.validate-environment.result }}"
+          case "$VALIDATE_STATUS" in
+            success) echo "| Validate Environment | ✅ Success |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Validate Environment | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Validate Environment | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Validate Environment | ⚠️ $VALIDATE_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          PLAN_STATUS="${{ needs.opentofu-plan.result }}"
+          case "$PLAN_STATUS" in
+            success) echo "| OpenTofu Plan | ✅ Success |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| OpenTofu Plan | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| OpenTofu Plan | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| OpenTofu Plan | ⚠️ $PLAN_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          APPLY_STATUS="${{ needs.opentofu-apply.result }}"
+          case "$APPLY_STATUS" in
+            success) echo "| OpenTofu Apply | ✅ Success |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| OpenTofu Apply | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| OpenTofu Apply | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| OpenTofu Apply | ⚠️ $APPLY_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          DESTROY_STATUS="${{ needs.opentofu-destroy.result }}"
+          case "$DESTROY_STATUS" in
+            success) echo "| OpenTofu Destroy | ✅ Success |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| OpenTofu Destroy | ❌ Failed |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| OpenTofu Destroy | ⏭️ Skipped |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| OpenTofu Destroy | ⚠️ $DESTROY_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+
+      - name: Check for Failures
+        run: |
+          FAILURES=""
+          
+          if [ "${{ needs.resolve-products.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Resolve Products, "
+          fi
+          if [ "${{ needs.validate-environment.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Validate Environment, "
+          fi
+          if [ "${{ needs.opentofu-plan.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}OpenTofu Plan, "
+          fi
+          if [ "${{ needs.opentofu-apply.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}OpenTofu Apply, "
+          fi
+          if [ "${{ needs.opentofu-destroy.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}OpenTofu Destroy, "
+          fi
+          
+          if [ -n "$FAILURES" ]; then
+            FAILURES="${FAILURES%, }"
+            echo "❌ The following jobs failed: $FAILURES"
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "## ⚠️ Action Required" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "The following jobs failed: **$FAILURES**" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          else
+            echo "✅ All jobs completed successfully!"
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "## ✅ Deployment Complete" >> $GITHUB_STEP_SUMMARY
+          fi
