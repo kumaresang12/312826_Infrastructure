@@ -234,9 +234,21 @@ variable "enable_kms_access" {
 }
 
 variable "enable_cloudwatch_logs_access" {
-  description = "Enable permissions for CloudWatch Logs management"
+  description = "Enable permissions for CloudWatch Logs management (includes PutMetricFilter)"
   type        = bool
   default     = true
+}
+
+variable "enable_sns_access" {
+  description = "Enable permissions for SNS topic management (required for CloudWatch alarm notifications)"
+  type        = bool
+  default     = false
+}
+
+variable "enable_cloudwatch_alarms_access" {
+  description = "Enable permissions for CloudWatch alarms and dashboards management"
+  type        = bool
+  default     = false
 }
 
 variable "enable_route53_access" {

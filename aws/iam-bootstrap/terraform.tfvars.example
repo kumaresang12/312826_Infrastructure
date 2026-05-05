@@ -102,7 +102,9 @@ enable_ec2_launch_template_access = true    # Required for EKS node groups
 # Supporting service permissions
 enable_secrets_manager_access     = true
 enable_kms_access                 = true
-enable_cloudwatch_logs_access     = true
+enable_cloudwatch_logs_access     = true    # Includes PutMetricFilter for metric filters
+enable_cloudwatch_alarms_access   = true    # Required for CloudWatch alarms and dashboards
+enable_sns_access                 = true    # Required for alarm notification topics
 enable_route53_access             = true    # Required for ExternalDNS
 enable_acm_access                 = true    # Required for SSL certificates
 

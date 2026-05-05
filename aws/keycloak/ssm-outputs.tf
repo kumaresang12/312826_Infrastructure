@@ -99,6 +99,9 @@ resource "aws_ssm_parameter" "keycloak_listener_rule_arn" {
 # -----------------------------------------------------------------------------
 # Keycloak Configuration Outputs
 # -----------------------------------------------------------------------------
+# NOTE: Admin credentials support rotation. After initial deployment, update
+# credentials via Keycloak console + SSM/GitHub secrets directly. The lifecycle
+# block prevents Terraform from reverting manually rotated credentials.
 resource "aws_ssm_parameter" "keycloak_admin_user" {
   name        = "${local.ssm_prefix}/keycloak/admin_user"
   type        = "SecureString"
@@ -106,4 +109,8 @@ resource "aws_ssm_parameter" "keycloak_admin_user" {
   description = "Keycloak admin username"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [value]
+  }
 }

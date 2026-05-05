@@ -206,3 +206,34 @@ module "integration_hub" {
   tags = local.common_tags
 }
 
+# =============================================================================
+# UMP Module
+# =============================================================================
+
+module "ump" {
+  source = "./modules/ump"
+  count  = var.enable_ump ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # URL configuration
+  domain_name          = var.domain_name
+  ump_path             = var.ump_path
+  environment_base_url = local.environment_base_url
+
+  # Tags
+  tags = local.common_tags
+}
+

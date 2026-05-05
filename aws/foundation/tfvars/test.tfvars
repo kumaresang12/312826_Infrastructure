@@ -69,3 +69,9 @@ alb_enable_access_logs = false
 enable_prisma_defender = true
 enable_dynatrace       = false
 enable_dynakube        = false
+
+# =============================================================================
+# CloudWatch Observability
+# =============================================================================
+
+eks_enable_cloudwatch_observability = true

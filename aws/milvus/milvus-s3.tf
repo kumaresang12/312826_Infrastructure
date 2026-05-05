@@ -70,6 +70,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "milvus" {
     id     = "cleanup-incomplete-uploads"
     status = "Enabled"
 
+    # Empty filter applies to all objects in the bucket
+    filter {}
+
     abort_incomplete_multipart_upload {
       days_after_initiation = 7
     }
@@ -78,6 +81,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "milvus" {
   rule {
     id     = "transition-old-versions"
     status = "Enabled"
+
+    # Empty filter applies to all objects in the bucket
+    filter {}
 
     noncurrent_version_transition {
       noncurrent_days = 30

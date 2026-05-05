@@ -41,6 +41,13 @@ resource "kubernetes_namespace" "litellm" {
       "app.kubernetes.io/managed-by" = "terraform"
     }
   }
+
+  lifecycle {
+    ignore_changes = [
+      # Dynatrace OneAgent Operator adds this label dynamically
+      metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+    ]
+  }
 }
 
 # LiteLLM Helm Release

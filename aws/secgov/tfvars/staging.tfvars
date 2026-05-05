@@ -13,3 +13,54 @@ create_namespace = true
 kafka_topic_replication_factor  = 2
 kafka_topic_retention_ms        = 1209600000  # 14 days
 kafka_topic_min_insync_replicas = 1
+
+# =============================================================================
+# Shared Application Configuration — Staging Overrides
+# =============================================================================
+pythonunbuffered        = "1"
+log_level               = "INFO"
+opa_authz_policy        = "/v1/data/authz/v1/decision/decision"
+opa_policy_version      = "v1.0.0"
+# TODO: update cors_origins to the staging browser-facing domain before deploying.
+cors_origins            = "[\"http://localhost:3000\", \"http://127.0.0.1:3000\"]"
+enable_security_headers = "true"
+
+kafka_serialization       = "json"
+kafka_schema_registry_url = "http://localhost:8081"
+
+kafka_topic_traces  = "otel-traces"
+kafka_topic_logs    = "otel-logs"
+kafka_topic_metrics = "otel-metrics"
+
+kafka_producer_enable_idempotence    = "true"
+kafka_producer_acks                  = "all"
+kafka_producer_retries               = "3"
+kafka_producer_retry_backoff_ms      = "100"
+kafka_producer_linger_ms             = "5"
+kafka_producer_batch_size            = "16384"
+kafka_producer_compression_type      = "snappy"
+kafka_producer_flush_timeout_seconds = "10.0"
+
+kafka_decision_audit_service         = "decision-service"
+kafka_decision_audit_event_version   = "1.0"
+kafka_decision_audit_event_type_base = "policy.decision.made"
+
+otel_enabled                         = "true"
+control_plane_api_otel_service_name  = "control-plane-api"
+otel_consumer_otel_service_name      = "otel-consumer"
+otel_traces_exporter                 = "kafka"
+otel_metrics_exporter                = "kafka"
+otel_logs_exporter                   = "kafka"
+otel_exporter_otlp_endpoint = "http://adot-collector-opentelemetry-collector.adot.svc.cluster.local:4317"
+otel_exporter_otlp_protocol = "grpc"
+otel_xray_log_correlation   = "true"
+
+# OTel Monitoring — enabled in staging with production-like thresholds
+enable_otel_monitoring                 = true
+otel_alert_email                       = ""
+otel_consumer_lag_threshold            = 1000
+otel_lag_alarm_evaluation_periods      = 5
+otel_pod_restart_threshold             = 3
+otel_no_consumption_evaluation_periods = 3
+otel_pg_error_threshold                = 5
+otel_log_retention_days                = 30
