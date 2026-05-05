@@ -72,7 +72,7 @@ otel_xray_log_correlation   = "true"
 enable_otel_monitoring                 = true
 # Leave unset in source control; configure subscriptions out-of-band
 # or override with a team-managed address via deployment-specific inputs.
-otel_alert_email                       = "sofia.l.m.valenzuela@accenture.com"
+otel_alert_email                       = ""
 otel_consumer_lag_threshold            = 5000  # more lenient for sandbox load
 otel_lag_alarm_evaluation_periods      = 5
 otel_pod_restart_threshold             = 5
