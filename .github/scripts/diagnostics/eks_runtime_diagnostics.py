@@ -91,7 +91,7 @@ SECTION_DESCRIPTIONS: dict[str, str] = {
     "Cluster Access": "Verifies that the pipeline is connected to the expected EKS cluster and that kubectl can reach the Kubernetes API.",
     "Nodes": "Checks whether EKS worker nodes are available and Ready, and detects memory/disk/PID pressure conditions.",
     "Metrics": "Checks whether metrics-server is available and whether CPU/memory usage data can be collected.",
-    "Pods": "Highlights unhealthy pods: CrashLoopBackOff, ImagePullBackOff, OOMKilled, Pending, Failed, and high restart counts.",
+    "Pods": "Highlights unhealthy pods: CrashLoopBackOff, ImagePullBackOff, OOMKilled, Pending, and Failed.",
     "Deployments": "Checks whether Kubernetes deployments have the expected number of ready replicas.",
     "Events": "Shows recent Kubernetes warning events that may explain runtime issues.",
     "Services/Endpoints/Ingress": "Checks whether services have backing endpoints and whether ingress resources are present.",
@@ -332,35 +332,40 @@ def check_nodes(report: DiagnosticsReport) -> None:
     )
     report.log_raw("kubectl get nodes conditions", (cond_result.stdout or "") + (cond_result.stderr or ""))
 
-    if cond_result.returncode == 0 and cond_result.stdout:
-        not_ready_nodes: list[str] = []
-        pressure_issues: list[str] = []
+    if cond_result.returncode != 0 or not cond_result.stdout:
+        report.add(Finding(section, STATUS_WARNING,
+                            "Could not evaluate node conditions (kubectl jsonpath query failed)",
+                            _shorten(cond_result.stderr or "")))
+        return
 
-        for line in cond_result.stdout.strip().splitlines():
-            line = line.strip()
-            if not line or "|" not in line:
-                continue
-            node_name, conditions_str = line.split("|", 1)
-            conditions = dict(
-                c.split("=", 1) for c in conditions_str.strip(",").split(",") if "=" in c
-            )
-            if conditions.get("Ready") != "True":
-                not_ready_nodes.append(node_name)
+    not_ready_nodes: list[str] = []
+    pressure_issues: list[str] = []
 
-            for pressure in ("MemoryPressure", "DiskPressure", "PIDPressure"):
-                val = conditions.get(pressure, "")
-                if val == "True":
-                    pressure_issues.append(f"{node_name}: {pressure}")
+    for line in cond_result.stdout.strip().splitlines():
+        line = line.strip()
+        if not line or "|" not in line:
+            continue
+        node_name, conditions_str = line.split("|", 1)
+        conditions = dict(
+            c.split("=", 1) for c in conditions_str.strip(",").split(",") if "=" in c
+        )
+        if conditions.get("Ready") != "True":
+            not_ready_nodes.append(node_name)
 
-        if not_ready_nodes:
-            for node in not_ready_nodes:
-                report.add(Finding(section, STATUS_CRITICAL, f"Node {node} is NOT Ready"))
-        else:
-            report.add(Finding(section, STATUS_OK, "All nodes are Ready"))
+        for pressure in ("MemoryPressure", "DiskPressure", "PIDPressure"):
+            val = conditions.get(pressure, "")
+            if val == "True":
+                pressure_issues.append(f"{node_name}: {pressure}")
 
-        if pressure_issues:
-            for issue in pressure_issues:
-                report.add(Finding(section, STATUS_WARNING, issue))
+    if not_ready_nodes:
+        for node in not_ready_nodes:
+            report.add(Finding(section, STATUS_CRITICAL, f"Node {node} is NOT Ready"))
+    else:
+        report.add(Finding(section, STATUS_OK, "All nodes are Ready"))
+
+    if pressure_issues:
+        for issue in pressure_issues:
+            report.add(Finding(section, STATUS_WARNING, issue))
 
 
 def check_metrics(report: DiagnosticsReport) -> None:
@@ -396,7 +401,7 @@ def check_metrics(report: DiagnosticsReport) -> None:
     if top_nodes.returncode == 0 and top_nodes.stdout:
         lines = top_nodes.stdout.strip().splitlines()
         top5 = "\n".join(lines[:5])
-        report.add(Finding(section, STATUS_OK, f"Top nodes by resource usage (max 5):\n{top5}"))
+        report.add(Finding(section, STATUS_OK, f"Node resource usage (first 5 rows, unsorted):\n{top5}"))
 
     # Top pods sorted by CPU — limited to top 5
     top_pods_cpu = kubectl("top", "pods", "-A", "--sort-by=cpu", "--no-headers", timeout=KUBECTL_TIMEOUT)
@@ -465,7 +470,13 @@ def check_pods(report: DiagnosticsReport) -> None:
                 problem_pods.append({"namespace": ns, "pod": name, "status": f"init:{reason}", "message": waiting.get("message", "")})
 
         # Phase-level checks
-        if phase in ("Failed", "Unknown"):
+        if phase == "Pending" and not pod.get("status", {}).get("containerStatuses"):
+            # Pods stuck in Pending with no containerStatuses (e.g. unschedulable)
+            conditions = pod.get("status", {}).get("conditions", [])
+            reason = next((c.get("reason", "") for c in conditions if c.get("type") == "PodScheduled" and c.get("status") == "False"), "")
+            msg = reason if reason else "Pending (no container statuses yet)"
+            problem_pods.append({"namespace": ns, "pod": name, "status": "Pending", "message": msg})
+        elif phase in ("Failed", "Unknown"):
             problem_pods.append({"namespace": ns, "pod": name, "status": phase, "message": ""})
 
     if problem_pods:
@@ -607,16 +618,24 @@ def check_services_endpoints_ingress(report: DiagnosticsReport) -> None:
             report.add(Finding(section, STATUS_WARNING, f"Empty endpoints (non-allowlisted): {len(empty_eps)}", detail))
         else:
             report.add(Finding(section, STATUS_OK, "No unexpected empty endpoints"))
+    else:
+        report.add(Finding(section, STATUS_WARNING,
+                            "Cannot list endpoints (kubectl failed)",
+                            _shorten(ep_result.stderr or "")))
 
     # Ingress summary
     ing_result = kubectl("get", "ingress", "-A", "--no-headers", timeout=KUBECTL_TIMEOUT_SHORT)
     report.log_raw("kubectl get ingress -A", (ing_result.stdout or "") + (ing_result.stderr or ""))
 
-    if ing_result.returncode == 0 and ing_result.stdout:
-        lines = [l for l in ing_result.stdout.strip().splitlines() if l.strip()]
-        report.add(Finding(section, STATUS_OK, f"Total ingress resources: {len(lines)}"))
+    if ing_result.returncode == 0:
+        lines = [l for l in (ing_result.stdout or "").strip().splitlines() if l.strip()]
+        if lines:
+            report.add(Finding(section, STATUS_OK, f"Total ingress resources: {len(lines)}"))
+        else:
+            report.add(Finding(section, STATUS_OK, "No ingress resources found"))
     else:
-        report.add(Finding(section, STATUS_OK, "No ingress resources found or cannot list"))
+        error_detail = (ing_result.stderr or ing_result.stdout or "").strip()
+        report.add(Finding(section, STATUS_WARNING, "Cannot list ingress resources", _shorten(error_detail)))
 
 
 def check_monitoring_stack(report: DiagnosticsReport, cluster: str, region: str) -> None:

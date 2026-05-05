@@ -2398,6 +2398,7 @@ jobs:
       - name: Run EKS Runtime Diagnostics
         id: eks-diagnostics
         if: always() && inputs.run_eks_diagnostics == true
+        continue-on-error: true
         env:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -2413,7 +2414,7 @@ jobs:
           python .github/scripts/diagnostics/eks_runtime_diagnostics.py \
             --env "${{ inputs.environment }}" \
             --cluster "${EKS_CLUSTER}" \
-            --region "${{ vars.AWS_REGION }}" || true
+            --region "${{ vars.AWS_REGION }}"
 
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
