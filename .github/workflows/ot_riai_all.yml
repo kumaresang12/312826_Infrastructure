@@ -99,12 +99,12 @@ on:
         type: boolean
         default: true
       deploy_secgov:
-        description: 'SecGov (S3 + IRSA for Evidence API)'
+        description: 'SecGov'
         required: false
         type: boolean
         default: true
       deploy_products:
-        description: 'Products (Keycloak clients and configurations)'
+        description: 'Products'
         required: false
         type: boolean
         default: true
