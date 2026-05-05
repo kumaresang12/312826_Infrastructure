@@ -2404,18 +2404,16 @@ jobs:
         run: |
           START_TIME=$(date +%s)
 
-          # Derive cluster name and domain from environment
+          # Derive cluster name from environment
           EKS_CLUSTER="${{ steps.eks-access.outputs.eks-cluster-name }}"
-          DOMAIN="https://${{ inputs.environment }}.riai-le.accenture.com"
 
           echo "Running EKS Runtime Diagnostics for environment '${{ inputs.environment }}'"
-          echo "Cluster: ${EKS_CLUSTER} | Region: ${{ vars.AWS_REGION }} | Domain: ${DOMAIN}"
+          echo "Cluster: ${EKS_CLUSTER} | Region: ${{ vars.AWS_REGION }}"
 
           python .github/scripts/diagnostics/eks_runtime_diagnostics.py \
             --env "${{ inputs.environment }}" \
             --cluster "${EKS_CLUSTER}" \
-            --region "${{ vars.AWS_REGION }}" \
-            --domain "${DOMAIN}" || true
+            --region "${{ vars.AWS_REGION }}" || true
 
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
