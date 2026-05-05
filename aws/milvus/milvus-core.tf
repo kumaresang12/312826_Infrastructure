@@ -15,6 +15,13 @@ resource "kubernetes_namespace" "milvus" {
       environment_type = var.environment_type
     }
   }
+
+  lifecycle {
+    ignore_changes = [
+      # Dynatrace OneAgent Operator adds this label dynamically
+      metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+    ]
+  }
 }
 
 # Create service account with IAM role annotation (for IRSA)

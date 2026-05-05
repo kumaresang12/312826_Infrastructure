@@ -183,6 +183,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
     id     = "delete-old-logs"
     status = "Enabled"
 
+    # Empty filter applies to all objects in the bucket
+    filter {}
+
     expiration {
       days = 90
     }
@@ -214,6 +217,23 @@ resource "aws_s3_bucket_policy" "alb_logs" {
         }
         Action   = "s3:GetBucketAcl"
         Resource = aws_s3_bucket.alb_logs[0].arn
+      },
+      {
+        Sid    = "ForceSSLOnlyAccess"
+        Effect = "Deny"
+        Principal = {
+          AWS = "*"
+        }
+        Action = "s3:*"
+        Resource = [
+          aws_s3_bucket.alb_logs[0].arn,
+          "${aws_s3_bucket.alb_logs[0].arn}/*"
+        ]
+        Condition = {
+          Bool = {
+            "aws:SecureTransport" = "false"
+          }
+        }
       }
     ]
   })
