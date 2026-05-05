@@ -748,9 +748,11 @@ jobs:
           echo "                                              │                            ├── LiteLLM" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Kafka" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── SecGov (after Kafka)" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            └── Temporal" >> $GITHUB_STEP_SUMMARY          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            └── Temporal" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
           echo "Phase 3:" >> $GITHUB_STEP_SUMMARY
-          echo "└── Products (Keycloak clients and configurations)" >> $GITHUB_STEP_SUMMARY          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "└── Products (Keycloak clients and configurations)" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Check for Failures
         id: check-failures
