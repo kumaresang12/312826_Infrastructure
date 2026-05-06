@@ -441,6 +441,26 @@ resource "aws_ssm_parameter" "audit_consumer_resources_limits_memory" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "audit_consumer_replicas" {
+  name        = "${local.ssm_prefix}/secgov/audit_consumer/replicas"
+  type        = "String"
+  value       = tostring(var.audit_consumer_replicas)
+  description = "Number of audit consumer pod replicas (AUDIT_CONSUMER_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_consumer_log_level" {
+  name        = "${local.ssm_prefix}/secgov/audit_consumer/log_level"
+  type        = "String"
+  value       = var.audit_consumer_log_level
+  description = "Log level for audit consumer applications (AUDIT_CONSUMER_LOG_LEVEL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "enable_security_headers" {
   name        = "${local.ssm_prefix}/secgov/enable_security_headers"
   type        = "String"
