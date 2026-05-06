@@ -1,0 +1,22 @@
+# =============================================================================
+# Cross-Product Dependencies
+# =============================================================================
+# This file contains resources that create dependencies between different
+# product modules. These are separated to avoid cyclic dependencies when
+# products are enabled/disabled independently.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Canvas <-> Marketplace Integration
+# -----------------------------------------------------------------------------
+# Grants Canvas Backend service account the Marketplace Backend admin role,
+# allowing Canvas to manage Marketplace resources.
+
+resource "keycloak_openid_client_service_account_role" "canvas_has_marketplace_admin" {
+  count = var.enable_canvas && var.enable_marketplace ? 1 : 0
+
+  realm_id                = local.keycloak_realm_name
+  service_account_user_id = module.canvas[0].keycloak_backend_service_account_user_id
+  client_id               = module.marketplace[0].keycloak_backend_client_uuid
+  role                    = module.marketplace[0].backend_admin_role
+}
