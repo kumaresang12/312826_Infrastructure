@@ -5,6 +5,10 @@ on:
     branches:
       - feat/RIAI-3842-enable-s3-log-forwarding-dynatrace
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   mirror-image:
     runs-on: ubuntu-latest

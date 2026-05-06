@@ -22,12 +22,6 @@ variable "alb_logs_bucket_arn" {
   type        = string
 }
 
-variable "alb_logs_prefix" {
-  description = "S3 key prefix for ALB access logs"
-  type        = string
-  default     = ""
-}
-
 variable "dynatrace_api_url" {
   description = "Dynatrace tenant API URL (e.g., https://<env-id>.live.dynatrace.com)"
   type        = string

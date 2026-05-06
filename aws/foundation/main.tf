@@ -528,14 +528,13 @@ resource "aws_s3_bucket_notification" "alb_logs_eventbridge" {
 }
 
 module "dynatrace_s3_log_forwarder" {
-  count  = var.enable_dynatrace_s3_log_forwarder ? 1 : 0
+  count  = var.alb_enable && var.alb_enable_access_logs && var.enable_dynatrace_s3_log_forwarder ? 1 : 0
   source = "./modules/dynatrace/s3-log-forwarder"
 
   environment_name           = var.environment_name
   client_id                  = var.client_id
   alb_logs_bucket_name       = aws_s3_bucket.alb_logs[0].id
   alb_logs_bucket_arn        = aws_s3_bucket.alb_logs[0].arn
-  alb_logs_prefix            = var.alb_access_logs_prefix
   dynatrace_api_url          = var.dynatrace_api_url
   dynatrace_log_ingest_token = var.dynatrace_data_ingest_token
   forwarder_image_tag        = var.dynatrace_s3_forwarder_image_tag
