@@ -17,7 +17,7 @@
 # reviewers configured on each GitHub Environment.
 # =============================================================================
 
-name: OT Foundation - Pipeline (Matrix)
+name: OT Foundation - Pipeline
 run-name: "OT Foundation Pipeline [${{ inputs.stage }}]"
 
 on:
@@ -51,7 +51,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: foundation-pipeline-matrix
+  group: foundation-pipeline
   cancel-in-progress: false
 
 jobs:
@@ -59,11 +59,15 @@ jobs:
   # STAGE 1: Sandbox
   # ==========================================================================
   deploy-sandbox:
-    name: "🚀 Sandbox: devops18"
+    name: "🚀 Sandbox: ${{ matrix.environment }}"
     if: inputs.deploy_sandbox
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [devops18]
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
-      environment: devops18
+      environment: ${{ matrix.environment }}
       stage: ${{ inputs.stage }}
     secrets: inherit
 
@@ -71,15 +75,19 @@ jobs:
   # STAGE 2: Development
   # ==========================================================================
   deploy-development:
-    name: "🚀 Development: dev01"
+    name: "🚀 Development: ${{ matrix.environment }}"
     needs: deploy-sandbox
     if: |
       always()
       && inputs.deploy_development
       && (needs.deploy-sandbox.result == 'success' || needs.deploy-sandbox.result == 'skipped')
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev01]
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
-      environment: dev01
+      environment: ${{ matrix.environment }}
       stage: ${{ inputs.stage }}
     secrets: inherit
 
