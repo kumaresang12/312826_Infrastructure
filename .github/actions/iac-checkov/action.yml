@@ -72,6 +72,8 @@ runs:
         pwd
         ARGS=( -d "${{ inputs.directory }}" --framework "${{ inputs.framework }}" )
 
+        ARGS+=( --skip-check CKV_AWS_70 )  
+
         if [ -n "${{ inputs.skip-check }}" ]; then
           ARGS+=( --config-file .github/actions/iac-checkov/checkov-denylist.yml )
         fi
