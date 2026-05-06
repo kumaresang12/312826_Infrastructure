@@ -138,7 +138,6 @@ The initial admin credentials (`keycloak_admin_user`/`keycloak_admin_password`) 
    ```
 
 3. **Update GitHub Environment Secrets:**
-   - Update `TF_VAR_keycloak_admin_user` secret
    - Update `TF_VAR_keycloak_admin_password` secret
 
 4. **Optional: Disable old admin user** in Keycloak console
