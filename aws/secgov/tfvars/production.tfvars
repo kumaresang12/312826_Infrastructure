@@ -70,3 +70,11 @@ otel_pod_restart_threshold             = 3
 otel_no_consumption_evaluation_periods = 2
 otel_pg_error_threshold                = 5
 otel_log_retention_days                = 90
+
+
+audit_consumer_resources = {
+  requests_cpu    = "200m"
+  requests_memory = "256Mi"
+  limits_cpu      = "1000m"
+  limits_memory   = "512Mi"
+}

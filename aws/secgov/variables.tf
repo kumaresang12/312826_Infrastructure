@@ -485,6 +485,22 @@ variable "adot_resources" {
   }
 }
 
+variable "audit_consumer_resources" {
+  description = "CPU/memory requests and limits for the audit consumer pod"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "200m"
+    requests_memory = "256Mi"
+    limits_cpu      = "1000m"
+    limits_memory   = "512Mi"
+  }
+}
+
 variable "kafka_exporter_port" {
   description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
   type        = number

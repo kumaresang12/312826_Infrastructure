@@ -304,9 +304,10 @@ module "otel_monitoring" {
   kafka_otel_topic_metrics = coalesce(var.kafka_topic_metrics, "otel-metrics")
 
   # Consumer Applications
-  consumer_namespace        = var.secgov_namespace
-  consumer_log_group_prefix = coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")
-  log_retention_days        = var.otel_log_retention_days
+  consumer_namespace           = var.secgov_namespace
+  consumer_log_group_prefix    = coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")
+  audit_consumer_resources     = var.audit_consumer_resources
+  log_retention_days           = var.otel_log_retention_days
 
   # CloudWatch
   cloudwatch_metric_namespace = coalesce(var.otel_cloudwatch_metric_namespace, "RIAI/${var.environment_name}/AuditConsumers")
