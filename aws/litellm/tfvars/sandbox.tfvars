@@ -255,6 +255,15 @@ litellm_teams = [
     team_id    = "tools-tenant2"
     team_alias = "tools-tenant2"
   },
+  # UMP
+  {
+    team_id    = "ump-tenant1"
+    team_alias = "ump-tenant1"
+  },
+  {
+    team_id    = "ump-tenant2"
+    team_alias = "ump-tenant2"
+  },
 ]
 
 litellm_keys = [
@@ -293,6 +302,15 @@ litellm_keys = [
   {
     key_alias = "key-tools-tenant2"
     team_id   = "tools-tenant2"
+  },
+  # UMP
+  {
+    key_alias = "key-ump-tenant1"
+    team_id   = "ump-tenant1"
+  },
+  {
+    key_alias = "key-ump-tenant2"
+    team_id   = "ump-tenant2"
   },
 ]
 
