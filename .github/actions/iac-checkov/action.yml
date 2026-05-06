@@ -24,7 +24,7 @@ inputs:
   output-file:
     description: "Output file name (used for sarif/json)"
     required: false
-    default: "checkov-results.sarif"
+    default: "results.sarif"
   
   skip-check:
     description: "Wthether to apply the central Checkov denylist (checkov-denylist.yml)"
@@ -92,7 +92,7 @@ runs:
 
     - name: Upload SARIF to GitHub Security tab   #for Testing Security Tab integration, will remove later 
       if: always()
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: ${{ inputs.output-file }}
 
