@@ -501,6 +501,18 @@ variable "audit_consumer_resources" {
   }
 }
 
+variable "audit_consumer_replicas" {
+  description = "Number of audit consumer pod replicas to deploy"
+  type        = number
+  default     = 1
+}
+
+variable "audit_consumer_log_level" {
+  description = "Log level for audit consumer applications (DEBUG, INFO, WARN, ERROR)"
+  type        = string
+  default     = "INFO"
+}
+
 variable "kafka_exporter_port" {
   description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
   type        = number
