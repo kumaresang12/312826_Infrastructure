@@ -84,6 +84,27 @@ on:
         required: false
         type: boolean
         default: true
+      # --- Pipeline Diagnostics (read-only, cross-component) ---
+      run_em_kafka_milvus_diagnostics:
+        description: 'Run Enterprise Memory / Kafka / Milvus pipeline diagnostics'
+        required: false
+        type: boolean
+        default: false
+      em_kafka_milvus_collection:
+        description: 'Optional Milvus collection to inspect'
+        required: false
+        type: string
+        default: '_emtenant1_sop_en_embeddings'
+      em_kafka_milvus_since:
+        description: 'Optional RFC3339 timestamp for log filtering, e.g. 2026-05-05T07:20:00Z'
+        required: false
+        type: string
+        default: ''
+      fail_on_em_kafka_milvus_diagnostics_critical:
+        description: 'Fail workflow if EM/Kafka/Milvus diagnostics returns CRITICAL'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
@@ -2384,6 +2405,111 @@ jobs:
               echo "| Overall result | ❌ FAILED | ${EM_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
+
+      # ------------------------------------------
+      # EM / KAFKA / MILVUS PIPELINE DIAGNOSTICS
+      # ------------------------------------------
+      # This diagnostic is read-only:
+      #   - no kubectl mutations
+      #   - no Kafka topic/offset mutations
+      #   - no Milvus writes
+      #   - no upload/API ingestion
+      # ------------------------------------------
+      - name: Run EM/Kafka/Milvus Pipeline Diagnostics
+        id: em-kafka-milvus-diagnostics
+        if: always() && inputs.run_em_kafka_milvus_diagnostics == true
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          START_TIME=$(date +%s)
+
+          # Build command with required args
+          CMD="python .github/scripts/diagnostics/em_kafka_milvus_pipeline_diagnostics.py"
+          CMD="${CMD} --env ${ENVIRONMENT}"
+          CMD="${CMD} --region ${AWS_REGION}"
+
+          # Optional: collection
+          COLLECTION="${{ inputs.em_kafka_milvus_collection }}"
+          if [ -n "${COLLECTION}" ]; then
+            CMD="${CMD} --collection ${COLLECTION}"
+          fi
+
+          # Optional: --since (time filter)
+          SINCE="${{ inputs.em_kafka_milvus_since }}"
+          if [ -n "${SINCE}" ]; then
+            CMD="${CMD} --since ${SINCE}"
+          fi
+
+          echo "Running: ${CMD}"
+          eval ${CMD}
+          DIAG_EXIT=$?
+
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=${DURATION}" >> $GITHUB_OUTPUT
+          echo "exit_code=${DIAG_EXIT}" >> $GITHUB_OUTPUT
+
+          # Do not fail step here — let summary/artifact steps run first
+          exit 0
+
+      - name: EM/Kafka/Milvus Diagnostics Step Summary
+        if: always() && inputs.run_em_kafka_milvus_diagnostics == true
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          echo "## EM/Kafka/Milvus Pipeline Diagnostics" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${ENVIRONMENT}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Find the latest generated summary.md
+          latest_summary=$(find reports/em_kafka_milvus_pipeline/${ENVIRONMENT} -name summary.md -type f 2>/dev/null | sort | tail -n 1)
+
+          if [ -n "${latest_summary}" ] && [ -f "${latest_summary}" ]; then
+            echo "<details>" >> $GITHUB_STEP_SUMMARY
+            echo "<summary>Click to expand full diagnostics report</summary>" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            cat "${latest_summary}" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "</details>" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "⚠️ No diagnostics report generated (script may have failed before producing output)." >> $GITHUB_STEP_SUMMARY
+          fi
+
+          DIAG_EXIT="${{ steps.em-kafka-milvus-diagnostics.outputs.exit_code }}"
+          DIAG_DURATION="${{ steps.em-kafka-milvus-diagnostics.outputs.duration }}"
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Exit code | ${DIAG_EXIT:-N/A} (0=OK, 1=WARNING, 2=CRITICAL) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Duration | ${DIAG_DURATION:-N/A}s |" >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload EM/Kafka/Milvus Diagnostics Artifact
+        if: always() && inputs.run_em_kafka_milvus_diagnostics == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: em-kafka-milvus-diagnostics-${{ inputs.environment }}-${{ github.run_number }}
+          path: reports/em_kafka_milvus_pipeline/${{ inputs.environment }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: EM/Kafka/Milvus Diagnostics Exit Code
+        if: always() && inputs.run_em_kafka_milvus_diagnostics == true
+        run: |
+          DIAG_EXIT="${{ steps.em-kafka-milvus-diagnostics.outputs.exit_code }}"
+          echo "Diagnostics exit code: ${DIAG_EXIT}"
+
+          if [ "${{ inputs.fail_on_em_kafka_milvus_diagnostics_critical }}" == "true" ] && [ "${DIAG_EXIT}" == "2" ]; then
+            echo "::error::EM/Kafka/Milvus diagnostics returned CRITICAL (exit code 2) and fail_on_em_kafka_milvus_diagnostics_critical is enabled."
+            exit 2
+          fi
+
+          # Non-blocking: report status but do not fail the workflow
+          if [ "${DIAG_EXIT}" == "2" ]; then
+            echo "::warning::EM/Kafka/Milvus diagnostics returned CRITICAL. Review the uploaded artifact."
+          elif [ "${DIAG_EXIT}" == "1" ]; then
+            echo "::warning::EM/Kafka/Milvus diagnostics returned WARNING."
+          fi
 
       # ------------------------------------------
       # COMPUTE SANITY RESULTS (single source of truth)
