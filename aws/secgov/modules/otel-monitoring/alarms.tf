@@ -110,11 +110,26 @@ resource "aws_cloudwatch_metric_alarm" "kafka_no_consumption" {
 }
 
 # ---------------------------------------------------------------------------
+# State migration: remove stale alarm entries created when pg_consumers was
+# briefly changed to a map keyed by consumer group name. The AWS alarms were
+# never successfully created (the apply failed), so destroy = false.
+# ---------------------------------------------------------------------------
+removed {
+  from = aws_cloudwatch_metric_alarm.pg_connection_errors["audit-events-consumer-group"]
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = aws_cloudwatch_metric_alarm.pg_connection_errors["decision-audit-consumer-group"]
+  lifecycle { destroy = false }
+}
+
+# ---------------------------------------------------------------------------
 # 4. PostgreSQL Connection Error Alarm
 # Relevant to audit-events-consumer and decision-audit-consumer only.
 # These consumers have no OTel SDK; the metric is derived from a CloudWatch
 # log metric filter (see log-metric-filters.tf) that counts structured ERROR
-# lines containing "PostgreSQL" or "psycopg2" from the shared application
+# lines containing "psycopg2.OperationalError" from the shared application
 # log group. One filter per consumer, scoped by consumer_app dimension.
 # ---------------------------------------------------------------------------
 resource "aws_cloudwatch_metric_alarm" "pg_connection_errors" {

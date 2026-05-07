@@ -21,12 +21,12 @@ locals {
     "decision-audit-consumer" = var.consumer_namespaces.decision_audit_events
   }
 
-  # Consumers that have PostgreSQL connections.
-  # NOTE: these are uninstrumented (no OTel SDK); pg_connection_errors_total is
-  # derived from CloudWatch log metric filters on structured error log lines,
-  # not from an OTLP push. See log-metric-filters.tf.
-  pg_consumers = {
-    "audit-events-consumer-group"   = "audit-events-consumer"
-    "decision-audit-consumer-group" = "decision-audit-consumer"
-  }
+  # Consumers that have PostgreSQL connections (alarm + log metric filter subset).
+  # Uses toset so each.key == each.value == app name, preserving original state keys.
+  # NOTE: these consumers have no OTel SDK; PgConnectionErrors is derived from
+  # CloudWatch log metric filters on error log lines, not from OTLP.
+  pg_consumers = toset([
+    "audit-events-consumer",
+    "decision-audit-consumer",
+  ])
 }
