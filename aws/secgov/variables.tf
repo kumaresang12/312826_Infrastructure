@@ -336,6 +336,24 @@ variable "audit_namespace" {
   default     = "audit"
 }
 
+variable "audit_consumer_namespace_domain_event_router" {
+  description = "Kubernetes namespace for the domain-event-router audit consumer"
+  type        = string
+  default     = "audit-domain-event-router"
+}
+
+variable "audit_consumer_namespace_audit_events" {
+  description = "Kubernetes namespace for the audit-events consumer"
+  type        = string
+  default     = "audit-events"
+}
+
+variable "audit_consumer_namespace_decision_audit_events" {
+  description = "Kubernetes namespace for the decision-audit-events consumer"
+  type        = string
+  default     = "decision-audit-events"
+}
+
 variable "audit_database_name" {
   description = "Name of the audit database to create"
   type        = string

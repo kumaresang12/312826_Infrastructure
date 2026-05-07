@@ -145,6 +145,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
 
       # -----------------------------------------------------------------------
       # Row 3: Pod Restart Count (10-minute window, stacked bar)
+      # Each consumer runs in its own namespace — dimensions are per-consumer.
       # -----------------------------------------------------------------------
       {
         type   = "metric"
@@ -161,15 +162,15 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           metrics = [
             [var.cloudwatch_metric_namespace, "kube_pod_container_status_restarts_total",
              "pod", "domain-event-router",
-             "namespace", var.consumer_namespace,
+             "namespace", var.consumer_namespaces.domain_event_router,
              { label = "domain-event-router" }],
             [var.cloudwatch_metric_namespace, "kube_pod_container_status_restarts_total",
              "pod", "audit-events-consumer",
-             "namespace", var.consumer_namespace,
+             "namespace", var.consumer_namespaces.audit_events,
              { label = "audit-events-consumer" }],
             [var.cloudwatch_metric_namespace, "kube_pod_container_status_restarts_total",
              "pod", "decision-audit-consumer",
-             "namespace", var.consumer_namespace,
+             "namespace", var.consumer_namespaces.decision_audit_events,
              { label = "decision-audit-consumer" }]
           ]
           annotations = {
@@ -183,6 +184,8 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
 
       # -----------------------------------------------------------------------
       # Row 3 (right): PostgreSQL Connection Errors
+      # Source: CloudWatch log metric filter on the shared application log group
+      # (not OTLP — these consumers have no OTel SDK).
       # -----------------------------------------------------------------------
       {
         type   = "metric"
@@ -191,19 +194,17 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         width  = 12
         height = 6
         properties = {
-          title  = "PostgreSQL Connection Errors"
+          title  = "PostgreSQL Connection Errors (log-derived)"
           view   = "timeSeries"
           region = var.aws_region
           period = 120
           stat   = "Sum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "pg_connection_errors_total",
+            [var.cloudwatch_metric_namespace, "PgConnectionErrors",
              "consumer_app", "audit-events-consumer",
-             "k8s.namespace.name", var.consumer_namespace,
              { label = "audit-events-consumer" }],
-            [var.cloudwatch_metric_namespace, "pg_connection_errors_total",
+            [var.cloudwatch_metric_namespace, "PgConnectionErrors",
              "consumer_app", "decision-audit-consumer",
-             "k8s.namespace.name", var.consumer_namespace,
              { label = "decision-audit-consumer" }]
           ]
           annotations = {

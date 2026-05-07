@@ -13,9 +13,20 @@ locals {
     "decision-audit-consumer-group" = "decision-audit-consumer"
   }
 
-  # Consumers that have PostgreSQL connections (alarm subset)
-  pg_consumers = toset([
-    "audit-events-consumer",
-    "decision-audit-consumer",
-  ])
+  # Each audit consumer runs in its own Kubernetes namespace.
+  # app-name → namespace mapping mirrors the deployment manifests.
+  consumer_namespaces = {
+    "domain-event-router"   = var.consumer_namespaces.domain_event_router
+    "audit-events-consumer" = var.consumer_namespaces.audit_events
+    "decision-audit-consumer" = var.consumer_namespaces.decision_audit_events
+  }
+
+  # Consumers that have PostgreSQL connections.
+  # NOTE: these are uninstrumented (no OTel SDK); pg_connection_errors_total is
+  # derived from CloudWatch log metric filters on structured error log lines,
+  # not from an OTLP push. See log-metric-filters.tf.
+  pg_consumers = {
+    "audit-events-consumer-group"   = "audit-events-consumer"
+    "decision-audit-consumer-group" = "decision-audit-consumer"
+  }
 }
