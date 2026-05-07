@@ -372,6 +372,7 @@ jobs:
           ADDITIONAL_VARS=""
           ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           
           echo "TEMPORAL_VARS<<EOF" >> $GITHUB_ENV
@@ -431,6 +432,7 @@ jobs:
         if: steps.milvus-init.outcome == 'success'
         run: |
           ADDITIONAL_VARS=""
+          [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           
           echo "MILVUS_VARS<<EOF" >> $GITHUB_ENV
@@ -549,6 +551,7 @@ jobs:
         if: steps.minio-init.outcome == 'success'
         run: |
           ADDITIONAL_VARS=""
+          [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           
           echo "MINIO_VARS<<EOF" >> $GITHUB_ENV
@@ -667,6 +670,7 @@ jobs:
         if: steps.litellm-init.outcome == 'success'
         run: |
           ADDITIONAL_VARS=""
+          [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           
           echo "LITELLM_VARS<<EOF" >> $GITHUB_ENV
@@ -845,6 +849,7 @@ jobs:
         run: |
           ADDITIONAL_VARS=""
           ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           
           # Products enabled
