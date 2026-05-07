@@ -663,6 +663,34 @@ jobs:
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      - name: "[LiteLLM] Check for Custom Image"
+        id: litellm-custom-image
+        if: steps.litellm-init.outcome == 'success'
+        continue-on-error: true
+        run: |
+          # Check if custom image SSM parameters exist at account level
+          CUSTOM_REPO=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_repository" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          CUSTOM_TAG=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_tag" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$CUSTOM_REPO" ] && [ -n "$CUSTOM_TAG" ]; then
+            echo "✅ Custom LiteLLM image found: $CUSTOM_REPO:$CUSTOM_TAG"
+            echo "use_custom_image=true" >> $GITHUB_OUTPUT
+            echo "repository=$CUSTOM_REPO" >> $GITHUB_OUTPUT
+            echo "tag=$CUSTOM_TAG" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ No custom LiteLLM image found in SSM"
+            echo "use_custom_image=false" >> $GITHUB_OUTPUT
+          fi
+
       - name: "[LiteLLM] Build Variables"
         id: litellm-vars
         if: steps.litellm-init.outcome == 'success'
@@ -670,6 +698,13 @@ jobs:
           ADDITIONAL_VARS=""
           [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          # Custom LiteLLM image (if found in SSM)
+          if [ "${{ steps.litellm-custom-image.outputs.use_custom_image }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_repository=${{ steps.litellm-custom-image.outputs.repository }}"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_tag=${{ steps.litellm-custom-image.outputs.tag }}"$'\n'
+            echo "📦 Using custom image: ${{ steps.litellm-custom-image.outputs.repository }}:${{ steps.litellm-custom-image.outputs.tag }}"
+          fi
           
           echo "LITELLM_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
