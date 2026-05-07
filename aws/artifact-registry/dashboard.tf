@@ -38,7 +38,7 @@ variable "dashboard_image_tag" {
 variable "dashboard_vpc_cidr" {
   description = "CIDR block for the dashboard VPC."
   type        = string
-  default     = "10.99.0.0/16"
+  default     = "10.50.0.0/16"
 }
 
 variable "dashboard_container_port" {
@@ -75,6 +75,19 @@ variable "dashboard_acm_certificate_arn" {
   description = "Optional ACM certificate ARN to enable HTTPS on the ALB. When empty, only HTTP is served."
   type        = string
   default     = ""
+}
+
+variable "dashboard_github_token" {
+  description = "GitHub token used by the 'Technical components' view to read tags from the Infrastructure repo. When empty, the view shows a setup warning. For production, swap this for an SSM SecureString or Secrets Manager reference."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "dashboard_infra_repo" {
+  description = "GitHub repository (org/name) the dashboard should query for deployment tags."
+  type        = string
+  default     = "Accenture-NEU/312826_Infrastructure"
 }
 
 # -----------------------------------------------------------------------------
@@ -411,10 +424,16 @@ resource "aws_ecs_task_definition" "dashboard" {
       protocol      = "tcp"
     }]
 
-    environment = [
-      { name = "AWS_DEFAULT_REGION", value = data.aws_region.current.name },
-      { name = "ARTIFACTS_BUCKET", value = aws_s3_bucket.artifacts.id }
-    ]
+    environment = concat(
+      [
+        { name = "AWS_DEFAULT_REGION", value = data.aws_region.current.name },
+        { name = "ARTIFACTS_BUCKET", value = aws_s3_bucket.artifacts.id },
+        { name = "INFRA_REPO", value = var.dashboard_infra_repo },
+      ],
+      var.dashboard_github_token != "" ? [
+        { name = "GITHUB_TOKEN", value = var.dashboard_github_token },
+      ] : []
+    )
 
     logConfiguration = {
       logDriver = "awslogs"

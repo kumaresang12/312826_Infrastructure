@@ -17,16 +17,25 @@ S3 layout (bucket: 312826-riai-deployment-artifacts)
 from __future__ import annotations
 
 import json
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
 import boto3
 import pandas as pd
+import requests
 import streamlit as st
 from botocore.exceptions import BotoCoreError, ClientError
 
 BUCKET = "312826-riai-deployment-artifacts"
 DEFAULT_REGION = "us-east-1"
+
+INFRA_REPO = os.environ.get("INFRA_REPO", "Accenture-NEU/312826_Infrastructure")
+GITHUB_API = "https://api.github.com"
+TAG_PATTERN = re.compile(r"^(.+)-((?:devops|dev|prod|demo|staging|uat)\d{2})$")
+SEMVER_PATTERN = re.compile(r"\d+\.\d+\.\d+")
 
 
 # ---------- S3 helpers --------------------------------------------------------
@@ -254,6 +263,205 @@ def load_promotions(app: str | None = None) -> pd.DataFrame:
         df["promotedAt"] = pd.to_datetime(df["promotedAt"], errors="coerce", utc=True)
         df = df.sort_values("promotedAt", ascending=False, na_position="last")
     return df
+
+
+# ---------- GitHub helpers (technical components view) -----------------------
+#
+# The Infrastructure repo tags each successful component apply as
+# `<component>-<environment>` (e.g., `aurora-devops03`). Annotated tags carry
+# `Run:`, `Actor:`, `Ref:` lines in the body. We mirror the extraction logic
+# from scripts/deployment-dashboard.ps1 but read it via the GitHub REST API so
+# the dashboard doesn't need a local checkout.
+
+@st.cache_resource
+def _resolve_github_token() -> tuple[str | None, str]:
+    """Find a GitHub token. Returns (token, source) where source is one of
+    'env', 'gh-cli', 'none' — useful for surfacing in the UI."""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        return token, "env"
+    # Local-dev convenience: pick up `gh auth login` credentials. In ECS the
+    # gh CLI isn't installed and this just fails fast.
+    try:
+        import subprocess
+        result = subprocess.run(
+            ["gh", "auth", "token"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip(), "gh-cli"
+    except (FileNotFoundError, OSError):
+        pass
+    return None, "none"
+
+
+@st.cache_resource
+def github_session() -> requests.Session:
+    s = requests.Session()
+    token, _ = _resolve_github_token()
+    if token:
+        s.headers["Authorization"] = f"Bearer {token}"
+    s.headers["Accept"] = "application/vnd.github+json"
+    s.headers["X-GitHub-Api-Version"] = "2022-11-28"
+    s.headers["User-Agent"] = "riai-deployment-dashboard"
+    return s
+
+
+def _gh_get(path: str, params: dict | None = None) -> Any:
+    r = github_session().get(f"{GITHUB_API}{path}", params=params, timeout=15)
+    r.raise_for_status()
+    return r.json()
+
+
+def _list_tag_refs() -> list[dict[str, Any]]:
+    """Return all tag refs (paginated) for the Infrastructure repo."""
+    out: list[dict[str, Any]] = []
+    seen_refs: set[str] = set()
+    page = 1
+    last_fingerprint: tuple[int, str, str] | None = None
+    while True:
+        batch = _gh_get(
+            f"/repos/{INFRA_REPO}/git/refs/tags",
+            params={"per_page": 100, "page": page},
+        )
+        if not isinstance(batch, list) or not batch:
+            break
+
+        # Some GitHub refs endpoints may ignore pagination and keep returning
+        # the same full payload for every page. Guard against endless loops.
+        first_ref = batch[0].get("ref", "")
+        last_ref = batch[-1].get("ref", "")
+        fingerprint = (len(batch), first_ref, last_ref)
+        if last_fingerprint == fingerprint:
+            break
+        last_fingerprint = fingerprint
+
+        added = 0
+        for ref in batch:
+            ref_name = ref.get("ref")
+            if not ref_name or ref_name in seen_refs:
+                continue
+            seen_refs.add(ref_name)
+            out.append(ref)
+            added += 1
+
+        # If no new refs were discovered, pagination is effectively stuck.
+        if added == 0:
+            break
+
+        if len(batch) < 100:
+            break
+        page += 1
+    return out
+
+
+def _parse_annotation_body(body: str) -> dict[str, str]:
+    """Pull `Run:`, `Actor:`, `Ref:` lines out of an annotated tag body."""
+    fields = {"runUrl": "", "actor": "", "ref": ""}
+    for line in (body or "").splitlines():
+        m = re.match(r"^Run:\s*(\S+)", line)
+        if m:
+            fields["runUrl"] = m.group(1)
+            continue
+        m = re.match(r"^Actor:\s*(\S+)", line)
+        if m:
+            fields["actor"] = m.group(1)
+            continue
+        m = re.match(r"^Ref:\s*(\S+)", line)
+        if m:
+            fields["ref"] = m.group(1)
+    return fields
+
+
+def _resolve_tag(ref: dict[str, Any]) -> dict[str, Any] | None:
+    """Resolve a single tag ref to a deployment row.
+
+    Mirrors `git for-each-ref` + `git tag -l -n99` from the PowerShell script:
+      - tag name -> component + environment via TAG_PATTERN
+      - tagger date (annotated) or commit date (lightweight)
+      - dereferenced commit SHA + commit subject
+      - Run/Actor/Ref from annotated body (if present)
+    """
+    tag_name = ref["ref"].removeprefix("refs/tags/")
+    if SEMVER_PATTERN.search(tag_name):
+        return None
+    m = TAG_PATTERN.match(tag_name)
+    if not m:
+        return None
+
+    component, environment = m.group(1), m.group(2)
+    obj_sha = ref["object"]["sha"]
+    obj_type = ref["object"]["type"]
+
+    deployed_at: str | None = None
+    commit_sha = ""
+    commit_subject = ""
+    extras = {"runUrl": "", "actor": "", "ref": ""}
+
+    if obj_type == "tag":
+        tag_obj = _gh_get(f"/repos/{INFRA_REPO}/git/tags/{obj_sha}")
+        deployed_at = tag_obj.get("tagger", {}).get("date")
+        extras = _parse_annotation_body(tag_obj.get("message", ""))
+        commit_sha = tag_obj.get("object", {}).get("sha", "")
+    else:
+        commit_sha = obj_sha
+
+    if commit_sha:
+        commit = _gh_get(f"/repos/{INFRA_REPO}/git/commits/{commit_sha}")
+        commit_subject = (commit.get("message", "") or "").splitlines()[0] if commit.get("message") else ""
+        if not deployed_at:
+            deployed_at = commit.get("committer", {}).get("date") or commit.get("author", {}).get("date")
+
+    return {
+        "tag": tag_name,
+        "component": component,
+        "environment": environment,
+        "deployedAt": deployed_at,
+        "commitSha": commit_sha[:7] if commit_sha else "",
+        "message": commit_subject,
+        "actor": extras["actor"],
+        "ref": extras["ref"],
+        "runUrl": extras["runUrl"],
+    }
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def load_technical_components() -> pd.DataFrame:
+    refs = _list_tag_refs()
+    candidates = [
+        r for r in refs
+        if TAG_PATTERN.match(r["ref"].removeprefix("refs/tags/"))
+        and not SEMVER_PATTERN.search(r["ref"].removeprefix("refs/tags/"))
+    ]
+    rows: list[dict[str, Any]] = []
+    if candidates:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for row in pool.map(_resolve_tag, candidates):
+                if row:
+                    rows.append(row)
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        df["deployedAt"] = pd.to_datetime(df["deployedAt"], errors="coerce", utc=True)
+        df = df.sort_values("deployedAt", ascending=False, na_position="last")
+    return df
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def load_technical_components_diagnostics() -> dict[str, Any]:
+    """Return high-level diagnostics for GitHub technical component loading."""
+    refs = _list_tag_refs()
+    ref_names = [r["ref"].removeprefix("refs/tags/") for r in refs if "ref" in r]
+    matching = [
+        t for t in ref_names
+        if TAG_PATTERN.match(t) and not SEMVER_PATTERN.search(t)
+    ]
+    return {
+        "totalTagRefs": len(ref_names),
+        "matchingDeploymentTags": len(matching),
+        "sampleTags": matching[:5],
+    }
 
 
 # ---------- UI helpers --------------------------------------------------------
@@ -518,6 +726,118 @@ def view_per_environment() -> None:
         )
 
 
+def view_technical_components() -> None:
+    st.subheader("Technical components")
+    st.caption(
+        f"Source: deployment tags in `{INFRA_REPO}` "
+        "(format `<component>-<environment>`, refreshed every 5 min)"
+    )
+
+    token, source = _resolve_github_token()
+    if not token:
+        st.warning(
+            "No GitHub token found. The Infrastructure repo is private, so the "
+            "dashboard cannot list its tags. Set `GITHUB_TOKEN` (or run "
+            "`gh auth login` locally — the dashboard picks that up automatically)."
+        )
+        return
+    st.caption(f"Token source: `{source}`")
+
+    try:
+        diag = load_technical_components_diagnostics()
+        df = load_technical_components()
+    except requests.HTTPError as e:
+        st.error(f"GitHub API error: {e.response.status_code} {e.response.reason}")
+        st.caption(e.response.text[:500])
+        return
+    except requests.RequestException as e:
+        st.error(f"GitHub request failed: {e}")
+        return
+
+    if df.empty:
+        st.caption(
+            "Diagnostics: "
+            f"tag refs={diag['totalTagRefs']}, "
+            f"matching deployment tags={diag['matchingDeploymentTags']}"
+        )
+        st.info(
+            f"No deployment tags matching `<component>-<env>` found in `{INFRA_REPO}`."
+        )
+        return
+
+    st.caption(
+        "Diagnostics: "
+        f"tag refs={diag['totalTagRefs']}, "
+        f"matching deployment tags={diag['matchingDeploymentTags']}, "
+        f"resolved rows={len(df)}"
+    )
+
+    components = sorted(df["component"].unique().tolist())
+    environments = sorted(df["environment"].unique().tolist())
+    last = df["deployedAt"].max()
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Components", len(components))
+    c2.metric("Environments", len(environments))
+    c3.metric("Tagged deployments", len(df))
+    c4.metric("Most recent", humanize_age(last))
+
+    st.markdown("#### Component / environment matrix")
+    matrix = (
+        df.pivot_table(
+            index="component",
+            columns="environment",
+            values="commitSha",
+            aggfunc="first",
+        )
+        .fillna("—")
+    )
+    st.dataframe(matrix, width="stretch")
+
+    st.markdown("#### Filters")
+    f1, f2 = st.columns(2)
+    sel_component = f1.selectbox(
+        "Component", ["(all)"] + components, key="tc_component"
+    )
+    sel_environment = f2.selectbox(
+        "Environment", ["(all)"] + environments, key="tc_environment"
+    )
+
+    filtered = df
+    if sel_component != "(all)":
+        filtered = filtered[filtered["component"] == sel_component]
+    if sel_environment != "(all)":
+        filtered = filtered[filtered["environment"] == sel_environment]
+
+    st.markdown("#### Deployments")
+    if filtered.empty:
+        st.caption("No tags match the filters.")
+    else:
+        st.dataframe(
+            filtered[
+                [
+                    "deployedAt",
+                    "component",
+                    "environment",
+                    "commitSha",
+                    "actor",
+                    "ref",
+                    "message",
+                    "runUrl",
+                ]
+            ],
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "deployedAt": st.column_config.DatetimeColumn(
+                    "deployed", format="YYYY-MM-DD HH:mm UTC"
+                ),
+                "runUrl": st.column_config.LinkColumn("workflow run"),
+                "commitSha": st.column_config.TextColumn("commit"),
+            },
+        )
+
+
 def view_activity() -> None:
     log = load_deployment_log()
     promos = load_promotions()
@@ -567,7 +887,13 @@ def main() -> None:
         st.markdown("### Navigation")
         view = st.radio(
             "View",
-            ["Overview", "Per application", "Per environment", "Activity"],
+            [
+                "Overview",
+                "Per application",
+                "Per environment",
+                "Technical components",
+                "Activity",
+            ],
             label_visibility="collapsed",
         )
         st.markdown("---")
@@ -583,6 +909,8 @@ def main() -> None:
             view_per_application()
         elif view == "Per environment":
             view_per_environment()
+        elif view == "Technical components":
+            view_technical_components()
         else:
             view_activity()
     except (BotoCoreError, ClientError) as e:
