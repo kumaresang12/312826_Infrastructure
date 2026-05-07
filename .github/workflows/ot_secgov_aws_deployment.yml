@@ -454,31 +454,6 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
-      - name: Clean up stale OTel monitoring state entries
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        env:
-          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-          TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
-        run: |
-          # Remove stale consumer_pod_restarts alarm state entries that were recorded
-          # during a failed apply when for_each keys changed. These entries point to
-          # AWS alarms that were never actually created, causing "empty result" errors
-          # on the next apply. Safe to run on every apply — tofu state rm is a no-op
-          # when the address is not present in state.
-          STALE_ADDRESSES=(
-            'module.otel_monitoring[0].aws_cloudwatch_metric_alarm.consumer_pod_restarts["audit-events-consumer"]'
-            'module.otel_monitoring[0].aws_cloudwatch_metric_alarm.consumer_pod_restarts["domain-event-router"]'
-            'module.otel_monitoring[0].aws_cloudwatch_metric_alarm.consumer_pod_restarts["decision-audit-consumer"]'
-          )
-          for addr in "${STALE_ADDRESSES[@]}"; do
-            if tofu state show "$addr" > /dev/null 2>&1; then
-              echo "Removing stale state entry: $addr"
-              tofu state rm "$addr"
-            else
-              echo "Not in state (skipping): $addr"
-            fi
-          done
-
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:

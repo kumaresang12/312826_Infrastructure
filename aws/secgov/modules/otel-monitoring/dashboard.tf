@@ -28,10 +28,8 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           view   = "timeSeries"
           region = var.aws_region
           period = 60
-          stat   = "Maximum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "kafka_consumergroup_lag_sum",
-             "consumergroup", "domain-event-router-group"]
+            [{ "expression" = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'domain-event-router-group'", "id" = "lag", "period" = 60, "region" = var.aws_region }]
           ]
           annotations = {
             horizontal = [
@@ -52,10 +50,8 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           view   = "timeSeries"
           region = var.aws_region
           period = 60
-          stat   = "Maximum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "kafka_consumergroup_lag_sum",
-             "consumergroup", "audit-events-consumer-group"]
+            [{ "expression" = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'audit-events-consumer-group'", "id" = "lag", "period" = 60, "region" = var.aws_region }]
           ]
           annotations = {
             horizontal = [
@@ -76,10 +72,8 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           view   = "timeSeries"
           region = var.aws_region
           period = 60
-          stat   = "Maximum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "kafka_consumergroup_lag_sum",
-             "consumergroup", "decision-audit-consumer-group"]
+            [{ "expression" = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'decision-audit-consumer-group'", "id" = "lag", "period" = 60, "region" = var.aws_region }]
           ]
           annotations = {
             horizontal = [
@@ -100,24 +94,14 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         width  = 12
         height = 6
         properties = {
-          title  = "Messages Processed / Min"
+          title  = "Consumer Lag Trend (all groups)"
           view   = "timeSeries"
           region = var.aws_region
           period = 60
-          stat   = "Sum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "messages_consumed_per_minute",
-             "consumer_group", "domain-event-router-group",
-             "consumer_app", "domain-event-router",
-             { label = "domain-event-router", color = "#1f77b4" }],
-            [var.cloudwatch_metric_namespace, "messages_consumed_per_minute",
-             "consumer_group", "audit-events-consumer-group",
-             "consumer_app", "audit-events-consumer",
-             { label = "audit-events-consumer", color = "#ff7f0e" }],
-            [var.cloudwatch_metric_namespace, "messages_consumed_per_minute",
-             "consumer_group", "decision-audit-consumer-group",
-             "consumer_app", "decision-audit-consumer",
-             { label = "decision-audit-consumer", color = "#2ca02c" }]
+            [{ "expression" = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'domain-event-router-group'",     "id" = "lag_der",  "period" = 60, "region" = var.aws_region, "label" = "domain-event-router" }],
+            [{ "expression" = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'audit-events-consumer-group'",   "id" = "lag_aec",  "period" = 60, "region" = var.aws_region, "label" = "audit-events-consumer" }],
+            [{ "expression" = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'decision-audit-consumer-group'", "id" = "lag_dac",  "period" = 60, "region" = var.aws_region, "label" = "decision-audit-consumer" }]
           ]
           yAxis = { left = { min = 0 } }
         }
