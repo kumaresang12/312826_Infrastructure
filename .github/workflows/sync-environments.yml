@@ -75,6 +75,102 @@ jobs:
           fi
           echo "✅ GitHub Token is configured"
       
+      - name: Test Token Permissions
+        continue-on-error: true
+        id: token_test
+        run: |
+          echo "🔍 Testing token permissions..."
+          echo ""
+          
+          # Test 1: Can we read the repository?
+          echo "Test 1: Repository access"
+          if curl -s -f -H "Authorization: Bearer ${{ secrets.GH_ENVIRONMENT_TOKEN }}" \
+               -H "Accept: application/vnd.github+json" \
+               "https://api.github.com/repos/${{ github.repository }}" > /dev/null; then
+            echo "✅ Can read repository"
+          else
+            echo "❌ Cannot read repository"
+          fi
+          
+          # Test 2: Can we list environments?
+          echo ""
+          echo "Test 2: List environments"
+          response=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GH_ENVIRONMENT_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/environments")
+          
+          http_code=$(echo "$response" | tail -n1)
+          body=$(echo "$response" | head -n-1)
+          
+          if [ "$http_code" = "200" ]; then
+            echo "✅ Can list environments"
+            echo "$body" | jq -r '.environments[]?.name // empty' | head -5
+          else
+            echo "❌ Cannot list environments (HTTP $http_code)"
+            echo "$body" | jq -r '.message // empty'
+          fi
+          
+          # Test 3: Can we access specific environment?
+          echo ""
+          echo "Test 3: Access environment '${{ inputs.source_environment }}'"
+          response=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GH_ENVIRONMENT_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/environments/${{ inputs.source_environment }}")
+          
+          http_code=$(echo "$response" | tail -n1)
+          body=$(echo "$response" | head -n-1)
+          
+          if [ "$http_code" = "200" ]; then
+            echo "✅ Can access environment"
+          else
+            echo "❌ Cannot access environment (HTTP $http_code)"
+            echo "$body" | jq -r '.message // empty'
+          fi
+          
+          # Test 4: Organization SSO check
+          echo ""
+          echo "Test 4: Organization authorization"
+          org_name=$(echo "${{ github.repository }}" | cut -d'/' -f1)
+          
+          response=$(curl -s -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GH_ENVIRONMENT_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/orgs/$org_name")
+          
+          http_code=$(echo "$response" | tail -n1)
+          
+          if [ "$http_code" = "200" ]; then
+            echo "✅ Token authorized for organization"
+          else
+            echo "⚠️  Token may need organization authorization (HTTP $http_code)"
+            echo ""
+            echo "If this is a GitHub Enterprise organization with SSO:"
+            echo "1. Go to: https://github.com/settings/tokens"
+            echo "2. Find your token: GH_ENVIRONMENT_TOKEN"
+            echo "3. Click 'Configure SSO'"
+            echo "4. Authorize for organization: $org_name"
+          fi
+      
+      - name: Display Token Test Results
+        if: always()
+        run: |
+          echo "### 🔍 Token Permission Test Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "If tests failed, the token may need additional configuration:" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**For GitHub Enterprise with SSO:**" >> $GITHUB_STEP_SUMMARY
+          echo "1. Go to [Personal Access Tokens](https://github.com/settings/tokens)" >> $GITHUB_STEP_SUMMARY
+          echo "2. Find your token" >> $GITHUB_STEP_SUMMARY
+          echo "3. Click **Configure SSO**" >> $GITHUB_STEP_SUMMARY
+          echo "4. Authorize for **$(echo ${{ github.repository }} | cut -d'/' -f1)**" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Required token scopes:**" >> $GITHUB_STEP_SUMMARY
+          echo "- \`repo\` (Full control)" >> $GITHUB_STEP_SUMMARY
+          echo "- \`admin:org\` → \`read:org\` + \`write:org\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+      
       - name: Display Sync Configuration
         run: |
           echo "### Environment Synchronization" >> $GITHUB_STEP_SUMMARY
