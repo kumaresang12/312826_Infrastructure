@@ -34,7 +34,7 @@ resource "aws_cloudwatch_metric_alarm" "consumer_lag_high" {
     id          = "lag"
     period      = 60
     return_data = true
-    expression  = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = '${each.key}'"
+    expression  = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = '${each.key}'"
     label       = each.key
   }
 
@@ -138,7 +138,7 @@ resource "aws_cloudwatch_metric_alarm" "kafka_no_consumption" {
     id          = "lag"
     period      = 300
     return_data = true
-    expression  = "SELECT SUM(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = '${each.key}'"
+    expression  = "SELECT SUM(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = '${each.key}'"
     label       = each.key
   }
 

@@ -29,7 +29,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           region = var.aws_region
           period = 60
           metrics = [
-            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'domain-event-router-group'", id = "lag", label = "domain-event-router-group" }]
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'domain-event-router-group'", id = "lag", label = "domain-event-router-group" }]
           ]
           annotations = {
             horizontal = [
@@ -51,7 +51,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           region = var.aws_region
           period = 60
           metrics = [
-            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'audit-events-consumer-group'", id = "lag", label = "audit-events-consumer-group" }]
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'audit-events-consumer-group'", id = "lag", label = "audit-events-consumer-group" }]
           ]
           annotations = {
             horizontal = [
@@ -73,7 +73,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           region = var.aws_region
           period = 60
           metrics = [
-            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) WHERE consumergroup = 'decision-audit-consumer-group'", id = "lag", label = "decision-audit-consumer-group" }]
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'decision-audit-consumer-group'", id = "lag", label = "decision-audit-consumer-group" }]
           ]
           annotations = {
             horizontal = [
@@ -102,7 +102,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
             # Single GROUP BY expression — CloudWatch handles multiple Metric Insights
             # expressions in separate sub-arrays unreliably; one query with GROUP BY
             # returns one series per consumergroup value without that limitation.
-            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM SCHEMA(\"${var.cloudwatch_metric_namespace}\", consumergroup) GROUP BY consumergroup ORDER BY MAX() DESC LIMIT 10", id = "q1" }]
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup IN ('domain-event-router-group', 'audit-events-consumer-group', 'decision-audit-consumer-group') GROUP BY consumergroup ORDER BY MAX() DESC", id = "q1" }]
           ]
           yAxis = { left = { min = 0 } }
         }
