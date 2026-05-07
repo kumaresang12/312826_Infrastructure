@@ -796,3 +796,34 @@ variable "dynatrace_enable_metadata_enrichment" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# Dynatrace S3 Log Forwarder Configuration
+# =============================================================================
+# Forwards ALB access logs from S3 to Dynatrace via Lambda.
+# Requires ALB access logs to be enabled (alb_enable_access_logs = true).
+# =============================================================================
+
+variable "enable_dynatrace_s3_log_forwarder" {
+  description = "Enable Dynatrace S3 log forwarder for ALB access logs"
+  type        = bool
+  default     = false
+}
+
+variable "dynatrace_s3_forwarder_image_tag" {
+  description = "Image tag for the dynatrace-aws-s3-log-forwarder container in ECR"
+  type        = string
+  default     = "v0.6.7-x86_64"
+}
+
+variable "dynatrace_s3_forwarder_memory_size" {
+  description = "Memory size in MB for the S3 log forwarder Lambda function"
+  type        = number
+  default     = 256
+}
+
+variable "dynatrace_s3_forwarder_max_concurrency" {
+  description = "Maximum concurrent Lambda executions for the S3 log forwarder"
+  type        = number
+  default     = 10
+}
