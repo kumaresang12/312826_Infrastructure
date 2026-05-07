@@ -187,7 +187,7 @@ litellm_model_list = [
   {
     model_name = "bedrock-mantle-openai.gpt-oss-120b"
     litellm_params = {
-      model   = "bedrock_mantle/openai.gpt-oss-120b"
+      model           = "bedrock_mantle/openai.gpt-oss-120b"
       aws_region_name = "us-east-1"
     }
   },
