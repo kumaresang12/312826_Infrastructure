@@ -127,8 +127,8 @@ resource "aws_cloudwatch_metric_alarm" "kafka_no_consumption" {
   alarm_name          = "riai-${var.environment_name}-kafka-no-consumption-${each.key}"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = var.no_consumption_evaluation_periods
-  threshold           = 0
-  alarm_description   = "Consumer group ${each.key} (${each.value}) has sustained lag for ${var.no_consumption_evaluation_periods * 5} minutes — consumer may be stalled or disconnected from Kafka."
+  threshold           = var.consumer_lag_threshold
+  alarm_description   = "Consumer group ${each.key} (${each.value}) has sustained lag above ${var.consumer_lag_threshold} for ${var.no_consumption_evaluation_periods * 5} minutes — consumer may be stalled or disconnected from Kafka."
   treat_missing_data  = "notBreaching"
 
   alarm_actions = [aws_sns_topic.audit_consumer_alerts.arn]
