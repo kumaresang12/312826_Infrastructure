@@ -110,6 +110,24 @@ module "canvas" {
 }
 
 # =============================================================================
+# Canvas IDE Module
+# =============================================================================
+
+module "canvas_ide" {
+  source = "./modules/canvas-ide"
+  count  = var.enable_canvas_ide ? 1 : 0
+
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  canvas_ide_namespace            = var.canvas_ide_namespace
+  canvas_ide_service_account_name = var.canvas_ide_service_account_name
+
+  tags = local.common_tags
+}
+
+# =============================================================================
 # Control Tower Module
 # =============================================================================
 
