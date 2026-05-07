@@ -79,7 +79,7 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
   id-token: write
   actions: read
 
@@ -200,53 +200,26 @@ jobs:
     steps:
       - name: Generate Summary
         run: |
-          echo "# 📋 Keycloak Pipeline Summary" >> $GITHUB_STEP_SUMMARY
+          echo "# u{1f4cb} Keycloak Pipeline Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Stage | Environment | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|-------|-------------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Stage | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
 
           status_icon() {
             case "$1" in
-              success)   echo "✅ success" ;;
-              failure)   echo "❌ failure" ;;
-              skipped)   echo "⏭️ skipped" ;;
-              cancelled) echo "🚫 cancelled" ;;
-              *)         echo "⚠️ unknown" ;;
+              success)   echo "u{2705} success" ;;
+              failure)   echo "u{274c} failure" ;;
+              skipped)   echo "u{23ed}u{fe0f} skipped" ;;
+              cancelled) echo "u{1f6ab} cancelled" ;;
+              *)         echo "u{26a0}u{fe0f} unknown" ;;
             esac
           }
 
-          SANDBOX_STATUS="${{ needs.deploy-sandbox.result }}"
-          DEVELOPMENT_STATUS="${{ needs.deploy-development.result }}"
-          STAGING_STATUS="${{ needs.deploy-staging.result }}"
-
-          SANDBOX_ENVS='${{ needs.setup.outputs.sandbox_matrix }}'
-          if [ "$SANDBOX_ENVS" = "[]" ]; then
-            echo "| 🏖️ Sandbox | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
-          else
-            for ENV in $(echo "$SANDBOX_ENVS" | jq -r '.[]'); do
-              echo "| 🏖️ Sandbox | $ENV | $(status_icon "$SANDBOX_STATUS") |" >> $GITHUB_STEP_SUMMARY
-            done
-          fi
-
-          DEV_ENVS='${{ needs.setup.outputs.development_matrix }}'
-          if [ "$DEV_ENVS" = "[]" ]; then
-            echo "| 🛠️ Development | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
-          else
-            for ENV in $(echo "$DEV_ENVS" | jq -r '.[]'); do
-              echo "| 🛠️ Development | $ENV | $(status_icon "$DEVELOPMENT_STATUS") |" >> $GITHUB_STEP_SUMMARY
-            done
-          fi
-
-          STAGING_ENVS='${{ needs.setup.outputs.staging_matrix }}'
-          if [ "$STAGING_ENVS" = "[]" ]; then
-            echo "| 🚀 Staging | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
-          else
-            for ENV in $(echo "$STAGING_ENVS" | jq -r '.[]'); do
-              echo "| 🚀 Staging | $ENV | $(status_icon "$STAGING_STATUS") |" >> $GITHUB_STEP_SUMMARY
-            done
-          fi
+          echo "| u{1f3d6}u{fe0f} Sandbox | $(status_icon "${{ needs.deploy-sandbox.result }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| u{1f6e0}u{fe0f} Development | $(status_icon "${{ needs.deploy-development.result }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| u{1f680} Staging | $(status_icon "${{ needs.deploy-staging.result }}") |" >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Stage:** \`${{ inputs.stage }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Stage:** `${{ inputs.stage }}`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "> ✅ success · ❌ failure · ⏭️ skipped · 🚫 cancelled" >> $GITHUB_STEP_SUMMARY
+          echo "> u{2705} success u{00b7} u{274c} failure u{00b7} u{23ed}u{fe0f} skipped u{00b7} u{1f6ab} cancelled" >> $GITHUB_STEP_SUMMARY

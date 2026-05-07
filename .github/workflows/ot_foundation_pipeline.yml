@@ -89,7 +89,7 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
   id-token: write
   actions: read
 
@@ -227,8 +227,8 @@ jobs:
         run: |
           echo "# 📋 Foundation Pipeline Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Stage | Environment | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|-------|-------------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Stage | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
 
           status_icon() {
             case "$1" in
@@ -240,39 +240,9 @@ jobs:
             esac
           }
 
-          SANDBOX_STATUS="${{ needs.deploy-sandbox.result }}"
-          DEVELOPMENT_STATUS="${{ needs.deploy-development.result }}"
-          STAGING_STATUS="${{ needs.deploy-staging.result }}"
-
-          # Stage 1: Sandbox
-          SANDBOX_ENVS='${{ needs.setup.outputs.sandbox_matrix }}'
-          if [ "$SANDBOX_ENVS" = "[]" ]; then
-            echo "| 🏖️ Sandbox | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
-          else
-            for ENV in $(echo "$SANDBOX_ENVS" | jq -r '.[]'); do
-              echo "| 🏖️ Sandbox | $ENV | $(status_icon "$SANDBOX_STATUS") |" >> $GITHUB_STEP_SUMMARY
-            done
-          fi
-
-          # Stage 2: Development
-          DEV_ENVS='${{ needs.setup.outputs.development_matrix }}'
-          if [ "$DEV_ENVS" = "[]" ]; then
-            echo "| 🛠️ Development | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
-          else
-            for ENV in $(echo "$DEV_ENVS" | jq -r '.[]'); do
-              echo "| 🛠️ Development | $ENV | $(status_icon "$DEVELOPMENT_STATUS") |" >> $GITHUB_STEP_SUMMARY
-            done
-          fi
-
-          # Stage 3: Staging
-          STAGING_ENVS='${{ needs.setup.outputs.staging_matrix }}'
-          if [ "$STAGING_ENVS" = "[]" ]; then
-            echo "| 🚀 Staging | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
-          else
-            for ENV in $(echo "$STAGING_ENVS" | jq -r '.[]'); do
-              echo "| 🚀 Staging | $ENV | $(status_icon "$STAGING_STATUS") |" >> $GITHUB_STEP_SUMMARY
-            done
-          fi
+          echo "| 🏖️ Sandbox | $(status_icon "${{ needs.deploy-sandbox.result }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🛠️ Development | $(status_icon "${{ needs.deploy-development.result }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🚀 Staging | $(status_icon "${{ needs.deploy-staging.result }}") |" >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Stage:** \`${{ inputs.stage }}\`" >> $GITHUB_STEP_SUMMARY
