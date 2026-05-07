@@ -200,11 +200,9 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           period = 120
           stat   = "Sum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "PgConnectionErrors",
-             "consumer_app", "audit-events-consumer",
+            [var.cloudwatch_metric_namespace, "PgConnectionErrors_audit_events_consumer",
              { label = "audit-events-consumer" }],
-            [var.cloudwatch_metric_namespace, "PgConnectionErrors",
-             "consumer_app", "decision-audit-consumer",
+            [var.cloudwatch_metric_namespace, "PgConnectionErrors_decision_audit_consumer",
              { label = "decision-audit-consumer" }]
           ]
           annotations = {

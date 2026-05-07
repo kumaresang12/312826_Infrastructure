@@ -38,17 +38,18 @@ resource "aws_cloudwatch_log_metric_filter" "pg_connection_errors" {
   name           = "riai-${var.environment_name}-pg-conn-errors-${each.value}"
   log_group_name = aws_cloudwatch_log_group.application_logs.name
 
-  # JSON filter pattern — required to allow 'dimensions' in metric_transformation.
-  # Matches any structured log record whose message contains a psycopg2 error string.
+  # JSON filter pattern required by CloudWatch when using metric_transformation.
+  # Matches any structured log record whose message contains a psycopg2 error keyword.
   pattern = "{ $.message = \"*psycopg2*\" }"
 
   metric_transformation {
-    name      = "PgConnectionErrors"
-    namespace = var.cloudwatch_metric_namespace
-    value     = "1"
-    dimensions = {
-      consumer_app = each.value
-    }
+    # Metric name encodes the consumer so each filter maps to a unique metric.
+    # CloudWatch dimension values must be $.fieldName selectors — static strings
+    # are rejected. Using per-consumer metric names avoids dimensions entirely.
+    name          = "PgConnectionErrors_${replace(each.value, "-", "_")}"
+    namespace     = var.cloudwatch_metric_namespace
+    value         = "1"
+    default_value = "0"
   }
 }
 

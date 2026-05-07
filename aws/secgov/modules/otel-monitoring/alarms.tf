@@ -113,9 +113,9 @@ resource "aws_cloudwatch_metric_alarm" "kafka_no_consumption" {
 # 4. PostgreSQL Connection Error Alarm
 # Relevant to audit-events-consumer and decision-audit-consumer only.
 # These consumers have no OTel SDK; the metric is derived from a CloudWatch
-# log metric filter (see log-metric-filters.tf) that counts structured ERROR
-# lines containing "psycopg2.OperationalError" from the shared application
-# log group. One filter per consumer, scoped by consumer_app dimension.
+# log metric filter (see log-metric-filters.tf) that counts structured log
+# lines containing psycopg2 errors. Each consumer gets a unique metric name
+# (no dimensions — CloudWatch rejects static strings as dimension selectors).
 # ---------------------------------------------------------------------------
 resource "aws_cloudwatch_metric_alarm" "pg_connection_errors" {
   for_each = local.pg_consumers
@@ -123,7 +123,7 @@ resource "aws_cloudwatch_metric_alarm" "pg_connection_errors" {
   alarm_name          = "riai-${var.environment_name}-pg-conn-errors-${each.value}"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 2
-  metric_name         = "PgConnectionErrors"
+  metric_name         = "PgConnectionErrors_${replace(each.value, "-", "_")}"
   namespace           = var.cloudwatch_metric_namespace
   period              = 120
   statistic           = "Sum"
@@ -132,10 +132,6 @@ resource "aws_cloudwatch_metric_alarm" "pg_connection_errors" {
   treat_missing_data  = "notBreaching"
 
   alarm_actions = [aws_sns_topic.audit_consumer_alerts.arn]
-
-  dimensions = {
-    consumer_app = each.value
-  }
 
   tags = merge(var.tags, {
     AlarmType   = "pg-connection-errors"
