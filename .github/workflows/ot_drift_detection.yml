@@ -1,0 +1,1026 @@
+# =============================================================================
+# Infrastructure Drift Detection Workflow
+# =============================================================================
+# Executes OpenTofu plans across all infrastructure components to detect drift.
+# Runs all plans in a single job with shared setup for maximum efficiency:
+#   - Single OpenTofu installation
+#   - Single AWS OIDC authentication
+#   - Single EKS IP whitelist operation
+#
+# Components Checked:
+#   - Foundation (EKS, EFS, ALB)
+#   - Aurora (PostgreSQL)
+#   - Keycloak
+#   - Temporal
+#   - Milvus
+#   - OPA
+#   - MinIO
+#   - Redis
+#   - LiteLLM
+#   - Kafka
+#   - SecGov
+#   - Products
+#
+# Excluded (not OpenTofu-based):
+#   - Network (CLI-based deployment)
+#   - DNS Approval (manual step)
+#
+# Recommended: Run on a schedule (e.g., daily) to detect configuration drift.
+# =============================================================================
+
+name: Infrastructure Drift Detection
+run-name: "Infrastructure Drift Detection [${{ inputs.environment }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: ''
+
+  # Optional: Enable scheduled drift detection
+  # schedule:
+  #   - cron: '0 6 * * *'  # Run daily at 6 AM UTC
+
+env:
+  TOFU_VERSION: '1.10.6'
+
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
+jobs:
+  # ==========================================================================
+  # DRIFT DETECTION: Single job running all component plans
+  # ==========================================================================
+  drift-detection:
+    name: Drift Detection - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      # Foundation secrets (Prisma Cloud Defender)
+      TF_VAR_prisma_defender_service_parameter: ${{ secrets.PRISMA_DEFENDER_SERVICE_PARAMETER }}
+      TF_VAR_prisma_defender_ca_pem: ${{ secrets.PRISMA_DEFENDER_CA_PEM }}
+      TF_VAR_prisma_defender_client_cert_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_CERT_PEM }}
+      TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
+      TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
+      TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
+      # Foundation secrets (Dynatrace)
+      TF_VAR_dynatrace_api_token: ${{ secrets.DYNATRACE_API_TOKEN }}
+      TF_VAR_dynatrace_data_ingest_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
+
+    outputs:
+      drift_detected: ${{ steps.summary.outputs.drift_detected }}
+      drift_summary: ${{ steps.summary.outputs.drift_summary }}
+
+    steps:
+      # ========================================
+      # SHARED SETUP (Done once for all components)
+      # ========================================
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Get EKS Cluster Name
+        id: eks-cluster
+        run: |
+          CLIENT_ID="${{ vars.CLIENT_ID }}"
+          EKS_CLUSTER_NAME="${{ inputs.environment }}-${CLIENT_ID}-eks"
+          echo "eks_cluster_name=$EKS_CLUSTER_NAME" >> $GITHUB_OUTPUT
+          echo "✅ EKS Cluster Name: $EKS_CLUSTER_NAME"
+
+      - name: Add Runner IP to EKS Public Access
+        id: whitelist-add
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-cluster.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-cluster.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Initialize Drift Results
+        run: |
+          echo "🔍 Starting Infrastructure Drift Detection"
+          echo "Environment: ${{ inputs.environment }}"
+          echo ""
+
+      # ========================================
+      # COMPONENT 1: FOUNDATION
+      # ========================================
+      - name: "[Foundation] OpenTofu Init"
+        id: foundation-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/foundation
+          application-name: eks
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Foundation] Build Variables"
+        id: foundation-vars
+        if: steps.foundation-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          [ -n "${{ vars.AIRID }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          [ -n "${{ vars.DYNATRACE_API_URL }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
+          
+          # EKS public access CIDRs
+          if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
+          else
+            RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+            [ -n "$RUNNER_IP" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_IP}/32\\\"]"$'\n'
+          fi
+          
+          # ALB certificate ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          [ -z "$ALB_CERT_ARN" ] && ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          [ -n "$ALB_CERT_ARN" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          
+          echo "FOUNDATION_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[Foundation] OpenTofu Plan"
+        id: foundation-plan
+        if: steps.foundation-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/foundation
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.FOUNDATION_VARS }}
+
+      - name: "[Foundation] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.foundation-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.foundation-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.foundation-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.foundation-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "FOUNDATION_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "FOUNDATION_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "Foundation: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 2: AURORA
+      # ========================================
+      - name: "[Aurora] OpenTofu Init"
+        id: aurora-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/aurora
+          application-name: aurora
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Aurora] Build Variables"
+        id: aurora-vars
+        if: steps.aurora-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          [ -n "${{ vars.AIRID }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          
+          echo "AURORA_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[Aurora] OpenTofu Plan"
+        id: aurora-plan
+        if: steps.aurora-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/aurora
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.AURORA_VARS }}
+
+      - name: "[Aurora] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.aurora-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.aurora-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.aurora-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.aurora-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "AURORA_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "AURORA_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "Aurora: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 3: KEYCLOAK
+      # ========================================
+      - name: "[Keycloak] OpenTofu Init"
+        id: keycloak-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/keycloak
+          application-name: keycloak
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Keycloak] Read Admin User from SSM"
+        id: keycloak-ssm
+        if: steps.keycloak-init.outcome == 'success'
+        continue-on-error: true
+        run: |
+          SSM_PARAM="/${{ inputs.environment }}/riai/keycloak/admin_user"
+          ADMIN_USER=$(aws ssm get-parameter --name "${SSM_PARAM}" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || true)
+          if [ -n "${ADMIN_USER}" ] && [ "${ADMIN_USER}" != "None" ]; then
+            echo "keycloak_admin_user=${ADMIN_USER}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: "[Keycloak] Build Variables"
+        id: keycloak-vars
+        if: steps.keycloak-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ steps.keycloak-ssm.outputs.keycloak_admin_user }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_user=${{ steps.keycloak-ssm.outputs.keycloak_admin_user }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
+          [ -n "${{ secrets.SMTP_PASSWORD }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}smtp_password=${{ secrets.SMTP_PASSWORD }}"$'\n'
+          [ -n "${{ vars.CLIENT_ALIAS }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ vars.CLIENT_ALIAS }}"$'\n' || ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ inputs.environment }}"$'\n'
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          [ -n "${{ vars.CLIENT_DISPLAY_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}client_display_name=${{ vars.CLIENT_DISPLAY_NAME }}"$'\n'
+          [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          
+          echo "KEYCLOAK_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[Keycloak] OpenTofu Plan"
+        id: keycloak-plan
+        if: steps.keycloak-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/keycloak
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.KEYCLOAK_VARS }}
+
+      - name: "[Keycloak] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.keycloak-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.keycloak-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.keycloak-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.keycloak-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "KEYCLOAK_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "KEYCLOAK_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "Keycloak: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 4: TEMPORAL
+      # ========================================
+      - name: "[Temporal] OpenTofu Init"
+        id: temporal-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/temporal
+          application-name: temporal
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Temporal] Build Variables"
+        id: temporal-vars
+        if: steps.temporal-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          echo "TEMPORAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[Temporal] OpenTofu Plan"
+        id: temporal-plan
+        if: steps.temporal-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/temporal
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.TEMPORAL_VARS }}
+
+      - name: "[Temporal] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.temporal-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.temporal-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.temporal-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.temporal-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "TEMPORAL_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "TEMPORAL_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "Temporal: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 5: MILVUS
+      # ========================================
+      - name: "[Milvus] OpenTofu Init"
+        id: milvus-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/milvus
+          application-name: milvus
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Milvus] Build Variables"
+        id: milvus-vars
+        if: steps.milvus-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          echo "MILVUS_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[Milvus] OpenTofu Plan"
+        id: milvus-plan
+        if: steps.milvus-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/milvus
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.MILVUS_VARS }}
+
+      - name: "[Milvus] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.milvus-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.milvus-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.milvus-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.milvus-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "MILVUS_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "MILVUS_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "Milvus: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 6: OPA
+      # ========================================
+      - name: "[OPA] OpenTofu Init"
+        id: opa-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/opa
+          application-name: opa
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[OPA] Build Variables"
+        id: opa-vars
+        if: steps.opa-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          echo "OPA_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[OPA] OpenTofu Plan"
+        id: opa-plan
+        if: steps.opa-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/opa
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.OPA_VARS }}
+
+      - name: "[OPA] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.opa-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.opa-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.opa-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.opa-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "OPA_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "OPA_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "OPA: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 7: MINIO
+      # ========================================
+      - name: "[MinIO] OpenTofu Init"
+        id: minio-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/minio
+          application-name: minio
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[MinIO] Build Variables"
+        id: minio-vars
+        if: steps.minio-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          echo "MINIO_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[MinIO] OpenTofu Plan"
+        id: minio-plan
+        if: steps.minio-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/minio
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.MINIO_VARS }}
+
+      - name: "[MinIO] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.minio-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.minio-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.minio-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.minio-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "MINIO_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "MINIO_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "MinIO: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 8: REDIS
+      # ========================================
+      - name: "[Redis] OpenTofu Init"
+        id: redis-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/redis
+          application-name: redis
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Redis] Build Variables"
+        id: redis-vars
+        if: steps.redis-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          echo "REDIS_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[Redis] OpenTofu Plan"
+        id: redis-plan
+        if: steps.redis-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/redis
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.REDIS_VARS }}
+
+      - name: "[Redis] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.redis-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.redis-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.redis-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.redis-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "REDIS_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "REDIS_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "Redis: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 9: LITELLM
+      # ========================================
+      - name: "[LiteLLM] OpenTofu Init"
+        id: litellm-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/litellm
+          application-name: litellm
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[LiteLLM] Build Variables"
+        id: litellm-vars
+        if: steps.litellm-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          echo "LITELLM_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[LiteLLM] OpenTofu Plan"
+        id: litellm-plan
+        if: steps.litellm-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/litellm
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.LITELLM_VARS }}
+
+      - name: "[LiteLLM] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.litellm-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.litellm-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.litellm-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.litellm-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "LITELLM_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "LITELLM_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "LiteLLM: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 10: KAFKA
+      # ========================================
+      - name: "[Kafka] OpenTofu Init"
+        id: kafka-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/kafka
+          application-name: kafka
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Kafka] Build Variables"
+        id: kafka-vars
+        if: steps.kafka-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          echo "KAFKA_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[Kafka] OpenTofu Plan"
+        id: kafka-plan
+        if: steps.kafka-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/kafka
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.KAFKA_VARS }}
+
+      - name: "[Kafka] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.kafka-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.kafka-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.kafka-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.kafka-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "KAFKA_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "KAFKA_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "Kafka: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 11: SECGOV
+      # ========================================
+      - name: "[SecGov] OpenTofu Init"
+        id: secgov-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/secgov
+          application-name: secgov
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[SecGov] Build Variables"
+        id: secgov-vars
+        if: steps.secgov-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          echo "SECGOV_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[SecGov] OpenTofu Plan"
+        id: secgov-plan
+        if: steps.secgov-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/secgov
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.SECGOV_VARS }}
+
+      - name: "[SecGov] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.secgov-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.secgov-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.secgov-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.secgov-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "SECGOV_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "SECGOV_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "SecGov: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 12: PRODUCTS
+      # ========================================
+      - name: "[Products] OpenTofu Init"
+        id: products-init
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/products
+          application-name: products
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Products] Build Variables"
+        id: products-vars
+        if: steps.products-init.outcome == 'success'
+        run: |
+          ADDITIONAL_VARS=""
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          
+          # Products enabled
+          if [ -n "${{ vars.PRODUCTS_INSTALLED }}" ]; then
+            IFS=',' read -ra PRODUCTS <<< "${{ vars.PRODUCTS_INSTALLED }}"
+            for product in "${PRODUCTS[@]}"; do
+              product=$(echo "$product" | xargs | tr '[:upper:]' '[:lower:]')
+              case "$product" in
+                marketplace) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=true"$'\n' ;;
+                canvas) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=true"$'\n' ;;
+                control_tower) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=true"$'\n' ;;
+                ent_memory|enterprise_memory) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=true"$'\n' ;;
+                integration_hub) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=true"$'\n' ;;
+                tools) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=true"$'\n' ;;
+                connectors) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=true"$'\n' ;;
+                ump) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=true"$'\n' ;;
+                full_platform)
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=true"$'\n'
+                  ;;
+              esac
+            done
+          fi
+          
+          echo "PRODUCTS_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: "[Products] OpenTofu Plan"
+        id: products-plan
+        if: steps.products-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/products
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: plan
+          additional-vars: ${{ env.PRODUCTS_VARS }}
+
+      - name: "[Products] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.products-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.products-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.products-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.products-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "PRODUCTS_RESULT=$RESULT" >> $GITHUB_ENV
+          echo "PRODUCTS_SUMMARY=$SUMMARY" >> $GITHUB_ENV
+          echo "Products: $RESULT - $SUMMARY"
+
+      # ========================================
+      # CLEANUP: Remove Runner IP from EKS
+      # ========================================
+      - name: Restore EKS cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-cluster.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      # ========================================
+      # GENERATE DRIFT DETECTION SUMMARY
+      # ========================================
+      - name: Generate Drift Detection Summary
+        id: summary
+        if: always()
+        run: |
+          echo "# 🔍 Infrastructure Drift Detection Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| **Environment** | \`${{ inputs.environment }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Run ID** | \`${{ github.run_id }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Timestamp** | $(date -u '+%Y-%m-%d %H:%M:%S UTC') |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Determine overall drift status
+          DRIFT_DETECTED="false"
+          DRIFT_COMPONENTS=""
+          
+          echo "## Component Status" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Helper function to format status
+          format_status() {
+            local component="$1"
+            local result="$2"
+            local summary="$3"
+            
+            case "$result" in
+              success)
+                # Check if there are changes (drift)
+                if [[ "$summary" == *"to add"* ]] || [[ "$summary" == *"to change"* ]] || [[ "$summary" == *"to destroy"* ]]; then
+                  if [[ "$summary" != "0 to add, 0 to change, 0 to destroy" ]]; then
+                    DRIFT_DETECTED="true"
+                    DRIFT_COMPONENTS="${DRIFT_COMPONENTS}${component}, "
+                    echo "| $component | ⚠️ Drift Detected | $summary |" >> $GITHUB_STEP_SUMMARY
+                  else
+                    echo "| $component | ✅ No Drift | $summary |" >> $GITHUB_STEP_SUMMARY
+                  fi
+                else
+                  echo "| $component | ✅ No Drift | $summary |" >> $GITHUB_STEP_SUMMARY
+                fi
+                ;;
+              init_failed)
+                echo "| $component | ❌ Init Failed | - |" >> $GITHUB_STEP_SUMMARY
+                ;;
+              plan_failed)
+                echo "| $component | ❌ Plan Failed | - |" >> $GITHUB_STEP_SUMMARY
+                ;;
+              skipped)
+                echo "| $component | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY
+                ;;
+              *)
+                echo "| $component | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY
+                ;;
+            esac
+          }
+          
+          # Format each component
+          format_status "Foundation" "$FOUNDATION_RESULT" "$FOUNDATION_SUMMARY"
+          format_status "Aurora" "$AURORA_RESULT" "$AURORA_SUMMARY"
+          format_status "Keycloak" "$KEYCLOAK_RESULT" "$KEYCLOAK_SUMMARY"
+          format_status "Temporal" "$TEMPORAL_RESULT" "$TEMPORAL_SUMMARY"
+          format_status "Milvus" "$MILVUS_RESULT" "$MILVUS_SUMMARY"
+          format_status "OPA" "$OPA_RESULT" "$OPA_SUMMARY"
+          format_status "MinIO" "$MINIO_RESULT" "$MINIO_SUMMARY"
+          format_status "Redis" "$REDIS_RESULT" "$REDIS_SUMMARY"
+          format_status "LiteLLM" "$LITELLM_RESULT" "$LITELLM_SUMMARY"
+          format_status "Kafka" "$KAFKA_RESULT" "$KAFKA_SUMMARY"
+          format_status "SecGov" "$SECGOV_RESULT" "$SECGOV_SUMMARY"
+          format_status "Products" "$PRODUCTS_RESULT" "$PRODUCTS_SUMMARY"
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Overall status
+          echo "## Overall Status" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ "$DRIFT_DETECTED" == "true" ]; then
+            DRIFT_COMPONENTS="${DRIFT_COMPONENTS%, }"  # Remove trailing comma
+            echo "### ⚠️ DRIFT DETECTED" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Components with drift: **${DRIFT_COMPONENTS}**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Run the full deployment workflow with \`stage: plan\` to see detailed changes," >> $GITHUB_STEP_SUMMARY
+            echo "then \`stage: apply\` to reconcile the infrastructure." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### ✅ NO DRIFT DETECTED" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "All infrastructure components are in sync with the desired state." >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "*Note: Network component is excluded as it uses CLI-based deployment (not OpenTofu).*" >> $GITHUB_STEP_SUMMARY
+          
+          # Set outputs for potential downstream use
+          echo "drift_detected=$DRIFT_DETECTED" >> $GITHUB_OUTPUT
+          echo "drift_summary=${DRIFT_COMPONENTS%, }" >> $GITHUB_OUTPUT
