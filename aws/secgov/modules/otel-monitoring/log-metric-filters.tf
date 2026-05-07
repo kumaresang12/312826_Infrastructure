@@ -44,10 +44,9 @@ resource "aws_cloudwatch_log_metric_filter" "pg_connection_errors" {
   pattern = "psycopg2.OperationalError"
 
   metric_transformation {
-    name          = "PgConnectionErrors"
-    namespace     = var.cloudwatch_metric_namespace
-    value         = "1"
-    default_value = "0"
+    name      = "PgConnectionErrors"
+    namespace = var.cloudwatch_metric_namespace
+    value     = "1"
     dimensions = {
       consumer_app = each.value
     }
