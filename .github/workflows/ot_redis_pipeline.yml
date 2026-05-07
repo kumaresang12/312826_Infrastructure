@@ -1,0 +1,252 @@
+# =============================================================================
+# Redis Pipeline Workflow
+# =============================================================================
+# Deploys Redis across environment tiers with per-environment checkboxes
+# and human approval gates.
+#
+# Promotion Order:
+#   Stage 1: Sandbox   (devops14, devops15, devops17, devops18, devops19, devops11, umpsbx01)
+#   Stage 2: Development (dev01, umpdev01)
+#   Stage 3: Staging   (demo01, demo02, perf01, uat01 — parallel)
+# =============================================================================
+
+name: OT Redis - Pipeline
+run-name: "OT Redis Pipeline [${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      deploy_devops14:
+        description: '🏖️ devops14'
+        type: boolean
+        default: true
+      deploy_devops15:
+        description: '🏖️ devops15'
+        type: boolean
+        default: true
+      deploy_devops17:
+        description: '🏖️ devops17'
+        type: boolean
+        default: true
+      deploy_devops18:
+        description: '🏖️ devops18'
+        type: boolean
+        default: true
+      deploy_devops19:
+        description: '🏖️ devops19'
+        type: boolean
+        default: true
+      deploy_devops11:
+        description: '🏖️ devops11'
+        type: boolean
+        default: true
+      deploy_umpsbx01:
+        description: '🏖️ umpsbx01'
+        type: boolean
+        default: true
+      deploy_dev01:
+        description: '🛠️ dev01'
+        type: boolean
+        default: true
+      deploy_umpdev01:
+        description: '🛠️ umpdev01'
+        type: boolean
+        default: true
+      deploy_demo01:
+        description: '🚀 demo01'
+        type: boolean
+        default: true
+      deploy_demo02:
+        description: '🚀 demo02'
+        type: boolean
+        default: true
+      deploy_perf01:
+        description: '🚀 perf01'
+        type: boolean
+        default: true
+      deploy_uat01:
+        description: '🚀 uat01'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  id-token: write
+  actions: read
+
+concurrency:
+  group: redis-pipeline
+  cancel-in-progress: false
+
+jobs:
+  setup:
+    name: Parse Environments
+    runs-on: ubuntu-latest
+    outputs:
+      sandbox_matrix: ${{ steps.build.outputs.sandbox }}
+      sandbox_empty: ${{ steps.build.outputs.sandbox_empty }}
+      development_matrix: ${{ steps.build.outputs.development }}
+      development_empty: ${{ steps.build.outputs.development_empty }}
+      staging_matrix: ${{ steps.build.outputs.staging }}
+      staging_empty: ${{ steps.build.outputs.staging_empty }}
+    steps:
+      - name: Build matrices
+        id: build
+        env:
+          DEPLOY_DEVOPS14: ${{ inputs.deploy_devops14 }}
+          DEPLOY_DEVOPS15: ${{ inputs.deploy_devops15 }}
+          DEPLOY_DEVOPS17: ${{ inputs.deploy_devops17 }}
+          DEPLOY_DEVOPS18: ${{ inputs.deploy_devops18 }}
+          DEPLOY_DEVOPS19: ${{ inputs.deploy_devops19 }}
+          DEPLOY_DEVOPS11: ${{ inputs.deploy_devops11 }}
+          DEPLOY_UMPSBX01: ${{ inputs.deploy_umpsbx01 }}
+          DEPLOY_DEV01: ${{ inputs.deploy_dev01 }}
+          DEPLOY_UMPDEV01: ${{ inputs.deploy_umpdev01 }}
+          DEPLOY_DEMO01: ${{ inputs.deploy_demo01 }}
+          DEPLOY_DEMO02: ${{ inputs.deploy_demo02 }}
+          DEPLOY_PERF01: ${{ inputs.deploy_perf01 }}
+          DEPLOY_UAT01: ${{ inputs.deploy_uat01 }}
+        run: |
+          SANDBOX="[]"
+          if [ "$DEPLOY_DEVOPS14" == "true" ]; then SANDBOX=$(echo "$SANDBOX" | jq '. + ["devops14"]'); fi
+          if [ "$DEPLOY_DEVOPS15" == "true" ]; then SANDBOX=$(echo "$SANDBOX" | jq '. + ["devops15"]'); fi
+          if [ "$DEPLOY_DEVOPS17" == "true" ]; then SANDBOX=$(echo "$SANDBOX" | jq '. + ["devops17"]'); fi
+          if [ "$DEPLOY_DEVOPS18" == "true" ]; then SANDBOX=$(echo "$SANDBOX" | jq '. + ["devops18"]'); fi
+          if [ "$DEPLOY_DEVOPS19" == "true" ]; then SANDBOX=$(echo "$SANDBOX" | jq '. + ["devops19"]'); fi
+          if [ "$DEPLOY_DEVOPS11" == "true" ]; then SANDBOX=$(echo "$SANDBOX" | jq '. + ["devops11"]'); fi
+          if [ "$DEPLOY_UMPSBX01" == "true" ]; then SANDBOX=$(echo "$SANDBOX" | jq '. + ["umpsbx01"]'); fi
+
+          DEVELOPMENT="[]"
+          if [ "$DEPLOY_DEV01" == "true" ]; then DEVELOPMENT=$(echo "$DEVELOPMENT" | jq '. + ["dev01"]'); fi
+          if [ "$DEPLOY_UMPDEV01" == "true" ]; then DEVELOPMENT=$(echo "$DEVELOPMENT" | jq '. + ["umpdev01"]'); fi
+
+          STAGING="[]"
+          if [ "$DEPLOY_DEMO01" == "true" ]; then STAGING=$(echo "$STAGING" | jq '. + ["demo01"]'); fi
+          if [ "$DEPLOY_DEMO02" == "true" ]; then STAGING=$(echo "$STAGING" | jq '. + ["demo02"]'); fi
+          if [ "$DEPLOY_PERF01" == "true" ]; then STAGING=$(echo "$STAGING" | jq '. + ["perf01"]'); fi
+          if [ "$DEPLOY_UAT01" == "true" ]; then STAGING=$(echo "$STAGING" | jq '. + ["uat01"]'); fi
+
+          echo "sandbox=$SANDBOX" >> "$GITHUB_OUTPUT"
+          echo "sandbox_empty=$( [ "$SANDBOX" = "[]" ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+          echo "development=$DEVELOPMENT" >> "$GITHUB_OUTPUT"
+          echo "development_empty=$( [ "$DEVELOPMENT" = "[]" ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+          echo "staging=$STAGING" >> "$GITHUB_OUTPUT"
+          echo "staging_empty=$( [ "$STAGING" = "[]" ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+
+  deploy-sandbox:
+    name: "🏖️ Sandbox: ${{ matrix.environment }}"
+    needs: setup
+    if: needs.setup.outputs.sandbox_empty == 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJson(needs.setup.outputs.sandbox_matrix) }}
+    uses: ./.github/workflows/ot_redis_aws_deployment.yml
+    with:
+      environment: ${{ matrix.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  deploy-development:
+    name: "🛠️ Development: ${{ matrix.environment }}"
+    needs: [setup, deploy-sandbox]
+    if: |
+      always()
+      && needs.setup.outputs.development_empty == 'false'
+      && (needs.deploy-sandbox.result == 'success' || needs.deploy-sandbox.result == 'skipped')
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJson(needs.setup.outputs.development_matrix) }}
+    uses: ./.github/workflows/ot_redis_aws_deployment.yml
+    with:
+      environment: ${{ matrix.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  deploy-staging:
+    name: "🚀 Staging: ${{ matrix.environment }}"
+    needs: [setup, deploy-development]
+    if: |
+      always()
+      && needs.setup.outputs.staging_empty == 'false'
+      && (needs.deploy-development.result == 'success' || needs.deploy-development.result == 'skipped')
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJson(needs.setup.outputs.staging_matrix) }}
+    uses: ./.github/workflows/ot_redis_aws_deployment.yml
+    with:
+      environment: ${{ matrix.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  summary:
+    name: Pipeline Summary
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [setup, deploy-sandbox, deploy-development, deploy-staging]
+    permissions:
+      contents: read
+    steps:
+      - name: Generate Summary
+        run: |
+          echo "# 📋 Redis Pipeline Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Stage | Environment | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|-------------|--------|" >> $GITHUB_STEP_SUMMARY
+
+          status_icon() {
+            case "$1" in
+              success)   echo "✅ success" ;;
+              failure)   echo "❌ failure" ;;
+              skipped)   echo "⏭️ skipped" ;;
+              cancelled) echo "🚫 cancelled" ;;
+              *)         echo "⚠️ unknown" ;;
+            esac
+          }
+
+          SANDBOX_STATUS="${{ needs.deploy-sandbox.result }}"
+          DEVELOPMENT_STATUS="${{ needs.deploy-development.result }}"
+          STAGING_STATUS="${{ needs.deploy-staging.result }}"
+
+          SANDBOX_ENVS='${{ needs.setup.outputs.sandbox_matrix }}'
+          if [ "$SANDBOX_ENVS" = "[]" ]; then
+            echo "| 🏖️ Sandbox | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
+          else
+            for ENV in $(echo "$SANDBOX_ENVS" | jq -r '.[]'); do
+              echo "| 🏖️ Sandbox | $ENV | $(status_icon "$SANDBOX_STATUS") |" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+
+          DEV_ENVS='${{ needs.setup.outputs.development_matrix }}'
+          if [ "$DEV_ENVS" = "[]" ]; then
+            echo "| 🛠️ Development | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
+          else
+            for ENV in $(echo "$DEV_ENVS" | jq -r '.[]'); do
+              echo "| 🛠️ Development | $ENV | $(status_icon "$DEVELOPMENT_STATUS") |" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+
+          STAGING_ENVS='${{ needs.setup.outputs.staging_matrix }}'
+          if [ "$STAGING_ENVS" = "[]" ]; then
+            echo "| 🚀 Staging | (all skipped) | ⏭️ skipped |" >> $GITHUB_STEP_SUMMARY
+          else
+            for ENV in $(echo "$STAGING_ENVS" | jq -r '.[]'); do
+              echo "| 🚀 Staging | $ENV | $(status_icon "$STAGING_STATUS") |" >> $GITHUB_STEP_SUMMARY
+            done
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Stage:** \`${{ inputs.stage }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "> ✅ success · ❌ failure · ⏭️ skipped · 🚫 cancelled" >> $GITHUB_STEP_SUMMARY
