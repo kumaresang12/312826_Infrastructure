@@ -131,8 +131,6 @@ jobs:
           echo "🔍 Starting Infrastructure Drift Detection"
           echo "Environment: ${{ inputs.environment }}"
           echo ""
-          mkdir -p drift-results
-          echo '{}' > drift-results/summary.json
 
       # ========================================
       # COMPONENT 1: FOUNDATION
