@@ -25,10 +25,10 @@ resource "aws_cloudwatch_log_group" "application_logs" {
 
 # ---------------------------------------------------------------------------
 # Metric Filters — PostgreSQL Connection Errors (one per pg consumer)
-# Matches log lines containing psycopg2.OperationalError — raised by psycopg2
-# on any connection failure (timeout, refused, auth error, pool exhaustion).
-# Pattern is a plain-text substring match compatible with both JSON-structured
-# and plain-text Python logs without relying on field-positional syntax.
+# Matches JSON-structured log lines where the message contains a psycopg2
+# error keyword. JSON filter syntax (starting with '{') is required by
+# CloudWatch when dimensions are specified — plain-text patterns reject dimensions.
+# For non-JSON log lines the filter simply does not match (alarm stays notBreaching).
 # Emits PgConnectionErrors into the CloudWatch metric namespace; the
 # pg_connection_errors alarm references this metric.
 # ---------------------------------------------------------------------------
@@ -38,10 +38,9 @@ resource "aws_cloudwatch_log_metric_filter" "pg_connection_errors" {
   name           = "riai-${var.environment_name}-pg-conn-errors-${each.value}"
   log_group_name = aws_cloudwatch_log_group.application_logs.name
 
-  # Substring match: any log line containing psycopg2.OperationalError.
-  # CloudWatch plain-text filters do not support duplicate '...' fields;
-  # a bare string is the safest cross-format pattern.
-  pattern = "psycopg2.OperationalError"
+  # JSON filter pattern — required to allow 'dimensions' in metric_transformation.
+  # Matches any structured log record whose message contains a psycopg2 error string.
+  pattern = "{ $.message = \"*psycopg2*\" }"
 
   metric_transformation {
     name      = "PgConnectionErrors"
