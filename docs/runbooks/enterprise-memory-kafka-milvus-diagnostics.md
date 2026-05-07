@@ -6,43 +6,54 @@ The EM/Kafka/Milvus Pipeline Diagnostics tooling provides cross-component diagno
 
 ### Components
 
-| Script | Mode | Scope | Writes Data? |
-|--------|------|-------|--------------|
-| `em_kafka_milvus_pipeline_diagnostics.py` | **Read-only** | Full cross-component diagnostics | No |
-| `em_kafka_consumer_milvus_smoke_test.py` | **Write (opt-in)** | Partial: Kafka consumer → Milvus only | Yes (Kafka + Milvus) |
-| _(Not implemented)_ | — | Full E2E: API upload → MinIO → Kafka → Milvus | — |
+| Script | Mode | Status | Writes Data? |
+|--------|------|--------|--------------|
+| `em_kafka_milvus_pipeline_diagnostics.py` | **Read-only** | ✅ Ready, safe for any environment | No |
+| `em_kafka_consumer_milvus_smoke_test.py` | **Write (experimental)** | ⚠️ NOT valid for E2E — removed from workflow | Yes (Kafka + Milvus) |
+| _(Not implemented)_ | **API-based E2E** | 🔲 Design below, requires developer input | Yes (API + MinIO + Kafka + Milvus) |
 
 ### Test Scope Clarification
 
-| Test Type | What It Validates | What It Bypasses |
-|-----------|-------------------|------------------|
-| **A) Read-only diagnostics** | Pod health, logs, offsets, schema, BM25 | Nothing (no writes) |
-| **B) API-based E2E smoke test** | Full path: API → MinIO → Kafka → consumer → Milvus | _(NOT IMPLEMENTED — requires EM API auth/contract)_ |
-| **C) Kafka consumer partial smoke test** | Consumer → chunking → embeddings → Milvus insert | EM API validation, MinIO upload, ingestion DB, producer |
+| Test Type | What It Validates | Status |
+|-----------|-------------------|--------|
+| **A) Read-only diagnostics** | Pod health, logs, offsets, schema, BM25 | ✅ Ready |
+| **B) API-based E2E smoke test** | Full path: API → MinIO → Kafka → consumer → Milvus | 🔲 Not implemented |
+| **C) Direct Kafka partial smoke test** | _(Intended)_ Consumer → Milvus | ❌ Invalid — see below |
 
-**Important:** The partial smoke test (C) does NOT prove the full ingestion pipeline works.
-It only proves the consumer can pick up a message and write to Milvus.
-Direct Kafka produce is not equivalent to a real API upload.
+### Why the Direct Kafka Smoke Test Is Invalid
+
+Investigation of the Enterprise Memory application code (2026-05-07) revealed:
+
+1. **Consumer downloads from MinIO**: The first thing the consumer does after reading a Kafka event is download the file using `minio_path`. A fabricated message has no real MinIO object → **fails immediately**.
+
+2. **Consumer validates LiteLLM credentials**: `if not all([litellm_proxy_url, litellm_team_id, litellm_team_key])` → raises ValueError.
+
+3. **Tenant config must exist in DB**: `get_tenant_config(tenant_id, classification_context)` → if not found, processing fails.
+
+4. **Side effects of failure**: The fake message creates DLQ entries, retry attempts, and error logs that pollute monitoring.
+
+**Result**: A direct Kafka produce will NEVER reach Milvus. It fails at step 1 (MinIO download).
 
 ### Architecture
 
 ```
 ┌───────────────────────────────────────────────────────────────────────┐
-│  Full E2E Path (NOT tested by partial smoke test):                     │
+│  Full E2E Path (what the CORRECT smoke test should use):               │
 │                                                                         │
-│  API Upload → MinIO → EM Producer → Kafka → EM Consumer → Milvus     │
-│  ─────────    ─────    ──────────                                       │
-│  (bypassed)  (bypassed) (bypassed)                                      │
+│  POST /v1/ingestions → MinIO upload → Kafka produce → Consumer → Milvus │
+│  ────────────────────────────────────────────────────────────────────── │
+│  (handled by EM API internally — all steps required)                    │
 └───────────────────────────────────────────────────────────────────────┘
 
 ┌───────────────────────────────────────────────────────────────────────┐
-│  Partial Smoke Test (what the current script validates):               │
+│  Direct Kafka Produce (INVALID — will fail):                           │
 │                                                                         │
-│  Direct Kafka Produce ──▶ EM Consumer ──▶ Chunking ──▶ Milvus Insert │
+│  Fake Kafka message ──▶ Consumer tries MinIO download ──▶ FAILS ❌     │
+│  (no real file)          (minio_path points to nothing)                 │
 └───────────────────────────────────────────────────────────────────────┘
 
 ┌───────────────────────────────────────────────────────────────────────┐
-│  Read-only Diagnostics (no writes):                                    │
+│  Read-only Diagnostics (no writes, always safe):                       │
 │                                                                         │
 │  Enterprise Memory ◄── diagnostics ──▶ Kafka ◄── diagnostics ──▶ Milvus  │
 │  (pod status, logs)                    (offsets, lag)            (schema) │
@@ -89,36 +100,29 @@ python .github/scripts/diagnostics/em_kafka_milvus_pipeline_diagnostics.py \
     --recent-window-minutes 60
 ```
 
-### B) API-Based E2E Smoke Test — NOT IMPLEMENTED
+### B) API-Based E2E Smoke Test — NOT YET IMPLEMENTED
 
 A full E2E test that uses the Enterprise Memory upload API endpoint is not yet available.
-When the EM API contract and authentication mechanism are documented, a separate script
-should be created that:
-1. Uploads a test document via the EM API
-2. Waits for processing through MinIO → Kafka → consumer → Milvus
-3. Verifies the vector exists in the collection
+See the **Future API-Based E2E Smoke Test Design** section below for the complete specification.
 
-### C) Partial Smoke Test: Kafka Consumer → Milvus (WRITES DATA)
+**Why this is the correct approach:** The EM API handles MinIO upload, tenant config lookup,
+Kafka event production, and ingestion DB record creation internally. The consumer then processes
+a valid event with a real MinIO path.
 
-**This script writes test data. Do not run without team approval.**
+### C) Direct Kafka Partial Smoke Test — INVALID / EXPERIMENTAL ONLY
+
+> **⚠️ DO NOT USE FOR DEMO01 OR PRODUCTION VALIDATION.**
+>
+> This test WILL FAIL because the consumer's first step is to download from MinIO using
+> `minio_path` from the Kafka event. A fabricated message has no real MinIO object.
+>
+> This script has been **REMOVED from the GitHub Actions workflow**.
+> It remains as a local experimental file only.
 
 ```bash
-# Dry-run (shows what would happen, NO writes, NO API upload, NO cleanup)
-python .github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py \
-    --env demo01 --collection _emtenant1_sop_en_embeddings
-
-# Write test (produces directly to Kafka, verifies Milvus):
-python .github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py \
-    --env demo01 --collection _emtenant1_sop_en_embeddings \
-    --allow-write-test \
-    --confirm "I_UNDERSTAND_THIS_CREATES_TEST_INGESTION_DATA"
-
-# Write test + cleanup (deletes test vector after — destructive):
-python .github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py \
-    --env demo01 --collection _emtenant1_sop_en_embeddings \
-    --allow-write-test \
-    --confirm "I_UNDERSTAND_THIS_CREATES_TEST_INGESTION_DATA" \
-    --allow-cleanup
+# The script still exists for experimental/development use:
+# .github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py
+# But it should NOT be used for environment validation.
 ```
 
 ---
@@ -212,56 +216,42 @@ reports/em_kafka_milvus_pipeline/<env>/<timestamp>/
 
 ---
 
-## Partial Smoke Test Details (Kafka Consumer → Milvus)
+## Partial Smoke Test Details — DEPRECATED / INVALID
 
-### What it does (and what it does NOT do)
+> **This section is retained for reference only. The direct Kafka smoke test does not work as intended.**
 
-| Step | Action | Bypasses |
-|------|--------|----------|
-| 1 | Produces 1 test message **directly to Kafka** | EM API validation, MinIO upload, ingestion DB |
-| 2 | Waits for EM consumer to pick up and process | — |
-| 3 | Queries Milvus to verify vector exists | — |
-| 4 | (Optional) Deletes test vector | — |
+### Why It Fails
 
-### What it does NOT validate
+The EM consumer (`kafka_consumer_service.py`) processes events in this order:
+1. **Download file from MinIO** (`minio_path` from event) → ❌ FAILS HERE (no real file)
+2. Parse and chunk the document
+3. Generate embeddings via LiteLLM proxy
+4. Store in Milvus
 
-- Enterprise Memory API endpoint availability
-- API authentication/authorization
-- MinIO upload path
-- Ingestion database record creation
-- EM producer code path (normal Kafka publish)
+A fabricated Kafka message cannot pass step 1.
 
-### Safety Gates
+### What It Was Intended To Do
 
-| Requirement | Purpose |
-|-------------|---------|
-| `--allow-write-test` | Flag to enable Kafka produce |
-| `--confirm "I_UNDERSTAND_THIS_CREATES_TEST_INGESTION_DATA"` | String confirmation (not a boolean) |
-| `--allow-cleanup` | Separate flag to enable deletion (disabled by default) |
+| Step | Action | Reality |
+|------|--------|---------|
+| 1 | Produce 1 test message directly to Kafka | Message is consumed but fails |
+| 2 | Wait for EM consumer to process | Consumer fails at MinIO download |
+| 3 | Query Milvus for test vector | Vector never arrives |
+| 4 | (Optional) Cleanup | Nothing to clean up |
 
-**Cleanup is disabled by default.** Without `--allow-cleanup`:
-- Test data remains in Milvus after the test
-- Script reports exactly what was created and how to clean it manually
-- Only records with strict prefix `PIPELINE_DIAGNOSTICS_SMOKE_TEST` are ever eligible for deletion
+### Script Location (experimental only)
 
-### When to use
+```
+.github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py
+```
 
-- After infrastructure changes affecting Kafka consumer or Milvus
-- When diagnostics show pods healthy but you want to confirm consumer → Milvus path
-- After resolving consumer/Milvus incidents (with team approval)
-
-### When NOT to use
-
-- First-time environment setup (collection may not exist)
-- During active incidents (adds messages to topic)
-- Against production without explicit team agreement
-- When you need to validate the FULL ingestion path (use API-based E2E instead, when available)
+Not in CI/CD. Not recommended for use.
 
 ---
 
 ## GitHub Actions Integration
 
-### Workflow Inputs — Read-Only Diagnostics Only (recommended default)
+### Workflow Inputs — Read-Only Diagnostics (safe for all environments)
 
 | Input | Value | Purpose |
 |-------|-------|---------|
@@ -272,24 +262,23 @@ reports/em_kafka_milvus_pipeline/<env>/<timestamp>/
 
 These are safe for all environments and do not write any data.
 
-### Workflow Inputs — Partial Smoke Test (DO NOT RUN WITHOUT TEAM APPROVAL)
+### Smoke Test — REMOVED FROM WORKFLOW
 
-| Input | Value | Purpose |
-|-------|-------|---------|
-| `run_kafka_consumer_milvus_smoke_test` | `true` | Enable partial smoke test |
-| `kafka_consumer_milvus_smoke_test_confirm` | `I_UNDERSTAND_THIS_CREATES_TEST_INGESTION_DATA` | String confirmation |
-| `kafka_consumer_milvus_smoke_test_cleanup` | `false` | Enable cleanup (destructive, optional) |
+The direct Kafka partial smoke test has been **removed from the GitHub Actions workflow** (2026-05-07).
 
-**Warning:** The partial smoke test writes data to Kafka and (via consumer) to Milvus.
-It bypasses the Enterprise Memory API and MinIO. The workflow summary clearly states this.
+**Reason**: Investigation confirmed the EM consumer requires a real MinIO file (downloaded from `minio_path`).
+A fabricated Kafka message fails at the download step and never reaches Milvus.
+
+The proper smoke test should use the Enterprise Memory API (`POST /v1/ingestions`).
+See the **Future API-Based E2E Smoke Test Design** section below.
 
 ### Running via GitHub Actions
 
 1. Go to Actions → "All AWS Check Availability Workflow"
 2. Click "Run workflow"
 3. Select environment
-4. **For diagnostics only (safe):** Enable `run_em_kafka_milvus_diagnostics` = true
-5. **For partial smoke test (team approval needed):** Enable `run_kafka_consumer_milvus_smoke_test` = true, type confirmation phrase
+4. Enable `run_em_kafka_milvus_diagnostics` = true
+5. Optionally set `em_kafka_milvus_collection` for schema/BM25 validation
 
 ### Artifacts
 
@@ -328,9 +317,10 @@ This is intentional (v2.0.0). Use `--recent-window-minutes 9999` if you want all
 The offset-based check (v2.0.0) is more reliable. If `earliest == latest`, the topic is truly empty. Previous versions used console-consumer with timeout which could report false positives.
 
 #### Smoke test shows PASSED but full pipeline is broken
-The partial smoke test only validates consumer → Milvus. If the EM API or MinIO is down,
-the smoke test will still pass. Use read-only diagnostics to check the full picture, or
-implement the API-based E2E test when available.
+The partial smoke test has been deprecated — it cannot pass because the consumer requires
+a real MinIO file. If you see this text in old documentation, ignore it.
+Use read-only diagnostics to check the full picture, and implement the API-based E2E test
+when ready.
 
 ### Interpreting Results
 
@@ -352,10 +342,160 @@ implement the API-based E2E test when available.
 
 ---
 
+## Future API-Based E2E Smoke Test Design
+
+> **Status**: Not implemented. Requires developer input on items marked ❓ below.
+
+### Concept
+
+A proper E2E smoke test must use the Enterprise Memory API (`POST /v1/ingestions`) which
+internally handles MinIO upload, tenant config lookup, and Kafka event production.
+The consumer then processes a **valid** event with a **real** MinIO path.
+
+### Flow
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│  1. Obtain Keycloak token (backend client credentials grant)             │
+│  2. POST /v1/ingestions with test file                                   │
+│     - Headers: tenant-id, classification-context, language, Bearer token │
+│     - Body: multipart/form-data (files field)                            │
+│  3. API returns ingestion_id (status=PENDING)                            │
+│  4. Poll GET /v1/ingestions/{ingestion_id} for status change             │
+│  5. Query Milvus collection for vectors with matching ingestion_id       │
+│  6. (Optional) Cleanup test vectors from Milvus                          │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### Required Configuration
+
+| Parameter | Source | Status |
+|-----------|--------|--------|
+| API base URL | SSM: `/<env>/riai/enterprise_memory/external_url` | ✅ Known: `https://demo01.riai-le.accenture.com/riai/enterprise-memory` |
+| Keycloak URL | SSM: `/<env>/riai/enterprise_memory/keycloak/url` | ✅ Available |
+| Keycloak realm | SSM: `/<env>/riai/enterprise_memory/keycloak/realm` | ✅ Available |
+| Backend client ID | SSM: `/<env>/riai/enterprise_memory/keycloak/backend_client_id` | ✅ Known: `enterprise-memory-backend-core` |
+| Backend client secret | SSM: `/<env>/riai/enterprise_memory/keycloak/backend_client_secret` | ❓ Available in SSM, need workflow access |
+| tenant-id | Must exist in `em_tenant_configs` DB table with `is_active=True` | ❓ Need confirmation of valid values for demo01 |
+| classification-context | Must match DB row (case-sensitive!) | ❓ Need confirmation of valid values |
+| language | e.g. `EN` | ❓ Need confirmation of valid values |
+| LiteLLM team key | Stored in tenant_config DB row | ❓ Pre-configured per tenant |
+| Milvus collection name | `_{tenant_id_no_hyphens}_{classification_context}_{language}_embeddings` | Derived from above |
+
+### API Contract (from EM application code)
+
+```
+POST /v1/ingestions
+Authorization: Bearer <keycloak_token>
+Content-Type: multipart/form-data
+
+Headers (required):
+  tenant-id: <string>
+  classification-context: <string>
+  language: <string>
+
+Headers (optional):
+  trace-id: <string>
+
+Body:
+  files: <binary file(s)>  (field name MUST be "files")
+  ingestion_id: <optional string>  (auto-generated if omitted)
+  source_id: <optional string>
+
+Response (202):
+  {
+    "status": "PENDING",
+    "ingestion_id": "<uuid>",
+    "documents": [...],
+    "batch_id": "<uuid>"
+  }
+```
+
+### Token Acquisition (Keycloak client_credentials grant)
+
+```
+POST <keycloak_url>/realms/<realm>/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials
+client_id=enterprise-memory-backend-core
+client_secret=<from SSM>
+
+(Token audience: integration-hub-backend-core)
+```
+
+### Collection Naming Logic (from EM source code)
+
+```python
+def resolve_collection_name(tenant_id, classification_context, language):
+    return f"_{tenant_id.replace('-', '')}_{classification_context}_{language}_embeddings"
+
+# Example:
+# tenant_id="em-tenant1", classification_context="SOP", language="EN"
+# → "_emtenant1_SOP_EN_embeddings"
+#
+# NOTE: Case is PRESERVED (not lowercased) — headers determine final case
+```
+
+### Observability Hooks (before/after)
+
+| Check | Before Test | After Test | Purpose |
+|-------|-------------|------------|---------|
+| Kafka consumer lag | Record baseline | Compare | Confirm message was consumed |
+| DLQ depth | Record baseline | Compare | Confirm no DLQ entries added |
+| EM consumer logs | — | Search by ingestion_id | Confirm processing events |
+| Milvus entity count | Record baseline | Compare | Confirm vector(s) inserted |
+
+### Safety Design
+
+| Gate | Description |
+|------|-------------|
+| Dry-run default | Shows API call that would be made, no actual POST |
+| Explicit write flag | `--allow-write-test` + confirmation phrase |
+| Test file is minimal | Small .txt (e.g. "Diagnostic smoke test. Safe to delete.") |
+| Unique ingestion prefix | `PIPELINE_DIAGNOSTICS_E2E_TEST_<uuid>` |
+| Cleanup disabled by default | `--allow-cleanup` flag required separately |
+| Manual cleanup instructions | Prints Milvus filter query for manual deletion |
+| Status polling timeout | Max 120s before declaring failure |
+| No deletion without prefix check | Refuse to delete anything not matching test prefix |
+
+### Cleanup Considerations
+
+- **No public DELETE API exists** in Enterprise Memory
+- Cleanup options:
+  - Direct Milvus `client.delete(filter='ingestion_id == "..."')` via pymilvus
+  - Background PurgeService (not controllable via API)
+  - Manual DB record removal from `em_ingestion_documents`
+  - MinIO object deletion (test file remains in bucket)
+
+### Open Questions for Developers
+
+| # | Question | Impact |
+|---|----------|--------|
+| 1 | What tenant_id + classification_context values exist in demo01 `em_tenant_configs`? | Cannot call API without valid config |
+| 2 | Is `classification_context` case-sensitive in headers? (DB lookup uses `==` exact match) | Wrong case = tenant not found |
+| 3 | Can the GitHub Actions runner access the Keycloak backend_client_secret from SSM? | Needed for token acquisition |
+| 4 | Is there a dedicated test/sandbox tenant for safe testing? | Avoid polluting real data |
+| 5 | What Kafka topic name does the consumer subscribe to? (Strimzi CRD managed) | Needed for lag monitoring |
+| 6 | Are there existing collections with the BM25 mapping warning? | May block inserts on existing collections |
+
+### Implementation Priority
+
+1. **P0**: Get answers to open questions from EM developers
+2. **P1**: Implement Keycloak token acquisition
+3. **P1**: Implement `POST /v1/ingestions` with test file
+4. **P2**: Add status polling (`GET /v1/ingestions/{id}`)
+5. **P2**: Add Milvus vector verification
+6. **P3**: Add before/after observability (lag, DLQ, logs)
+7. **P3**: Add optional cleanup
+
+---
+
 ## Version History
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 2.1.0 | 2026-05-07 | Removed partial smoke test from workflow (invalid — consumer requires real MinIO file). Added API-based E2E design. Updated runbook with investigation findings. |
 | 2.0.0 | 2026-05 | Recent-window severity, offset-based DLQ, EM log counters, BM25 validation, schema check, partial smoke test (renamed, safety gates corrected) |
 | 1.1.0 | 2026-05 | Improved container selection, lag parsing, since support, Windows compat |
 | 1.0.0 | 2026-05 | Initial implementation |

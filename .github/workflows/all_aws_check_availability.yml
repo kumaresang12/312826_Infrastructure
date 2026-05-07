@@ -105,24 +105,14 @@ on:
         required: false
         type: boolean
         default: false
-      # --- Partial Smoke Test: Kafka consumer → Milvus (WRITE operations, disabled by default) ---
-      # WARNING: This is NOT a full E2E test. It bypasses EM API/MinIO.
-      # Do NOT run without team approval.
-      run_kafka_consumer_milvus_smoke_test:
-        description: 'Run Kafka consumer → Milvus PARTIAL smoke test (WRITES to Kafka, bypasses EM API/MinIO). Requires team approval.'
-        required: false
-        type: boolean
-        default: false
-      kafka_consumer_milvus_smoke_test_confirm:
-        description: 'Type exactly: I_UNDERSTAND_THIS_CREATES_TEST_INGESTION_DATA'
-        required: false
-        type: string
-        default: ''
-      kafka_consumer_milvus_smoke_test_cleanup:
-        description: 'Allow cleanup/deletion of test data after smoke test (destructive)'
-        required: false
-        type: boolean
-        default: false
+      # --- Partial Smoke Test: REMOVED from workflow ---
+      # The direct Kafka produce smoke test was removed from the workflow because
+      # the EM consumer requires a real minio_path, valid LiteLLM credentials,
+      # and a tenant config DB record. A fake Kafka message will fail at the
+      # MinIO download step before reaching Milvus.
+      # The script remains available locally for experimental use only.
+      # A proper API-based E2E smoke test should be implemented when ready.
+      # See: docs/runbooks/enterprise-memory-kafka-milvus-diagnostics.md
 
 permissions:
   id-token: write
@@ -2530,77 +2520,27 @@ jobs:
           fi
 
       # ------------------------------------------
-      # KAFKA CONSUMER → MILVUS PARTIAL SMOKE TEST
+      # KAFKA CONSUMER → MILVUS PARTIAL SMOKE TEST — REMOVED FROM WORKFLOW
       # ------------------------------------------
-      # WARNING: This is a PARTIAL test.
-      # It produces directly to Kafka, BYPASSING:
-      #   - Enterprise Memory API validation
-      #   - MinIO document upload
-      #   - Ingestion DB record creation
-      # It only validates: consumer → chunking → embeddings → Milvus
+      # Removed 2026-05-07: Investigation of the Enterprise Memory application
+      # showed that a direct Kafka produce is NOT a valid smoke test because
+      # the EM consumer requires:
+      #   - A real file in MinIO (downloads from minio_path in event)
+      #   - Valid LiteLLM credentials (litellm_proxy_url, team_id, team_key)
+      #   - A tenant_config row in PostgreSQL (tenant_id + classification_context)
+      #   - An ingestion DB record for status tracking
       #
-      # Do NOT run without team approval.
-      # Full E2E via EM API upload is NOT IMPLEMENTED.
+      # A fake Kafka message will fail at the MinIO download step and never
+      # reach the embedding/Milvus stage. It also creates unnecessary
+      # failed/retry/DLQ events that pollute monitoring.
+      #
+      # The script remains at:
+      #   .github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py
+      # for LOCAL EXPERIMENTAL use only (not recommended for CI).
+      #
+      # Proper smoke test: POST /v1/ingestions (API-based E2E)
+      # See: docs/runbooks/enterprise-memory-kafka-milvus-diagnostics.md
       # ------------------------------------------
-      - name: Run Kafka Consumer → Milvus Partial Smoke Test
-        id: kafka-consumer-milvus-smoke-test
-        if: always() && inputs.run_kafka_consumer_milvus_smoke_test == true
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-        run: |
-          CMD="python .github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py"
-          CMD="${CMD} --env ${ENVIRONMENT}"
-          CMD="${CMD} --kafka-namespace kafka"
-          CMD="${CMD} --milvus-namespace milvus"
-
-          # Collection (required for smoke test)
-          COLLECTION="${{ inputs.em_kafka_milvus_collection }}"
-          if [ -z "${COLLECTION}" ]; then
-            echo "::error::Smoke test requires em_kafka_milvus_collection to be set."
-            exit 1
-          fi
-          CMD="${CMD} --collection ${COLLECTION}"
-
-          # Write safety flags (string confirmation)
-          CONFIRM_PHRASE="${{ inputs.kafka_consumer_milvus_smoke_test_confirm }}"
-          if [ -n "${CONFIRM_PHRASE}" ] && [ "${CONFIRM_PHRASE}" == "I_UNDERSTAND_THIS_CREATES_TEST_INGESTION_DATA" ]; then
-            CMD="${CMD} --allow-write-test --confirm \"${CONFIRM_PHRASE}\""
-            echo "::warning::Partial smoke test running in WRITE mode (direct Kafka produce, bypasses EM API/MinIO)"
-          else
-            echo "Partial smoke test running in DRY-RUN mode (confirmation phrase not provided or incorrect)"
-          fi
-
-          # Cleanup flag (disabled by default)
-          if [ "${{ inputs.kafka_consumer_milvus_smoke_test_cleanup }}" == "true" ]; then
-            CMD="${CMD} --allow-cleanup"
-            echo "::warning::Cleanup enabled — test vector will be deleted after verification"
-          fi
-
-          echo "Running: ${CMD}"
-          eval ${CMD}
-          SMOKE_EXIT=$?
-          echo "exit_code=${SMOKE_EXIT}" >> $GITHUB_OUTPUT
-          exit 0
-
-      - name: Kafka Consumer → Milvus Partial Smoke Test Summary
-        if: always() && inputs.run_kafka_consumer_milvus_smoke_test == true
-        run: |
-          SMOKE_EXIT="${{ steps.kafka-consumer-milvus-smoke-test.outputs.exit_code }}"
-          echo "## Kafka Consumer → Milvus Partial Smoke Test" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "> ⚠️ This is a **partial** smoke test. It bypasses the Enterprise Memory API and MinIO." >> $GITHUB_STEP_SUMMARY
-          echo "> It only validates: Kafka consumer → chunking → embeddings → Milvus insert." >> $GITHUB_STEP_SUMMARY
-          echo "> Full E2E via EM API upload is **NOT IMPLEMENTED**." >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ "${SMOKE_EXIT}" == "0" ]; then
-            echo "✅ **Partial smoke test PASSED** (or ran in dry-run mode)" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "❌ **Partial smoke test FAILED** (exit code: ${SMOKE_EXIT})" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "Consumer did not produce expected vector within timeout." >> $GITHUB_STEP_SUMMARY
-            echo "Check Enterprise Memory consumer logs for processing errors." >> $GITHUB_STEP_SUMMARY
-          fi
 
       # ------------------------------------------
       # COMPUTE SANITY RESULTS (single source of truth)

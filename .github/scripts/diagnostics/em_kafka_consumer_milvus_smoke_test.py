@@ -1,22 +1,44 @@
 """Kafka Consumer → Milvus Partial Pipeline Smoke Test (Write Operations)
 
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║  WARNING: This is a PARTIAL pipeline smoke test.                            ║
+║  ⚠️  DO NOT USE THIS SCRIPT FOR DEMO01 OR PRODUCTION VALIDATION  ⚠️         ║
 ║                                                                              ║
-║  It produces a message DIRECTLY to the Kafka ingestion topic.                ║
-║  This BYPASSES the full Enterprise Memory API path:                          ║
-║    - Enterprise Memory API validation                                        ║
-║    - MinIO document upload                                                   ║
-║    - Ingestion DB record creation                                            ║
-║    - Normal producer code path                                               ║
+║  THIS IS NOT A FULL E2E SMOKE TEST.                                          ║
 ║                                                                              ║
-║  It only validates: Kafka consumer → chunking → embeddings → Milvus insert  ║
+║  Investigation (2026-05-07) confirmed this script WILL FAIL because the     ║
+║  real EM consumer requires:                                                  ║
+║    1. A real file in MinIO (consumer downloads from minio_path)              ║
+║    2. Valid LiteLLM credentials (litellm_proxy_url, team_id, team_key)       ║
+║    3. A tenant_config row in PostgreSQL (tenant_id + classification_context) ║
+║    4. An ingestion DB record for status tracking                             ║
 ║                                                                              ║
-║  A full E2E test (API upload → MinIO → Kafka → Milvus) is NOT implemented  ║
-║  in this script. Use this only to verify the consumer/Milvus path works.    ║
+║  A fake direct-Kafka message will FAIL at the MinIO download step and       ║
+║  NEVER reach the embedding/Milvus stage.                                     ║
+║                                                                              ║
+║  Additionally, it creates UNNECESSARY failed/retry/DLQ events that           ║
+║  pollute monitoring and alerting.                                            ║
+║                                                                              ║
+║  CORRECT APPROACH: Use the Enterprise Memory API (POST /v1/ingestions)       ║
+║  which handles MinIO upload, tenant config lookup, and Kafka event           ║
+║  production internally. See the runbook for the API-based E2E design.       ║
+║                                                                              ║
+║  This script is kept ONLY for local experimental/development purposes.       ║
+║  It has been REMOVED from the GitHub Actions workflow.                        ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 
-Safety features:
+Historical context:
+  This script produces a message DIRECTLY to the Kafka ingestion topic.
+  This BYPASSES the full Enterprise Memory API path:
+    - Enterprise Memory API validation
+    - MinIO document upload
+    - Ingestion DB record creation
+    - Normal producer code path
+
+  It was intended to validate: Kafka consumer → chunking → embeddings → Milvus insert
+  But since the consumer's first step is to download from MinIO using minio_path,
+  a fabricated message cannot be processed successfully.
+
+Safety features (retained for experimental use):
   - DISABLED by default (dry-run only)
   - Write mode requires: --allow-write-test --confirm "I_UNDERSTAND_THIS_CREATES_TEST_INGESTION_DATA"
   - Cleanup/deletion is DISABLED by default (requires separate --allow-cleanup flag)
@@ -24,7 +46,7 @@ Safety features:
   - Max 1 test document per run (hard cap)
   - If cleanup is not enabled, reports what was created and how to clean manually
 
-Usage:
+Usage (LOCAL EXPERIMENTAL ONLY — NOT for CI/CD):
     # Dry-run (default): shows what would happen, NO writes
     python em_kafka_consumer_milvus_smoke_test.py \\
         --env demo01 --collection _emtenant1_sop_en_embeddings
@@ -40,9 +62,16 @@ Usage:
         --allow-write-test --confirm "I_UNDERSTAND_THIS_CREATES_TEST_INGESTION_DATA" \\
         --allow-cleanup
 
-NOT IMPLEMENTED:
-    Full E2E via Enterprise Memory API upload is NOT available in this script.
-    When the EM API contract/auth is known, a separate API-based E2E test should be created.
+KNOWN LIMITATION:
+    This test WILL FAIL because the consumer downloads the file from MinIO
+    using minio_path from the Kafka event. A fabricated message without a real
+    MinIO object will cause the consumer to fail at the download step.
+
+    For proper E2E testing, use POST /v1/ingestions with:
+      - Bearer token (Keycloak backend client)
+      - Headers: tenant-id, classification-context, language
+      - Body: multipart/form-data with files field
+    See: docs/runbooks/enterprise-memory-kafka-milvus-diagnostics.md
 """
 
 from __future__ import annotations
