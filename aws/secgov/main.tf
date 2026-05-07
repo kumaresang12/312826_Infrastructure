@@ -226,7 +226,7 @@ module "audit_aurora" {
   audit_db_password   = var.audit_db_password
 
   # Schema Configuration
-  audit_db_schema     = var.audit_database_schema
+  audit_db_schema = var.audit_database_schema
 
   # Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
@@ -309,8 +309,9 @@ module "otel_monitoring" {
     audit_events          = var.audit_consumer_namespace_audit_events
     decision_audit_events = var.audit_consumer_namespace_decision_audit_events
   }
-  consumer_log_group_prefix    = coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")
-  log_retention_days           = var.otel_log_retention_days
+  security_api_namespace    = var.security_api_namespace
+  consumer_log_group_prefix = coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")
+  log_retention_days        = var.otel_log_retention_days
 
   # CloudWatch
   cloudwatch_metric_namespace = coalesce(var.otel_cloudwatch_metric_namespace, "RIAI/${var.environment_name}/AuditConsumers")

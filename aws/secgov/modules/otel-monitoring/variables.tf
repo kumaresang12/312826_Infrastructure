@@ -179,8 +179,8 @@ variable "kafka_otel_topic_metrics" {
 variable "consumer_namespaces" {
   description = "Kubernetes namespaces for each audit consumer. Each consumer runs in its own isolated namespace."
   type = object({
-    domain_event_router  = string
-    audit_events         = string
+    domain_event_router   = string
+    audit_events          = string
     decision_audit_events = string
   })
   default = {
@@ -188,6 +188,12 @@ variable "consumer_namespaces" {
     audit_events          = "audit-events"
     decision_audit_events = "decision-audit-events"
   }
+}
+
+variable "security_api_namespace" {
+  description = "Kubernetes namespace for the security-api deployment"
+  type        = string
+  default     = "security-api"
 }
 
 variable "consumer_log_group_prefix" {

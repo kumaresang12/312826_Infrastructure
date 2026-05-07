@@ -16,9 +16,10 @@ locals {
   # Each audit consumer runs in its own Kubernetes namespace.
   # app-name → namespace mapping mirrors the deployment manifests.
   consumer_namespaces = {
-    "domain-event-router"   = var.consumer_namespaces.domain_event_router
-    "audit-events-consumer" = var.consumer_namespaces.audit_events
+    "domain-event-router"     = var.consumer_namespaces.domain_event_router
+    "audit-events-consumer"   = var.consumer_namespaces.audit_events
     "decision-audit-consumer" = var.consumer_namespaces.decision_audit_events
+    "security-api"            = var.security_api_namespace
   }
 
   # Consumers that have PostgreSQL connections (alarm + log metric filter subset).
@@ -28,5 +29,6 @@ locals {
   pg_consumers = toset([
     "audit-events-consumer",
     "decision-audit-consumer",
+    "security-api",
   ])
 }

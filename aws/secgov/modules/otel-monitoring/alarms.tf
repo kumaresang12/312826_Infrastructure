@@ -84,6 +84,37 @@ resource "aws_cloudwatch_metric_alarm" "consumer_pod_restarts" {
 }
 
 # ---------------------------------------------------------------------------
+# 5. Security API Pod Restart / CrashLoopBackOff Alarm
+# Separate resource because security-api is not an audit consumer group;
+# the deployment name used by kube-state-metrics is "security-api".
+# ---------------------------------------------------------------------------
+resource "aws_cloudwatch_metric_alarm" "security_api_pod_restarts" {
+  alarm_name          = "riai-${var.environment_name}-pod-restarts-security-api"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "kube_pod_container_status_restarts_total"
+  namespace           = var.cloudwatch_metric_namespace
+  period              = 600
+  statistic           = "Sum"
+  threshold           = var.pod_restart_threshold
+  alarm_description   = "Security API pod (ns: ${var.security_api_namespace}) has restarted more than ${var.pod_restart_threshold} times in 10 minutes — possible CrashLoopBackOff."
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.audit_consumer_alerts.arn]
+
+  dimensions = {
+    "pod"       = "security-api"
+    "namespace" = var.security_api_namespace
+  }
+
+  tags = merge(var.tags, {
+    AlarmType = "pod-restarts"
+    App       = "security-api"
+    Namespace = var.security_api_namespace
+  })
+}
+
+# ---------------------------------------------------------------------------
 # 3. Kafka Connectivity — Consumer Lag Growing (proxy for stalled consumer)
 # messages_consumed_per_minute is not emitted (uninstrumented consumers).
 # Proxy: SUM lag > low threshold for N consecutive 5-min periods means the
