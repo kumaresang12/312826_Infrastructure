@@ -99,10 +99,11 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           region = var.aws_region
           period = 60
           metrics = [
-            # Single GROUP BY expression — CloudWatch handles multiple Metric Insights
-            # expressions in separate sub-arrays unreliably; one query with GROUP BY
-            # returns one series per consumergroup value without that limitation.
-            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'domain-event-router-group' OR consumergroup = 'audit-events-consumer-group' OR consumergroup = 'decision-audit-consumer-group' GROUP BY consumergroup ORDER BY MAX() DESC", id = "q1" }]
+            # Three separate expressions — GROUP BY + OR is not supported by
+            # CloudWatch Metric Insights SQL; individual WHERE per expression is reliable.
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'domain-event-router-group'", id = "lag_der", label = "domain-event-router" }],
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'audit-events-consumer-group'", id = "lag_aec", label = "audit-events-consumer" }],
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'decision-audit-consumer-group'", id = "lag_dac", label = "decision-audit-consumer" }]
           ]
           yAxis = { left = { min = 0 } }
         }
