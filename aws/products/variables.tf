@@ -44,6 +44,12 @@ variable "enable_canvas" {
   default     = false
 }
 
+variable "enable_canvas_ide" {
+  description = "Enable Canvas IDE (VSCode extension) product deployment"
+  type        = bool
+  default     = false
+}
+
 variable "enable_control_tower" {
   description = "Enable Control Tower product deployment"
   type        = bool
