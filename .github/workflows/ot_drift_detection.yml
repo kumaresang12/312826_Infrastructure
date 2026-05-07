@@ -788,6 +788,8 @@ jobs:
         run: |
           ADDITIONAL_VARS=""
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
           
           echo "SECGOV_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -798,6 +800,9 @@ jobs:
         if: steps.secgov-init.outcome == 'success'
         continue-on-error: true
         uses: ./.github/actions/opentofu-plan
+        env:
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
         with:
           working-directory: aws/secgov
           environment: ${{ inputs.environment }}
@@ -858,6 +863,7 @@ jobs:
               case "$product" in
                 marketplace) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=true"$'\n' ;;
                 canvas) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=true"$'\n' ;;
+                canvas_ide) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas_ide=true"$'\n' ;;
                 control_tower) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=true"$'\n' ;;
                 ent_memory|enterprise_memory) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=true"$'\n' ;;
                 integration_hub) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=true"$'\n' ;;
@@ -867,6 +873,7 @@ jobs:
                 full_platform)
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas_ide=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=true"$'\n'
