@@ -70,3 +70,14 @@ otel_pod_restart_threshold             = 3
 otel_no_consumption_evaluation_periods = 2
 otel_pg_error_threshold                = 5
 otel_log_retention_days                = 90
+
+
+# Audit Consumer resource requests/limits for development; adjust as needed for local testing
+audit_consumer_resources = {
+  requests_cpu    = "250m"
+  requests_memory = "512Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "1Gi"
+}
+audit_consumer_replicas     = 3
+audit_consumer_log_level    = "INFO"

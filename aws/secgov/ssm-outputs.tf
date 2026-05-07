@@ -399,6 +399,68 @@ resource "aws_ssm_parameter" "cors_origins" {
   tags = local.common_tags
 }
 
+# ─ Audit Consumer Resources ───────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "audit_consumer_resources_requests_cpu" {
+  name        = "${local.ssm_prefix}/secgov/audit_consumer/requests_cpu"
+  type        = "String"
+  value       = var.audit_consumer_resources.requests_cpu
+  description = "CPU request for the audit consumer pod (AUDIT_CONSUMER_REQUESTS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_consumer_resources_requests_memory" {
+  name        = "${local.ssm_prefix}/secgov/audit_consumer/requests_memory"
+  type        = "String"
+  value       = var.audit_consumer_resources.requests_memory
+  description = "Memory request for the audit consumer pod (AUDIT_CONSUMER_REQUESTS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_consumer_resources_limits_cpu" {
+  name        = "${local.ssm_prefix}/secgov/audit_consumer/limits_cpu"
+  type        = "String"
+  value       = var.audit_consumer_resources.limits_cpu
+  description = "CPU limit for the audit consumer pod (AUDIT_CONSUMER_LIMITS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_consumer_resources_limits_memory" {
+  name        = "${local.ssm_prefix}/secgov/audit_consumer/limits_memory"
+  type        = "String"
+  value       = var.audit_consumer_resources.limits_memory
+  description = "Memory limit for the audit consumer pod (AUDIT_CONSUMER_LIMITS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_consumer_replicas" {
+  name        = "${local.ssm_prefix}/secgov/audit_consumer/replicas"
+  type        = "String"
+  value       = tostring(var.audit_consumer_replicas)
+  description = "Number of audit consumer pod replicas (AUDIT_CONSUMER_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_consumer_log_level" {
+  name        = "${local.ssm_prefix}/secgov/audit_consumer/log_level"
+  type        = "String"
+  value       = var.audit_consumer_log_level
+  description = "Log level for audit consumer applications (AUDIT_CONSUMER_LOG_LEVEL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "enable_security_headers" {
   name        = "${local.ssm_prefix}/secgov/enable_security_headers"
   type        = "String"
