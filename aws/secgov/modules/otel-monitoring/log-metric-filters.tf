@@ -39,8 +39,10 @@ resource "aws_cloudwatch_log_metric_filter" "pg_connection_errors" {
   log_group_name = aws_cloudwatch_log_group.application_logs.name
 
   # JSON filter pattern required by CloudWatch when using metric_transformation.
-  # Matches any structured log record whose message contains a psycopg2 error keyword.
-  pattern = "{ $.message = \"*psycopg2*\" }"
+  # Matches only structured log records for this consumer whose message contains
+  # a psycopg2 error keyword. service.name is required because all consumers
+  # share the same log group.
+  pattern = "{ $['service.name'] = \"${each.value}\" && $.message = \"*psycopg2*\" }"
 
   metric_transformation {
     # Metric name encodes the consumer so each filter maps to a unique metric.

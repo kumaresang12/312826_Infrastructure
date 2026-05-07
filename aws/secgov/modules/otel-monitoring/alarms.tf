@@ -50,7 +50,9 @@ resource "aws_cloudwatch_metric_alarm" "consumer_lag_high" {
 # during rollouts does not false-alarm).
 # ---------------------------------------------------------------------------
 resource "aws_cloudwatch_metric_alarm" "consumer_pod_restarts" {
-  for_each = local.consumer_groups
+  # toset(values(...)) keeps the app name as the state key (stable across refactors)
+  # rather than the consumer group name, avoiding destroy/recreate on key changes.
+  for_each = toset(values(local.consumer_groups))
 
   alarm_name          = "riai-${var.environment_name}-pod-restarts-${each.value}"
   comparison_operator = "GreaterThanThreshold"
