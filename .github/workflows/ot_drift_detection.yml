@@ -28,8 +28,8 @@
 # Recommended: Run on a schedule (e.g., daily) to detect configuration drift.
 # =============================================================================
 
-name: Infrastructure Drift Detection
-run-name: "Infrastructure Drift Detection [${{ inputs.environment }}]"
+name: Reinvention.AI - Component Drift Detection
+run-name: "Reinvention.AI - Component Drift Detection [${{ inputs.environment }}]"
 
 on:
   workflow_dispatch:
