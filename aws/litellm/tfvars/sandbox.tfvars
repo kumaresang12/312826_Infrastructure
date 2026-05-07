@@ -164,7 +164,7 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "bedrock-qwen.qwen3-next-80b-a3b"
+    model_name = "qwen.qwen3-next-80b-a3b"
     litellm_params = {
       model           = "bedrock/qwen.qwen3-next-80b-a3b"
       aws_region_name = "us-east-1"
@@ -178,7 +178,7 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "bedrock-cohere.embed-multilingual-v3"
+    model_name = "cohere.embed-multilingual-v3"
     litellm_params = {
       model           = "bedrock/cohere.embed-multilingual-v3"
       aws_region_name = "us-east-1"
