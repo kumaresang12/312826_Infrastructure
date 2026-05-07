@@ -80,32 +80,6 @@ resource "aws_s3_bucket_public_access_block" "vscode_uploads" {
   restrict_public_buckets = true
 }
 
-resource "aws_s3_bucket_versioning" "vscode_uploads" {
-  bucket = aws_s3_bucket.vscode_uploads.id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_lifecycle_configuration" "vscode_uploads" {
-  bucket = aws_s3_bucket.vscode_uploads.id
-
-  rule {
-    id     = "vscode-uploads-lifecycle"
-    status = "Enabled"
-    filter {}
-
-    noncurrent_version_expiration {
-      noncurrent_days = 30
-    }
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 7
-    }
-  }
-}
-
 # =============================================================================
 # IRSA: IAM Role for Canvas IDE Service Account
 # =============================================================================
@@ -147,7 +121,8 @@ data "aws_iam_policy_document" "vscode_uploads" {
     effect = "Allow"
     actions = [
       "s3:PutObject",
-      "s3:GetObject"
+      "s3:GetObject",
+      "s3:DeleteObject"
     ]
     resources = [
       "arn:aws:s3:::${local.vscode_uploads_bucket}/*"
