@@ -227,7 +227,6 @@ jobs:
         if: steps.aurora-init.outcome == 'success'
         run: |
           ADDITIONAL_VARS=""
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}master_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           [ -n "${{ vars.AIRID }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
           
@@ -240,6 +239,8 @@ jobs:
         if: steps.aurora-init.outcome == 'success'
         continue-on-error: true
         uses: ./.github/actions/opentofu-plan
+        env:
+          TF_VAR_master_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
         with:
           working-directory: aws/aurora
           environment: ${{ inputs.environment }}
@@ -300,12 +301,8 @@ jobs:
         run: |
           ADDITIONAL_VARS=""
           [ -n "${{ steps.keycloak-ssm.outputs.keycloak_admin_user }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_user=${{ steps.keycloak-ssm.outputs.keycloak_admin_user }}"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
-          [ -n "${{ secrets.SMTP_PASSWORD }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}smtp_password=${{ secrets.SMTP_PASSWORD }}"$'\n'
           [ -n "${{ vars.CLIENT_ALIAS }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ vars.CLIENT_ALIAS }}"$'\n' || ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ inputs.environment }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           [ -n "${{ vars.CLIENT_DISPLAY_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}client_display_name=${{ vars.CLIENT_DISPLAY_NAME }}"$'\n'
@@ -320,6 +317,11 @@ jobs:
         if: steps.keycloak-init.outcome == 'success'
         continue-on-error: true
         uses: ./.github/actions/opentofu-plan
+        env:
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_oidc_identity_provider_client_secret: ${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}
+          TF_VAR_smtp_password: ${{ secrets.SMTP_PASSWORD }}
         with:
           working-directory: aws/keycloak
           environment: ${{ inputs.environment }}
@@ -368,8 +370,6 @@ jobs:
         if: steps.temporal-init.outcome == 'success'
         run: |
           ADDITIONAL_VARS=""
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           
@@ -382,6 +382,9 @@ jobs:
         if: steps.temporal-init.outcome == 'success'
         continue-on-error: true
         uses: ./.github/actions/opentofu-plan
+        env:
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
         with:
           working-directory: aws/temporal
           environment: ${{ inputs.environment }}
@@ -823,8 +826,6 @@ jobs:
         run: |
           ADDITIONAL_VARS=""
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
-          [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-          [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
           
           echo "SECGOV_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -838,6 +839,8 @@ jobs:
         env:
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
           TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
+          TF_VAR_postgresql_admin_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_audit_db_password: ${{ secrets.AUDIT_DB_PASSWORD }}
         with:
           working-directory: aws/secgov
           environment: ${{ inputs.environment }}
@@ -886,7 +889,6 @@ jobs:
         if: steps.products-init.outcome == 'success'
         run: |
           ADDITIONAL_VARS=""
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
           [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           
@@ -929,6 +931,8 @@ jobs:
         if: steps.products-init.outcome == 'success'
         continue-on-error: true
         uses: ./.github/actions/opentofu-plan
+        env:
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
         with:
           working-directory: aws/products
           environment: ${{ inputs.environment }}
