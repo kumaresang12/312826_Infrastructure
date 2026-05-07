@@ -56,7 +56,9 @@ otel_xray_log_correlation   = "true"
 
 # OTel Monitoring — disabled in test; enable when validating observability pipeline
 enable_otel_monitoring                 = false
-otel_alert_email                       = ""
+# otel_alert_email is injected at deploy time from the OTEL_ALERT_EMAIL GitHub
+# environment variable (Settings → Environments → <env> → Variables).
+# When unset the base.tfvars default (empty string) is used — no SNS subscription.
 otel_consumer_lag_threshold            = 2000
 otel_lag_alarm_evaluation_periods      = 5
 otel_pod_restart_threshold             = 5
