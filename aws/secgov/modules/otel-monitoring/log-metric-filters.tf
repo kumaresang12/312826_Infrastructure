@@ -54,17 +54,3 @@ resource "aws_cloudwatch_log_metric_filter" "pg_connection_errors" {
   }
 }
 
-# ---------------------------------------------------------------------------
-# State migration: remove stale entries created when pg_consumers was briefly
-# changed to a map keyed by consumer group name. The AWS resources were never
-# successfully created (the apply failed), so destroy = false.
-# ---------------------------------------------------------------------------
-removed {
-  from = aws_cloudwatch_log_metric_filter.pg_connection_errors["audit-events-consumer-group"]
-  lifecycle { destroy = false }
-}
-
-removed {
-  from = aws_cloudwatch_log_metric_filter.pg_connection_errors["decision-audit-consumer-group"]
-  lifecycle { destroy = false }
-}
