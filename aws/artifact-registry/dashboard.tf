@@ -66,15 +66,24 @@ variable "dashboard_desired_count" {
 }
 
 variable "dashboard_log_retention_days" {
-  description = "CloudWatch log retention for the dashboard task."
+  description = "CloudWatch log retention for the dashboard task (minimum 365 for compliance)."
   type        = number
-  default     = 30
+  default     = 365
+
+  validation {
+    condition     = var.dashboard_log_retention_days >= 365
+    error_message = "Log retention must be at least 365 days for compliance."
+  }
 }
 
 variable "dashboard_acm_certificate_arn" {
-  description = "Optional ACM certificate ARN to enable HTTPS on the ALB. When empty, only HTTP is served."
+  description = "ACM certificate ARN for HTTPS on the ALB. Required for security compliance."
   type        = string
-  default     = ""
+
+  validation {
+    condition     = var.dashboard_acm_certificate_arn != ""
+    error_message = "An ACM certificate ARN is required. HTTPS is mandatory for security compliance."
+  }
 }
 
 variable "dashboard_github_token" {
@@ -119,6 +128,73 @@ resource "aws_vpc" "dashboard" {
   tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-vpc" })
 }
 
+# -----------------------------------------------------------------------------
+# VPC Flow Logs
+# -----------------------------------------------------------------------------
+
+resource "aws_cloudwatch_log_group" "dashboard_vpc_flow_logs" {
+  name              = "/aws/vpc/${local.dashboard_name}-flow-logs"
+  retention_in_days = var.dashboard_log_retention_days
+  kms_key_id        = aws_kms_key.dashboard_logs.arn
+  tags              = local.dashboard_tags
+}
+
+resource "aws_iam_role" "dashboard_vpc_flow_logs" {
+  name = "${local.dashboard_name}-vpc-flow-logs"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "vpc-flow-logs.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+
+  tags = local.dashboard_tags
+}
+
+resource "aws_iam_role_policy" "dashboard_vpc_flow_logs" {
+  name = "vpc-flow-logs-write"
+  role = aws_iam_role.dashboard_vpc_flow_logs.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "logs:DescribeLogGroups",
+        "logs:DescribeLogStreams"
+      ]
+      Resource = "${aws_cloudwatch_log_group.dashboard_vpc_flow_logs.arn}:*"
+    }]
+  })
+}
+
+resource "aws_flow_log" "dashboard" {
+  vpc_id                   = aws_vpc.dashboard.id
+  traffic_type             = "ALL"
+  log_destination_type     = "cloud-watch-logs"
+  log_destination          = aws_cloudwatch_log_group.dashboard_vpc_flow_logs.arn
+  iam_role_arn             = aws_iam_role.dashboard_vpc_flow_logs.arn
+  max_aggregation_interval = 60
+
+  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-flow-log" })
+}
+
+# -----------------------------------------------------------------------------
+# Default Security Group (restrict all traffic)
+# -----------------------------------------------------------------------------
+
+resource "aws_default_security_group" "dashboard" {
+  vpc_id = aws_vpc.dashboard.id
+
+  # No ingress or egress rules — all traffic blocked by default
+  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-default-sg-restricted" })
+}
+
 resource "aws_internet_gateway" "dashboard" {
   vpc_id = aws_vpc.dashboard.id
   tags   = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-igw" })
@@ -129,7 +205,7 @@ resource "aws_subnet" "dashboard_public" {
   vpc_id                  = aws_vpc.dashboard.id
   cidr_block              = cidrsubnet(var.dashboard_vpc_cidr, 8, count.index)
   availability_zone       = data.aws_availability_zones.dashboard.names[count.index]
-  map_public_ip_on_launch = true
+  map_public_ip_on_launch = false
 
   tags = merge(local.dashboard_tags, {
     Name = "${local.dashboard_name}-public-${count.index}"
@@ -155,6 +231,54 @@ resource "aws_route_table_association" "dashboard_public" {
 }
 
 # -----------------------------------------------------------------------------
+# Private Subnets + NAT Gateway (for ECS tasks)
+# -----------------------------------------------------------------------------
+
+resource "aws_eip" "dashboard_nat" {
+  domain = "vpc"
+  tags   = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-nat-eip" })
+}
+
+resource "aws_nat_gateway" "dashboard" {
+  allocation_id = aws_eip.dashboard_nat.id
+  subnet_id     = aws_subnet.dashboard_public[0].id
+
+  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-nat" })
+
+  depends_on = [aws_internet_gateway.dashboard]
+}
+
+resource "aws_subnet" "dashboard_private" {
+  count                   = 2
+  vpc_id                  = aws_vpc.dashboard.id
+  cidr_block              = cidrsubnet(var.dashboard_vpc_cidr, 8, count.index + 10) # Offset to avoid overlap
+  availability_zone       = data.aws_availability_zones.dashboard.names[count.index]
+  map_public_ip_on_launch = false
+
+  tags = merge(local.dashboard_tags, {
+    Name = "${local.dashboard_name}-private-${count.index}"
+    Tier = "private"
+  })
+}
+
+resource "aws_route_table" "dashboard_private" {
+  vpc_id = aws_vpc.dashboard.id
+
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.dashboard.id
+  }
+
+  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-private-rt" })
+}
+
+resource "aws_route_table_association" "dashboard_private" {
+  count          = 2
+  subnet_id      = aws_subnet.dashboard_private[count.index].id
+  route_table_id = aws_route_table.dashboard_private.id
+}
+
+# -----------------------------------------------------------------------------
 # Security groups
 # -----------------------------------------------------------------------------
 
@@ -164,30 +288,27 @@ resource "aws_security_group" "dashboard_alb" {
   vpc_id      = aws_vpc.dashboard.id
 
   ingress {
-    description = "HTTP from anywhere"
+    description = "HTTP from anywhere (redirects to HTTPS)"
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  dynamic "ingress" {
-    for_each = var.dashboard_acm_certificate_arn != "" ? [1] : []
-    content {
-      description = "HTTPS from anywhere"
-      from_port   = 443
-      to_port     = 443
-      protocol    = "tcp"
-      cidr_blocks = ["0.0.0.0/0"]
-    }
+  ingress {
+    description = "HTTPS from anywhere"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   egress {
-    description = "All egress"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description = "To ECS tasks on container port"
+    from_port   = var.dashboard_container_port
+    to_port     = var.dashboard_container_port
+    protocol    = "tcp"
+    cidr_blocks = [var.dashboard_vpc_cidr]
   }
 
   tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-alb-sg" })
@@ -207,10 +328,10 @@ resource "aws_security_group" "dashboard_tasks" {
   }
 
   egress {
-    description = "All egress"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
+    description = "HTTPS to AWS services (ECR, S3, CloudWatch)"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 
@@ -266,25 +387,19 @@ resource "aws_lb_listener" "dashboard_http" {
   protocol          = "HTTP"
 
   default_action {
-    type = var.dashboard_acm_certificate_arn != "" ? "redirect" : "forward"
+    type = "redirect"
 
-    dynamic "redirect" {
-      for_each = var.dashboard_acm_certificate_arn != "" ? [1] : []
-      content {
-        port        = "443"
-        protocol    = "HTTPS"
-        status_code = "HTTP_301"
-      }
+    redirect {
+      port        = "443"
+      protocol    = "HTTPS"
+      status_code = "HTTP_301"
     }
-
-    target_group_arn = var.dashboard_acm_certificate_arn != "" ? null : aws_lb_target_group.dashboard.arn
   }
 
   tags = local.dashboard_tags
 }
 
 resource "aws_lb_listener" "dashboard_https" {
-  count             = var.dashboard_acm_certificate_arn != "" ? 1 : 0
   load_balancer_arn = aws_lb.dashboard.arn
   port              = 443
   protocol          = "HTTPS"
@@ -300,12 +415,65 @@ resource "aws_lb_listener" "dashboard_https" {
 }
 
 # -----------------------------------------------------------------------------
+# KMS Key for CloudWatch Logs Encryption
+# -----------------------------------------------------------------------------
+
+resource "aws_kms_key" "dashboard_logs" {
+  description             = "KMS key for ${local.dashboard_name} CloudWatch log encryption"
+  deletion_window_in_days = 30
+  enable_key_rotation     = true
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "Enable IAM User Permissions"
+        Effect = "Allow"
+        Principal = {
+          AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"
+        }
+        Action   = "kms:*"
+        Resource = "*"
+      },
+      {
+        Sid    = "Allow CloudWatch Logs"
+        Effect = "Allow"
+        Principal = {
+          Service = "logs.${data.aws_region.current.name}.amazonaws.com"
+        }
+        Action = [
+          "kms:Encrypt*",
+          "kms:Decrypt*",
+          "kms:ReEncrypt*",
+          "kms:GenerateDataKey*",
+          "kms:Describe*"
+        ]
+        Resource = "*"
+        Condition = {
+          ArnLike = {
+            "kms:EncryptionContext:aws:logs:arn" = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:*"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = local.dashboard_tags
+}
+
+resource "aws_kms_alias" "dashboard_logs" {
+  name          = "alias/${local.dashboard_name}-logs"
+  target_key_id = aws_kms_key.dashboard_logs.key_id
+}
+
+# -----------------------------------------------------------------------------
 # CloudWatch Logs
 # -----------------------------------------------------------------------------
 
 resource "aws_cloudwatch_log_group" "dashboard" {
   name              = "/aws/ecs/${local.dashboard_name}"
   retention_in_days = var.dashboard_log_retention_days
+  kms_key_id        = aws_kms_key.dashboard_logs.arn
   tags              = local.dashboard_tags
 }
 
@@ -465,9 +633,9 @@ resource "aws_ecs_service" "dashboard" {
   launch_type     = "FARGATE"
 
   network_configuration {
-    subnets          = aws_subnet.dashboard_public[*].id
+    subnets          = aws_subnet.dashboard_private[*].id
     security_groups  = [aws_security_group.dashboard_tasks.id]
-    assign_public_ip = true
+    assign_public_ip = false
   }
 
   load_balancer {
@@ -481,6 +649,7 @@ resource "aws_ecs_service" "dashboard" {
 
   depends_on = [
     aws_lb_listener.dashboard_http,
+    aws_nat_gateway.dashboard,
   ]
 
   tags = local.dashboard_tags
@@ -500,8 +669,8 @@ output "dashboard_alb_dns_name" {
 }
 
 output "dashboard_url" {
-  description = "URL to access the dashboard."
-  value       = var.dashboard_acm_certificate_arn != "" ? "https://${aws_lb.dashboard.dns_name}" : "http://${aws_lb.dashboard.dns_name}"
+  description = "URL to access the dashboard (HTTPS)."
+  value       = "https://${aws_lb.dashboard.dns_name}"
 }
 
 output "dashboard_ecs_cluster" {
