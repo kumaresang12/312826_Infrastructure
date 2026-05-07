@@ -38,11 +38,13 @@ resource "aws_cloudwatch_log_metric_filter" "pg_connection_errors" {
   name           = "riai-${var.environment_name}-pg-conn-errors-${each.value}"
   log_group_name = aws_cloudwatch_log_group.application_logs.name
 
-  # JSON filter pattern required by CloudWatch when using metric_transformation.
-  # Matches only structured log records for this consumer whose message contains
-  # a psycopg2 error keyword. service.name is required because all consumers
-  # share the same log group.
-  pattern = "{ $['service.name'] = \"${each.value}\" && $.message = \"*psycopg2*\" }"
+  # JSON filter pattern required by CloudWatch.
+  # Matches any structured log record whose message contains a psycopg2 keyword.
+  # Note: CloudWatch filter syntax does not support bracket notation ($['field.name'])
+  # so we cannot scope by service.name (an OTel dotted attribute). Each filter
+  # emits a uniquely-named metric (PgConnectionErrors_<consumer>) so attribution
+  # is preserved at the metric level rather than via a filter predicate.
+  pattern = "{ $.message = \"*psycopg2*\" }"
 
   metric_transformation {
     # Metric name encodes the consumer so each filter maps to a unique metric.
