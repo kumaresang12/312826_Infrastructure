@@ -85,6 +85,9 @@ Write-Host ""
 Write-Host "🔐 [Step 1/3] Checking Secrets..." -ForegroundColor Cyan
 Write-Host ""
 
+$missingSecrets = @()
+$secretsCheckFailed = $false
+
 try {
     # Fetch source secrets
     $sourceSecretsResponse = Invoke-RestMethod -Uri "$baseUrl/environments/$SourceEnv/secrets" -Headers $headers -ErrorAction Stop
@@ -138,9 +141,32 @@ try {
     }
     
 } catch {
-    Write-Host "❌ Error checking secrets: $_" -ForegroundColor Red
-    Write-Host $_.Exception.Message -ForegroundColor Red
-    exit 1
+    $statusCode = $_.Exception.Response.StatusCode.Value__
+    
+    if ($statusCode -eq 403) {
+        $secretsCheckFailed = $true
+        Write-Host "⚠️  Cannot access Environment Secrets API (403 Forbidden)" -ForegroundColor Yellow
+        Write-Host ""
+        Write-Host "This usually means the GitHub token needs additional authorization:" -ForegroundColor Yellow
+        Write-Host ""
+        Write-Host "🔧 To fix this:" -ForegroundColor Cyan
+        Write-Host "   1. Go to: https://github.com/settings/tokens" -ForegroundColor Gray
+        Write-Host "   2. Find your token in the list" -ForegroundColor Gray
+        Write-Host "   3. Click 'Configure SSO' (if visible)" -ForegroundColor Gray
+        Write-Host "   4. Authorize for organization: $(($Repository -split '/')[0])" -ForegroundColor Gray
+        Write-Host ""
+        Write-Host "📝 Note: Variables will still be synchronized below." -ForegroundColor Cyan
+        Write-Host "         Secrets must be copied manually anyway (API limitation)." -ForegroundColor Gray
+        Write-Host ""
+        
+        # Don't exit - continue with variables sync
+    } else {
+        $secretsCheckFailed = $true
+        Write-Host "❌ Error checking secrets: $_" -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        Write-Host ""
+        Write-Host "⚠️  Continuing with Variables sync..." -ForegroundColor Yellow
+    }
 }
 
 # ============================================================================
@@ -283,18 +309,29 @@ Write-Host ""
 Write-Host "╔═══════════════════════════════════════════════════════════╗" -ForegroundColor White
 Write-Host "║  Synchronization Complete                                 ║" -ForegroundColor White
 Write-Host "╠═══════════════════════════════════════════════════════════╣" -ForegroundColor White
-Write-Host "║  ✓ Secrets:   Listed (manual copy required)              ║" -ForegroundColor Gray
+
+if ($secretsCheckFailed) {
+    Write-Host "║  ⚠ Secrets:   Could not check (see warning above)        ║" -ForegroundColor Yellow
+} else {
+    Write-Host "║  ✓ Secrets:   Listed (manual copy required)              ║" -ForegroundColor Gray
+}
 Write-Host "║  ✓ Variables: $(if ($DryRun) { 'Checked (dry run)' } else { 'Synchronized        ' })                    ║" -ForegroundColor Gray
 Write-Host "╚═══════════════════════════════════════════════════════════╝" -ForegroundColor White
 Write-Host ""
 
-if ($missingSecrets.Count -gt 0) {
+if ($secretsCheckFailed) {
+    Write-Host "⚠️  IMPORTANT: Secrets check failed - Token authorization needed!" -ForegroundColor Yellow
+    Write-Host "   See instructions above for authorizing the token." -ForegroundColor Gray
+    Write-Host ""
+} elseif ($missingSecrets.Count -gt 0) {
     Write-Host "⚠️  REMINDER: $($missingSecrets.Count) secrets still need manual copying!" -ForegroundColor Yellow
     Write-Host ""
 }
 
 # Exit with appropriate code
-if ($missingSecrets.Count -gt 0) {
+if ($secretsCheckFailed) {
+    exit 0  # Don't fail workflow - secrets can't be synced via API anyway
+} elseif ($missingSecrets.Count -gt 0) {
     exit 2  # Secrets need manual intervention
 } else {
     exit 0  # Success
