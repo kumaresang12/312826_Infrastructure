@@ -132,6 +132,40 @@ jobs:
     outputs:
       start_time: ${{ steps.init.outputs.start_time }}
     steps:
+      - name: Validate Environment and Stage Combination
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          STAGE="${{ inputs.stage }}"
+          
+          # Check if environment ends with "-plan"
+          if [[ "$ENV_NAME" == *"-plan" ]]; then
+            echo "⚠️  Environment '$ENV_NAME' is a plan-only environment (ends with '-plan')"
+            
+            # Only allow "plan" stage for "-plan" environments
+            if [[ "$STAGE" != "plan" ]]; then
+              echo ""
+              echo "❌ ERROR: Invalid stage for plan-only environment"
+              echo ""
+              echo "Plan-only environments (ending with '-plan') can ONLY be used for 'plan' stage."
+              echo ""
+              echo "Current configuration:"
+              echo "  Environment: $ENV_NAME"
+              echo "  Stage: $STAGE"
+              echo ""
+              echo "Allowed configuration:"
+              echo "  Environment: $ENV_NAME"
+              echo "  Stage: plan"
+              echo ""
+              echo "If you want to apply or destroy, use the original environment without '-plan' suffix."
+              echo "Example: Use '${{ inputs.environment }}-plan' → '${ENV_NAME%-plan}'"
+              exit 1
+            fi
+            
+            echo "✅ Valid configuration: plan-only environment with 'plan' stage"
+          else
+            echo "✅ Standard environment '$ENV_NAME' - all stages allowed"
+          fi
+      
       - name: Initialize
         id: init
         run: |
