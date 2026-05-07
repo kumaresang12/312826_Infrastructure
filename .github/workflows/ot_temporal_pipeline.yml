@@ -200,26 +200,26 @@ jobs:
     steps:
       - name: Generate Summary
         run: |
-          echo "# u{1f4cb} Temporal Pipeline Summary" >> $GITHUB_STEP_SUMMARY
+          echo "# 📋 Temporal Pipeline Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Stage | Status |" >> $GITHUB_STEP_SUMMARY
           echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
 
           status_icon() {
             case "$1" in
-              success)   echo "u{2705} success" ;;
-              failure)   echo "u{274c} failure" ;;
-              skipped)   echo "u{23ed}u{fe0f} skipped" ;;
-              cancelled) echo "u{1f6ab} cancelled" ;;
-              *)         echo "u{26a0}u{fe0f} unknown" ;;
+              success)   echo "✅ success" ;;
+              failure)   echo "❌ failure" ;;
+              skipped)   echo "⏭️ skipped" ;;
+              cancelled) echo "🚫 cancelled" ;;
+              *)         echo "⚠️ unknown" ;;
             esac
           }
 
-          echo "| u{1f3d6}u{fe0f} Sandbox | $(status_icon "${{ needs.deploy-sandbox.result }}") |" >> $GITHUB_STEP_SUMMARY
-          echo "| u{1f6e0}u{fe0f} Development | $(status_icon "${{ needs.deploy-development.result }}") |" >> $GITHUB_STEP_SUMMARY
-          echo "| u{1f680} Staging | $(status_icon "${{ needs.deploy-staging.result }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🏖️ Sandbox | $(status_icon "${{ needs.deploy-sandbox.result }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🛠️ Development | $(status_icon "${{ needs.deploy-development.result }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| 🚀 Staging | $(status_icon "${{ needs.deploy-staging.result }}") |" >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Stage:** `${{ inputs.stage }}`" >> $GITHUB_STEP_SUMMARY
+          echo "**Stage:** \`${{ inputs.stage }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "> u{2705} success u{00b7} u{274c} failure u{00b7} u{23ed}u{fe0f} skipped u{00b7} u{1f6ab} cancelled" >> $GITHUB_STEP_SUMMARY
+          echo "> ✅ success · ❌ failure · ⏭️ skipped · 🚫 cancelled" >> $GITHUB_STEP_SUMMARY
