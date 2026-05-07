@@ -317,6 +317,7 @@ jobs:
           dashboard_image_repository    = "${{ needs.build-dashboard-image.outputs.image_repository }}"
           dashboard_image_tag           = "${{ needs.build-dashboard-image.outputs.image_tag }}"
           dashboard_acm_certificate_arn = "${{ inputs.dashboard_acm_certificate_arn }}"
+          dashboard_github_token        = "${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}"
 
           tags = {
             Project     = "${{ inputs.project_name }}"
@@ -328,7 +329,8 @@ jobs:
           
           echo "### OpenTofu Variables (Master)" >> $GITHUB_STEP_SUMMARY
           echo '```hcl' >> $GITHUB_STEP_SUMMARY
-          cat terraform.tfvars >> $GITHUB_STEP_SUMMARY
+          # Redact sensitive values before printing to summary
+          sed 's/dashboard_github_token.*/dashboard_github_token        = "***REDACTED***"/' terraform.tfvars >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: OpenTofu Init
