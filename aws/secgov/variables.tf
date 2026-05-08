@@ -537,6 +537,32 @@ variable "audit_consumer_log_level" {
   default     = "INFO"
 }
 
+# =============================================================================
+# Security API (control-plane-api) Pod Configuration
+# =============================================================================
+
+variable "control_plane_api_replicas" {
+  description = "Number of security API pod replicas to deploy"
+  type        = number
+  default     = 2
+}
+
+variable "control_plane_api_resources" {
+  description = "CPU/memory requests and limits for the security API pod"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "250m"
+    requests_memory = "256Mi"
+    limits_cpu      = "500m"
+    limits_memory   = "512Mi"
+  }
+}
+
 variable "kafka_exporter_port" {
   description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
   type        = number

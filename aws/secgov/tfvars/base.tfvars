@@ -37,6 +37,16 @@ kafka_topic_partitions = {
 # kafka_topic_retention_ms       = null
 # kafka_topic_min_insync_replicas = null
 
+# Security & Governance Control Plane API resource requests/limits and replica count.
+# Override in environment-specific tfvars to right-size per environment.
+control_plane_api_replicas = 2
+control_plane_api_resources = {
+  requests_cpu    = "250m"
+  requests_memory = "256Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "512Mi"
+}
+
 # Audit Configuration
 audit_namespace     = "audit"
 audit_database_name = "audit"

@@ -89,3 +89,12 @@ audit_consumer_resources = {
 }
 audit_consumer_replicas     = 1
 audit_consumer_log_level    = "DEBUG"
+
+# Security & Governance Control Plane API — sandbox replica count and resource settings
+control_plane_api_replicas = 2
+control_plane_api_resources = {
+  requests_cpu    = "250m"
+  requests_memory = "256Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "512Mi"
+}
