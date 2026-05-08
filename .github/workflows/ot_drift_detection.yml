@@ -1075,3 +1075,36 @@ jobs:
           # Set outputs for potential downstream use
           echo "drift_detected=$DRIFT_DETECTED" >> $GITHUB_OUTPUT
           echo "drift_summary=${DRIFT_COMPONENTS%, }" >> $GITHUB_OUTPUT
+          
+          # Create JSON artifact for consolidated reporting
+          mkdir -p drift-results
+          cat > drift-results/drift-report.json << EOF
+          {
+            "environment": "${{ inputs.environment }}",
+            "timestamp": "$(date -u '+%Y-%m-%dT%H:%M:%SZ')",
+            "drift_detected": $DRIFT_DETECTED,
+            "drift_components": "${DRIFT_COMPONENTS%, }",
+            "components": {
+              "foundation": { "result": "$FOUNDATION_RESULT", "summary": "$FOUNDATION_SUMMARY" },
+              "aurora": { "result": "$AURORA_RESULT", "summary": "$AURORA_SUMMARY" },
+              "keycloak": { "result": "$KEYCLOAK_RESULT", "summary": "$KEYCLOAK_SUMMARY" },
+              "temporal": { "result": "$TEMPORAL_RESULT", "summary": "$TEMPORAL_SUMMARY" },
+              "milvus": { "result": "$MILVUS_RESULT", "summary": "$MILVUS_SUMMARY" },
+              "opa": { "result": "$OPA_RESULT", "summary": "$OPA_SUMMARY" },
+              "minio": { "result": "$MINIO_RESULT", "summary": "$MINIO_SUMMARY" },
+              "redis": { "result": "$REDIS_RESULT", "summary": "$REDIS_SUMMARY" },
+              "litellm": { "result": "$LITELLM_RESULT", "summary": "$LITELLM_SUMMARY" },
+              "kafka": { "result": "$KAFKA_RESULT", "summary": "$KAFKA_SUMMARY" },
+              "secgov": { "result": "$SECGOV_RESULT", "summary": "$SECGOV_SUMMARY" },
+              "products": { "result": "$PRODUCTS_RESULT", "summary": "$PRODUCTS_SUMMARY" }
+            }
+          }
+          EOF
+
+      - name: Upload Drift Results Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-report-${{ inputs.environment }}
+          path: drift-results/drift-report.json
+          retention-days: 30
