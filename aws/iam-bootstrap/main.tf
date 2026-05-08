@@ -490,6 +490,7 @@ data "aws_iam_policy_document" "s3_access" {
       "s3:PutLifecycleConfiguration",
       "s3:PutReplicationConfiguration",
       "s3:DeleteBucketTagging",
+      "s3:ListAllMyBuckets"
     ]
     resources = length(var.s3_bucket_arns) > 0 ? concat(
       var.s3_bucket_arns,
