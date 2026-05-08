@@ -231,8 +231,22 @@ resource "aws_route_table_association" "dashboard_public" {
 }
 
 # -----------------------------------------------------------------------------
-# Private Subnets + VPC Endpoints (for ECS tasks)
+# Private Subnets + NAT Gateway (for ECS tasks)
 # -----------------------------------------------------------------------------
+
+resource "aws_eip" "dashboard_nat" {
+  domain = "vpc"
+  tags   = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-nat-eip" })
+}
+
+resource "aws_nat_gateway" "dashboard" {
+  allocation_id = aws_eip.dashboard_nat.id
+  subnet_id     = aws_subnet.dashboard_public[0].id
+
+  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-nat" })
+
+  depends_on = [aws_internet_gateway.dashboard]
+}
 
 resource "aws_subnet" "dashboard_private" {
   count                   = 2
@@ -250,7 +264,10 @@ resource "aws_subnet" "dashboard_private" {
 resource "aws_route_table" "dashboard_private" {
   vpc_id = aws_vpc.dashboard.id
 
-  # No default route - egress handled via VPC endpoints
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.dashboard.id
+  }
 
   tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-private-rt" })
 }
@@ -259,73 +276,6 @@ resource "aws_route_table_association" "dashboard_private" {
   count          = 2
   subnet_id      = aws_subnet.dashboard_private[count.index].id
   route_table_id = aws_route_table.dashboard_private.id
-}
-
-# -----------------------------------------------------------------------------
-# VPC Endpoints (replace NAT Gateway for AWS service access)
-# -----------------------------------------------------------------------------
-
-# Security group for interface endpoints
-resource "aws_security_group" "dashboard_vpce" {
-  name        = "${local.dashboard_name}-vpce-sg"
-  description = "Allow HTTPS from private subnets to VPC endpoints"
-  vpc_id      = aws_vpc.dashboard.id
-
-  ingress {
-    description = "HTTPS from private subnets"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = [for s in aws_subnet.dashboard_private : s.cidr_block]
-  }
-
-  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-vpce-sg" })
-}
-
-# S3 Gateway Endpoint (free)
-resource "aws_vpc_endpoint" "dashboard_s3" {
-  vpc_id            = aws_vpc.dashboard.id
-  service_name      = "com.amazonaws.${data.aws_region.current.name}.s3"
-  vpc_endpoint_type = "Gateway"
-  route_table_ids   = [aws_route_table.dashboard_private.id]
-
-  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-s3-endpoint" })
-}
-
-# ECR API Interface Endpoint
-resource "aws_vpc_endpoint" "dashboard_ecr_api" {
-  vpc_id              = aws_vpc.dashboard.id
-  service_name        = "com.amazonaws.${data.aws_region.current.name}.ecr.api"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = aws_subnet.dashboard_private[*].id
-  security_group_ids  = [aws_security_group.dashboard_vpce.id]
-  private_dns_enabled = true
-
-  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-ecr-api-endpoint" })
-}
-
-# ECR DKR Interface Endpoint (for docker pull)
-resource "aws_vpc_endpoint" "dashboard_ecr_dkr" {
-  vpc_id              = aws_vpc.dashboard.id
-  service_name        = "com.amazonaws.${data.aws_region.current.name}.ecr.dkr"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = aws_subnet.dashboard_private[*].id
-  security_group_ids  = [aws_security_group.dashboard_vpce.id]
-  private_dns_enabled = true
-
-  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-ecr-dkr-endpoint" })
-}
-
-# CloudWatch Logs Interface Endpoint
-resource "aws_vpc_endpoint" "dashboard_logs" {
-  vpc_id              = aws_vpc.dashboard.id
-  service_name        = "com.amazonaws.${data.aws_region.current.name}.logs"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = aws_subnet.dashboard_private[*].id
-  security_group_ids  = [aws_security_group.dashboard_vpce.id]
-  private_dns_enabled = true
-
-  tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-logs-endpoint" })
 }
 
 # -----------------------------------------------------------------------------
@@ -699,10 +649,7 @@ resource "aws_ecs_service" "dashboard" {
 
   depends_on = [
     aws_lb_listener.dashboard_http,
-    aws_vpc_endpoint.dashboard_s3,
-    aws_vpc_endpoint.dashboard_ecr_api,
-    aws_vpc_endpoint.dashboard_ecr_dkr,
-    aws_vpc_endpoint.dashboard_logs,
+    aws_nat_gateway.dashboard,
   ]
 
   tags = local.dashboard_tags
