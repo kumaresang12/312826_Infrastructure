@@ -370,76 +370,228 @@ jobs:
             core.setOutput('results', JSON.stringify(results));
             core.setOutput('run_ids', JSON.stringify(runIds));
 
+      - name: Download Drift Reports from Child Workflows
+        id: download-reports
+        uses: actions/github-script@v7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          script: |
+            const environments = ${{ steps.environments.outputs.environments }};
+            const runIds = JSON.parse('${{ steps.trigger.outputs.run_ids }}');
+            const results = JSON.parse('${{ steps.poll.outputs.results }}');
+            const fs = require('fs');
+            const path = require('path');
+            
+            // Create directory for downloaded reports
+            const reportsDir = 'drift-reports';
+            fs.mkdirSync(reportsDir, { recursive: true });
+            
+            const driftResults = {};
+            
+            for (const env of environments) {
+              const runId = runIds[env];
+              const r = results[env];
+              
+              if (!runId || r?.status !== 'success') {
+                console.log(`⏭️ Skipping ${env}: no runId or not successful`);
+                driftResults[env] = { drift_detected: null, drift_components: '', error: 'workflow_not_successful' };
+                continue;
+              }
+              
+              try {
+                // List artifacts for the run
+                const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  run_id: runId
+                });
+                
+                // Find the drift report artifact
+                const driftArtifact = artifacts.data.artifacts.find(
+                  a => a.name === `drift-report-${env}`
+                );
+                
+                if (!driftArtifact) {
+                  console.log(`⚠️ ${env}: No drift report artifact found`);
+                  driftResults[env] = { drift_detected: null, drift_components: '', error: 'no_artifact' };
+                  continue;
+                }
+                
+                // Download the artifact
+                const download = await github.rest.actions.downloadArtifact({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  artifact_id: driftArtifact.id,
+                  archive_format: 'zip'
+                });
+                
+                // Save the zip file
+                const zipPath = path.join(reportsDir, `${env}.zip`);
+                fs.writeFileSync(zipPath, Buffer.from(download.data));
+                console.log(`✅ ${env}: Downloaded drift report`);
+                
+                // Extract JSON from zip using native unzip
+                const { execSync } = require('child_process');
+                const extractDir = path.join(reportsDir, env);
+                fs.mkdirSync(extractDir, { recursive: true });
+                execSync(`unzip -o ${zipPath} -d ${extractDir}`);
+                
+                // Read and parse the JSON
+                const jsonPath = path.join(extractDir, 'drift-report.json');
+                if (fs.existsSync(jsonPath)) {
+                  const reportContent = fs.readFileSync(jsonPath, 'utf8');
+                  const report = JSON.parse(reportContent);
+                  driftResults[env] = report;
+                  console.log(`  📊 Drift detected: ${report.drift_detected}, Components: ${report.drift_components || 'none'}`);
+                } else {
+                  driftResults[env] = { drift_detected: null, drift_components: '', error: 'json_not_found' };
+                }
+              } catch (e) {
+                console.log(`⚠️ ${env}: Error downloading report: ${e.message}`);
+                driftResults[env] = { drift_detected: null, drift_components: '', error: e.message };
+              }
+            }
+            
+            core.setOutput('drift_results', JSON.stringify(driftResults));
+
       - name: Generate Consolidated Report
         uses: actions/github-script@v7
         with:
           script: |
             const environments = ${{ steps.environments.outputs.environments }};
             const results = JSON.parse('${{ steps.poll.outputs.results }}');
+            const driftResults = JSON.parse('${{ steps.download-reports.outputs.drift_results }}' || '{}');
             
             // Count statuses
             let successCount = 0;
             let failureCount = 0;
             let timeoutCount = 0;
+            let driftCount = 0;
+            let noDriftCount = 0;
+            const envsWithDrift = [];
             
             // Build summary
             let summary = `# 🔍 Consolidated Drift Detection Report\n\n`;
             summary += `**Triggered:** ${new Date().toISOString()}\n`;
             summary += `**Environments Scanned:** ${environments.length}\n\n`;
             
-            summary += `## Results by Environment\n\n`;
-            summary += `| Environment | Status | Details |\n`;
-            summary += `|-------------|--------|----------|\n`;
+            // Drift Summary Table
+            summary += `## Drift Status by Environment\n\n`;
+            summary += `| Environment | Workflow | Drift | Components with Drift |\n`;
+            summary += `|-------------|----------|-------|----------------------|\n`;
             
             for (const env of environments) {
               const r = results[env] || { status: 'unknown' };
-              let statusIcon, details;
+              const drift = driftResults[env] || {};
+              let workflowIcon, driftIcon, driftComponents;
               
+              // Workflow status
               switch (r.status) {
                 case 'success':
-                  statusIcon = '✅';
-                  details = r.url ? `[View Report](${r.url})` : 'Completed';
+                  workflowIcon = '✅';
                   successCount++;
                   break;
                 case 'failure':
-                  statusIcon = '❌';
-                  details = r.url ? `[View Failure](${r.url})` : 'Failed';
+                  workflowIcon = '❌';
                   failureCount++;
                   break;
                 case 'timeout':
-                  statusIcon = '⏰';
-                  details = 'Exceeded wait time';
+                  workflowIcon = '⏰';
                   timeoutCount++;
                   break;
                 case 'cancelled':
-                  statusIcon = '🚫';
-                  details = 'Cancelled';
+                  workflowIcon = '🚫';
                   failureCount++;
                   break;
                 default:
-                  statusIcon = '❓';
-                  details = r.status || 'Unknown';
+                  workflowIcon = '❓';
                   failureCount++;
               }
               
-              summary += `| \`${env}\` | ${statusIcon} ${r.status} | ${details} |\n`;
+              // Drift status
+              if (r.status === 'success' && drift.drift_detected !== null) {
+                if (drift.drift_detected === true) {
+                  driftIcon = '⚠️ DRIFT';
+                  driftComponents = drift.drift_components || 'Unknown';
+                  driftCount++;
+                  envsWithDrift.push(env);
+                } else {
+                  driftIcon = '✅ No drift';
+                  driftComponents = '-';
+                  noDriftCount++;
+                }
+              } else {
+                driftIcon = '-';
+                driftComponents = r.status !== 'success' ? `Workflow ${r.status}` : 'Report unavailable';
+              }
+              
+              const reportLink = r.url ? `[${workflowIcon}](${r.url})` : workflowIcon;
+              summary += `| \`${env}\` | ${reportLink} | ${driftIcon} | ${driftComponents} |\n`;
             }
             
-            summary += `\n## Summary\n\n`;
+            // Component breakdown for environments with drift
+            if (envsWithDrift.length > 0) {
+              summary += `\n## 📊 Component Details (Environments with Drift)\n\n`;
+              
+              for (const env of envsWithDrift) {
+                const drift = driftResults[env];
+                if (!drift || !drift.components) continue;
+                
+                summary += `### \`${env}\`\n\n`;
+                summary += `| Component | Status | Plan Summary |\n`;
+                summary += `|-----------|--------|--------------|\n`;
+                
+                for (const [comp, info] of Object.entries(drift.components)) {
+                  if (!info) continue;
+                  let status = info.result || 'unknown';
+                  let statusIcon = '❓';
+                  
+                  if (status === 'success') {
+                    const hasDrift = info.summary && 
+                      info.summary !== '0 to add, 0 to change, 0 to destroy' &&
+                      info.summary !== '-' &&
+                      (info.summary.includes('to add') || info.summary.includes('to change') || info.summary.includes('to destroy'));
+                    statusIcon = hasDrift ? '⚠️' : '✅';
+                  } else if (status === 'init_failed' || status === 'plan_failed') {
+                    statusIcon = '❌';
+                  } else if (status === 'skipped') {
+                    statusIcon = '⏭️';
+                  }
+                  
+                  const compName = comp.charAt(0).toUpperCase() + comp.slice(1);
+                  summary += `| ${compName} | ${statusIcon} ${status} | ${info.summary || '-'} |\n`;
+                }
+                summary += `\n`;
+              }
+            }
+            
+            // Overall Summary
+            summary += `## Summary\n\n`;
+            summary += `### Workflow Execution\n`;
             summary += `- ✅ **Successful:** ${successCount}\n`;
             summary += `- ❌ **Failed:** ${failureCount}\n`;
             summary += `- ⏰ **Timeout:** ${timeoutCount}\n\n`;
             
-            if (failureCount > 0 || timeoutCount > 0) {
+            summary += `### Drift Detection\n`;
+            summary += `- ⚠️ **Environments with Drift:** ${driftCount}\n`;
+            summary += `- ✅ **Environments without Drift:** ${noDriftCount}\n\n`;
+            
+            // Action required section
+            if (driftCount > 0) {
+              summary += `### ⚠️ DRIFT DETECTED\n\n`;
+              summary += `**Environments requiring attention:** ${envsWithDrift.map(e => `\`${e}\``).join(', ')}\n\n`;
+              summary += `Run the deployment workflow with \`stage: plan\` to review changes, then \`stage: apply\` to reconcile.\n\n`;
+            } else if (failureCount > 0 || timeoutCount > 0) {
               summary += `### ⚠️ Action Required\n\n`;
-              summary += `Some environments failed or timed out. Please check the individual workflow runs for details.\n`;
+              summary += `Some workflows failed or timed out. Check individual runs for details.\n\n`;
             } else {
-              summary += `### ✅ All Scans Completed Successfully\n\n`;
-              summary += `Check individual environment reports for drift details.\n`;
+              summary += `### ✅ All Infrastructure In Sync\n\n`;
+              summary += `No drift detected across any environment.\n\n`;
             }
             
-            summary += `\n---\n`;
-            summary += `*To view drift details for each environment, click the "View Report" links above.*\n`;
+            summary += `---\n`;
+            summary += `*Click workflow links above to view detailed component reports.*\n`;
             
             // Write to GitHub Step Summary
             const fs = require('fs');
@@ -447,7 +599,7 @@ jobs:
             
             console.log(summary);
             
-            // Fail the job if any environments failed or timed out
+            // Fail the job if drift detected or workflows failed
             if (failureCount > 0 || timeoutCount > 0) {
               core.setFailed(
                 `${failureCount} environment(s) failed drift detection; ${timeoutCount} environment(s) timed out`
