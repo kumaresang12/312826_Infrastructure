@@ -77,9 +77,9 @@ audit_consumer_resources = {
 audit_consumer_replicas     = 2
 audit_consumer_log_level    = "DEBUG"
 
-# Security API — default replica count and resources from deployment.yaml
-security_api_replicas = 2
-security_api_resources = {
+# Security & Governance Control Plane API — default replica count and resources for staging
+control_plane_api_replicas = 2
+control_plane_api_resources = {
   requests_cpu    = "250m"
   requests_memory = "256Mi"
   limits_cpu      = "500m"
