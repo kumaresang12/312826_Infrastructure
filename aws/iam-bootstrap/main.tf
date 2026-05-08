@@ -491,13 +491,21 @@ data "aws_iam_policy_document" "s3_access" {
       "s3:PutReplicationConfiguration",
       "s3:DeleteBucketTagging",
       "s3:GetBucketNotification",
-      "s3:PutBucketNotification",
-      "s3:ListAllMyBuckets"
+      "s3:PutBucketNotification"
     ]
     resources = length(var.s3_bucket_arns) > 0 ? concat(
       var.s3_bucket_arns,
       [for arn in var.s3_bucket_arns : "${arn}/*"]
     ) : ["*"]
+  }
+
+  statement {
+    sid    = "S3ListBuckets"
+    effect = "Allow"
+    actions = [
+      "s3:ListAllMyBuckets"
+    ]
+    resources = ["*"]
   }
 }
 
@@ -1471,4 +1479,129 @@ resource "aws_iam_policy" "service_linked_role" {
 resource "aws_iam_role_policy_attachment" "service_linked_role" {
   role       = aws_iam_role.github_actions.name
   policy_arn = aws_iam_policy.service_linked_role.arn
+}
+
+# =============================================================================
+# SQS Access Policy
+# =============================================================================
+# Required for creating SQS queues (e.g., Dynatrace S3 log forwarder DLQ)
+# Resource pattern uses *-riai-* to cover all environments served by this
+# account-level role (e.g., demo01-riai-*, demo02-riai-*, prod01-riai-*).
+
+data "aws_iam_policy_document" "sqs_access" {
+  count = var.enable_sqs_access ? 1 : 0
+
+  statement {
+    sid    = "SQSManagement"
+    effect = "Allow"
+    actions = [
+      "sqs:CreateQueue",
+      "sqs:DeleteQueue",
+      "sqs:GetQueueAttributes",
+      "sqs:SetQueueAttributes",
+      "sqs:GetQueueUrl",
+      "sqs:ListQueueTags",
+      "sqs:TagQueue",
+      "sqs:UntagQueue"
+    ]
+    resources = ["arn:aws:sqs:*:${local.aws_account_id}:*-riai-*"]
+  }
+}
+
+resource "aws_iam_role_policy" "sqs_access" {
+  count = var.enable_sqs_access ? 1 : 0
+
+  name   = "sqs-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.sqs_access[0].json
+}
+
+# =============================================================================
+# EventBridge Access Policy
+# =============================================================================
+# Required for creating EventBridge rules (e.g., S3 event routing)
+# Resource pattern uses *-riai-* to cover all environments served by this
+# account-level role (e.g., demo01-riai-*, demo02-riai-*, prod01-riai-*).
+
+data "aws_iam_policy_document" "eventbridge_access" {
+  count = var.enable_eventbridge_access ? 1 : 0
+
+  statement {
+    sid    = "EventBridgeManagement"
+    effect = "Allow"
+    actions = [
+      "events:PutRule",
+      "events:DeleteRule",
+      "events:DescribeRule",
+      "events:PutTargets",
+      "events:RemoveTargets",
+      "events:ListTargetsByRule",
+      "events:ListTagsForResource",
+      "events:TagResource",
+      "events:UntagResource"
+    ]
+    resources = ["arn:aws:events:*:${local.aws_account_id}:rule/*-riai-*"]
+  }
+}
+
+resource "aws_iam_role_policy" "eventbridge_access" {
+  count = var.enable_eventbridge_access ? 1 : 0
+
+  name   = "eventbridge-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.eventbridge_access[0].json
+}
+
+# =============================================================================
+# Lambda Access Policy
+# =============================================================================
+# Required for creating Lambda functions (e.g., Dynatrace S3 log forwarder)
+# Resource pattern uses *-riai-* to cover all environments served by this
+# account-level role (e.g., demo01-riai-*, demo02-riai-*, prod01-riai-*).
+
+data "aws_iam_policy_document" "lambda_access" {
+  count = var.enable_lambda_access ? 1 : 0
+
+  statement {
+    sid    = "LambdaManagement"
+    effect = "Allow"
+    actions = [
+      "lambda:CreateFunction",
+      "lambda:DeleteFunction",
+      "lambda:GetFunction",
+      "lambda:GetFunctionConfiguration",
+      "lambda:GetPolicy",
+      "lambda:UpdateFunctionCode",
+      "lambda:UpdateFunctionConfiguration",
+      "lambda:ListTags",
+      "lambda:TagResource",
+      "lambda:UntagResource",
+      "lambda:PutFunctionConcurrency",
+      "lambda:DeleteFunctionConcurrency"
+    ]
+    resources = ["arn:aws:lambda:*:${local.aws_account_id}:function:*-riai-*"]
+  }
+
+  statement {
+    sid    = "LambdaEventSourceMapping"
+    effect = "Allow"
+    # Event source mappings use UUID-based ARNs that cannot be predicted at
+    # policy creation time, so Resource "*" is required by AWS.
+    actions = [
+      "lambda:CreateEventSourceMapping",
+      "lambda:DeleteEventSourceMapping",
+      "lambda:GetEventSourceMapping",
+      "lambda:UpdateEventSourceMapping",
+      "lambda:ListEventSourceMappings"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "lambda_access" {
+  count = var.enable_lambda_access ? 1 : 0
+
+  name   = "lambda-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.lambda_access[0].json
 }

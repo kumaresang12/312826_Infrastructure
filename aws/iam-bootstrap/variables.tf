@@ -294,6 +294,24 @@ variable "enable_network_access" {
   default     = true
 }
 
+variable "enable_sqs_access" {
+  description = "Enable permissions for SQS queue management"
+  type        = bool
+  default     = true
+}
+
+variable "enable_lambda_access" {
+  description = "Enable permissions for Lambda function management"
+  type        = bool
+  default     = true
+}
+
+variable "enable_eventbridge_access" {
+  description = "Enable permissions for EventBridge rule management"
+  type        = bool
+  default     = true
+}
+
 # =============================================================================
 # Custom Policies
 # =============================================================================
