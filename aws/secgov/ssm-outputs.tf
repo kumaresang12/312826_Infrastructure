@@ -461,6 +461,58 @@ resource "aws_ssm_parameter" "audit_consumer_log_level" {
   tags = local.common_tags
 }
 
+# ─ Control Plane API Resources & Replicas ────────────────────────────────────
+
+resource "aws_ssm_parameter" "control_plane_api_replicas" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/replicas"
+  type        = "String"
+  value       = tostring(var.control_plane_api_replicas)
+  description = "Number of control plane API pod replicas (SECURITY_API_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_resources_requests_cpu" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/requests_cpu"
+  type        = "String"
+  value       = var.control_plane_api_resources.requests_cpu
+  description = "CPU request for the control plane API pod (SECURITY_API_REQUESTS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_resources_requests_memory" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/requests_memory"
+  type        = "String"
+  value       = var.control_plane_api_resources.requests_memory
+  description = "Memory request for the control plane API pod (SECURITY_API_REQUESTS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_resources_limits_cpu" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/limits_cpu"
+  type        = "String"
+  value       = var.control_plane_api_resources.limits_cpu
+  description = "CPU limit for the control plane API pod (SECURITY_API_LIMITS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_resources_limits_memory" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/limits_memory"
+  type        = "String"
+  value       = var.control_plane_api_resources.limits_memory
+  description = "Memory limit for the control plane API pod (SECURITY_API_LIMITS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "enable_security_headers" {
   name        = "${local.ssm_prefix}/secgov/enable_security_headers"
   type        = "String"
