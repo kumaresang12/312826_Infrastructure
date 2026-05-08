@@ -33,7 +33,7 @@ on:
         description: 'Auto-approve workflows waiting for environment protection rules'
         required: false
         type: boolean
-        default: true
+        default: false
       poll_interval:
         description: 'Polling interval in seconds'
         required: false
@@ -432,10 +432,10 @@ jobs:
                 console.log(`✅ ${env}: Downloaded drift report`);
                 
                 // Extract JSON from zip using native unzip
-                const { execSync } = require('child_process');
+                const { execFileSync } = require('child_process');
                 const extractDir = path.join(reportsDir, env);
                 fs.mkdirSync(extractDir, { recursive: true });
-                execSync(`unzip -o ${zipPath} -d ${extractDir}`);
+                execFileSync('unzip', ['-o', zipPath, '-d', extractDir]);
                 
                 // Read and parse the JSON
                 const jsonPath = path.join(extractDir, 'drift-report.json');
