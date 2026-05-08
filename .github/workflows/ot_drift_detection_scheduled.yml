@@ -88,16 +88,18 @@ jobs:
           script: |
             const environments = ${{ steps.environments.outputs.environments }};
             const ref = '${{ github.ref_name }}';
-            const triggeredRuns = {};
+            const runIds = {};
             
             console.log(`🚀 Triggering drift detection for ${environments.length} environments...`);
             
-            // Get current time to find runs started after this point
-            const triggerTime = new Date();
+            // Record trigger time for each environment to find the exact run
+            const triggerTimes = {};
             
-            // Trigger all workflows
+            // Trigger all workflows with timestamps
             for (const env of environments) {
-              console.log(`  Triggering: ${env}`);
+              triggerTimes[env] = new Date().toISOString();
+              console.log(`  Triggering: ${env} at ${triggerTimes[env]}`);
+              
               await github.rest.actions.createWorkflowDispatch({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -105,42 +107,66 @@ jobs:
                 ref: ref,
                 inputs: { environment: env }
               });
-              // Small delay to avoid rate limiting
-              await new Promise(r => setTimeout(r, 1000));
+              
+              // Small delay to avoid rate limiting and ensure distinct timestamps
+              await new Promise(r => setTimeout(r, 2000));
             }
             
-            console.log(`\n⏳ Waiting for workflows to start...`);
-            await new Promise(r => setTimeout(r, 10000)); // Wait 10s for workflows to appear
+            console.log(`\n⏳ Waiting for workflows to start and capturing run IDs...`);
+            await new Promise(r => setTimeout(r, 15000)); // Wait 15s for workflows to appear
             
-            // Find the triggered workflow runs
-            for (const env of environments) {
+            // Find run IDs with retries
+            const maxRetries = 5;
+            const retryDelay = 10000; // 10 seconds between retries
+            
+            for (let attempt = 1; attempt <= maxRetries; attempt++) {
+              const pendingEnvs = environments.filter(env => !runIds[env]);
+              
+              if (pendingEnvs.length === 0) {
+                console.log(`\n✅ All run IDs captured!`);
+                break;
+              }
+              
+              console.log(`\n🔍 Attempt ${attempt}/${maxRetries}: Looking for ${pendingEnvs.length} pending runs...`);
+              
+              // Get recent runs
               const runs = await github.rest.actions.listWorkflowRuns({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 workflow_id: 'ot_drift_detection.yml',
-                created: `>=${triggerTime.toISOString()}`,
-                per_page: 50
+                per_page: 100
               });
               
-              // Find the run for this environment (check run name)
-              for (const run of runs.data.workflow_runs) {
-                if (run.name && run.name.includes(env)) {
-                  triggeredRuns[env] = run.id;
-                  console.log(`  Found run for ${env}: ${run.id}`);
-                  break;
+              for (const env of pendingEnvs) {
+                // Find run matching this environment (by name containing the env)
+                const matchingRun = runs.data.workflow_runs.find(run => {
+                  if (!run.name || !run.name.includes(env)) return false;
+                  // Ensure it was created after we triggered it
+                  const runCreated = new Date(run.created_at);
+                  const triggerTime = new Date(triggerTimes[env]);
+                  return runCreated >= triggerTime;
+                });
+                
+                if (matchingRun) {
+                  runIds[env] = matchingRun.id;
+                  console.log(`  ✅ ${env}: Run ID ${matchingRun.id}`);
                 }
               }
               
-              if (!triggeredRuns[env]) {
-                console.log(`  ⚠️ Could not find run for ${env} yet`);
+              // If still pending, wait and retry
+              if (environments.some(env => !runIds[env]) && attempt < maxRetries) {
+                await new Promise(r => setTimeout(r, retryDelay));
               }
             }
             
-            // Store the mapping
-            const output = JSON.stringify(triggeredRuns);
-            core.setOutput('triggered_runs', output);
-            core.setOutput('trigger_time', triggerTime.toISOString());
-            console.log(`\n📋 Triggered runs: ${output}`);
+            // Report any missing runs
+            const missingEnvs = environments.filter(env => !runIds[env]);
+            if (missingEnvs.length > 0) {
+              console.log(`\n⚠️ Could not find run IDs for: ${missingEnvs.join(', ')}`);
+            }
+            
+            core.setOutput('run_ids', JSON.stringify(runIds));
+            console.log(`\n📋 Captured run IDs: ${JSON.stringify(runIds, null, 2)}`);
 
       - name: Poll for Completion and Collect Results
         id: poll
@@ -149,62 +175,57 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const environments = ${{ steps.environments.outputs.environments }};
-            const triggerTime = '${{ steps.trigger.outputs.trigger_time }}';
+            const runIds = JSON.parse('${{ steps.trigger.outputs.run_ids }}');
             const pollInterval = ${{ inputs.poll_interval || 60 }} * 1000; // Convert to ms
             const maxWaitMs = ${{ inputs.max_wait_minutes || 60 }} * 60 * 1000;
             const startTime = Date.now();
             
             const results = {};
-            const runIds = {};
             
-            // Initialize all environments as pending
+            // Initialize all environments
             for (const env of environments) {
-              results[env] = { status: 'pending', drift: null, summary: null };
+              if (runIds[env]) {
+                results[env] = { status: 'pending', runId: runIds[env], drift: null };
+              } else {
+                results[env] = { status: 'not_found', runId: null, drift: null };
+                console.log(`⚠️ ${env}: No run ID captured, marking as not_found`);
+              }
             }
             
-            console.log(`⏳ Polling for completion (max ${${{ inputs.max_wait_minutes || 60 }}} minutes)...\n`);
+            console.log(`⏳ Polling for completion...\n`);
             
             while (Date.now() - startTime < maxWaitMs) {
-              // Check for completed runs
-              const runs = await github.rest.actions.listWorkflowRuns({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                workflow_id: 'ot_drift_detection.yml',
-                created: `>=${triggerTime}`,
-                per_page: 100
-              });
-              
               let allComplete = true;
               
               for (const env of environments) {
                 if (results[env].status !== 'pending') continue;
                 
-                // Find the run for this environment
-                const run = runs.data.workflow_runs.find(r => r.name && r.name.includes(env));
+                const runId = runIds[env];
+                if (!runId) continue;
                 
-                if (run) {
-                  runIds[env] = run.id;
+                try {
+                  // Get run status by ID (more reliable than searching by name)
+                  const { data: run } = await github.rest.actions.getWorkflowRun({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    run_id: runId
+                  });
                   
                   if (run.status === 'completed') {
                     results[env].status = run.conclusion;
-                    results[env].runId = run.id;
                     results[env].url = run.html_url;
                     
-                    // Try to get the drift output from the job
+                    // Try to get drift info from job outputs
                     if (run.conclusion === 'success') {
                       try {
                         const jobs = await github.rest.actions.listJobsForWorkflowRun({
                           owner: context.repo.owner,
                           repo: context.repo.repo,
-                          run_id: run.id
+                          run_id: runId
                         });
                         
-                        // Look for drift info in job outputs or annotations
                         const driftJob = jobs.data.jobs.find(j => j.name.includes('Drift Detection'));
                         if (driftJob) {
-                          // Check job conclusion and steps for drift info
-                          const steps = driftJob.steps || [];
-                          const summaryStep = steps.find(s => s.name.includes('Summary'));
                           results[env].drift = 'check_report';
                         }
                       } catch (e) {
@@ -212,11 +233,12 @@ jobs:
                       }
                     }
                     
-                    console.log(`✅ ${env}: ${run.conclusion}`);
+                    console.log(`✅ ${env} (${runId}): ${run.conclusion}`);
                   } else {
                     allComplete = false;
                   }
-                } else {
+                } catch (e) {
+                  console.log(`⚠️ Error checking ${env} (${runId}): ${e.message}`);
                   allComplete = false;
                 }
               }
