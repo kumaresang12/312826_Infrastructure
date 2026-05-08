@@ -349,7 +349,9 @@ jobs:
             
             console.log(summary);
             
-            // Fail the job if any environments failed
-            if (failureCount > 0) {
-              core.setFailed(`${failureCount} environment(s) failed drift detection`);
+            // Fail the job if any environments failed or timed out
+            if (failureCount > 0 || timeoutCount > 0) {
+              core.setFailed(
+                `${failureCount} environment(s) failed drift detection; ${timeoutCount} environment(s) timed out`
+              );
             }
