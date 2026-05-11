@@ -614,6 +614,31 @@ data "aws_iam_policy_document" "iam_access" {
       "arn:aws:iam::${local.aws_account_id}:role/*"
     ]
   }
+
+  # Service-Linked Role creation (merged here to reduce managed policy count).
+  # NOTE: This statement requires enable_iam_access = true. Since IRSA (and all
+  # services) depend on IAM access, this is always enabled in practice.
+  statement {
+    sid    = "ServiceLinkedRoleCreation"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values = [
+        "rds.amazonaws.com",
+        "elasticloadbalancing.amazonaws.com",
+        "autoscaling.amazonaws.com",
+        "eks.amazonaws.com",
+        "eks-nodegroup.amazonaws.com",
+        "elasticfilesystem.amazonaws.com",
+        "wafv2.amazonaws.com",
+      ]
+    }
+  }
 }
 
 resource "aws_iam_policy" "iam_access" {
@@ -1434,63 +1459,27 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 }
 
 # =============================================================================
-# Service-Linked Role Creation Policy
+# Serverless Services Access Policy (SQS, EventBridge, Lambda)
 # =============================================================================
-# Created as Managed Policy (not inline) to avoid inline policy size limits
-# Required for AWS services to create their service-linked roles (RDS, ELB, etc.)
-
-data "aws_iam_policy_document" "service_linked_role" {
-  statement {
-    sid    = "ServiceLinkedRoleCreation"
-    effect = "Allow"
-    actions = [
-      "iam:CreateServiceLinkedRole"
-    ]
-    # iam:CreateServiceLinkedRole does not support resource-level permissions.
-    # AWS requires Resource = "*" for this action; scoping is done via the
-    # iam:AWSServiceName condition below instead.
-    resources = ["*"]
-    condition {
-      test     = "StringLike"
-      variable = "iam:AWSServiceName"
-      values = [
-        "rds.amazonaws.com",
-        "elasticloadbalancing.amazonaws.com",
-        "autoscaling.amazonaws.com",
-        "eks.amazonaws.com",
-        "eks-nodegroup.amazonaws.com",
-        "elasticfilesystem.amazonaws.com",
-        "wafv2.amazonaws.com",
-      ]
-    }
-  }
-}
-
-resource "aws_iam_policy" "service_linked_role" {
-  name        = "${var.role_name}-service-linked-role-creation"
-  description = "Allow creation of service-linked roles for AWS services (RDS, ELB, Autoscaling, EKS)"
-  policy      = data.aws_iam_policy_document.service_linked_role.json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-service-linked-role-creation"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "service_linked_role" {
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.service_linked_role.arn
-}
-
-# =============================================================================
-# SQS Access Policy
-# =============================================================================
-# Required for creating SQS queues (e.g., Dynatrace S3 log forwarder DLQ)
-# Resource pattern uses *-riai-* to cover all environments served by this
+# Combined into a single managed policy to stay within the PoliciesPerRole
+# quota (default 10 managed policies per role).
+#
+# Use cases:
+# - SQS: Dynatrace S3 log forwarder DLQ
+# - EventBridge: S3 event routing rules
+# - Lambda: Dynatrace S3 log forwarder function
+#
+# STATE MIGRATION: If upgrading from the previous per-service inline policies
+# (sqs_access, eventbridge_access, lambda_access), run:
+#   tofu state rm 'aws_iam_role_policy.sqs_access[0]'
+#   tofu state rm 'aws_iam_role_policy.eventbridge_access[0]'
+#   tofu state rm 'aws_iam_role_policy.lambda_access[0]'
+# before apply to avoid a brief permission gap during destroy/create.
+#
+# Resource patterns use *-riai-* to cover all environments served by this
 # account-level role (e.g., demo01-riai-*, demo02-riai-*, prod01-riai-*).
 
-data "aws_iam_policy_document" "sqs_access" {
-  count = var.enable_sqs_access ? 1 : 0
-
+data "aws_iam_policy_document" "serverless_access" {
   statement {
     sid    = "SQSManagement"
     effect = "Allow"
@@ -1506,36 +1495,6 @@ data "aws_iam_policy_document" "sqs_access" {
     ]
     resources = ["arn:aws:sqs:*:${local.aws_account_id}:*-riai-*"]
   }
-}
-
-resource "aws_iam_policy" "sqs_access" {
-  count = var.enable_sqs_access ? 1 : 0
-
-  name        = "${var.role_name}-sqs-access"
-  description = "SQS queue management permissions"
-  policy      = data.aws_iam_policy_document.sqs_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-sqs-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "sqs_access" {
-  count = var.enable_sqs_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.sqs_access[0].arn
-}
-
-# =============================================================================
-# EventBridge Access Policy
-# =============================================================================
-# Required for creating EventBridge rules (e.g., S3 event routing)
-# Resource pattern uses *-riai-* to cover all environments served by this
-# account-level role (e.g., demo01-riai-*, demo02-riai-*, prod01-riai-*).
-
-data "aws_iam_policy_document" "eventbridge_access" {
-  count = var.enable_eventbridge_access ? 1 : 0
 
   statement {
     sid    = "EventBridgeManagement"
@@ -1553,36 +1512,6 @@ data "aws_iam_policy_document" "eventbridge_access" {
     ]
     resources = ["arn:aws:events:*:${local.aws_account_id}:rule/*-riai-*"]
   }
-}
-
-resource "aws_iam_policy" "eventbridge_access" {
-  count = var.enable_eventbridge_access ? 1 : 0
-
-  name        = "${var.role_name}-eventbridge-access"
-  description = "EventBridge rule management permissions"
-  policy      = data.aws_iam_policy_document.eventbridge_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-eventbridge-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "eventbridge_access" {
-  count = var.enable_eventbridge_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.eventbridge_access[0].arn
-}
-
-# =============================================================================
-# Lambda Access Policy
-# =============================================================================
-# Required for creating Lambda functions (e.g., Dynatrace S3 log forwarder)
-# Resource pattern uses *-riai-* to cover all environments served by this
-# account-level role (e.g., demo01-riai-*, demo02-riai-*, prod01-riai-*).
-
-data "aws_iam_policy_document" "lambda_access" {
-  count = var.enable_lambda_access ? 1 : 0
 
   statement {
     sid    = "LambdaManagement"
@@ -1620,21 +1549,17 @@ data "aws_iam_policy_document" "lambda_access" {
   }
 }
 
-resource "aws_iam_policy" "lambda_access" {
-  count = var.enable_lambda_access ? 1 : 0
-
-  name        = "${var.role_name}-lambda-access"
-  description = "Lambda function management permissions"
-  policy      = data.aws_iam_policy_document.lambda_access[0].json
+resource "aws_iam_policy" "serverless_access" {
+  name        = "${var.role_name}-serverless-access"
+  description = "SQS, EventBridge, and Lambda management permissions"
+  policy      = data.aws_iam_policy_document.serverless_access.json
 
   tags = merge(local.common_tags, {
-    Name = "${var.role_name}-lambda-access"
+    Name = "${var.role_name}-serverless-access"
   })
 }
 
-resource "aws_iam_role_policy_attachment" "lambda_access" {
-  count = var.enable_lambda_access ? 1 : 0
-
+resource "aws_iam_role_policy_attachment" "serverless_access" {
   role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.lambda_access[0].arn
+  policy_arn = aws_iam_policy.serverless_access.arn
 }
