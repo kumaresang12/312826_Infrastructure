@@ -115,10 +115,11 @@ resource "helm_release" "litellm" {
         masterKey = local.litellm_master_key
         envVars = merge(
           {
-            LITELLM_MASTER_KEY          = local.litellm_master_key
+            LITELLM_MASTER_KEY           = local.litellm_master_key
             UI_USERNAME                  = local.litellm_ui_username
             UI_PASSWORD                  = local.litellm_ui_password
             MCP_TOOL_PREFIX_SEPARATOR    = "_-_"
+            MCP_STDIO_ALLOWED_COMMANDS   = "skillz"
           },
           local.effective_database_mode == "external" && local.database_url != "" ? {
             DATABASE_URL = local.database_url
