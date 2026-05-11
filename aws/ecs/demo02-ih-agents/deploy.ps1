@@ -419,19 +419,30 @@ foreach ($agent in $AgentTypes) {
         if ($LASTEXITCODE -eq 0 -and $existingRules -and $existingRules -ne "None") {
             Write-Host "    Listener rule at priority $priority already exists" -ForegroundColor Yellow
         } else {
-            # Write conditions and actions to temp files to avoid JSON escaping issues
+            # Write conditions, actions, and transforms to temp files to avoid JSON escaping issues
+            # Condition: Match path pattern /riai/agent/<agentType>/*
             $conditionsJson = "[{`"Field`":`"path-pattern`",`"Values`":[`"/riai/agent/$agentType/*`"]}]"
+            
+            # Action: Forward to target group
             $actionsJson = "[{`"Type`":`"forward`",`"TargetGroupArn`":`"$tgArn`"}]"
+            
+            # Transform: URL rewrite to strip /riai/agent/<agentType> prefix
+            # ^/riai/agent/<agentType>(/.*)?$ -> $1 (keeps only the path after agent type)
+            $transformsJson = @"
+[{"Type":"url-rewrite","UrlRewriteConfig":{"Rewrites":[{"Regex":"^/riai/agent/$agentType(/.*)?`$","Replacement":"`$1"}]}}]
+"@
             
             $conditionsFile = [System.IO.Path]::GetTempFileName()
             $actionsFile = [System.IO.Path]::GetTempFileName()
+            $transformsFile = [System.IO.Path]::GetTempFileName()
             $conditionsJson | Out-File $conditionsFile -Encoding ascii -NoNewline
             $actionsJson | Out-File $actionsFile -Encoding ascii -NoNewline
+            $transformsJson | Out-File $transformsFile -Encoding ascii -NoNewline
             
-            Invoke-AwsCli "elbv2 create-rule --listener-arn $listenerArn --priority $priority --conditions file://$conditionsFile --actions file://$actionsFile" | Out-Null
+            Invoke-AwsCli "elbv2 create-rule --listener-arn $listenerArn --priority $priority --conditions file://$conditionsFile --actions file://$actionsFile --transforms file://$transformsFile" | Out-Null
             
-            Remove-Item $conditionsFile, $actionsFile -Force
-            Write-Host "    Created listener rule" -ForegroundColor Cyan
+            Remove-Item $conditionsFile, $actionsFile, $transformsFile -Force
+            Write-Host "    Created listener rule with URL path transform" -ForegroundColor Cyan
         }
     }
     
