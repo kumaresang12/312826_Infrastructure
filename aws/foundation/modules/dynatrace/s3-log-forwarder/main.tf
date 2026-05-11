@@ -8,6 +8,10 @@
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
+data "aws_kms_alias" "ssm" {
+  name = "alias/aws/ssm"
+}
+
 locals {
   name_prefix         = "${var.environment_name}-${lower(var.client_id)}"
   function_name       = "${local.name_prefix}-dt-s3-log-fwd"
@@ -142,6 +146,12 @@ resource "aws_iam_role_policy" "lambda" {
         Resource = aws_ssm_parameter.dynatrace_log_ingest_token.arn
       },
       {
+        Sid      = "KMSDecryptSSM"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = data.aws_kms_alias.ssm.target_key_arn
+      },
+      {
         Sid    = "CloudWatchLogs"
         Effect = "Allow"
         Action = [
@@ -162,6 +172,35 @@ resource "aws_cloudwatch_log_group" "lambda" {
   retention_in_days = var.log_retention_days
 
   tags = var.tags
+}
+
+# -----------------------------------------------------------------------------
+# ECR Repository Policy - Allow Lambda to pull the image
+# -----------------------------------------------------------------------------
+data "aws_ecr_repository" "forwarder" {
+  name = "dynatrace-aws-s3-log-forwarder"
+}
+
+resource "aws_ecr_repository_policy" "lambda_access" {
+  repository = data.aws_ecr_repository.forwarder.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "AllowLambdaPull"
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action = [
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer"
+      ]
+      Condition = {
+        StringEquals = {
+          "aws:sourceAccount" = data.aws_caller_identity.current.account_id
+        }
+      }
+    }]
+  })
 }
 
 # -----------------------------------------------------------------------------
@@ -190,7 +229,7 @@ resource "aws_lambda_function" "forwarder" {
     }
   }
 
-  depends_on = [aws_cloudwatch_log_group.lambda]
+  depends_on = [aws_cloudwatch_log_group.lambda, aws_ecr_repository_policy.lambda_access]
 
   tags = var.tags
 }
