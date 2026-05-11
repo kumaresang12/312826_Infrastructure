@@ -421,7 +421,10 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:PutLifecyclePolicy",
       "ecr:ListImages",
       "ecr:DescribeImages",
-      "ecr:TagResource"
+      "ecr:TagResource",
+      "ecr:SetRepositoryPolicy",
+      "ecr:GetRepositoryPolicy",
+      "ecr:DeleteRepositoryPolicy"
     ]
     resources = ["*"]
   }
