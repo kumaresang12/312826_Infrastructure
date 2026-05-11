@@ -8,10 +8,6 @@
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
-data "aws_kms_alias" "ssm" {
-  name = "alias/aws/ssm"
-}
-
 locals {
   name_prefix         = "${var.environment_name}-${lower(var.client_id)}"
   function_name       = "${local.name_prefix}-dt-s3-log-fwd"
@@ -149,7 +145,12 @@ resource "aws_iam_role_policy" "lambda" {
         Sid      = "KMSDecryptSSM"
         Effect   = "Allow"
         Action   = ["kms:Decrypt"]
-        Resource = data.aws_kms_alias.ssm.target_key_arn
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "ssm.${data.aws_region.current.name}.amazonaws.com"
+          }
+        }
       },
       {
         Sid    = "CloudWatchLogs"
@@ -177,6 +178,9 @@ resource "aws_cloudwatch_log_group" "lambda" {
 # -----------------------------------------------------------------------------
 # ECR Repository Policy - Allow Lambda to pull the image
 # -----------------------------------------------------------------------------
+# NOTE: aws_ecr_repository_policy manages the ENTIRE repo policy. This repo is
+# not created by Terraform in this codebase. If cross-account or other statements
+# are needed, they must be consolidated into this single policy document.
 data "aws_ecr_repository" "forwarder" {
   name = "dynatrace-aws-s3-log-forwarder"
 }
@@ -192,11 +196,12 @@ resource "aws_ecr_repository_policy" "lambda_access" {
       Principal = { Service = "lambda.amazonaws.com" }
       Action = [
         "ecr:BatchGetImage",
+        "ecr:BatchCheckLayerAvailability",
         "ecr:GetDownloadUrlForLayer"
       ]
       Condition = {
-        StringEquals = {
-          "aws:sourceAccount" = data.aws_caller_identity.current.account_id
+        ArnLike = {
+          "aws:sourceArn" = "arn:aws:lambda:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:function:*-riai-*"
         }
       }
     }]
