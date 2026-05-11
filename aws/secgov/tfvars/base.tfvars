@@ -37,6 +37,16 @@ kafka_topic_partitions = {
 # kafka_topic_retention_ms       = null
 # kafka_topic_min_insync_replicas = null
 
+# Security & Governance Control Plane API resource requests/limits and replica count.
+# Override in environment-specific tfvars to right-size per environment.
+control_plane_api_replicas = 2
+control_plane_api_resources = {
+  requests_cpu    = "250m"
+  requests_memory = "256Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "512Mi"
+}
+
 # Audit Configuration
 audit_namespace     = "audit"
 audit_database_name = "audit"
@@ -144,3 +154,13 @@ otel_pg_error_threshold                = 5
 
 # Alert email — override per environment or leave empty to skip subscription
 otel_alert_email = ""
+
+# Audit Consumer resource requests/limits for development; adjust as needed for local testing
+audit_consumer_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "256Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "512Mi"
+}
+audit_consumer_replicas     = 1
+audit_consumer_log_level    = "DEBUG"

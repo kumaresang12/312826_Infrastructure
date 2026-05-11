@@ -226,7 +226,7 @@ module "audit_aurora" {
   audit_db_password   = var.audit_db_password
 
   # Schema Configuration
-  audit_db_schema     = var.audit_database_schema
+  audit_db_schema = var.audit_database_schema
 
   # Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
@@ -303,8 +303,13 @@ module "otel_monitoring" {
   kafka_otel_topic_traces  = coalesce(var.kafka_topic_traces, "otel-traces")
   kafka_otel_topic_metrics = coalesce(var.kafka_topic_metrics, "otel-metrics")
 
-  # Consumer Applications
-  consumer_namespace        = var.secgov_namespace
+  # Consumer Applications — each consumer runs in its own namespace
+  consumer_namespaces = {
+    domain_event_router   = var.audit_consumer_namespace_domain_event_router
+    audit_events          = var.audit_consumer_namespace_audit_events
+    decision_audit_events = var.audit_consumer_namespace_decision_audit_events
+  }
+  security_api_namespace    = var.security_api_namespace
   consumer_log_group_prefix = coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")
   log_retention_days        = var.otel_log_retention_days
 

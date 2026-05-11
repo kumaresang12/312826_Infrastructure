@@ -63,10 +63,32 @@ otel_xray_log_correlation   = "true"
 
 # OTel Monitoring — enabled in production with strict thresholds
 enable_otel_monitoring                 = false
-otel_alert_email                       = ""
+# otel_alert_email is injected at deploy time from the OTEL_ALERT_EMAIL GitHub
+# environment variable (Settings → Environments → <env> → Variables).
+# When unset the base.tfvars default (empty string) is used — no SNS subscription.
 otel_consumer_lag_threshold            = 1000
 otel_lag_alarm_evaluation_periods      = 3
 otel_pod_restart_threshold             = 3
 otel_no_consumption_evaluation_periods = 2
 otel_pg_error_threshold                = 5
 otel_log_retention_days                = 90
+
+
+# Audit Consumer resource requests/limits for development; adjust as needed for local testing
+audit_consumer_resources = {
+  requests_cpu    = "250m"
+  requests_memory = "512Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "1Gi"
+}
+audit_consumer_replicas     = 3
+audit_consumer_log_level    = "INFO"
+
+# Security & Governance Control Plane API — production replica count and resource defaults
+control_plane_api_replicas = 2
+control_plane_api_resources = {
+  requests_cpu    = "250m"
+  requests_memory = "256Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "512Mi"
+}

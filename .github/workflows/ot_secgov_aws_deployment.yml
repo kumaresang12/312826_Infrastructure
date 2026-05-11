@@ -277,6 +277,13 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
           fi
 
+          # OTel alert email — set OTEL_ALERT_EMAIL as a GitHub environment variable
+          # (Settings → Environments → devops19 → Variables) to enable SNS email alerts.
+          # Overrides the empty-string default in base.tfvars.
+          if [ -n "${{ vars.OTEL_ALERT_EMAIL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}otel_alert_email=${{ vars.OTEL_ALERT_EMAIL }}"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -447,6 +454,13 @@ jobs:
           # Optional: Audit DB password (auto-generated if not provided)
           if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+          fi
+
+          # OTel alert email — set OTEL_ALERT_EMAIL as a GitHub environment variable
+          # (Settings → Environments → devops19 → Variables) to enable SNS email alerts.
+          # Overrides the empty-string default in base.tfvars.
+          if [ -n "${{ vars.OTEL_ALERT_EMAIL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}otel_alert_email=${{ vars.OTEL_ALERT_EMAIL }}"$'\n'
           fi
 
           # Store in environment file for next step
@@ -847,6 +861,13 @@ jobs:
           # Optional: Audit DB password
           if [ -n "${{ secrets.AUDIT_DB_PASSWORD }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}audit_db_password=${{ secrets.AUDIT_DB_PASSWORD }}"$'\n'
+          fi
+
+          # OTel alert email — set OTEL_ALERT_EMAIL as a GitHub environment variable
+          # (Settings → Environments → devops19 → Variables) to enable SNS email alerts.
+          # Overrides the empty-string default in base.tfvars.
+          if [ -n "${{ vars.OTEL_ALERT_EMAIL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}otel_alert_email=${{ vars.OTEL_ALERT_EMAIL }}"$'\n'
           fi
 
           # Store in environment file for next step

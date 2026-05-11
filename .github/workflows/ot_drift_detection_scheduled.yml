@@ -1,0 +1,607 @@
+# =============================================================================
+# Scheduled Infrastructure Drift Detection
+# =============================================================================
+# Triggers drift detection across all environments on a daily schedule.
+# Each environment runs in parallel, then polls for completion and generates
+# a consolidated report of drift status across all environments.
+#
+# Features:
+# - Auto-approval: Automatically approves workflows waiting for environment
+#   protection rules using RIAI_CICD_CROSS_REPO_TOKEN_312826. Disable via
+#   the auto_approve input if needed.
+#
+# To add/remove environments, edit the ENVIRONMENTS list in the drift-scan job.
+# =============================================================================
+
+name: Reinvention.AI - Drift Detection (Multiple Environments)
+run-name: "Reinvention.AI - Drift Detection [${{ inputs.environments || 'All Environments' }}]"
+
+on:
+  # Daily at 6 AM UTC (7 AM CET / 1 AM EST)
+#   schedule:
+#     - cron: '0 6 * * *'
+  
+  # Manual trigger for testing
+  workflow_dispatch:
+    inputs:
+      environments:
+        description: 'Comma-separated list of environments (leave empty for all)'
+        required: false
+        type: string
+        default: ''
+      auto_approve:
+        description: 'Auto-approve workflows waiting for environment protection rules'
+        required: false
+        type: boolean
+        default: false
+      poll_interval:
+        description: 'Polling interval in seconds'
+        required: false
+        type: number
+        default: 60
+      max_wait_minutes:
+        description: 'Maximum wait time in minutes'
+        required: false
+        type: number
+        default: 60
+
+permissions:
+  contents: read
+  id-token: write
+  actions: write  # Required to trigger and read other workflows
+
+jobs:
+  # ==========================================================================
+  # Main job: Trigger, Poll, and Report
+  # ==========================================================================
+  drift-scan:
+    name: Drift Scan - All Environments
+    runs-on: ubuntu-latest
+    steps:
+      - name: Define Environments
+        id: environments
+        run: |
+          # =====================================================================
+          # ENVIRONMENT LIST - Edit this list to add/remove environments
+          # =====================================================================
+          ALL_ENVIRONMENTS=(
+            "devops11"
+            "devops15"
+            "devops16"
+            "devops17"
+            "devops18"
+            "devops19"
+            "umpsbx01"
+            "dev01"
+            "test01"
+            "umpdev01"
+            "demo01"
+            "demo02"
+            "sec01"
+            "perf01"
+            "uat01"
+          )
+          # =====================================================================
+          
+          INPUT_ENVS="${{ inputs.environments }}"
+          
+          if [ -n "$INPUT_ENVS" ]; then
+            echo "📋 Using environments from input: $INPUT_ENVS"
+            ENVIRONMENTS_JSON=$(echo "$INPUT_ENVS" | tr ',' '\n' | xargs -I{} echo '"{}"' | paste -sd, | sed 's/^/[/' | sed 's/$/]/')
+          else
+            echo "📋 Using all environments"
+            ENVIRONMENTS_JSON=$(printf '%s\n' "${ALL_ENVIRONMENTS[@]}" | jq -R . | jq -s -c .)
+          fi
+          
+          echo "environments=$ENVIRONMENTS_JSON" >> $GITHUB_OUTPUT
+          echo "Environments: $ENVIRONMENTS_JSON"
+
+      - name: Trigger All Drift Detection Workflows
+        id: trigger
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const environments = ${{ steps.environments.outputs.environments }};
+            const ref = '${{ github.ref_name }}';
+            const runIds = {};
+            
+            console.log(`🚀 Triggering drift detection for ${environments.length} environments...`);
+            
+            // Record trigger time for each environment to find the exact run
+            const triggerTimes = {};
+            
+            // Trigger all workflows with timestamps
+            for (const env of environments) {
+              triggerTimes[env] = new Date().toISOString();
+              console.log(`  Triggering: ${env} at ${triggerTimes[env]}`);
+              
+              await github.rest.actions.createWorkflowDispatch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: 'ot_drift_detection.yml',
+                ref: ref,
+                inputs: { environment: env }
+              });
+              
+              // Small delay to avoid rate limiting and ensure distinct timestamps
+              await new Promise(r => setTimeout(r, 2000));
+            }
+            
+            console.log(`\n⏳ Waiting for workflows to start and capturing run IDs...`);
+            await new Promise(r => setTimeout(r, 15000)); // Wait 15s for workflows to appear
+            
+            // Find run IDs with retries
+            const maxRetries = 5;
+            const retryDelay = 10000; // 10 seconds between retries
+            
+            for (let attempt = 1; attempt <= maxRetries; attempt++) {
+              const pendingEnvs = environments.filter(env => !runIds[env]);
+              
+              if (pendingEnvs.length === 0) {
+                console.log(`\n✅ All run IDs captured!`);
+                break;
+              }
+              
+              console.log(`\n🔍 Attempt ${attempt}/${maxRetries}: Looking for ${pendingEnvs.length} pending runs...`);
+              
+              // Get recent runs
+              const runs = await github.rest.actions.listWorkflowRuns({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: 'ot_drift_detection.yml',
+                per_page: 100
+              });
+              
+              for (const env of pendingEnvs) {
+                // Find run matching this environment (by name containing the env)
+                const matchingRun = runs.data.workflow_runs.find(run => {
+                  if (!run.name || !run.name.includes(env)) return false;
+                  // Ensure it was created after we triggered it
+                  const runCreated = new Date(run.created_at);
+                  const triggerTime = new Date(triggerTimes[env]);
+                  return runCreated >= triggerTime;
+                });
+                
+                if (matchingRun) {
+                  runIds[env] = matchingRun.id;
+                  console.log(`  ✅ ${env}: Run ID ${matchingRun.id}`);
+                }
+              }
+              
+              // If still pending, wait and retry
+              if (environments.some(env => !runIds[env]) && attempt < maxRetries) {
+                await new Promise(r => setTimeout(r, retryDelay));
+              }
+            }
+            
+            // Report any missing runs
+            const missingEnvs = environments.filter(env => !runIds[env]);
+            if (missingEnvs.length > 0) {
+              console.log(`\n⚠️ Could not find run IDs for: ${missingEnvs.join(', ')}`);
+            }
+            
+            core.setOutput('run_ids', JSON.stringify(runIds));
+            console.log(`\n📋 Captured run IDs: ${JSON.stringify(runIds, null, 2)}`);
+
+      - name: Poll for Completion and Collect Results
+        id: poll
+        uses: actions/github-script@v7
+        env:
+          APPROVAL_TOKEN: ${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}
+          AUTO_APPROVE: ${{ inputs.auto_approve }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const environments = ${{ steps.environments.outputs.environments }};
+            const runIds = JSON.parse('${{ steps.trigger.outputs.run_ids }}');
+            const pollInterval = ${{ inputs.poll_interval || 60 }} * 1000; // Convert to ms
+            const maxWaitMs = ${{ inputs.max_wait_minutes || 60 }} * 60 * 1000;
+            const autoApproveEnabled = process.env.AUTO_APPROVE !== 'false'; // Default true
+            const startTime = Date.now();
+            
+            // Track which runs we've already auto-approved to avoid duplicate approvals
+            const approvedRuns = new Set();
+            
+            const results = {};
+            
+            // Initialize all environments
+            for (const env of environments) {
+              if (runIds[env]) {
+                results[env] = { status: 'pending', runId: runIds[env], drift: null };
+              } else {
+                results[env] = { status: 'not_found', runId: null, drift: null };
+                console.log(`⚠️ ${env}: No run ID captured, marking as not_found`);
+              }
+            }
+            
+            // Helper function to auto-approve pending deployments
+            async function autoApprovePendingDeployments(runId, env) {
+              if (!autoApproveEnabled) return false;
+              if (approvedRuns.has(runId)) return false;
+              
+              const approvalToken = process.env.APPROVAL_TOKEN;
+              if (!approvalToken) {
+                console.log(`  ⚠️ No APPROVAL_TOKEN available, cannot auto-approve`);
+                return false;
+              }
+              
+              try {
+                // Use fetch to call the GitHub API with the approval token
+                const response = await fetch(
+                  `https://api.github.com/repos/${context.repo.owner}/${context.repo.repo}/actions/runs/${runId}/pending_deployments`,
+                  {
+                    headers: {
+                      'Authorization': `Bearer ${approvalToken}`,
+                      'Accept': 'application/vnd.github+json',
+                      'X-GitHub-Api-Version': '2022-11-28'
+                    }
+                  }
+                );
+                
+                if (!response.ok) {
+                  console.log(`  ⚠️ Could not fetch pending deployments for ${env}: ${response.status}`);
+                  return false;
+                }
+                
+                const pendingDeployments = await response.json();
+                
+                if (pendingDeployments.length === 0) {
+                  return false;
+                }
+                
+                console.log(`  🔐 ${env}: Found ${pendingDeployments.length} pending deployment(s), auto-approving...`);
+                
+                // Approve all pending deployments
+                const environmentIds = pendingDeployments.map(d => d.environment.id);
+                
+                const approveResponse = await fetch(
+                  `https://api.github.com/repos/${context.repo.owner}/${context.repo.repo}/actions/runs/${runId}/pending_deployments`,
+                  {
+                    method: 'POST',
+                    headers: {
+                      'Authorization': `Bearer ${approvalToken}`,
+                      'Accept': 'application/vnd.github+json',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                      environment_ids: environmentIds,
+                      state: 'approved',
+                      comment: 'Auto-approved by scheduled drift detection workflow'
+                    })
+                  }
+                );
+                
+                if (approveResponse.ok) {
+                  console.log(`  ✅ ${env}: Auto-approved successfully`);
+                  approvedRuns.add(runId);
+                  return true;
+                } else {
+                  const errorText = await approveResponse.text();
+                  console.log(`  ⚠️ ${env}: Auto-approval failed: ${approveResponse.status} - ${errorText}`);
+                  return false;
+                }
+              } catch (e) {
+                console.log(`  ⚠️ ${env}: Error during auto-approval: ${e.message}`);
+                return false;
+              }
+            }
+            
+            console.log(`⏳ Polling for completion${autoApproveEnabled ? ' (with auto-approval enabled)' : ''}...\n`);
+            
+            while (Date.now() - startTime < maxWaitMs) {
+              let allComplete = true;
+              
+              for (const env of environments) {
+                if (results[env].status !== 'pending') continue;
+                
+                const runId = runIds[env];
+                if (!runId) continue;
+                
+                try {
+                  // Get run status by ID (more reliable than searching by name)
+                  const { data: run } = await github.rest.actions.getWorkflowRun({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    run_id: runId
+                  });
+                  
+                  // Check if waiting for approval
+                  if (run.status === 'waiting') {
+                    console.log(`⏸️ ${env} (${runId}): Waiting for approval...`);
+                    await autoApprovePendingDeployments(runId, env);
+                    allComplete = false;
+                    continue;
+                  }
+                  
+                  if (run.status === 'completed') {
+                    results[env].status = run.conclusion;
+                    results[env].url = run.html_url;
+                    
+                    // Try to get drift info from job outputs
+                    if (run.conclusion === 'success') {
+                      try {
+                        const jobs = await github.rest.actions.listJobsForWorkflowRun({
+                          owner: context.repo.owner,
+                          repo: context.repo.repo,
+                          run_id: runId
+                        });
+                        
+                        const driftJob = jobs.data.jobs.find(j => j.name.includes('Drift Detection'));
+                        if (driftJob) {
+                          results[env].drift = 'check_report';
+                        }
+                      } catch (e) {
+                        console.log(`  Could not get job details for ${env}: ${e.message}`);
+                      }
+                    }
+                    
+                    console.log(`✅ ${env} (${runId}): ${run.conclusion}`);
+                  } else {
+                    allComplete = false;
+                  }
+                } catch (e) {
+                  console.log(`⚠️ Error checking ${env} (${runId}): ${e.message}`);
+                  allComplete = false;
+                }
+              }
+              
+              if (allComplete) {
+                console.log(`\n✅ All workflows completed!`);
+                break;
+              }
+              
+              // Count pending
+              const pending = Object.values(results).filter(r => r.status === 'pending').length;
+              console.log(`⏳ ${pending}/${environments.length} still running... (elapsed: ${Math.round((Date.now() - startTime) / 60000)}m)`);
+              
+              await new Promise(r => setTimeout(r, pollInterval));
+            }
+            
+            // Check for timeouts
+            for (const env of environments) {
+              if (results[env].status === 'pending') {
+                results[env].status = 'timeout';
+                console.log(`⏰ ${env}: Timeout`);
+              }
+            }
+            
+            core.setOutput('results', JSON.stringify(results));
+            core.setOutput('run_ids', JSON.stringify(runIds));
+
+      - name: Download Drift Reports from Child Workflows
+        id: download-reports
+        uses: actions/github-script@v7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          script: |
+            const environments = ${{ steps.environments.outputs.environments }};
+            const runIds = JSON.parse('${{ steps.trigger.outputs.run_ids }}');
+            const results = JSON.parse('${{ steps.poll.outputs.results }}');
+            const fs = require('fs');
+            const path = require('path');
+            
+            // Create directory for downloaded reports
+            const reportsDir = 'drift-reports';
+            fs.mkdirSync(reportsDir, { recursive: true });
+            
+            const driftResults = {};
+            
+            for (const env of environments) {
+              const runId = runIds[env];
+              const r = results[env];
+              
+              if (!runId || r?.status !== 'success') {
+                console.log(`⏭️ Skipping ${env}: no runId or not successful`);
+                driftResults[env] = { drift_detected: null, drift_components: '', error: 'workflow_not_successful' };
+                continue;
+              }
+              
+              try {
+                // List artifacts for the run
+                const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  run_id: runId
+                });
+                
+                // Find the drift report artifact
+                const driftArtifact = artifacts.data.artifacts.find(
+                  a => a.name === `drift-report-${env}`
+                );
+                
+                if (!driftArtifact) {
+                  console.log(`⚠️ ${env}: No drift report artifact found`);
+                  driftResults[env] = { drift_detected: null, drift_components: '', error: 'no_artifact' };
+                  continue;
+                }
+                
+                // Download the artifact
+                const download = await github.rest.actions.downloadArtifact({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  artifact_id: driftArtifact.id,
+                  archive_format: 'zip'
+                });
+                
+                // Save the zip file
+                const zipPath = path.join(reportsDir, `${env}.zip`);
+                fs.writeFileSync(zipPath, Buffer.from(download.data));
+                console.log(`✅ ${env}: Downloaded drift report`);
+                
+                // Extract JSON from zip using native unzip
+                const { execFileSync } = require('child_process');
+                const extractDir = path.join(reportsDir, env);
+                fs.mkdirSync(extractDir, { recursive: true });
+                execFileSync('unzip', ['-o', zipPath, '-d', extractDir]);
+                
+                // Read and parse the JSON
+                const jsonPath = path.join(extractDir, 'drift-report.json');
+                if (fs.existsSync(jsonPath)) {
+                  const reportContent = fs.readFileSync(jsonPath, 'utf8');
+                  const report = JSON.parse(reportContent);
+                  driftResults[env] = report;
+                  console.log(`  📊 Drift detected: ${report.drift_detected}, Components: ${report.drift_components || 'none'}`);
+                } else {
+                  driftResults[env] = { drift_detected: null, drift_components: '', error: 'json_not_found' };
+                }
+              } catch (e) {
+                console.log(`⚠️ ${env}: Error downloading report: ${e.message}`);
+                driftResults[env] = { drift_detected: null, drift_components: '', error: e.message };
+              }
+            }
+            
+            core.setOutput('drift_results', JSON.stringify(driftResults));
+
+      - name: Generate Consolidated Report
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const environments = ${{ steps.environments.outputs.environments }};
+            const results = JSON.parse('${{ steps.poll.outputs.results }}');
+            const driftResults = JSON.parse('${{ steps.download-reports.outputs.drift_results }}' || '{}');
+            
+            // Count statuses
+            let successCount = 0;
+            let failureCount = 0;
+            let timeoutCount = 0;
+            let driftCount = 0;
+            let noDriftCount = 0;
+            const envsWithDrift = [];
+            
+            // Build summary
+            let summary = `# 🔍 Consolidated Drift Detection Report\n\n`;
+            summary += `**Triggered:** ${new Date().toISOString()}\n`;
+            summary += `**Environments Scanned:** ${environments.length}\n\n`;
+            
+            // Drift Summary Table
+            summary += `## Drift Status by Environment\n\n`;
+            summary += `| Environment | Workflow | Drift | Components with Drift |\n`;
+            summary += `|-------------|----------|-------|----------------------|\n`;
+            
+            for (const env of environments) {
+              const r = results[env] || { status: 'unknown' };
+              const drift = driftResults[env] || {};
+              let workflowIcon, driftIcon, driftComponents;
+              
+              // Workflow status
+              switch (r.status) {
+                case 'success':
+                  workflowIcon = '✅';
+                  successCount++;
+                  break;
+                case 'failure':
+                  workflowIcon = '❌';
+                  failureCount++;
+                  break;
+                case 'timeout':
+                  workflowIcon = '⏰';
+                  timeoutCount++;
+                  break;
+                case 'cancelled':
+                  workflowIcon = '🚫';
+                  failureCount++;
+                  break;
+                default:
+                  workflowIcon = '❓';
+                  failureCount++;
+              }
+              
+              // Drift status
+              if (r.status === 'success' && drift.drift_detected !== null) {
+                if (drift.drift_detected === true) {
+                  driftIcon = '⚠️ DRIFT';
+                  driftComponents = drift.drift_components || 'Unknown';
+                  driftCount++;
+                  envsWithDrift.push(env);
+                } else {
+                  driftIcon = '✅ No drift';
+                  driftComponents = '-';
+                  noDriftCount++;
+                }
+              } else {
+                driftIcon = '-';
+                driftComponents = r.status !== 'success' ? `Workflow ${r.status}` : 'Report unavailable';
+              }
+              
+              const reportLink = r.url ? `[${workflowIcon}](${r.url})` : workflowIcon;
+              summary += `| \`${env}\` | ${reportLink} | ${driftIcon} | ${driftComponents} |\n`;
+            }
+            
+            // Component breakdown for environments with drift
+            if (envsWithDrift.length > 0) {
+              summary += `\n## 📊 Component Details (Environments with Drift)\n\n`;
+              
+              for (const env of envsWithDrift) {
+                const drift = driftResults[env];
+                if (!drift || !drift.components) continue;
+                
+                summary += `### \`${env}\`\n\n`;
+                summary += `| Component | Status | Plan Summary |\n`;
+                summary += `|-----------|--------|--------------|\n`;
+                
+                for (const [comp, info] of Object.entries(drift.components)) {
+                  if (!info) continue;
+                  let status = info.result || 'unknown';
+                  let statusIcon = '❓';
+                  
+                  if (status === 'success') {
+                    const hasDrift = info.summary && 
+                      info.summary !== '0 to add, 0 to change, 0 to destroy' &&
+                      info.summary !== '-' &&
+                      (info.summary.includes('to add') || info.summary.includes('to change') || info.summary.includes('to destroy'));
+                    statusIcon = hasDrift ? '⚠️' : '✅';
+                  } else if (status === 'init_failed' || status === 'plan_failed') {
+                    statusIcon = '❌';
+                  } else if (status === 'skipped') {
+                    statusIcon = '⏭️';
+                  }
+                  
+                  const compName = comp.charAt(0).toUpperCase() + comp.slice(1);
+                  summary += `| ${compName} | ${statusIcon} ${status} | ${info.summary || '-'} |\n`;
+                }
+                summary += `\n`;
+              }
+            }
+            
+            // Overall Summary
+            summary += `## Summary\n\n`;
+            summary += `### Workflow Execution\n`;
+            summary += `- ✅ **Successful:** ${successCount}\n`;
+            summary += `- ❌ **Failed:** ${failureCount}\n`;
+            summary += `- ⏰ **Timeout:** ${timeoutCount}\n\n`;
+            
+            summary += `### Drift Detection\n`;
+            summary += `- ⚠️ **Environments with Drift:** ${driftCount}\n`;
+            summary += `- ✅ **Environments without Drift:** ${noDriftCount}\n\n`;
+            
+            // Action required section
+            if (driftCount > 0) {
+              summary += `### ⚠️ DRIFT DETECTED\n\n`;
+              summary += `**Environments requiring attention:** ${envsWithDrift.map(e => `\`${e}\``).join(', ')}\n\n`;
+              summary += `Run the deployment workflow with \`stage: plan\` to review changes, then \`stage: apply\` to reconcile.\n\n`;
+            } else if (failureCount > 0 || timeoutCount > 0) {
+              summary += `### ⚠️ Action Required\n\n`;
+              summary += `Some workflows failed or timed out. Check individual runs for details.\n\n`;
+            } else {
+              summary += `### ✅ All Infrastructure In Sync\n\n`;
+              summary += `No drift detected across any environment.\n\n`;
+            }
+            
+            summary += `---\n`;
+            summary += `*Click workflow links above to view detailed component reports.*\n`;
+            
+            // Write to GitHub Step Summary
+            const fs = require('fs');
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+            
+            console.log(summary);
+            
+            // Fail the job if drift detected or workflows failed
+            if (failureCount > 0 || timeoutCount > 0) {
+              core.setFailed(
+                `${failureCount} environment(s) failed drift detection; ${timeoutCount} environment(s) timed out`
+              );
+            }

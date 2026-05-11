@@ -164,16 +164,16 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "bedrock-qwen.qwen3-next-80b-a3b"
+    model_name = "qwen.qwen3-next-80b-a3b"
     litellm_params = {
       model           = "bedrock/qwen.qwen3-next-80b-a3b"
       aws_region_name = "us-east-1"
     }
   },
   {
-    model_name = "bedrock-qwen.qwen3-vl-235b-a22b"
+    model_name = "bedrock-qwen.qwen3-235b-a22b-2507"
     litellm_params = {
-      model           = "bedrock/qwen.qwen3-vl-235b-a22b"
+      model           = "bedrock/qwen.qwen3-235b-a22b-2507-v1:0"
       aws_region_name = "us-east-1"
     }
   },
@@ -181,6 +181,27 @@ litellm_model_list = [
     model_name = "cohere.embed-multilingual-v3"
     litellm_params = {
       model           = "bedrock/cohere.embed-multilingual-v3"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-mantle-openai.gpt-oss-120b"
+    litellm_params = {
+      model           = "bedrock_mantle/openai.gpt-oss-120b"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-mantle-qwen.qwen3-next-80b-a3b-instruct"
+    litellm_params = {
+      model           = "bedrock_mantle/qwen.qwen3-next-80b-a3b-instruct"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-mantle-qwen.qwen3-235b-a22b-2507"
+    litellm_params = {
+      model           = "bedrock_mantle/qwen.qwen3-235b-a22b-2507"
       aws_region_name = "us-east-1"
     }
   },
