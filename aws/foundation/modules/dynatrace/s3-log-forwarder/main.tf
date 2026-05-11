@@ -142,6 +142,17 @@ resource "aws_iam_role_policy" "lambda" {
         Resource = aws_ssm_parameter.dynatrace_log_ingest_token.arn
       },
       {
+        Sid      = "KMSDecryptSSM"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "ssm.${data.aws_region.current.name}.amazonaws.com"
+          }
+        }
+      },
+      {
         Sid    = "CloudWatchLogs"
         Effect = "Allow"
         Action = [
@@ -162,6 +173,35 @@ resource "aws_cloudwatch_log_group" "lambda" {
   retention_in_days = var.log_retention_days
 
   tags = var.tags
+}
+
+# -----------------------------------------------------------------------------
+# ECR Repository Policy - Allow Lambda to pull the image
+# -----------------------------------------------------------------------------
+# NOTE: aws_ecr_repository_policy manages the ENTIRE repo policy. This repo is
+# not created by Terraform in this codebase. If cross-account or other statements
+# are needed, they must be consolidated into this single policy document.
+resource "aws_ecr_repository_policy" "lambda_access" {
+  repository = "dynatrace-aws-s3-log-forwarder"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "AllowLambdaPull"
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action = [
+        "ecr:BatchGetImage",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:GetDownloadUrlForLayer"
+      ]
+      Condition = {
+        ArnLike = {
+          "aws:sourceArn" = "arn:aws:lambda:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:function:*-riai-*"
+        }
+      }
+    }]
+  })
 }
 
 # -----------------------------------------------------------------------------
@@ -190,7 +230,7 @@ resource "aws_lambda_function" "forwarder" {
     }
   }
 
-  depends_on = [aws_cloudwatch_log_group.lambda]
+  depends_on = [aws_cloudwatch_log_group.lambda, aws_ecr_repository_policy.lambda_access]
 
   tags = var.tags
 }

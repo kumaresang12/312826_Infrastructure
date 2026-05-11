@@ -421,7 +421,10 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:PutLifecyclePolicy",
       "ecr:ListImages",
       "ecr:DescribeImages",
-      "ecr:TagResource"
+      "ecr:TagResource",
+      "ecr:SetRepositoryPolicy",
+      "ecr:GetRepositoryPolicy",
+      "ecr:DeleteRepositoryPolicy"
     ]
     resources = ["*"]
   }
@@ -1517,18 +1520,7 @@ data "aws_iam_policy_document" "serverless_access" {
     sid    = "LambdaManagement"
     effect = "Allow"
     actions = [
-      "lambda:CreateFunction",
-      "lambda:DeleteFunction",
-      "lambda:GetFunction",
-      "lambda:GetFunctionConfiguration",
-      "lambda:GetPolicy",
-      "lambda:UpdateFunctionCode",
-      "lambda:UpdateFunctionConfiguration",
-      "lambda:ListTags",
-      "lambda:TagResource",
-      "lambda:UntagResource",
-      "lambda:PutFunctionConcurrency",
-      "lambda:DeleteFunctionConcurrency"
+      "lambda:*"
     ]
     resources = ["arn:aws:lambda:*:${local.aws_account_id}:function:*-riai-*"]
   }
@@ -1539,11 +1531,7 @@ data "aws_iam_policy_document" "serverless_access" {
     # Event source mappings use UUID-based ARNs that cannot be predicted at
     # policy creation time, so Resource "*" is required by AWS.
     actions = [
-      "lambda:CreateEventSourceMapping",
-      "lambda:DeleteEventSourceMapping",
-      "lambda:GetEventSourceMapping",
-      "lambda:UpdateEventSourceMapping",
-      "lambda:ListEventSourceMappings"
+      "lambda:*"
     ]
     resources = ["*"]
   }
