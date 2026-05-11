@@ -181,12 +181,8 @@ resource "aws_cloudwatch_log_group" "lambda" {
 # NOTE: aws_ecr_repository_policy manages the ENTIRE repo policy. This repo is
 # not created by Terraform in this codebase. If cross-account or other statements
 # are needed, they must be consolidated into this single policy document.
-data "aws_ecr_repository" "forwarder" {
-  name = "dynatrace-aws-s3-log-forwarder"
-}
-
 resource "aws_ecr_repository_policy" "lambda_access" {
-  repository = data.aws_ecr_repository.forwarder.name
+  repository = "dynatrace-aws-s3-log-forwarder"
 
   policy = jsonencode({
     Version = "2012-10-17"
