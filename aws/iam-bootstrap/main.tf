@@ -1508,12 +1508,23 @@ data "aws_iam_policy_document" "sqs_access" {
   }
 }
 
-resource "aws_iam_role_policy" "sqs_access" {
+resource "aws_iam_policy" "sqs_access" {
   count = var.enable_sqs_access ? 1 : 0
 
-  name   = "sqs-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.sqs_access[0].json
+  name        = "${var.role_name}-sqs-access"
+  description = "SQS queue management permissions"
+  policy      = data.aws_iam_policy_document.sqs_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-sqs-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "sqs_access" {
+  count = var.enable_sqs_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.sqs_access[0].arn
 }
 
 # =============================================================================
@@ -1544,12 +1555,23 @@ data "aws_iam_policy_document" "eventbridge_access" {
   }
 }
 
-resource "aws_iam_role_policy" "eventbridge_access" {
+resource "aws_iam_policy" "eventbridge_access" {
   count = var.enable_eventbridge_access ? 1 : 0
 
-  name   = "eventbridge-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.eventbridge_access[0].json
+  name        = "${var.role_name}-eventbridge-access"
+  description = "EventBridge rule management permissions"
+  policy      = data.aws_iam_policy_document.eventbridge_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-eventbridge-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "eventbridge_access" {
+  count = var.enable_eventbridge_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.eventbridge_access[0].arn
 }
 
 # =============================================================================
@@ -1598,10 +1620,21 @@ data "aws_iam_policy_document" "lambda_access" {
   }
 }
 
-resource "aws_iam_role_policy" "lambda_access" {
+resource "aws_iam_policy" "lambda_access" {
   count = var.enable_lambda_access ? 1 : 0
 
-  name   = "lambda-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.lambda_access[0].json
+  name        = "${var.role_name}-lambda-access"
+  description = "Lambda function management permissions"
+  policy      = data.aws_iam_policy_document.lambda_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-lambda-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "lambda_access" {
+  count = var.enable_lambda_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.lambda_access[0].arn
 }
