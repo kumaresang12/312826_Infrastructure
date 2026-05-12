@@ -38,6 +38,12 @@ resource "aws_iam_role" "rds_enhanced_monitoring" {
   })
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "rds_enhanced_monitoring" {
@@ -111,6 +117,9 @@ resource "aws_security_group" "aurora" {
 
   lifecycle {
     create_before_destroy = true
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
   }
 }
 

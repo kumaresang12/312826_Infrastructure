@@ -380,6 +380,12 @@ resource "aws_s3_bucket" "builder_agent_artefacts" {
     Name        = local.builder_agent_artifacts_bucket
     Description = "Canvas builder agent artefacts storage"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_s3_bucket_versioning" "builder_agent_artefacts" {

@@ -25,6 +25,12 @@ resource "aws_s3_bucket" "milvus" {
   tags = merge(local.common_tags, {
     Name = local.s3_bucket_name
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Block public access to the bucket

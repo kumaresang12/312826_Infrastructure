@@ -196,7 +196,10 @@ resource "aws_lb_target_group" "nginx_ingress" {
     create_before_destroy = true
     # Ignore port changes during plan when the data source value is computed
     # The NodePort doesn't change unless the Kubernetes service is recreated
-    ignore_changes = [port]
+    ignore_changes = [
+      port,
+      tags["EnvironmentType"],
+    ]
   }
 
   depends_on = [helm_release.nginx_ingress]
@@ -223,6 +226,12 @@ resource "aws_lb_listener_rule" "nginx_ingress" {
   tags = merge(var.tags, {
     Name = "${var.name_prefix}-nginx-rule"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------

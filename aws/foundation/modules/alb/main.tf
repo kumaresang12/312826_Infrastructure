@@ -9,6 +9,12 @@ resource "aws_security_group" "alb" {
   tags = merge(var.tags, {
     Name = var.security_group_name != null ? var.security_group_name : "${var.name}-alb-sg"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Ingress rule for HTTP

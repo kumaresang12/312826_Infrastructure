@@ -158,4 +158,10 @@ resource "aws_lb_listener_rule" "litellm_nginx" {
   tags = merge(local.common_tags, {
     Name = "${var.environment_name}-litellm-nginx-rule"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

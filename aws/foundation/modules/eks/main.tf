@@ -9,6 +9,12 @@ resource "aws_security_group" "additional" {
   tags = merge(var.tags, {
     Name = var.additional_security_group_name != null ? var.additional_security_group_name : "${var.cluster_name}-additional-sg"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Security Group Rules for Additional Security Group
@@ -319,6 +325,12 @@ resource "aws_iam_role" "eks_cluster" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "eks_cluster_policy" {
@@ -347,6 +359,12 @@ resource "aws_iam_role" "eks_nodes" {
   })
 
   tags = var.tags
+  
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "eks_worker_node_policy" {
@@ -492,6 +510,12 @@ resource "aws_iam_role" "cloudwatch_observability" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "cloudwatch_observability" {
@@ -527,6 +551,12 @@ resource "aws_iam_role" "ebs_csi_driver" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "ebs_csi_driver" {
@@ -562,6 +592,12 @@ resource "aws_iam_role" "efs_csi_driver" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "efs_csi_driver" {

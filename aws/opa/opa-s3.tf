@@ -24,6 +24,12 @@ resource "aws_s3_bucket" "opa_s3_configmap" {
   bucket = "${lower(var.client_id)}-${var.environment_name}-opa-configmap"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Enable versioning on S3 bucket
@@ -116,6 +122,12 @@ resource "aws_iam_role" "opa_bundle_reader" {
   })
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 
@@ -163,6 +175,12 @@ resource "aws_iam_policy" "opa_s3_read" {
   policy = data.aws_iam_policy_document.opa_s3_read.json
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Attach S3 read policy to OPA role

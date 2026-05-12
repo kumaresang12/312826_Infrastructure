@@ -471,7 +471,10 @@ resource "aws_lb_target_group" "litellm" {
     create_before_destroy = true
     # Ignore port changes during plan when the data source value is computed
     # The NodePort doesn't change unless the Kubernetes service is recreated
-    ignore_changes = [port]
+    ignore_changes = [
+      port,
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -496,6 +499,12 @@ resource "aws_lb_listener_rule" "litellm" {
   tags = merge(local.common_tags, {
     Name = "${var.environment_name}-litellm-rule"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Auto-register EKS nodes to the LiteLLM target group (Direct Mode Only)

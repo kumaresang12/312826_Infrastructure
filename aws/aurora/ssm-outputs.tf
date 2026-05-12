@@ -19,6 +19,12 @@ resource "aws_ssm_parameter" "aurora_cluster_endpoint" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_reader_endpoint" {
@@ -29,6 +35,12 @@ resource "aws_ssm_parameter" "aurora_reader_endpoint" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_cluster_name" {
@@ -39,6 +51,12 @@ resource "aws_ssm_parameter" "aurora_cluster_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_database_name" {
@@ -49,6 +67,12 @@ resource "aws_ssm_parameter" "aurora_database_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_port" {
@@ -59,6 +83,12 @@ resource "aws_ssm_parameter" "aurora_port" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_master_username" {
@@ -69,6 +99,12 @@ resource "aws_ssm_parameter" "aurora_master_username" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_master_password" {
@@ -79,6 +115,12 @@ resource "aws_ssm_parameter" "aurora_master_password" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_engine_version" {
@@ -89,6 +131,12 @@ resource "aws_ssm_parameter" "aurora_engine_version" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_cluster_arn" {
@@ -99,6 +147,12 @@ resource "aws_ssm_parameter" "aurora_cluster_arn" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "aurora_security_group_id" {
@@ -111,5 +165,11 @@ resource "aws_ssm_parameter" "aurora_security_group_id" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 

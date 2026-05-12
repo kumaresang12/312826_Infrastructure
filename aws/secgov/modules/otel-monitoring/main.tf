@@ -236,6 +236,12 @@ resource "aws_iam_role" "adot_collector" {
   tags = merge(var.tags, {
     Name = "riai-${var.environment_name}-adot-collector"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 data "aws_iam_policy_document" "adot_collector_policy" {
@@ -299,6 +305,12 @@ resource "aws_iam_policy" "adot_collector" {
   policy      = data.aws_iam_policy_document.adot_collector_policy.json
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "adot_collector" {

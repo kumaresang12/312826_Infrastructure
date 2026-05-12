@@ -173,6 +173,12 @@ resource "aws_iam_role" "github_actions" {
     Name        = var.role_name
     Description = "GitHub Actions OIDC role for ${var.github_org}"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================
@@ -329,6 +335,12 @@ resource "aws_iam_policy" "eks_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-eks-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "eks_access" {
@@ -654,6 +666,12 @@ resource "aws_iam_policy" "iam_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-iam-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "iam_access" {
@@ -736,6 +754,12 @@ resource "aws_iam_policy" "vpc_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-vpc-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "vpc_access" {
@@ -799,6 +823,12 @@ resource "aws_iam_policy" "rds_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-rds-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "rds_access" {
@@ -1155,6 +1185,12 @@ resource "aws_iam_policy" "elb_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-elb-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "elb_access" {
@@ -1206,6 +1242,12 @@ resource "aws_iam_policy" "waf_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-waf-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "waf_access" {
@@ -1245,6 +1287,12 @@ resource "aws_iam_policy" "autoscaling_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-autoscaling-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "autoscaling_access" {
@@ -1452,6 +1500,12 @@ resource "aws_iam_policy" "network_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-network-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "network_access" {
@@ -1545,6 +1599,12 @@ resource "aws_iam_policy" "serverless_access" {
   tags = merge(local.common_tags, {
     Name = "${var.role_name}-serverless-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "serverless_access" {

@@ -71,6 +71,12 @@ resource "aws_iam_policy" "litellm_bedrock" {
   tags = merge(local.common_tags, {
     Name = "${var.environment_name}-litellm-bedrock"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -103,6 +109,12 @@ resource "aws_iam_policy" "litellm_secrets" {
   tags = merge(local.common_tags, {
     Name = "${var.environment_name}-litellm-secrets"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -135,6 +147,12 @@ resource "aws_iam_role" "litellm" {
   tags = merge(local.common_tags, {
     Name = "${var.environment_name}-litellm-irsa"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Attach Bedrock policy

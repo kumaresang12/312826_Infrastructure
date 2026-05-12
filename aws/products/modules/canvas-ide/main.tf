@@ -59,6 +59,12 @@ resource "aws_s3_bucket" "vscode_uploads" {
     Name        = local.vscode_uploads_bucket
     Description = "Canvas IDE VSCode extension file uploads"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "vscode_uploads" {

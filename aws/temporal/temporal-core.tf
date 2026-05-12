@@ -469,7 +469,10 @@ resource "aws_lb_target_group" "temporal" {
     create_before_destroy = true
     # Ignore port changes during plan when the data source value is computed
     # The NodePort doesn't change unless the Kubernetes service is recreated
-    ignore_changes = [port]
+    ignore_changes = [
+      port,
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -492,6 +495,12 @@ resource "aws_lb_listener_rule" "temporal" {
   tags = merge(local.common_tags, {
     Name = "temporal-${var.environment_name}-rule"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Auto-register EKS nodes to the Temporal target group

@@ -485,6 +485,12 @@ resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
   tags = merge(local.common_tags, {
     Name = "${local.name_prefix}-dt-rum-marketplace"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
@@ -516,6 +522,12 @@ resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
   tags = merge(local.common_tags, {
     Name = "${local.name_prefix}-dt-rum-canvas"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================

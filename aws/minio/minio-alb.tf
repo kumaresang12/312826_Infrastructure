@@ -110,7 +110,10 @@ resource "aws_lb_target_group" "minio_console" {
     create_before_destroy = true
     # Ignore port changes during plan when the data source value is computed
     # The NodePort doesn't change unless the Kubernetes service is recreated
-    ignore_changes = [port]
+    ignore_changes = [
+      port,
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -137,6 +140,12 @@ resource "aws_lb_listener_rule" "minio_console" {
   tags = merge(local.common_tags, {
     Name = "minio-console-${var.environment_name}-rule"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -183,6 +192,12 @@ resource "aws_lb_listener_rule" "minio_console_nginx" {
   tags = merge(local.common_tags, {
     Name = "minio-console-nginx-${var.environment_name}-rule"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================
@@ -277,7 +292,10 @@ resource "aws_lb_target_group" "minio_api_subdomain" {
     create_before_destroy = true
     # Ignore port changes during plan when the data source value is computed
     # The NodePort doesn't change unless the Kubernetes service is recreated
-    ignore_changes = [port]
+    ignore_changes = [
+      port,
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -304,6 +322,12 @@ resource "aws_lb_listener_rule" "minio_api_subdomain" {
   tags = merge(local.common_tags, {
     Name = "minio-api-subdomain-${var.environment_name}-rule"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------

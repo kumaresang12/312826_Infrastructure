@@ -614,4 +614,10 @@ resource "aws_lb_listener_rule" "well_known_marketplace" {
   tags = merge(var.tags, {
     Name = "${var.name_prefix}-well-known-marketplace"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

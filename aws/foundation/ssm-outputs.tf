@@ -23,6 +23,12 @@ resource "aws_ssm_parameter" "vpc_id" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "vpc_cidr" {
@@ -33,6 +39,12 @@ resource "aws_ssm_parameter" "vpc_cidr" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -46,6 +58,12 @@ resource "aws_ssm_parameter" "eks_cluster_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_cluster_endpoint" {
@@ -56,6 +74,12 @@ resource "aws_ssm_parameter" "eks_cluster_endpoint" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_cluster_ca_certificate" {
@@ -66,6 +90,12 @@ resource "aws_ssm_parameter" "eks_cluster_ca_certificate" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_oidc_provider_arn" {
@@ -76,6 +106,12 @@ resource "aws_ssm_parameter" "eks_oidc_provider_arn" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_oidc_provider_url" {
@@ -86,6 +122,12 @@ resource "aws_ssm_parameter" "eks_oidc_provider_url" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_kubernetes_version" {
@@ -96,6 +138,12 @@ resource "aws_ssm_parameter" "eks_kubernetes_version" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -118,6 +166,12 @@ resource "aws_ssm_parameter" "efs_file_system_id" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "efs_dns_name" {
@@ -130,6 +184,12 @@ resource "aws_ssm_parameter" "efs_dns_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -143,6 +203,12 @@ resource "aws_ssm_parameter" "autoscaling_group_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------

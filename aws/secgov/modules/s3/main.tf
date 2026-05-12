@@ -168,6 +168,12 @@ resource "aws_iam_role" "irsa" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================
@@ -207,6 +213,12 @@ resource "aws_iam_policy" "evidence_s3_access" {
   policy = data.aws_iam_policy_document.evidence_s3_access.json
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Attach policy to IRSA role

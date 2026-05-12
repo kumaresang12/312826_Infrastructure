@@ -312,6 +312,12 @@ resource "aws_iam_role" "aws_load_balancer_controller" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "aws_load_balancer_controller" {
@@ -414,6 +420,12 @@ resource "aws_iam_policy" "external_dns" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # IAM Role for ExternalDNS
@@ -442,6 +454,12 @@ resource "aws_iam_role" "external_dns" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "external_dns" {
@@ -591,6 +609,12 @@ resource "aws_iam_policy" "cert_manager" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # IAM Role for cert-manager
@@ -619,6 +643,12 @@ resource "aws_iam_role" "cert_manager" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "cert_manager" {
@@ -823,6 +853,12 @@ resource "aws_iam_policy" "cluster_autoscaler" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # IAM Role for Cluster Autoscaler
@@ -851,6 +887,12 @@ resource "aws_iam_role" "cluster_autoscaler" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "cluster_autoscaler" {

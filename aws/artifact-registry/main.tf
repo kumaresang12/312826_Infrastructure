@@ -294,6 +294,12 @@ resource "aws_iam_role" "github_actions_s3_read" {
   })
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions_s3_read" {
@@ -351,6 +357,12 @@ resource "aws_iam_role" "github_actions_s3_write" {
   })
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions_s3_write" {
@@ -408,6 +420,12 @@ resource "aws_iam_role" "github_actions_ecr_read" {
   })
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions_ecr_read" {
@@ -471,6 +489,12 @@ resource "aws_iam_role" "github_actions_ecr_push" {
   })
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions_ecr_push" {
@@ -542,6 +566,12 @@ resource "aws_iam_role" "github_actions_deploy" {
   })
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions_deploy" {
