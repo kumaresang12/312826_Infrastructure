@@ -119,6 +119,12 @@ resource "aws_s3_bucket" "artifacts" {
   tags = merge(local.common_tags, {
     Name = local.bucket_name
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_s3_bucket_versioning" "artifacts" {

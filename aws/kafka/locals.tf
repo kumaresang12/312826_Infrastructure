@@ -14,7 +14,6 @@ locals {
     var.common_tags,
     {
       EnvironmentName = var.environment_name
-      EnvironmentType = var.environment_type
       Application     = "kafka"
       ClientId        = var.client_id
       Product         = var.product

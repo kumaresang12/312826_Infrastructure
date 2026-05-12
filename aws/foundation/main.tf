@@ -139,6 +139,12 @@ resource "aws_s3_bucket" "alb_logs" {
     Name        = local.alb_logs_bucket_name
     Description = "ALB access logs storage"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_s3_bucket_versioning" "alb_logs" {

@@ -19,6 +19,12 @@ resource "aws_efs_file_system" "efs" {
   tags = merge(var.tags, {
     Name = var.efs_name
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # EFS Backup Policy

@@ -116,7 +116,8 @@ resource "aws_eks_cluster" "main" {
 
   lifecycle {
     ignore_changes = [
-      vpc_config[0].public_access_cidrs
+      vpc_config[0].public_access_cidrs,
+      tags["EnvironmentType"],
     ]
   }
 }

@@ -102,6 +102,12 @@ resource "aws_lb" "this" {
     Name  = var.name
     airid = var.airid
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # HTTP Listener (port 80) - Redirect to HTTPS

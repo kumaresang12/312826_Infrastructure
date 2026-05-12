@@ -192,6 +192,7 @@ resource "aws_rds_cluster" "aurora" {
   lifecycle {
     ignore_changes = [
       master_password,
+      tags["EnvironmentType"],
     ]
   }
 }
@@ -217,6 +218,12 @@ resource "aws_rds_cluster_instance" "aurora_writer" {
     Name  = local.aurora_instance_name
     airid = var.airid
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 
   depends_on = [
     aws_iam_role_policy_attachment.rds_enhanced_monitoring
