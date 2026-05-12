@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Dynatrace - Switch All Hosts to Infrastructure Monitoring Mode
+# Dynatrace - Switch All Hosts Monitoring Mode
 # Uses Entities API v2 to list hosts and Settings API v2 to change mode
-# Required token scopes: entities.read, settings.read, settings.write
+# Required token scopes: entities.read, settings.write
 # =============================================================================
 set -euo pipefail
 
@@ -25,6 +25,11 @@ fi
 API_URL="${API_URL%/}"
 AUTH_HEADER="Api-Token $API_TOKEN"
 
+# Create temp file with restrictive permissions and ensure cleanup
+TMPFILE=$(mktemp)
+chmod 600 "$TMPFILE"
+trap 'rm -f "$TMPFILE"' EXIT
+
 echo "Target: $API_URL | Mode: $MODE"
 
 # Step 1: Fetch all hosts with pagination
@@ -35,8 +40,11 @@ SELECTOR='type("HOST")'
 ENCODED_SELECTOR=$(printf '%s' "$SELECTOR" | jq -sRr @uri)
 
 while true; do
-  URL="$API_URL/v2/entities?entitySelector=$ENCODED_SELECTOR&pageSize=500"
-  [[ -n "$NEXT_PAGE" ]] && URL="$API_URL/v2/entities?nextPageKey=$NEXT_PAGE"
+  if [[ -n "$NEXT_PAGE" ]]; then
+    URL="$API_URL/v2/entities?nextPageKey=$NEXT_PAGE"
+  else
+    URL="$API_URL/v2/entities?entitySelector=$ENCODED_SELECTOR&pageSize=500"
+  fi
 
   RESPONSE=$(curl -s -H "Authorization: $AUTH_HEADER" "$URL")
   PAGE_HOSTS=$(echo "$RESPONSE" | jq -r '.entities[] | "\(.entityId)|\(.displayName)"')
@@ -50,7 +58,7 @@ echo "Found $HOST_COUNT hosts"
 
 [[ "$HOST_COUNT" -eq 0 ]] && exit 0
 
-# Step 2: Switch each host to INFRA_ONLY
+# Step 2: Switch each host to target monitoring mode
 SUCCESS=0
 FAILED=0
 
@@ -58,7 +66,7 @@ while IFS='|' read -r ENTITY_ID DISPLAY_NAME; do
   PAYLOAD=$(jq -n --arg scope "$ENTITY_ID" --arg mode "$MODE" \
     '[{schemaId: "builtin:host.monitoring.mode", scope: $scope, value: {monitoringMode: $mode}}]')
 
-  HTTP_CODE=$(curl -s -o /tmp/dt_response.json -w "%{http_code}" \
+  HTTP_CODE=$(curl -s -o "$TMPFILE" -w "%{http_code}" \
     -X POST "$API_URL/v2/settings/objects" \
     -H "Authorization: $AUTH_HEADER" \
     -H "Content-Type: application/json" \
@@ -69,7 +77,7 @@ while IFS='|' read -r ENTITY_ID DISPLAY_NAME; do
     echo "  [OK] $DISPLAY_NAME ($ENTITY_ID)"
   else
     FAILED=$((FAILED + 1))
-    DETAIL=$(cat /tmp/dt_response.json)
+    DETAIL=$(cat "$TMPFILE")
     echo "  [FAIL] $DISPLAY_NAME ($ENTITY_ID): $DETAIL"
   fi
 done <<< "$HOSTS"

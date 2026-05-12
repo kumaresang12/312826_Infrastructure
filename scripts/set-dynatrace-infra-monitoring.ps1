@@ -1,5 +1,5 @@
 # =============================================================================
-# Dynatrace - Switch All Hosts to Infrastructure Monitoring Mode
+# Dynatrace - Switch All Hosts Monitoring Mode
 # Uses Entities API v2 to list hosts and Settings API v2 to change mode
 # Required token scopes: entities.read, settings.write
 # =============================================================================
@@ -31,16 +31,19 @@ Write-Host "Target: $ApiUrl | Mode: $Mode" -ForegroundColor Cyan
 
 # Step 1: Fetch all hosts with pagination
 Write-Host "Fetching hosts..." -ForegroundColor Cyan
-$hosts = @()
+$hosts = [System.Collections.Generic.List[object]]::new()
 $nextPageKey = $null
 $entitySelector = [System.Uri]::EscapeDataString('type("HOST")')
 
 do {
-    $url = "$ApiUrl/v2/entities?entitySelector=$entitySelector&pageSize=500"
-    if ($nextPageKey) { $url += "&nextPageKey=$nextPageKey" }
+    if ($nextPageKey) {
+        $url = "$ApiUrl/v2/entities?nextPageKey=$nextPageKey"
+    } else {
+        $url = "$ApiUrl/v2/entities?entitySelector=$entitySelector&pageSize=500"
+    }
 
     $response = Invoke-RestMethod -Uri $url -Headers $Headers -Method Get
-    $hosts += $response.entities
+    if ($response.entities) { $hosts.AddRange([object[]]$response.entities) }
     $nextPageKey = $response.nextPageKey
 } while ($nextPageKey)
 
@@ -51,7 +54,7 @@ if ($hosts.Count -eq 0) {
     exit 0
 }
 
-# Step 2: Switch each host to INFRA_ONLY
+# Step 2: Switch each host to target monitoring mode
 $success = 0
 $failed = 0
 
