@@ -162,7 +162,7 @@ variable "terraform_state_dynamodb_tables" {
 # =============================================================================
 
 variable "enable_eks_access" {
-  description = "Enable permissions for EKS cluster management"
+  description = "Enable permissions for EKS cluster management AND ECS (clusters, services, task definitions, tasks). The two are bundled into a single managed policy to conserve the managed-policy quota; ECS is needed by the canvas codegen-apps pipeline."
   type        = bool
   default     = true
 }
@@ -181,12 +181,6 @@ variable "ssm_parameter_prefixes" {
 
 variable "enable_ecr_access" {
   description = "Enable permissions for ECR container registry"
-  type        = bool
-  default     = true
-}
-
-variable "enable_ecs_access" {
-  description = "Enable permissions for ECS (clusters, services, task definitions, tasks). Required for the canvas codegen-apps pipeline."
   type        = bool
   default     = true
 }
