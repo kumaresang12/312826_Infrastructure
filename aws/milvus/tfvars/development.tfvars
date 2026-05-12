@@ -82,7 +82,7 @@ etcd_memory_request = "512Mi"
 etcd_memory_limit   = "1Gi"
 
 mixcoord_cpu_request    = "100m"
-mixcoord_cpu_limit      = "100m"
+mixcoord_cpu_limit      = "500m"
 mixcoord_memory_request = "384Mi"
 mixcoord_memory_limit   = "448Mi"
 
