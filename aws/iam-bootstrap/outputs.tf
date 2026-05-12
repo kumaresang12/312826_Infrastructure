@@ -106,6 +106,7 @@ output "enabled_policies" {
     eks_access                 = var.enable_eks_access
     ssm_access                 = var.enable_ssm_access
     ecr_access                 = var.enable_ecr_access
+    ecs_access                 = var.enable_ecs_access
     s3_access                  = var.enable_s3_access
     iam_access                 = var.enable_iam_access
     vpc_access                 = var.enable_vpc_access

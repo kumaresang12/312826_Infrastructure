@@ -185,6 +185,12 @@ variable "enable_ecr_access" {
   default     = true
 }
 
+variable "enable_ecs_access" {
+  description = "Enable permissions for ECS (clusters, services, task definitions, tasks). Required for the canvas codegen-apps pipeline."
+  type        = bool
+  default     = true
+}
+
 variable "enable_s3_access" {
   description = "Enable permissions for S3 bucket access (for artifacts, backups)"
   type        = bool

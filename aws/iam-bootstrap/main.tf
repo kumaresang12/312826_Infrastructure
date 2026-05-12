@@ -439,6 +439,102 @@ resource "aws_iam_role_policy" "ecr_access" {
 }
 
 # =============================================================================
+# ECS Access Policy
+# =============================================================================
+# Required by the codegen-apps pipeline (canvas submodule) to manage ECS
+# clusters, services, task definitions, and tasks.
+# Created as Managed Policy (not inline) to avoid inline policy size limits.
+#
+# Note on scoping: ecs:RegisterTaskDefinition and ecs:DescribeTaskDefinition
+# cannot be scoped to a specific resource ARN (AWS limitation). Service-level
+# actions could be scoped per-cluster but the codegen-apps pipeline operates
+# across whatever clusters exist in the account; we leave Resource = "*" and
+# rely on the trust policy + account boundary for isolation.
+
+data "aws_iam_policy_document" "ecs_access" {
+  count = var.enable_ecs_access ? 1 : 0
+
+  statement {
+    sid    = "ECSClusterManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateCluster",
+      "ecs:DeleteCluster",
+      "ecs:DescribeClusters",
+      "ecs:ListClusters",
+      "ecs:UpdateCluster",
+      "ecs:PutClusterCapacityProviders",
+      "ecs:TagResource",
+      "ecs:UntagResource",
+      "ecs:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "ECSTaskDefinitionManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:RegisterTaskDefinition",
+      "ecs:DescribeTaskDefinition",
+      "ecs:DeregisterTaskDefinition",
+      "ecs:ListTaskDefinitions",
+      "ecs:ListTaskDefinitionFamilies",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "ECSServiceManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateService",
+      "ecs:UpdateService",
+      "ecs:DescribeServices",
+      "ecs:ListServices",
+      "ecs:DeleteService",
+      "ecs:UpdateServicePrimaryTaskSet",
+      "ecs:DescribeTaskSets",
+      "ecs:CreateTaskSet",
+      "ecs:UpdateTaskSet",
+      "ecs:DeleteTaskSet",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "ECSTaskOperations"
+    effect = "Allow"
+    actions = [
+      "ecs:RunTask",
+      "ecs:StopTask",
+      "ecs:DescribeTasks",
+      "ecs:ListTasks",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "ecs_access" {
+  count = var.enable_ecs_access ? 1 : 0
+
+  name        = "${var.role_name}-ecs-access"
+  description = "ECS cluster, service, task definition, and task management permissions"
+  policy      = data.aws_iam_policy_document.ecs_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-ecs-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ecs_access" {
+  count = var.enable_ecs_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.ecs_access[0].arn
+}
+
+# =============================================================================
 # S3 Access Policy
 # =============================================================================
 # Required for artifact storage and backup operations
