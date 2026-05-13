@@ -127,6 +127,12 @@ resource "aws_wafv2_web_acl" "this" {
   tags = merge(var.tags, {
     Name = "${var.name}-waf"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_wafv2_web_acl_association" "this" {
@@ -144,6 +150,12 @@ resource "aws_cloudwatch_log_group" "waf" {
   retention_in_days = var.waf_log_retention_days
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_cloudwatch_log_resource_policy" "waf" {

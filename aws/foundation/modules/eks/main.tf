@@ -271,6 +271,12 @@ resource "aws_iam_openid_connect_provider" "eks" {
   url             = aws_eks_cluster.main.identity[0].oidc[0].issuer
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # EKS Node Group
@@ -307,6 +313,12 @@ resource "aws_eks_node_group" "main" {
   tags = merge(var.tags, {
     isto_containers = "aws_eks"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # EKS Cluster IAM Role
@@ -396,6 +408,12 @@ resource "aws_eks_addon" "coredns" {
   depends_on = [aws_eks_node_group.main]
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_eks_addon" "kube_proxy" {
@@ -409,6 +427,12 @@ resource "aws_eks_addon" "kube_proxy" {
   service_account_role_arn        = null
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_eks_addon" "vpc_cni" {
@@ -422,6 +446,12 @@ resource "aws_eks_addon" "vpc_cni" {
   service_account_role_arn        = null
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_eks_addon" "ebs_csi_driver" {
@@ -440,6 +470,12 @@ resource "aws_eks_addon" "ebs_csi_driver" {
   ]
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_eks_addon" "efs_csi_driver" {
@@ -464,6 +500,12 @@ resource "aws_eks_addon" "efs_csi_driver" {
   ]
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_eks_addon" "cloudwatch_observability" {
@@ -482,6 +524,12 @@ resource "aws_eks_addon" "cloudwatch_observability" {
   ]
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # IAM Role for CloudWatch Observability

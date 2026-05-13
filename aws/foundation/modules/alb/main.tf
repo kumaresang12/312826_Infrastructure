@@ -144,6 +144,12 @@ resource "aws_lb_listener" "http" {
   tags = merge(var.tags, {
     Name = "${var.name}-http-listener"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # HTTPS Listener (port 443) - Fixed response 404
@@ -176,4 +182,10 @@ resource "aws_lb_listener" "https" {
   tags = merge(var.tags, {
     Name = "${var.name}-https-listener"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

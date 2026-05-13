@@ -284,6 +284,12 @@ resource "aws_iam_policy" "aws_load_balancer_controller" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # IAM Role for AWS Load Balancer Controller

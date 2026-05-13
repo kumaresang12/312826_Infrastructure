@@ -24,6 +24,12 @@ resource "aws_ssm_parameter" "dynatrace_log_ingest_token" {
   description = "Dynatrace API token for S3 log forwarder (logs.ingest scope)"
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -34,6 +40,12 @@ resource "aws_sqs_queue" "dlq" {
   message_retention_seconds = 86400
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_sqs_queue" "notifications" {
@@ -48,6 +60,12 @@ resource "aws_sqs_queue" "notifications" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_sqs_queue_policy" "allow_eventbridge" {
@@ -86,6 +104,12 @@ resource "aws_cloudwatch_event_rule" "s3_object_created" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_cloudwatch_event_target" "sqs" {
@@ -109,6 +133,12 @@ resource "aws_iam_role" "lambda" {
   })
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "lambda" {
@@ -173,6 +203,12 @@ resource "aws_cloudwatch_log_group" "lambda" {
   retention_in_days = var.log_retention_days
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -233,6 +269,12 @@ resource "aws_lambda_function" "forwarder" {
   depends_on = [aws_cloudwatch_log_group.lambda, aws_ecr_repository_policy.lambda_access]
 
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
