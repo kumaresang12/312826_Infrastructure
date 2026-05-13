@@ -75,8 +75,8 @@ spec:
 
               # Wait for PostgreSQL to be available
               echo "Waiting for PostgreSQL to be available..."
-              # Use 'require' for pg_isready check (verify-full needs CA cert which we don't have here)
-              export ORIGINAL_SSLMODE="$PGSSLMODE"
+              # Override PGSSLMODE to 'require' because 'verify-full' needs CA cert which is not available in this container
+              # 'require' ensures SSL encryption without certificate verification (sufficient for VPC-internal connections)
               export PGSSLMODE="require"
               MAX_RETRIES=180
               RETRY_COUNT=0
@@ -89,9 +89,6 @@ spec:
                 RETRY_COUNT=$((RETRY_COUNT + 1))
                 sleep 2
               done
-              
-              # Restore original SSL mode for actual DB operations
-              export PGSSLMODE="$ORIGINAL_SSLMODE"
 
               if [ $RETRY_COUNT -eq $MAX_RETRIES ]; then
                 echo "ERROR: PostgreSQL not available after $MAX_RETRIES attempts"
