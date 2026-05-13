@@ -177,7 +177,7 @@ resource "aws_iam_role" "codegen_apps_task" {
   count = var.enable_codegen_apps ? 1 : 0
 
   name        = "${local.codegen_apps_name_prefix}-task-role"
-  description = "Shared task role for every codegen-app in this env. v1: no permissions attached. Adding any permission widens every running codegen-app — change deliberately."
+  description = "Shared task role for every codegen-app in this env. v1: no permissions attached. Adding any permission widens every running codegen-app - change deliberately."
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -453,7 +453,7 @@ resource "aws_ssm_parameter" "codegen_apps_alb_https_listener_arn" {
   name        = "${local.codegen_apps_ssm_prefix}/alb_https_listener_arn"
   type        = "String"
   value       = aws_lb_listener.codegen_apps_https[0].arn
-  description = "ARN of the HTTPS listener on the codegen-apps ALB — pipelines add per-app rules to this listener"
+  description = "ARN of the HTTPS listener on the codegen-apps ALB - pipelines add per-app rules to this listener"
   overwrite   = true
 
   tags = local.codegen_apps_tags
