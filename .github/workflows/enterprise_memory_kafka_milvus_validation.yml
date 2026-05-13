@@ -267,8 +267,10 @@ jobs:
           fi
 
           echo "Running: ${CMD}"
+          set +e
           eval ${CMD}
           EXIT_CODE=$?
+          set -e
 
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -309,8 +311,10 @@ jobs:
           CMD="${CMD} --confirm \"I_UNDERSTAND_THIS_CREATES_TEST_DATA\""
 
           echo "Running: ${CMD}"
+          set +e
           eval ${CMD}
           EXIT_CODE=$?
+          set -e
 
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
