@@ -250,15 +250,10 @@ exporters:
   # service.name is preserved on every record so CloudWatch Logs
   # Insights can filter per service within each log group.
   # ------------------------------------------------------------------
-  awscloudwatchlogs/logs:
+  awscloudwatchlogs:
     region: "${aws_region}"
     log_group_name: "${log_group_prefix}/otel-logs"
     log_stream_name: "otel-logs"
-
-  awscloudwatchlogs/traces:
-    region: "${aws_region}"
-    log_group_name: "${log_group_prefix}/otel-traces"
-    log_stream_name: "otel-traces"
 
   # ------------------------------------------------------------------
   # AWS X-Ray — traces from instrumented consumers
@@ -273,13 +268,7 @@ exporters:
       - "consumer_group"
       - "kafka_topic"
 
-  # ------------------------------------------------------------------
-  # Debug (disabled in production — set verbosity to "none" to silence)
-  # ------------------------------------------------------------------
-  debug:
-    verbosity: basic
-
-service:
+  service:
   extensions:
     - health_check
   pipelines:
@@ -320,7 +309,6 @@ service:
         - resource/traces
       exporters:
         - awsxray
-        - awscloudwatchlogs/traces
 
     # Logs: all services → CloudWatch Logs (dedicated log group).
     # Use CloudWatch Logs Insights filter on service.name to isolate
@@ -334,7 +322,7 @@ service:
         - attributes/add_environment
         - resource/logs
       exporters:
-        - awscloudwatchlogs/logs
+        - awscloudwatchlogs
 
   telemetry:
     logs:
