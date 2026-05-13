@@ -334,7 +334,7 @@ resource "aws_ssm_parameter" "otel_consumer_log_group_prefix" {
   name        = "${local.ssm_prefix}/otel/otel_consumer_log_group_prefix"
   type        = "String"
   value       = var.otel_consumer_log_group_prefix
-  description = "CloudWatch custom metric namespace for audit consumer pipeline"
+  description = "CloudWatch log group prefix for otel consumer"
   overwrite   = true
 
   tags = local.common_tags

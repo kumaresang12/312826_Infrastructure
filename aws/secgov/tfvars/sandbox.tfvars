@@ -44,7 +44,7 @@ kafka_schema_registry_url = "http://localhost:8081"
 kafka_topic_traces  = "otel-traces"
 kafka_topic_logs    = "otel-logs"
 kafka_topic_metrics = "otel-metrics"
-otel_consumer_log_group_prefix	= "otel-consumer"
+otel_consumer_log_group_prefix	= "/riai/${var.environment_name}/audit-consumer"
 
 kafka_producer_enable_idempotence    = "true"
 kafka_producer_acks                  = "all"
