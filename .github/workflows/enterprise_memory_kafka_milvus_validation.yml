@@ -364,22 +364,7 @@ jobs:
           if [ -z "${STATUS}" ] || [ -z "${EXIT_CODE}" ] || [ -z "${DURATION}" ]; then
             latest_json=$(find reports/em_kafka_milvus_validation/${ENVIRONMENT} -name summary.json -type f 2>/dev/null | sort | tail -n 1)
             if [ -n "${latest_json}" ] && [ -f "${latest_json}" ]; then
-              FALLBACK_STATUS=$(python - "${latest_json}" <<'PY'
-import json
-import sys
-path = sys.argv[1]
-try:
-    data = json.load(open(path, encoding="utf-8"))
-except Exception:
-    print("")
-    raise SystemExit(0)
-status = str(data.get("overall_status", "")).upper()
-if status:
-    print(status)
-else:
-    print("")
-PY
-)
+              FALLBACK_STATUS=$(python -c "import json,sys; print(str(json.load(open(sys.argv[1], encoding='utf-8')).get('overall_status','')).upper())" "${latest_json}" 2>/dev/null || true)
               if [ -z "${STATUS}" ] && [ -n "${FALLBACK_STATUS}" ]; then
                 STATUS="${FALLBACK_STATUS}"
               fi

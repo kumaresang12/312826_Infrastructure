@@ -96,7 +96,7 @@ except ImportError:
 # Constants
 # ============================================================================
 TOOL_NAME: Final[str] = "Simulated Kafka + Milvus Smoke Test"
-TOOL_VERSION: Final[str] = "1.1.0"
+TOOL_VERSION: Final[str] = "1.2.0"
 
 CONFIRM_PHRASE: Final[str] = "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
 DEFAULT_ALLOWED_ENVS: Final[str] = "devops18,sandbox,devops01,devops03,devops11,devops14,devops15,devops16,devops17"
@@ -124,6 +124,8 @@ KAFKA_CONSUME_MAX_MESSAGES: Final[int] = 10
 MILVUS_SEARCH_MAX_RETRIES: Final[int] = 10
 MILVUS_SEARCH_RETRY_DELAY: Final[float] = 2.0
 MILVUS_FLUSH_TIMEOUT: Final[int] = 30
+MILVUS_ENTITY_WAIT_MAX_RETRIES: Final[int] = 10
+MILVUS_ENTITY_WAIT_RETRY_DELAY: Final[float] = 2.0
 
 # Status constants
 PASS: Final[str] = "PASS"
@@ -667,55 +669,121 @@ def step_milvus_create_collection(report: SmokeTestReport,
         return False
 
 
+def _milvus_row_count(client: "MilvusClient", collection: str) -> int | None:
+    """Return collection row count from stats, or None if unavailable."""
+    try:
+        stats = client.get_collection_stats(collection)
+        if isinstance(stats, dict):
+            raw = stats.get("row_count", stats.get("rowCount"))
+            if raw is not None:
+                return int(raw)
+    except Exception:
+        return None
+    return None
+
+
+def _milvus_index_metric_type(client: "MilvusClient", collection: str
+                              ) -> str | None:
+    """Infer metric_type from collection indexes, if available."""
+    try:
+        index_names = client.list_indexes(collection)
+        if not index_names:
+            return None
+        first_index = index_names[0]
+        try:
+            desc = client.describe_index(collection, first_index)
+        except TypeError:
+            desc = client.describe_index(
+                collection_name=collection,
+                index_name=first_index,
+            )
+        if isinstance(desc, dict):
+            params = desc.get("params", desc.get("index_param", {}))
+            if isinstance(params, dict):
+                metric = params.get("metric_type")
+                if metric:
+                    return str(metric)
+            for key in ("metric_type", "metricType"):
+                if key in desc and desc[key]:
+                    return str(desc[key])
+    except Exception:
+        return None
+    return None
+
+
 def step_milvus_insert(report: SmokeTestReport,
                        client: "MilvusClient",
                        collection: str,
-                       text_payload: str) -> tuple[bool, list]:
-    """Insert one dummy vector into Milvus and flush.
+                       text_payload: str) -> tuple[bool, list, dict[str, str]]:
+    """Insert one dummy vector and enforce visibility preconditions.
 
-    Returns (success, inserted_ids).
+    Returns (success, inserted_ids, diagnostics).
     """
     name = "Insert dummy vector into Milvus"
     vector = [0.01] * MILVUS_DIM
     data = [{"vector": vector, "text": text_payload}]
+    diag: dict[str, str] = {}
+
     try:
+        before_count = _milvus_row_count(client, collection)
+        diag["num_entities_before_flush"] = str(before_count)
+
         res = client.insert(collection_name=collection, data=data)
         ids = res.get("ids", []) if isinstance(res, dict) else []
+        diag["insert_ids"] = str(ids)
 
-        # --- Flush to make data visible for search ---
-        flush_ok = False
-        try:
-            client.flush(collection_name=collection)
-            flush_ok = True
-        except Exception as flush_exc:
-            print(f"    [flush] warning: {type(flush_exc).__name__}: "
-                  f"{str(flush_exc)[:100]}")
+        if not ids:
+            s = StepResult(name, FAIL,
+                           "Insert returned no primary key ids",
+                           f"insert_result={str(res)[:600]}")
+            report.add_step(s); _step(s)
+            return False, [], diag
 
-        # --- Ensure collection is loaded ---
-        load_ok = False
+        client.flush(collection_name=collection)
+
+        # Explicitly load before search/query
         try:
             client.load_collection(collection_name=collection)
-            load_ok = True
-        except Exception as load_exc:
-            # Already loaded is fine
-            msg = str(load_exc).lower()
-            if "already loaded" in msg or "load the released" not in msg:
-                load_ok = True
-            else:
-                print(f"    [load] warning: {type(load_exc).__name__}: "
-                      f"{str(load_exc)[:100]}")
+        except TypeError:
+            client.load_collection(collection)
 
-        s = StepResult(name, PASS,
-                       f"Inserted 1 record. ids={ids}  "
-                       f"flush={'ok' if flush_ok else 'warn'}  "
-                       f"load={'ok' if load_ok else 'warn'}")
+        load_state = "unknown"
+        try:
+            load_state = str(client.get_load_state(collection))
+        except Exception:
+            pass
+        diag["load_state"] = load_state
+
+        # Wait until entity count is visible
+        after_count: int | None = None
+        for _attempt in range(1, MILVUS_ENTITY_WAIT_MAX_RETRIES + 1):
+            after_count = _milvus_row_count(client, collection)
+            if after_count is not None and after_count > 0:
+                break
+            time.sleep(MILVUS_ENTITY_WAIT_RETRY_DELAY)
+        diag["num_entities_after_flush"] = str(after_count)
+
+        if after_count is None or after_count <= 0:
+            s = StepResult(
+                name, FAIL,
+                "Inserted row not visible after flush/load wait",
+                f"inserted_primary_key={ids[0]}; before={before_count}; after={after_count}; "
+                f"load_state={load_state}; wait_retries={MILVUS_ENTITY_WAIT_MAX_RETRIES}")
+            report.add_step(s); _step(s)
+            return False, ids, diag
+
+        s = StepResult(
+            name,
+            PASS,
+            f"Inserted 1 record. primary_key={ids[0]} entities_before={before_count} "
+            f"entities_after={after_count} load_state={load_state}")
         report.add_step(s); _step(s)
-        return True, ids
+        return True, ids, diag
     except Exception as exc:
         s = StepResult(name, FAIL,
                        f"Insert failed: {type(exc).__name__}: {str(exc)[:150]}")
         report.add_step(s); _step(s)
-        return False, []
+        return False, [], diag
 
 
 def _collect_milvus_diagnostics(client: "MilvusClient",
@@ -742,10 +810,42 @@ def _collect_milvus_diagnostics(client: "MilvusClient",
     return "; ".join(diag)
 
 
+def _infer_milvus_fields(client: "MilvusClient", collection: str
+                         ) -> tuple[str | None, str | None]:
+    """Infer vector field and primary key field names from collection schema."""
+    vector_field: str | None = None
+    pk_field: str | None = None
+    try:
+        desc = client.describe_collection(collection)
+        if isinstance(desc, dict):
+            fields = desc.get("fields", [])
+            for field in fields:
+                fname = field.get("name")
+                ftype = str(field.get("type", "")).lower()
+                if field.get("is_primary"):
+                    pk_field = fname
+                if "vector" in ftype and vector_field is None:
+                    vector_field = fname
+            if vector_field is None:
+                for fallback_name in ("vector", "embedding", "dense_vector"):
+                    if any(f.get("name") == fallback_name for f in fields):
+                        vector_field = fallback_name
+                        break
+            if pk_field is None:
+                for fallback_pk in ("id", "pk", "primary_id"):
+                    if any(f.get("name") == fallback_pk for f in fields):
+                        pk_field = fallback_pk
+                        break
+    except Exception:
+        pass
+    return vector_field, pk_field
+
+
 def step_milvus_search(report: SmokeTestReport,
                        client: "MilvusClient",
                        collection: str,
-                       inserted_ids: list | None = None) -> bool:
+                       inserted_ids: list | None = None,
+                       insert_diag: dict[str, str] | None = None) -> bool:
     """Search for the dummy vector in Milvus with retry loop.
 
     After insert + flush, data may not be immediately searchable.
@@ -754,22 +854,71 @@ def step_milvus_search(report: SmokeTestReport,
     name = "Search dummy vector in Milvus"
     query_vector = [0.01] * MILVUS_DIM
 
+    vector_field, pk_field = _infer_milvus_fields(client, collection)
+    query_filter = ""
+    if inserted_ids and pk_field:
+        first_id = inserted_ids[0]
+        if isinstance(first_id, str):
+            query_filter = f'{pk_field} == "{first_id}"'
+        else:
+            query_filter = f"{pk_field} == {first_id}"
+
+    query_by_id_found = False
+    query_by_id_count = 0
+
+    # Query-by-id check before vector search
+    if query_filter:
+        try:
+            query_rows = client.query(
+                collection_name=collection,
+                filter=query_filter,
+                output_fields=["*"],
+                limit=1,
+            )
+            query_by_id_count = len(query_rows)
+            query_by_id_found = query_by_id_count > 0
+            print(f"    [search] pre-check query rows={query_by_id_count} filter={query_filter}")
+        except Exception as query_exc:
+            print(f"    [search] pre-check query warning: {type(query_exc).__name__}: {str(query_exc)[:120]}")
+
+    metric_type = _milvus_index_metric_type(client, collection)
+
     last_error: str = ""
+    last_result_count = 0
+    used_search_params: dict[str, object] = {}
     for attempt in range(1, MILVUS_SEARCH_MAX_RETRIES + 1):
         try:
-            results = client.search(
-                collection_name=collection,
-                data=[query_vector],
-                limit=1,
-                output_fields=["text"],
-                search_params={"metric_type": "COSINE"},
-            )
+            search_kwargs: dict = {
+                "collection_name": collection,
+                "data": [query_vector],
+                "limit": 1,
+                "output_fields": ["text"],
+                "consistency_level": "Strong",
+            }
+            if vector_field:
+                search_kwargs["anns_field"] = vector_field
+            if metric_type:
+                search_kwargs["search_params"] = {"metric_type": metric_type}
+            used_search_params = dict(search_kwargs)
+
+            try:
+                results = client.search(**search_kwargs)
+            except TypeError:
+                # Backward compatibility for pymilvus clients without some kwargs.
+                search_kwargs.pop("consistency_level", None)
+                results = client.search(**search_kwargs)
+                used_search_params = dict(search_kwargs)
+
+            last_result_count = len(results[0]) if results and len(results) > 0 else 0
             if results and len(results) > 0 and len(results[0]) > 0:
                 top_hit = results[0][0]
                 s = StepResult(
                     name, PASS,
                     f"Found {len(results[0])} result(s) on attempt {attempt}. "
-                    f"Top score={top_hit.get('distance', '?')}")
+                    f"Top score={top_hit.get('distance', '?')} "
+                    f"query_by_id={query_by_id_count} "
+                    f"vector_field={vector_field or 'auto'} "
+                    f"metric_type={metric_type or 'default'}")
                 report.add_step(s); _step(s)
                 return True
             else:
@@ -784,14 +933,36 @@ def step_milvus_search(report: SmokeTestReport,
 
     # All retries exhausted — collect diagnostics
     diag = _collect_milvus_diagnostics(client, collection)
-    detail_parts = [f"last_error={last_error}", f"retries={MILVUS_SEARCH_MAX_RETRIES}"]
+    detail_parts = [
+        f"last_error={last_error}",
+        f"retries={MILVUS_SEARCH_MAX_RETRIES}",
+        f"vector_field={vector_field}",
+        f"metric_type={metric_type}",
+        f"search_params={str(used_search_params)[:350]}",
+        f"pk_field={pk_field}",
+        f"query_filter={query_filter}",
+        f"query_by_id_result_count={query_by_id_count}",
+        f"vector_search_result_count={last_result_count}",
+    ]
     if inserted_ids:
-        detail_parts.append(f"inserted_ids={inserted_ids}")
+        detail_parts.append(f"inserted_primary_key={inserted_ids[0]}")
+    if insert_diag:
+        detail_parts.append(
+            f"entities_before={insert_diag.get('num_entities_before_flush')}; "
+            f"entities_after={insert_diag.get('num_entities_after_flush')}; "
+            f"load_state={insert_diag.get('load_state')}"
+        )
+
+    if query_by_id_found:
+        failure_msg = "Query-by-id succeeded but vector search returned 0 results (Milvus search/index/load issue)"
+    else:
+        failure_msg = "Query-by-id failed and vector search returned 0 results (insert visibility/flush/load issue)"
+
     detail_parts.append(diag)
 
     s = StepResult(
         name, FAIL,
-        f"Search returned 0 results after {MILVUS_SEARCH_MAX_RETRIES} attempts",
+        failure_msg,
         "; ".join(detail_parts))
     report.add_step(s); _step(s)
     return False
@@ -1025,7 +1196,7 @@ def run_smoke_test(args: argparse.Namespace) -> int:
 
         # Insert — use consumed Kafka message as the payload text
         text_payload = consumed_raw if consumed_raw else json.dumps(test_message)
-        insert_ok, inserted_ids = step_milvus_insert(
+        insert_ok, inserted_ids, insert_diag = step_milvus_insert(
                 report, milvus_client, report.test_collection,
                 text_payload)
         if not insert_ok:
@@ -1033,7 +1204,8 @@ def run_smoke_test(args: argparse.Namespace) -> int:
 
         # Search
         if not step_milvus_search(report, milvus_client,
-                                  report.test_collection, inserted_ids):
+                      report.test_collection, inserted_ids,
+                      insert_diag):
             return 2
 
         # ==============================================
