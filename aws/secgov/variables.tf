@@ -439,7 +439,7 @@ variable "flyway_image" {
 variable "db_init_job_ttl_seconds" {
   description = "Time to live for completed jobs (in seconds)"
   type        = number
-  default     = 300
+  default     = 3600
 }
 
 variable "flyway_baseline_version" {
