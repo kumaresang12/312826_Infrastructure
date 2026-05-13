@@ -647,6 +647,15 @@ resource "helm_release" "milvus" {
           mmap = {
             mmapEnabled = true
           }
+          lazyload = {
+            enabled = true
+          }
+          tieredStorage = {
+            evictionEnabled           = true
+            backgroundEvictionEnabled = true
+            diskHighWatermarkRatio    = 0.8
+            diskLowWatermarkRatio     = 0.75
+          }
         }
       })
     }
