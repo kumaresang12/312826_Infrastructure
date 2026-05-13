@@ -28,9 +28,9 @@ locals {
   ump_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.ump_path}" : ""
   # UMP Keycloak role/group names
   ump_admin_role    = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
-  ump_admin_group   = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
+  ump_admin_group   = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-platform_admin"
   ump_executor_role = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
-  ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
+  ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-marketeer"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
