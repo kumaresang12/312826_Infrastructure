@@ -1,9 +1,17 @@
 name: Enterprise Memory / Kafka / Milvus Validation
-run-name: "EM/Kafka/Milvus Validation —> [${{ inputs.environment }}] ${{ inputs.run_write_flow && '(WRITE)' || '(READ-ONLY)' }}"
+run-name: "EM/Kafka/Milvus Validation —> [${{ inputs.environment }}] ${{ inputs.validation_mode == 'simulated-kafka-milvus-smoke-test' && '(SIMULATED)' || (inputs.run_write_flow && '(WRITE)' || '(READ-ONLY)') }}"
 
 on:
   workflow_dispatch:
     inputs:
+      validation_mode:
+        description: 'Validation mode'
+        required: true
+        default: 'em-read-only-validation'
+        type: choice
+        options:
+          - em-read-only-validation
+          - simulated-kafka-milvus-smoke-test
       environment:
         description: 'Target Environment (e.g., devops18, devops01, devops15)'
         required: true
@@ -139,9 +147,9 @@ jobs:
       id-token: write
       contents: read
     outputs:
-      validation_status: ${{ steps.run-validation.outputs.validation_status }}
-      validation_duration: ${{ steps.run-validation.outputs.duration }}
-      exit_code: ${{ steps.run-validation.outputs.exit_code }}
+      validation_status: ${{ steps.run-validation.outputs.validation_status || steps.run-simulated.outputs.validation_status }}
+      validation_duration: ${{ steps.run-validation.outputs.duration || steps.run-simulated.outputs.duration }}
+      exit_code: ${{ steps.run-validation.outputs.exit_code || steps.run-simulated.outputs.exit_code }}
 
     steps:
       # ------------------------------------------
@@ -198,10 +206,18 @@ jobs:
           kubectl get ns | head -20
 
       # ------------------------------------------
-      # RUN VALIDATION
+      # INSTALL PYMILVUS (for simulated mode)
+      # ------------------------------------------
+      - name: Install pymilvus (simulated mode only)
+        if: inputs.validation_mode == 'simulated-kafka-milvus-smoke-test'
+        run: pip install pymilvus
+
+      # ------------------------------------------
+      # RUN VALIDATION — EM read-only / write mode
       # ------------------------------------------
       - name: Run EM/Kafka/Milvus Validation
         id: run-validation
+        if: inputs.validation_mode == 'em-read-only-validation'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           AWS_REGION: ${{ vars.AWS_REGION }}
@@ -272,20 +288,74 @@ jobs:
           exit 0
 
       # ------------------------------------------
+      # RUN VALIDATION — Simulated Kafka + Milvus smoke test
+      # ------------------------------------------
+      - name: Run Simulated Kafka + Milvus Smoke Test
+        id: run-simulated
+        if: inputs.validation_mode == 'simulated-kafka-milvus-smoke-test'
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          START_TIME=$(date +%s)
+
+          CMD="python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py"
+          CMD="${CMD} --env ${ENVIRONMENT}"
+          CMD="${CMD} --region ${AWS_REGION}"
+          CMD="${CMD} --cluster-name ${{ steps.eks-access.outputs.eks-cluster-name }}"
+          CMD="${CMD} --kafka-namespace ${{ inputs.kafka_namespace }}"
+          CMD="${CMD} --milvus-namespace ${{ inputs.milvus_namespace }}"
+          CMD="${CMD} --run-simulated-flow"
+          CMD="${CMD} --confirm \"I_UNDERSTAND_THIS_CREATES_TEST_DATA\""
+
+          echo "Running: ${CMD}"
+          eval ${CMD}
+          EXIT_CODE=$?
+
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+
+          echo "exit_code=${EXIT_CODE}" >> $GITHUB_OUTPUT
+          echo "duration=${DURATION}" >> $GITHUB_OUTPUT
+
+          case ${EXIT_CODE} in
+            0) echo "validation_status=PASS" >> $GITHUB_OUTPUT ;;
+            1) echo "validation_status=WARNING" >> $GITHUB_OUTPUT ;;
+            2) echo "validation_status=FAIL" >> $GITHUB_OUTPUT ;;
+            *) echo "validation_status=UNKNOWN" >> $GITHUB_OUTPUT ;;
+          esac
+
+          # Exit 0 so summary/artifacts steps always run
+          exit 0
+
+      # ------------------------------------------
       # STEP SUMMARY
       # ------------------------------------------
       - name: Generate Step Summary
         if: always()
         env:
           ENVIRONMENT: ${{ inputs.environment }}
+          VALIDATION_MODE: ${{ inputs.validation_mode }}
         run: |
-          echo "## EM / Kafka / Milvus Validation" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ "${VALIDATION_MODE}" == "simulated-kafka-milvus-smoke-test" ]; then
+            echo "## Simulated Kafka + Milvus Smoke Test" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "> **This is a simulated infrastructure smoke test. It does NOT validate the real Enterprise Memory flow.**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
 
-          EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
-          DURATION="${{ steps.run-validation.outputs.duration }}"
-          STATUS="${{ steps.run-validation.outputs.validation_status }}"
-          MODE="${{ inputs.run_write_flow == true && 'WRITE' || 'READ-ONLY' }}"
+            EXIT_CODE="${{ steps.run-simulated.outputs.exit_code }}"
+            DURATION="${{ steps.run-simulated.outputs.duration }}"
+            STATUS="${{ steps.run-simulated.outputs.validation_status }}"
+            MODE="SIMULATED"
+          else
+            echo "## EM / Kafka / Milvus Validation" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+
+            EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
+            DURATION="${{ steps.run-validation.outputs.duration }}"
+            STATUS="${{ steps.run-validation.outputs.validation_status }}"
+            MODE="${{ inputs.run_write_flow == true && 'WRITE' || 'READ-ONLY' }}"
+          fi
 
           echo "| Field | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|-------|-------|" >> $GITHUB_STEP_SUMMARY
@@ -294,7 +364,7 @@ jobs:
           echo "| Cluster | \`${{ steps.eks-access.outputs.eks-cluster-name }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Mode | ${MODE} |" >> $GITHUB_STEP_SUMMARY
           echo "| Status | **${STATUS:-N/A}** |" >> $GITHUB_STEP_SUMMARY
-          echo "| Exit code | ${EXIT_CODE:-N/A} (0=OK, 1=WARNING, 2=CRITICAL) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Exit code | ${EXIT_CODE:-N/A} (0=OK/PASS, 1=WARNING, 2=CRITICAL/FAIL) |" >> $GITHUB_STEP_SUMMARY
           echo "| Duration | ${DURATION:-N/A}s |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
@@ -329,9 +399,16 @@ jobs:
       # ------------------------------------------
       - name: Evaluate Validation Result
         if: always()
+        env:
+          VALIDATION_MODE: ${{ inputs.validation_mode }}
         run: |
-          EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
-          STATUS="${{ steps.run-validation.outputs.validation_status }}"
+          if [ "${VALIDATION_MODE}" == "simulated-kafka-milvus-smoke-test" ]; then
+            EXIT_CODE="${{ steps.run-simulated.outputs.exit_code }}"
+            STATUS="${{ steps.run-simulated.outputs.validation_status }}"
+          else
+            EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
+            STATUS="${{ steps.run-validation.outputs.validation_status }}"
+          fi
           echo "Validation status: ${STATUS} (exit code: ${EXIT_CODE})"
 
           if [ "${{ inputs.fail_on_critical }}" == "true" ] && [ "${EXIT_CODE}" == "2" ]; then

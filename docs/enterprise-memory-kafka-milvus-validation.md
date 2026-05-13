@@ -45,6 +45,7 @@ The standalone workflow handles AWS OIDC auth, EKS access, IP whitelisting, vali
 | Script | Mode | Location |
 |--------|------|----------|
 | `enterprise_memory_kafka_milvus_validation.py` | **Read-only + optional write** | `.github/scripts/enterprise_memory/` |
+| `simulated_kafka_milvus_smoke_test.py` | **Simulated infra smoke test** | `.github/scripts/enterprise_memory/` |
 | `validation_helpers.py` | **Shared helpers** | `.github/scripts/utilities/` |
 
 > **Single entry point**: `.github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py`.
@@ -469,10 +470,128 @@ reports/em_kafka_milvus_validation/<env>/<timestamp>/
 
 ---
 
+## Simulated Kafka + Milvus Smoke Test Without Enterprise Memory
+
+### Why This Mode Exists
+
+In environments where Enterprise Memory is **not deployed** (e.g., devops18 before EM onboarding), the standard EM/Kafka/Milvus validation correctly returns CRITICAL because it cannot find the `enterprise-memory` namespace, pods, services, or config.
+
+However, it is still valuable to verify that the **Kafka and Milvus infrastructure** is operational and ready to receive an EM deployment. The simulated smoke test validates exactly this — infrastructure readiness — without requiring Enterprise Memory.
+
+### What It Validates
+
+| Check | Description |
+|-------|-------------|
+| **Cluster connectivity** | kubectl context and cluster-info |
+| **Kafka broker discovery** | Finds broker pod in `kafka` namespace |
+| **Kafka topic create** | Creates a temporary topic with short retention |
+| **Kafka produce** | Produces 1 deterministic JSON message |
+| **Kafka consume** | Consumes and verifies the message |
+| **Milvus connection** | Connects via port-forward using pymilvus |
+| **Milvus collection create** | Creates a temporary collection (dim=128) |
+| **Milvus vector insert** | Inserts 1 deterministic dummy vector |
+| **Milvus vector search** | Searches and verifies recall |
+| **Combined flow** | Kafka consumed message used as Milvus record payload |
+| **Cleanup** | Deletes temp topic + drops temp collection |
+
+### What It Does NOT Validate
+
+- Real Enterprise Memory API (`POST /v1/ingestions`)
+- Real EM ingestion contract, tenant routing, Keycloak auth
+- Real EM Kafka topics (`document.ingestion.events`, `document.ingestion.dlq`)
+- Real EM consumer group (`enterprise-memory-ingestion-group`)
+- Real embedding generation
+- Real EM write to Milvus collections
+- MinIO upload/download path
+- Application-level retrieval/memory flow
+
+### How to Run from the Existing Workflow
+
+1. Go to **Actions** → **Enterprise Memory / Kafka / Milvus Validation**
+2. Click **Run workflow**
+3. Set `validation_mode` = **simulated-kafka-milvus-smoke-test**
+4. Set `environment` = target environment (e.g., `devops18`)
+5. Leave other inputs at defaults
+6. The workflow will:
+   - Validate the environment exists
+   - Authenticate to AWS and EKS
+   - Install pymilvus
+   - Run `simulated_kafka_milvus_smoke_test.py` with `--run-simulated-flow` and confirmation
+   - Upload artifacts and generate step summary
+
+> When `validation_mode` = `em-read-only-validation` (default), the workflow runs the standard EM/Kafka/Milvus validation exactly as before.
+
+### How to Run Locally
+
+```bash
+# Set kubectl context
+aws eks update-kubeconfig --name devops18-riai-eks --region us-east-1
+
+# Install pymilvus
+pip install pymilvus
+
+# Run simulated smoke test
+python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py \
+    --env devops18 \
+    --region us-east-1 \
+    --run-simulated-flow \
+    --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
+```
+
+### Required Confirmation String
+
+The script requires an explicit confirmation phrase to prevent accidental execution:
+
+```
+--confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
+```
+
+Without `--run-simulated-flow` and `--confirm`, the script prints a dry-run message and exits with code 2.
+
+### Temporary Resources Created
+
+| Resource | Name Pattern | Cleanup |
+|----------|-------------|---------|
+| Kafka topic | `em-simulated-smoke-test-<YYYYMMDDHHMMSS>` | Deleted in `finally` block. Even if cleanup fails, topic expires after 10 minutes (retention.ms=600000). |
+| Milvus collection | `em_simulated_smoke_test_<YYYYMMDDHHMMSS>` | Dropped in `finally` block. |
+
+### Safety Limitations
+
+| Safeguard | Detail |
+|-----------|--------|
+| Explicit opt-in | `--run-simulated-flow` required |
+| Confirmation | `--confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"` required |
+| Environment allowlist | Only sandbox/devops environments by default |
+| Naming | Unique timestamp-based names, clearly identifiable as test |
+| No existing resources touched | Only creates/deletes its own temp resources |
+| No K8s mutations | No apply/delete/patch/scale/restart |
+| No secrets | No secret values printed |
+| Cleanup | `try/finally` block ensures cleanup even on failure |
+| Short retention | Kafka topic retention = 10 minutes as backstop |
+
+### Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | PASS — all checks passed, cleanup succeeded |
+| 1 | WARNING — checks passed but cleanup had issues |
+| 2 | FAIL — one or more checks failed |
+
+### Script Location
+
+| File | Path |
+|------|------|
+| Smoke test script | `.github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py` |
+| Workflow | `.github/workflows/enterprise_memory_kafka_milvus_validation.yml` (shared) |
+| Shared helpers | `.github/scripts/utilities/validation_helpers.py` |
+
+---
+
 ## Version History
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 4.1.0 | 2026-05-13 | Added simulated Kafka + Milvus smoke test mode. New script `simulated_kafka_milvus_smoke_test.py`. Extended existing workflow with `validation_mode` input (choice: `em-read-only-validation` / `simulated-kafka-milvus-smoke-test`). Default mode unchanged. Documentation updated. |
 | 4.0.0 | 2026-05-11 | Refactored to reuse existing repository tooling. Created `utilities/validation_helpers.py` with shared Kafka/Milvus/kubectl helpers. Removed inline `mask_sensitive_data` fallback — now imports from `utilities/utility.py`. Removed legacy duplicate scripts from `.github/scripts/diagnostics/`. Added "Reuse of Existing Validation Tooling" documentation section. Functions renamed to match spec (`run_kubernetes_checks`, `run_kafka_checks`, etc.). |
 | 3.1.0 | 2026-05-12 | Refactored into standalone script at `.github/scripts/enterprise_memory/` and dedicated workflow at `.github/workflows/enterprise_memory_kafka_milvus_validation.yml`. Consolidated read-only + write flow into single entry point. Independent of `all_aws_check_availability.yml`. |
 | 3.0.0 | 2026-05-11 | Full validation script: environment-agnostic, AWS S3/EBS/Backup, Pulsar, VolumeSnapshot/Velero, PV→EBS mapping, metrics endpoint, status logic (OK/WARNING/CRITICAL/NOT_CHECKED/NOT_APPLICABLE). Separate write flow script. Updated documentation. |
