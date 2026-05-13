@@ -371,7 +371,7 @@ resource "aws_iam_role" "eks_nodes" {
   })
 
   tags = var.tags
-  
+
   lifecycle {
     ignore_changes = [
       tags["EnvironmentType"],
