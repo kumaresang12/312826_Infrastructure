@@ -21,6 +21,12 @@ resource "aws_cloudwatch_log_group" "application_logs" {
   tags = merge(var.tags, {
     Name = "${var.consumer_log_group_prefix}/application-logs"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ---------------------------------------------------------------------------

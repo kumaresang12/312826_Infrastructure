@@ -385,6 +385,12 @@ resource "aws_ssm_parameter" "integration_hub_client_id" {
   description = "Keycloak client ID for integration_hub (public client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "integration_hub_backend_client_id" {
@@ -394,6 +400,12 @@ resource "aws_ssm_parameter" "integration_hub_backend_client_id" {
   description = "Keycloak client ID for integration_hub backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "integration_hub_backend_client_secret" {
@@ -403,6 +415,12 @@ resource "aws_ssm_parameter" "integration_hub_backend_client_secret" {
   description = "Keycloak client secret for integration_hub backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "integration_hub_keycloak_realm" {
@@ -412,6 +430,12 @@ resource "aws_ssm_parameter" "integration_hub_keycloak_realm" {
   description = "Keycloak realm for integration_hub"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "integration_hub_keycloak_url" {
@@ -421,6 +445,12 @@ resource "aws_ssm_parameter" "integration_hub_keycloak_url" {
   description = "Keycloak URL for integration_hub"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "integration_hub_external_url" {
@@ -432,4 +462,10 @@ resource "aws_ssm_parameter" "integration_hub_external_url" {
   description = "integration_hub external URL"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

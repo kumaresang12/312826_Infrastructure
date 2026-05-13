@@ -361,6 +361,12 @@ resource "aws_ssm_parameter" "control_tower_client_id" {
   description = "Keycloak client ID for control_tower (public client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_tower_backend_client_id" {
@@ -370,6 +376,12 @@ resource "aws_ssm_parameter" "control_tower_backend_client_id" {
   description = "Keycloak client ID for control_tower backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_tower_backend_client_secret" {
@@ -379,6 +391,12 @@ resource "aws_ssm_parameter" "control_tower_backend_client_secret" {
   description = "Keycloak client secret for control_tower backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_tower_keycloak_realm" {
@@ -388,6 +406,12 @@ resource "aws_ssm_parameter" "control_tower_keycloak_realm" {
   description = "Keycloak realm for control_tower"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_tower_keycloak_url" {
@@ -397,6 +421,12 @@ resource "aws_ssm_parameter" "control_tower_keycloak_url" {
   description = "Keycloak URL for control_tower"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_tower_external_url" {
@@ -408,4 +438,10 @@ resource "aws_ssm_parameter" "control_tower_external_url" {
   description = "control_tower external URL"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

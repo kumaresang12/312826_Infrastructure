@@ -538,6 +538,12 @@ resource "aws_ssm_parameter" "marketplace_client_id" {
   description = "Keycloak client ID for Marketplace (public client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "marketplace_backend_client_id" {
@@ -547,6 +553,12 @@ resource "aws_ssm_parameter" "marketplace_backend_client_id" {
   description = "Keycloak client ID for marketplace backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "marketplace_backend_client_secret" {
@@ -556,6 +568,12 @@ resource "aws_ssm_parameter" "marketplace_backend_client_secret" {
   description = "Keycloak client secret for marketplace backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "marketplace_keycloak_realm" {
@@ -565,6 +583,12 @@ resource "aws_ssm_parameter" "marketplace_keycloak_realm" {
   description = "Keycloak realm for Marketplace"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "marketplace_keycloak_url" {
@@ -574,6 +598,12 @@ resource "aws_ssm_parameter" "marketplace_keycloak_url" {
   description = "Keycloak URL for Marketplace"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "marketplace_external_url" {
@@ -585,6 +615,12 @@ resource "aws_ssm_parameter" "marketplace_external_url" {
   description = "Marketplace external URL"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================

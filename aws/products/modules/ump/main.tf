@@ -360,6 +360,12 @@ resource "aws_ssm_parameter" "ump_client_id" {
   description = "Keycloak client ID for ump (public client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "ump_backend_client_id" {
@@ -369,6 +375,12 @@ resource "aws_ssm_parameter" "ump_backend_client_id" {
   description = "Keycloak client ID for ump backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "ump_backend_client_secret" {
@@ -378,6 +390,12 @@ resource "aws_ssm_parameter" "ump_backend_client_secret" {
   description = "Keycloak client secret for ump backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "ump_keycloak_realm" {
@@ -387,6 +405,12 @@ resource "aws_ssm_parameter" "ump_keycloak_realm" {
   description = "Keycloak realm for ump"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "ump_keycloak_url" {
@@ -396,6 +420,12 @@ resource "aws_ssm_parameter" "ump_keycloak_url" {
   description = "Keycloak URL for ump"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "ump_external_url" {
@@ -407,4 +437,10 @@ resource "aws_ssm_parameter" "ump_external_url" {
   description = "ump external URL"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

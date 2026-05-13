@@ -42,6 +42,12 @@ resource "aws_cloudwatch_metric_alarm" "consumer_lag_high" {
     AlarmType     = "consumer-lag"
     ConsumerGroup = each.key
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -81,6 +87,12 @@ resource "aws_cloudwatch_metric_alarm" "consumer_pod_restarts" {
     Consumer  = each.value
     Namespace = local.consumer_namespaces[each.value]
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -112,6 +124,12 @@ resource "aws_cloudwatch_metric_alarm" "security_api_pod_restarts" {
     App       = "security-api"
     Namespace = var.security_api_namespace
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -146,6 +164,12 @@ resource "aws_cloudwatch_metric_alarm" "kafka_no_consumption" {
     AlarmType     = "kafka-stalled"
     ConsumerGroup = each.key
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -177,4 +201,10 @@ resource "aws_cloudwatch_metric_alarm" "pg_connection_errors" {
     ConsumerApp = each.value
     Namespace   = local.consumer_namespaces[each.value]
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

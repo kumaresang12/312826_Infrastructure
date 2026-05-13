@@ -15,6 +15,12 @@ resource "aws_ssm_parameter" "s3_bucket_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "s3_bucket_arn" {
@@ -27,6 +33,12 @@ resource "aws_ssm_parameter" "s3_bucket_arn" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "iam_role_arn" {
@@ -39,6 +51,12 @@ resource "aws_ssm_parameter" "iam_role_arn" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "service_account_name" {
@@ -51,6 +69,12 @@ resource "aws_ssm_parameter" "service_account_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "namespace" {
@@ -63,6 +87,12 @@ resource "aws_ssm_parameter" "namespace" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -81,6 +111,12 @@ resource "aws_ssm_parameter" "keycloak_realm_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -96,6 +132,12 @@ resource "aws_ssm_parameter" "secgov_kafka_audit_topic_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_url" {
@@ -108,6 +150,12 @@ resource "aws_ssm_parameter" "keycloak_url" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "secgov_kafka_decision_audit_topic_name" {
@@ -120,6 +168,12 @@ resource "aws_ssm_parameter" "secgov_kafka_decision_audit_topic_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_issuer_url" {
@@ -132,6 +186,12 @@ resource "aws_ssm_parameter" "keycloak_issuer_url" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -147,6 +207,12 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_username" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
@@ -159,6 +225,12 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "secgov_kafka_security_protocol" {
@@ -171,6 +243,12 @@ resource "aws_ssm_parameter" "secgov_kafka_security_protocol" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "secgov_kafka_sasl_mechanism" {
@@ -183,6 +261,12 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_mechanism" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -------------------------------------------------------------------------
@@ -198,6 +282,12 @@ resource "aws_ssm_parameter" "secgov_kafka_audit_database_schema" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -213,6 +303,12 @@ resource "aws_ssm_parameter" "audit_namespace" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_database_name" {
@@ -225,6 +321,12 @@ resource "aws_ssm_parameter" "audit_database_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_database_host" {
@@ -237,6 +339,12 @@ resource "aws_ssm_parameter" "audit_database_host" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_database_port" {
@@ -249,6 +357,12 @@ resource "aws_ssm_parameter" "audit_database_port" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_database_user" {
@@ -261,6 +375,12 @@ resource "aws_ssm_parameter" "audit_database_user" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_database_password" {
@@ -273,6 +393,12 @@ resource "aws_ssm_parameter" "audit_database_password" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -290,6 +416,12 @@ resource "aws_ssm_parameter" "otel_otlp_endpoint" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_adot_namespace" {
@@ -302,6 +434,12 @@ resource "aws_ssm_parameter" "otel_adot_namespace" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_sns_topic_arn" {
@@ -314,6 +452,12 @@ resource "aws_ssm_parameter" "otel_sns_topic_arn" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_cloudwatch_metric_namespace" {
@@ -326,6 +470,12 @@ resource "aws_ssm_parameter" "otel_cloudwatch_metric_namespace" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_irsa_role_arn" {
@@ -338,6 +488,12 @@ resource "aws_ssm_parameter" "otel_irsa_role_arn" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================
@@ -357,6 +513,12 @@ resource "aws_ssm_parameter" "pythonunbuffered" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "log_level" {
@@ -367,6 +529,12 @@ resource "aws_ssm_parameter" "log_level" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "opa_authz_policy" {
@@ -377,6 +545,12 @@ resource "aws_ssm_parameter" "opa_authz_policy" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "opa_policy_version" {
@@ -387,6 +561,12 @@ resource "aws_ssm_parameter" "opa_policy_version" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "cors_origins" {
@@ -397,6 +577,12 @@ resource "aws_ssm_parameter" "cors_origins" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ─ Audit Consumer Resources ───────────────────────────────────────────────────
@@ -409,6 +595,12 @@ resource "aws_ssm_parameter" "audit_consumer_resources_requests_cpu" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_consumer_resources_requests_memory" {
@@ -419,6 +611,12 @@ resource "aws_ssm_parameter" "audit_consumer_resources_requests_memory" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_consumer_resources_limits_cpu" {
@@ -429,6 +627,12 @@ resource "aws_ssm_parameter" "audit_consumer_resources_limits_cpu" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_consumer_resources_limits_memory" {
@@ -439,6 +643,12 @@ resource "aws_ssm_parameter" "audit_consumer_resources_limits_memory" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_consumer_replicas" {
@@ -449,6 +659,12 @@ resource "aws_ssm_parameter" "audit_consumer_replicas" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "audit_consumer_log_level" {
@@ -459,6 +675,12 @@ resource "aws_ssm_parameter" "audit_consumer_log_level" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ─ Control Plane API Resources & Replicas ────────────────────────────────────
@@ -471,6 +693,12 @@ resource "aws_ssm_parameter" "control_plane_api_replicas" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_plane_api_resources_requests_cpu" {
@@ -481,6 +709,12 @@ resource "aws_ssm_parameter" "control_plane_api_resources_requests_cpu" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_plane_api_resources_requests_memory" {
@@ -491,6 +725,12 @@ resource "aws_ssm_parameter" "control_plane_api_resources_requests_memory" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_plane_api_resources_limits_cpu" {
@@ -501,6 +741,12 @@ resource "aws_ssm_parameter" "control_plane_api_resources_limits_cpu" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_plane_api_resources_limits_memory" {
@@ -511,6 +757,12 @@ resource "aws_ssm_parameter" "control_plane_api_resources_limits_memory" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "enable_security_headers" {
@@ -521,6 +773,12 @@ resource "aws_ssm_parameter" "enable_security_headers" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ── Kafka ─────────────────────────────────────────────────────────────────────
@@ -533,6 +791,12 @@ resource "aws_ssm_parameter" "kafka_serialization" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_schema_registry_url" {
@@ -543,6 +807,12 @@ resource "aws_ssm_parameter" "kafka_schema_registry_url" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ── Kafka OTel Topics ─────────────────────────────────────────────────────────
@@ -555,6 +825,12 @@ resource "aws_ssm_parameter" "kafka_topic_traces" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_topic_logs" {
@@ -565,6 +841,12 @@ resource "aws_ssm_parameter" "kafka_topic_logs" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_topic_metrics" {
@@ -575,6 +857,12 @@ resource "aws_ssm_parameter" "kafka_topic_metrics" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ── Kafka Producer ────────────────────────────────────────────────────────────
@@ -587,6 +875,12 @@ resource "aws_ssm_parameter" "kafka_producer_enable_idempotence" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_producer_acks" {
@@ -597,6 +891,12 @@ resource "aws_ssm_parameter" "kafka_producer_acks" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_producer_retries" {
@@ -607,6 +907,12 @@ resource "aws_ssm_parameter" "kafka_producer_retries" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_producer_retry_backoff_ms" {
@@ -617,6 +923,12 @@ resource "aws_ssm_parameter" "kafka_producer_retry_backoff_ms" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_producer_linger_ms" {
@@ -627,6 +939,12 @@ resource "aws_ssm_parameter" "kafka_producer_linger_ms" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_producer_batch_size" {
@@ -637,6 +955,12 @@ resource "aws_ssm_parameter" "kafka_producer_batch_size" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_producer_compression_type" {
@@ -647,6 +971,12 @@ resource "aws_ssm_parameter" "kafka_producer_compression_type" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_producer_flush_timeout_seconds" {
@@ -657,6 +987,12 @@ resource "aws_ssm_parameter" "kafka_producer_flush_timeout_seconds" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ── Kafka Audit Topics ────────────────────────────────────────────────────────
@@ -671,6 +1007,12 @@ resource "aws_ssm_parameter" "kafka_audit_topic" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ── Kafka Decision Audit ──────────────────────────────────────────────────────
@@ -683,6 +1025,12 @@ resource "aws_ssm_parameter" "kafka_decision_audit_service" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_decision_audit_event_version" {
@@ -693,6 +1041,12 @@ resource "aws_ssm_parameter" "kafka_decision_audit_event_version" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "kafka_decision_audit_event_type_base" {
@@ -703,6 +1057,12 @@ resource "aws_ssm_parameter" "kafka_decision_audit_event_type_base" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # ── OpenTelemetry ─────────────────────────────────────────────────────────────
@@ -715,6 +1075,12 @@ resource "aws_ssm_parameter" "otel_enabled" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "control_plane_api_otel_service_name" {
@@ -725,6 +1091,12 @@ resource "aws_ssm_parameter" "control_plane_api_otel_service_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_consumer_otel_service_name" {
@@ -735,6 +1107,12 @@ resource "aws_ssm_parameter" "otel_consumer_otel_service_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_environment" {
@@ -745,6 +1123,12 @@ resource "aws_ssm_parameter" "otel_environment" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_traces_exporter" {
@@ -755,6 +1139,12 @@ resource "aws_ssm_parameter" "otel_traces_exporter" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_metrics_exporter" {
@@ -765,6 +1155,12 @@ resource "aws_ssm_parameter" "otel_metrics_exporter" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_logs_exporter" {
@@ -775,6 +1171,12 @@ resource "aws_ssm_parameter" "otel_logs_exporter" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_exporter_otlp_endpoint" {
@@ -785,6 +1187,12 @@ resource "aws_ssm_parameter" "otel_exporter_otlp_endpoint" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_exporter_otlp_protocol" {
@@ -795,6 +1203,12 @@ resource "aws_ssm_parameter" "otel_exporter_otlp_protocol" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "otel_xray_log_correlation" {
@@ -805,6 +1219,12 @@ resource "aws_ssm_parameter" "otel_xray_log_correlation" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 

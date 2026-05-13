@@ -360,6 +360,12 @@ resource "aws_ssm_parameter" "enterprise_memory_client_id" {
   description = "Keycloak client ID for enterprise_memory (public client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "enterprise_memory_backend_client_id" {
@@ -369,6 +375,12 @@ resource "aws_ssm_parameter" "enterprise_memory_backend_client_id" {
   description = "Keycloak client ID for enterprise_memory backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "enterprise_memory_backend_client_secret" {
@@ -378,6 +390,12 @@ resource "aws_ssm_parameter" "enterprise_memory_backend_client_secret" {
   description = "Keycloak client secret for enterprise_memory backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "enterprise_memory_keycloak_realm" {
@@ -387,6 +405,12 @@ resource "aws_ssm_parameter" "enterprise_memory_keycloak_realm" {
   description = "Keycloak realm for enterprise_memory"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "enterprise_memory_keycloak_url" {
@@ -396,6 +420,12 @@ resource "aws_ssm_parameter" "enterprise_memory_keycloak_url" {
   description = "Keycloak URL for enterprise_memory"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "enterprise_memory_external_url" {
@@ -407,6 +437,12 @@ resource "aws_ssm_parameter" "enterprise_memory_external_url" {
   description = "enterprise_memory external URL"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 

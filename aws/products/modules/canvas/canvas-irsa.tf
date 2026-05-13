@@ -74,6 +74,12 @@ resource "aws_iam_role" "canvas_backend" {
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-canvas-backend-irsa"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -88,6 +94,12 @@ resource "aws_ssm_parameter" "canvas_irsa_role_arn" {
   description = "IAM role ARN for Canvas backend IRSA — used by the application pipeline to annotate the Kubernetes ServiceAccount"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -120,6 +132,12 @@ resource "aws_iam_policy" "canvas_agent_access" {
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-canvas-agent-access"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "canvas_agent_access" {
@@ -195,6 +213,12 @@ resource "aws_iam_policy" "canvas_agent_creation" {
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-canvas-agent-creation"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "canvas_agent_creation" {
@@ -317,6 +341,12 @@ resource "aws_iam_policy" "canvas_agent_deployment" {
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-canvas-agent-deployment"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "canvas_agent_deployment" {

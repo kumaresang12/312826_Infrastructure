@@ -93,6 +93,12 @@ resource "aws_kms_key" "sns_alerts" {
   tags = merge(var.tags, {
     Name = "riai-${var.environment_name}-sns-alerts-key"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_kms_alias" "sns_alerts" {
@@ -110,6 +116,12 @@ resource "aws_sns_topic" "audit_consumer_alerts" {
   tags = merge(var.tags, {
     Name = "riai-${var.environment_name}-audit-consumer-alerts"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_sns_topic_subscription" "alert_email" {

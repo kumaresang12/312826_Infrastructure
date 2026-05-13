@@ -45,12 +45,24 @@ resource "aws_s3_object" "prefix_opa" {
   bucket = aws_s3_bucket.opa_s3_configmap.id
   key    = "opa/"
   content = ""                      # empty object
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_s3_object" "prefix_bundles" {
   bucket = aws_s3_bucket.opa_s3_configmap.id
   key    = "opa/bundles/"
   content = ""
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Upload OPA bundle to S3
@@ -72,6 +84,12 @@ resource "aws_s3_object" "opa_bundle" {
   }
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 data "aws_caller_identity" "current" {}

@@ -115,6 +115,12 @@ resource "aws_iam_role" "canvas_ide" {
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-canvas-ide-irsa"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================
@@ -155,6 +161,12 @@ resource "aws_iam_policy" "vscode_uploads" {
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-canvas-ide-vscode-uploads"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "vscode_uploads" {
@@ -173,6 +185,12 @@ resource "aws_ssm_parameter" "vscode_uploads_bucket" {
   description = "S3 bucket name for Canvas IDE VSCode extension uploads"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "irsa_role_arn" {
@@ -182,4 +200,10 @@ resource "aws_ssm_parameter" "irsa_role_arn" {
   description = "IAM role ARN for Canvas IDE IRSA"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
