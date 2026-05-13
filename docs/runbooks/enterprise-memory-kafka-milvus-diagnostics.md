@@ -274,10 +274,10 @@ See the **Future API-Based E2E Smoke Test Design** section below.
 
 ### Running via GitHub Actions
 
-1. Go to Actions → "All AWS Check Availability Workflow"
+1. Go to Actions → **"Enterprise Memory / Kafka / Milvus Validation"**
 2. Click "Run workflow"
-3. Select environment
-4. Enable `run_em_kafka_milvus_diagnostics` = true
+3. Select environment and validation mode (`em-read-only-validation` or `simulated-kafka-milvus-smoke-test`)
+4. Configure optional parameters (namespaces, topics, log tail lines)
 5. Optionally set `em_kafka_milvus_collection` for schema/BM25 validation
 
 ### Artifacts

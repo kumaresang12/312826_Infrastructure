@@ -210,7 +210,7 @@ jobs:
       # ------------------------------------------
       - name: Install pymilvus (simulated mode only)
         if: inputs.validation_mode == 'simulated-kafka-milvus-smoke-test'
-        run: pip install pymilvus
+        run: pip install "pymilvus==2.4.9"
 
       # ------------------------------------------
       # RUN VALIDATION — EM read-only / write mode
@@ -226,49 +226,49 @@ jobs:
         run: |
           START_TIME=$(date +%s)
 
-          # Build command
-          CMD="python .github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py"
-          CMD="${CMD} --env ${ENVIRONMENT}"
-          CMD="${CMD} --region ${AWS_REGION}"
-          CMD="${CMD} --cluster-name ${{ steps.eks-access.outputs.eks-cluster-name }}"
-          CMD="${CMD} --enterprise-memory-namespace ${{ inputs.enterprise_memory_namespace }}"
-          CMD="${CMD} --milvus-namespace ${{ inputs.milvus_namespace }}"
-          CMD="${CMD} --kafka-namespace ${{ inputs.kafka_namespace }}"
-          CMD="${CMD} --kafka-topic ${{ inputs.kafka_topic }}"
-          CMD="${CMD} --kafka-dlq-topic ${{ inputs.kafka_dlq_topic }}"
-          CMD="${CMD} --kafka-consumer-group ${{ inputs.kafka_consumer_group }}"
-          CMD="${CMD} --tail ${{ inputs.log_tail_lines }}"
+          # Build command (bash array — no eval, safe from injection)
+          CMD=(python .github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py)
+          CMD+=(--env "${ENVIRONMENT}")
+          CMD+=(--region "${AWS_REGION}")
+          CMD+=(--cluster-name "${{ steps.eks-access.outputs.eks-cluster-name }}")
+          CMD+=(--enterprise-memory-namespace "${{ inputs.enterprise_memory_namespace }}")
+          CMD+=(--milvus-namespace "${{ inputs.milvus_namespace }}")
+          CMD+=(--kafka-namespace "${{ inputs.kafka_namespace }}")
+          CMD+=(--kafka-topic "${{ inputs.kafka_topic }}")
+          CMD+=(--kafka-dlq-topic "${{ inputs.kafka_dlq_topic }}")
+          CMD+=(--kafka-consumer-group "${{ inputs.kafka_consumer_group }}")
+          CMD+=(--tail "${{ inputs.log_tail_lines }}")
 
           if [ "${{ inputs.skip_aws }}" == "true" ]; then
-            CMD="${CMD} --skip-aws"
+            CMD+=(--skip-aws)
           fi
 
           if [ "${{ inputs.skip_pulsar }}" == "true" ]; then
-            CMD="${CMD} --skip-pulsar"
+            CMD+=(--skip-pulsar)
           fi
 
           # Write flow
           if [ "${{ inputs.run_write_flow }}" == "true" ]; then
-            CMD="${CMD} --run-write-flow"
+            CMD+=(--run-write-flow)
             CONFIRM="${{ inputs.write_confirm }}"
             if [ -n "${CONFIRM}" ]; then
-              CMD="${CMD} --confirm \"${CONFIRM}\""
+              CMD+=(--confirm "${CONFIRM}")
             fi
             TENANT="${{ inputs.test_tenant }}"
             if [ -n "${TENANT}" ]; then
-              CMD="${CMD} --test-tenant ${TENANT}"
+              CMD+=(--test-tenant "${TENANT}")
             fi
             CONTEXT="${{ inputs.test_context }}"
             if [ -n "${CONTEXT}" ]; then
-              CMD="${CMD} --test-context ${CONTEXT}"
+              CMD+=(--test-context "${CONTEXT}")
             fi
-            CMD="${CMD} --test-language ${{ inputs.test_language }}"
-            CMD="${CMD} --allowed-write-envs devops18,sandbox"
+            CMD+=(--test-language "${{ inputs.test_language }}")
+            CMD+=(--allowed-write-envs devops18,sandbox)
           fi
 
-          echo "Running: ${CMD}"
+          echo "Running: ${CMD[*]}"
           set +e
-          eval ${CMD}
+          "${CMD[@]}"
           EXIT_CODE=$?
           set -e
 
@@ -301,18 +301,19 @@ jobs:
         run: |
           START_TIME=$(date +%s)
 
-          CMD="python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py"
-          CMD="${CMD} --env ${ENVIRONMENT}"
-          CMD="${CMD} --region ${AWS_REGION}"
-          CMD="${CMD} --cluster-name ${{ steps.eks-access.outputs.eks-cluster-name }}"
-          CMD="${CMD} --kafka-namespace ${{ inputs.kafka_namespace }}"
-          CMD="${CMD} --milvus-namespace ${{ inputs.milvus_namespace }}"
-          CMD="${CMD} --run-simulated-flow"
-          CMD="${CMD} --confirm \"I_UNDERSTAND_THIS_CREATES_TEST_DATA\""
+          # Build command (bash array — no eval, safe from injection)
+          CMD=(python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py)
+          CMD+=(--env "${ENVIRONMENT}")
+          CMD+=(--region "${AWS_REGION}")
+          CMD+=(--cluster-name "${{ steps.eks-access.outputs.eks-cluster-name }}")
+          CMD+=(--kafka-namespace "${{ inputs.kafka_namespace }}")
+          CMD+=(--milvus-namespace "${{ inputs.milvus_namespace }}")
+          CMD+=(--run-simulated-flow)
+          CMD+=(--confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA")
 
-          echo "Running: ${CMD}"
+          echo "Running: ${CMD[*]}"
           set +e
-          eval ${CMD}
+          "${CMD[@]}"
           EXIT_CODE=$?
           set -e
 

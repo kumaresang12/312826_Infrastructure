@@ -103,3 +103,6 @@ __pycache__/
 .Python
 venv/
 .venv/
+
+# Validation reports (contain env-specific identifiers; use CI artifacts instead)
+reports/validation/

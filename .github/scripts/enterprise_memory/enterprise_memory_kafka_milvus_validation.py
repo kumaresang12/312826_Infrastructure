@@ -666,9 +666,9 @@ def run_milvus_runtime_checks(
             filtered = [ln for ln in r.stdout.splitlines()
                         if any(kw in ln.lower()
                                for kw in MILVUS_METRICS_KEYWORDS)]
-            _w(out, f"milvus_metrics_{sanitize_filename(pod)}.txt",
-               "\n".join(filtered[:500]))
-            rpt.raw_files["milvus_metrics_filtered.txt"] = "collected"
+            metrics_filename = f"milvus_metrics_{sanitize_filename(pod)}.txt"
+            _w(out, metrics_filename, "\n".join(filtered[:500]))
+            rpt.raw_files[metrics_filename] = "collected"
 
             flush_n = sum(1 for l in filtered
                           if "flush" in l.lower() and not l.startswith("#"))

@@ -2439,25 +2439,25 @@ jobs:
         run: |
           START_TIME=$(date +%s)
 
-          # Build command with required args
-          CMD="python .github/scripts/diagnostics/em_kafka_milvus_pipeline_diagnostics.py"
-          CMD="${CMD} --env ${ENVIRONMENT}"
-          CMD="${CMD} --region ${AWS_REGION}"
+          # Build command with required args (bash array — no eval)
+          CMD=(python .github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py)
+          CMD+=(--env "${ENVIRONMENT}")
+          CMD+=(--region "${AWS_REGION}")
 
           # Optional: collection
           COLLECTION="${{ inputs.em_kafka_milvus_collection }}"
           if [ -n "${COLLECTION}" ]; then
-            CMD="${CMD} --collection ${COLLECTION}"
+            CMD+=(--collection "${COLLECTION}")
           fi
 
           # Optional: --since (time filter)
           SINCE="${{ inputs.em_kafka_milvus_since }}"
           if [ -n "${SINCE}" ]; then
-            CMD="${CMD} --since ${SINCE}"
+            CMD+=(--since "${SINCE}")
           fi
 
-          echo "Running: ${CMD}"
-          eval ${CMD}
+          echo "Running: ${CMD[*]}"
+          "${CMD[@]}"
           DIAG_EXIT=$?
 
           END_TIME=$(date +%s)

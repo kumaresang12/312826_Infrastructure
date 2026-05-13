@@ -99,7 +99,7 @@ TOOL_NAME: Final[str] = "Simulated Kafka + Milvus Smoke Test"
 TOOL_VERSION: Final[str] = "1.2.0"
 
 CONFIRM_PHRASE: Final[str] = "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
-DEFAULT_ALLOWED_ENVS: Final[str] = "devops18,sandbox,devops01,devops03,devops11,devops14,devops15,devops16,devops17"
+DEFAULT_ALLOWED_ENVS: Final[str] = "devops18,sandbox"
 
 KAFKA_BOOTSTRAP: Final[str] = "localhost:9092"
 KAFKA_TOPIC_RETENTION_MS: Final[int] = 600_000    # 10 minutes
