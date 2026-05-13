@@ -111,6 +111,15 @@ CONSUMER_TIMEOUT_MS: Final[int] = 30_000
 CONSUMER_EXEC_TIMEOUT: Final[int] = 45
 PORTFORWARD_STARTUP_WAIT: Final[float] = 5.0
 
+# Kafka readiness / retry settings
+KAFKA_READY_MAX_RETRIES: Final[int] = 10
+KAFKA_READY_RETRY_DELAY: Final[float] = 2.0
+KAFKA_OFFSET_MAX_RETRIES: Final[int] = 8
+KAFKA_OFFSET_RETRY_DELAY: Final[float] = 2.0
+KAFKA_CONSUME_MAX_RETRIES: Final[int] = 5
+KAFKA_CONSUME_RETRY_DELAY: Final[float] = 5.0
+KAFKA_CONSUME_MAX_MESSAGES: Final[int] = 10
+
 # Milvus search retry settings
 MILVUS_SEARCH_MAX_RETRIES: Final[int] = 10
 MILVUS_SEARCH_RETRY_DELAY: Final[float] = 2.0
@@ -360,65 +369,192 @@ def step_kafka_create_topic(report: SmokeTestReport, kafka_ns: str,
     return True
 
 
+def step_kafka_wait_topic_ready(report: SmokeTestReport, kafka_ns: str,
+                                broker: str, container: str | None,
+                                kafka_bin: str, topic: str,
+                                ) -> tuple[bool, str]:
+    """Wait until topic has partition and leader assigned."""
+    name = "Wait for Kafka topic readiness"
+    describe_cmd = (
+        f"{kafka_bin}/kafka-topics.sh --bootstrap-server {KAFKA_BOOTSTRAP} "
+        f"--describe --topic {topic}"
+    )
+    last_out = ""
+
+    for attempt in range(1, KAFKA_READY_MAX_RETRIES + 1):
+        r = kubectl_exec(kafka_ns, broker, describe_cmd, container=container, timeout=30)
+        out = (r.stdout or "") + ("\n" + r.stderr if r.stderr else "")
+        last_out = out.strip()
+        if r.returncode == 0:
+            has_partition = "Partition: 0" in out or "PartitionCount:1" in out
+            leader_ready = "Leader: -1" not in out and "Leader:" in out
+            if has_partition and leader_ready:
+                s = StepResult(name, PASS, f"topic={topic} ready on attempt {attempt}")
+                report.add_step(s); _step(s)
+                return True, last_out
+
+        if attempt < KAFKA_READY_MAX_RETRIES:
+            time.sleep(KAFKA_READY_RETRY_DELAY)
+
+    s = StepResult(name, FAIL,
+                   f"Topic '{topic}' not ready after {KAFKA_READY_MAX_RETRIES} attempts",
+                   last_out[:1000])
+    report.add_step(s); _step(s)
+    return False, last_out
+
+
+def _kafka_end_offset(kafka_ns: str, broker: str,
+                      container: str | None,
+                      kafka_bin: str, topic: str
+                      ) -> tuple[int | None, str]:
+    """Return topic end offset and raw output using available Kafka CLI."""
+    commands = [
+        (
+            f"{kafka_bin}/kafka-get-offsets.sh --bootstrap-server {KAFKA_BOOTSTRAP} "
+            f"--topic {topic}"
+        ),
+        (
+            f"{kafka_bin}/kafka-run-class.sh kafka.tools.GetOffsetShell "
+            f"--broker-list {KAFKA_BOOTSTRAP} --topic {topic} --time -1"
+        ),
+    ]
+
+    for cmd in commands:
+        r = kubectl_exec(kafka_ns, broker, cmd, container=container, timeout=30)
+        raw = ((r.stdout or "") + ("\n" + r.stderr if r.stderr else "")).strip()
+        if r.returncode != 0 or not raw:
+            continue
+        total = 0
+        parsed = False
+        for line in raw.splitlines():
+            parts = line.strip().split(":")
+            if len(parts) >= 3:
+                try:
+                    total += int(parts[-1])
+                    parsed = True
+                except ValueError:
+                    pass
+        if parsed:
+            return total, raw
+
+    return None, "offset command unavailable or parse failed"
+
+
+def step_kafka_wait_offsets(report: SmokeTestReport, kafka_ns: str,
+                            broker: str, container: str | None,
+                            kafka_bin: str, topic: str,
+                            baseline_offset: int | None
+                            ) -> tuple[bool, int | None, str]:
+    """Wait until topic end offset increases after produce."""
+    name = "Wait for Kafka topic data"
+    last_raw = ""
+    for attempt in range(1, KAFKA_OFFSET_MAX_RETRIES + 1):
+        end_offset, raw = _kafka_end_offset(kafka_ns, broker, container, kafka_bin, topic)
+        last_raw = raw
+        if end_offset is not None:
+            if baseline_offset is None and end_offset > 0:
+                s = StepResult(name, PASS,
+                               f"end_offset={end_offset} on attempt {attempt}")
+                report.add_step(s); _step(s)
+                return True, end_offset, raw
+            if baseline_offset is not None and end_offset > baseline_offset:
+                s = StepResult(name, PASS,
+                               f"offset advanced {baseline_offset}->{end_offset} on attempt {attempt}")
+                report.add_step(s); _step(s)
+                return True, end_offset, raw
+
+        if attempt < KAFKA_OFFSET_MAX_RETRIES:
+            time.sleep(KAFKA_OFFSET_RETRY_DELAY)
+
+    s = StepResult(name, FAIL,
+                   f"Topic '{topic}' has no observable new offsets after produce",
+                   f"baseline={baseline_offset}; raw={last_raw[:1000]}")
+    report.add_step(s); _step(s)
+    return False, None, last_raw
+
+
 def step_kafka_produce(report: SmokeTestReport, kafka_ns: str,
                        broker: str, container: str | None,
                        kafka_bin: str, topic: str,
-                       message: dict) -> bool:
+                       message: dict) -> tuple[bool, str, str, str]:
     """Produce one JSON message to Kafka topic."""
     name = "Produce message to Kafka"
     msg_str = json.dumps(message, separators=(",", ":"))
     # Escape single quotes for shell
     msg_escaped = msg_str.replace("'", "'\\''")
     cmd = (
-        f"echo '{msg_escaped}' | "
+        f"printf '%s\\n' '{msg_escaped}' | "
         f"{kafka_bin}/kafka-console-producer.sh "
-        f"--bootstrap-server {KAFKA_BOOTSTRAP} --topic {topic} 2>&1"
+        f"--bootstrap-server {KAFKA_BOOTSTRAP} --topic {topic} "
+        f"--producer-property acks=all"
     )
     r = kubectl_exec(kafka_ns, broker, cmd, container=container, timeout=30)
+    stdout = (r.stdout or "").strip()
+    stderr = (r.stderr or "").strip()
     if r.returncode != 0:
         s = StepResult(name, FAIL,
                        "Produce failed",
-                       (r.stdout or "") + (r.stderr or ""))
+                       f"cmd={cmd}; stdout={stdout[:700]}; stderr={stderr[:700]}")
         report.add_step(s); _step(s)
-        return False
+        return False, cmd, stdout, stderr
 
     s = StepResult(name, PASS, f"Produced 1 message to {topic}")
     report.add_step(s); _step(s)
-    return True
+    return True, cmd, stdout, stderr
 
 
 def step_kafka_consume(report: SmokeTestReport, kafka_ns: str,
                        broker: str, container: str | None,
                        kafka_bin: str, topic: str,
-                       expected_id: str) -> tuple[bool, str]:
+                       expected_id: str,
+                       diagnostics: dict[str, str]) -> tuple[bool, str]:
     """Consume message from Kafka topic and verify content."""
     name = "Consume message from Kafka"
     cmd = (
         f"{kafka_bin}/kafka-console-consumer.sh "
         f"--bootstrap-server {KAFKA_BOOTSTRAP} --topic {topic} "
-        f"--from-beginning --timeout-ms {CONSUMER_TIMEOUT_MS} 2>&1"
+        f"--from-beginning --max-messages {KAFKA_CONSUME_MAX_MESSAGES} "
+        f"--timeout-ms {CONSUMER_TIMEOUT_MS}"
     )
-    r = kubectl_exec(kafka_ns, broker, cmd, container=container,
-                     timeout=CONSUMER_EXEC_TIMEOUT)
-    stdout = r.stdout or ""
 
-    # Find our test message by unique ID
-    consumed_msg = ""
-    for line in stdout.splitlines():
-        if expected_id in line:
-            consumed_msg = line.strip()
-            break
+    last_stdout = ""
+    last_stderr = ""
+    for attempt in range(1, KAFKA_CONSUME_MAX_RETRIES + 1):
+        r = kubectl_exec(kafka_ns, broker, cmd, container=container,
+                         timeout=CONSUMER_EXEC_TIMEOUT)
+        stdout = r.stdout or ""
+        stderr = r.stderr or ""
+        last_stdout = stdout
+        last_stderr = stderr
 
-    if not consumed_msg:
-        s = StepResult(name, FAIL,
-                       f"Test message with id '{expected_id}' not found in consumed output",
-                       stdout[:500])
-        report.add_step(s); _step(s)
-        return False, ""
+        for line in stdout.splitlines():
+            if expected_id in line:
+                consumed_msg = line.strip()
+                s = StepResult(
+                    name, PASS,
+                    f"Consumed message containing test_id={expected_id} on attempt {attempt}")
+                report.add_step(s); _step(s)
+                return True, consumed_msg
 
-    s = StepResult(name, PASS, f"Consumed message containing test_id={expected_id}")
+        if attempt < KAFKA_CONSUME_MAX_RETRIES:
+            print(f"    [consume] attempt {attempt}/{KAFKA_CONSUME_MAX_RETRIES}: "
+                  f"message not found yet, retrying in {KAFKA_CONSUME_RETRY_DELAY}s...")
+            time.sleep(KAFKA_CONSUME_RETRY_DELAY)
+
+    details = (
+        f"topic={topic}; test_id={expected_id}; broker={broker}; cmd={cmd}; "
+        f"topic_describe={diagnostics.get('topic_describe', '')[:500]}; "
+        f"offset_before={diagnostics.get('offset_before', '')[:200]}; "
+        f"offset_after={diagnostics.get('offset_after', '')[:200]}; "
+        f"producer_stdout={diagnostics.get('producer_stdout', '')[:300]}; "
+        f"producer_stderr={diagnostics.get('producer_stderr', '')[:300]}; "
+        f"consumer_stdout={last_stdout[:700]}; consumer_stderr={last_stderr[:300]}"
+    )
+    s = StepResult(name, FAIL,
+                   f"Test message with id '{expected_id}' not found after {KAFKA_CONSUME_MAX_RETRIES} attempts",
+                   details)
     report.add_step(s); _step(s)
-    return True, consumed_msg
+    return False, ""
 
 
 def step_kafka_delete_topic(kafka_ns: str, broker: str,
@@ -785,6 +921,7 @@ def run_smoke_test(args: argparse.Namespace) -> int:
     kafka_broker = ""
     kafka_container: str | None = None
     kafka_bin = ""
+    kafka_diag: dict[str, str] = {}
     test_id = f"smoke-{ts}-{uuid.uuid4().hex[:8]}"
     test_message = {
         "test_id": test_id,
@@ -819,16 +956,40 @@ def run_smoke_test(args: argparse.Namespace) -> int:
             return 2
         topic_created = True
 
-        if not step_kafka_produce(
+        topic_ready_ok, topic_describe = step_kafka_wait_topic_ready(
+            report, args.kafka_namespace, kafka_broker,
+            kafka_container, kafka_bin, report.test_topic)
+        kafka_diag["topic_describe"] = topic_describe
+        if not topic_ready_ok:
+            return 2
+
+        offset_before, offset_before_raw = _kafka_end_offset(
+            args.kafka_namespace, kafka_broker, kafka_container,
+            kafka_bin, report.test_topic)
+        kafka_diag["offset_before"] = offset_before_raw
+
+        produce_ok, producer_cmd, producer_stdout, producer_stderr = step_kafka_produce(
                 report, args.kafka_namespace, kafka_broker,
                 kafka_container, kafka_bin, report.test_topic,
-                test_message):
+            test_message)
+        kafka_diag["producer_cmd"] = producer_cmd
+        kafka_diag["producer_stdout"] = producer_stdout
+        kafka_diag["producer_stderr"] = producer_stderr
+        if not produce_ok:
+            return 2
+
+        offset_ok, _offset_after, offset_after_raw = step_kafka_wait_offsets(
+            report, args.kafka_namespace, kafka_broker,
+            kafka_container, kafka_bin, report.test_topic,
+            offset_before)
+        kafka_diag["offset_after"] = offset_after_raw
+        if not offset_ok:
             return 2
 
         consume_ok, consumed_raw = step_kafka_consume(
             report, args.kafka_namespace, kafka_broker,
             kafka_container, kafka_bin, report.test_topic,
-            test_id)
+            test_id, kafka_diag)
         if not consume_ok:
             return 2
 
