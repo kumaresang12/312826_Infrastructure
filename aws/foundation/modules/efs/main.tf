@@ -134,6 +134,9 @@ resource "aws_security_group" "efs" {
 
   lifecycle {
     create_before_destroy = true
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
   }
 }
 
