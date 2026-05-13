@@ -509,10 +509,18 @@ def step_kafka_consume(report: SmokeTestReport, kafka_ns: str,
                        broker: str, container: str | None,
                        kafka_bin: str, topic: str,
                        expected_id: str,
-                       diagnostics: dict[str, str]) -> tuple[bool, str]:
+                       diagnostics: dict[str, str],
+                       start_offset: int = 0) -> tuple[bool, str]:
     """Consume message from Kafka topic and verify content."""
     name = "Consume message from Kafka"
-    cmd = (
+    cmd_targeted = (
+        f"{kafka_bin}/kafka-console-consumer.sh "
+        f"--bootstrap-server {KAFKA_BOOTSTRAP} --topic {topic} "
+        f"--partition 0 --offset {start_offset} "
+        f"--max-messages {KAFKA_CONSUME_MAX_MESSAGES} "
+        f"--timeout-ms {CONSUMER_TIMEOUT_MS}"
+    )
+    cmd_fallback = (
         f"{kafka_bin}/kafka-console-consumer.sh "
         f"--bootstrap-server {KAFKA_BOOTSTRAP} --topic {topic} "
         f"--from-beginning --max-messages {KAFKA_CONSUME_MAX_MESSAGES} "
@@ -522,8 +530,12 @@ def step_kafka_consume(report: SmokeTestReport, kafka_ns: str,
     last_stdout = ""
     last_stderr = ""
     for attempt in range(1, KAFKA_CONSUME_MAX_RETRIES + 1):
-        r = kubectl_exec(kafka_ns, broker, cmd, container=container,
+        r = kubectl_exec(kafka_ns, broker, cmd_targeted, container=container,
                          timeout=CONSUMER_EXEC_TIMEOUT)
+        # Fallback for Kafka versions/clients where targeted options may behave unexpectedly.
+        if r.returncode != 0:
+            r = kubectl_exec(kafka_ns, broker, cmd_fallback, container=container,
+                             timeout=CONSUMER_EXEC_TIMEOUT)
         stdout = r.stdout or ""
         stderr = r.stderr or ""
         last_stdout = stdout
@@ -544,7 +556,8 @@ def step_kafka_consume(report: SmokeTestReport, kafka_ns: str,
             time.sleep(KAFKA_CONSUME_RETRY_DELAY)
 
     details = (
-        f"topic={topic}; test_id={expected_id}; broker={broker}; cmd={cmd}; "
+        f"topic={topic}; test_id={expected_id}; broker={broker}; start_offset={start_offset}; "
+        f"cmd_targeted={cmd_targeted}; cmd_fallback={cmd_fallback}; "
         f"topic_describe={diagnostics.get('topic_describe', '')[:500]}; "
         f"offset_before={diagnostics.get('offset_before', '')[:200]}; "
         f"offset_after={diagnostics.get('offset_after', '')[:200]}; "
@@ -1160,7 +1173,7 @@ def run_smoke_test(args: argparse.Namespace) -> int:
         consume_ok, consumed_raw = step_kafka_consume(
             report, args.kafka_namespace, kafka_broker,
             kafka_container, kafka_bin, report.test_topic,
-            test_id, kafka_diag)
+            test_id, kafka_diag, start_offset=offset_before or 0)
         if not consume_ok:
             return 2
 
