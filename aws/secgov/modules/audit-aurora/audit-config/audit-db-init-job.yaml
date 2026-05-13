@@ -16,7 +16,7 @@ metadata:
     component: db-init
 spec:
   ttlSecondsAfterFinished: ${ttl_seconds}
-  backoffLimit: 3
+  backoffLimit: 10
   template:
     metadata:
       labels:
@@ -75,7 +75,7 @@ spec:
 
               # Wait for PostgreSQL to be available
               echo "Waiting for PostgreSQL to be available..."
-              MAX_RETRIES=90
+              MAX_RETRIES=180
               RETRY_COUNT=0
               while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
                 if pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" > /dev/null 2>&1; then
