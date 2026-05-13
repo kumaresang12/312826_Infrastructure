@@ -53,13 +53,13 @@ variable "enable_canvas_ide" {
 variable "canvas_ide_namespace" {
   description = "Kubernetes namespace where the Canvas IDE backend runs (used to scope the IRSA trust policy)"
   type        = string
-  default     = "canvas-ide"
+  default     = "canvas"
 }
 
 variable "canvas_ide_service_account_name" {
   description = "Kubernetes service account name for the Canvas IDE backend (used in the IRSA trust policy)"
   type        = string
-  default     = "canvas-ide-backend"
+  default     = "canvas-asl"
 }
 
 variable "enable_control_tower" {
