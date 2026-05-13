@@ -136,7 +136,7 @@ variable "enable_codegen_apps" {
 }
 
 variable "codegen_apps_base_domain" {
-  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, defaults to '${environment_name}.apps.${domain_name}'."
+  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, defaults to '$${environment_name}.apps.$${domain_name}'."
   type        = string
   default     = ""
 }
