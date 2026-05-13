@@ -48,7 +48,6 @@ locals {
   # =============================================================================
   common_tags = {
     EnvironmentName = var.environment_name
-    EnvironmentType = var.environment_type
     ClientId        = var.client_id
     Product         = var.product
     Owner           = var.owner
