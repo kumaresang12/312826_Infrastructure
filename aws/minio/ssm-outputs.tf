@@ -12,7 +12,10 @@ resource "aws_ssm_parameter" "minio_endpoint" {
   tags        = local.common_tags
 
   lifecycle {
-    ignore_changes = [tags["CreatedDate"]]
+    ignore_changes = [
+      tags["CreatedDate"],
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -24,7 +27,10 @@ resource "aws_ssm_parameter" "minio_console_endpoint" {
   tags        = local.common_tags
 
   lifecycle {
-    ignore_changes = [tags["CreatedDate"]]
+    ignore_changes = [
+      tags["CreatedDate"],
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -37,7 +43,10 @@ resource "aws_ssm_parameter" "minio_root_user" {
   tags        = local.common_tags
 
   lifecycle {
-    ignore_changes = [tags["CreatedDate"]]
+    ignore_changes = [
+      tags["CreatedDate"],
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -50,7 +59,10 @@ resource "aws_ssm_parameter" "minio_root_password" {
   tags        = local.common_tags
 
   lifecycle {
-    ignore_changes = [tags["CreatedDate"]]
+    ignore_changes = [
+      tags["CreatedDate"],
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -69,7 +81,10 @@ resource "aws_ssm_parameter" "minio_access_key" {
   tags        = local.common_tags
 
   lifecycle {
-    ignore_changes = [tags["CreatedDate"]]
+    ignore_changes = [
+      tags["CreatedDate"],
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -82,7 +97,10 @@ resource "aws_ssm_parameter" "minio_secret_key" {
   tags        = local.common_tags
 
   lifecycle {
-    ignore_changes = [tags["CreatedDate"]]
+    ignore_changes = [
+      tags["CreatedDate"],
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -101,7 +119,10 @@ resource "aws_ssm_parameter" "minio_api_subdomain_url" {
   tags        = local.common_tags
 
   lifecycle {
-    ignore_changes = [tags["CreatedDate"]]
+    ignore_changes = [
+      tags["CreatedDate"],
+      tags["EnvironmentType"],
+    ]
   }
 }
 
@@ -114,6 +135,9 @@ resource "aws_ssm_parameter" "minio_api_subdomain" {
   tags        = local.common_tags
 
   lifecycle {
-    ignore_changes = [tags["CreatedDate"]]
+    ignore_changes = [
+      tags["CreatedDate"],
+      tags["EnvironmentType"],
+    ]
   }
 }

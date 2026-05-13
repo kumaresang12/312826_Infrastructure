@@ -61,6 +61,12 @@ resource "aws_db_subnet_group" "aurora" {
   tags = merge(local.common_tags, {
     Name = local.aurora_db_subnet_group_name
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Security Group for Aurora
@@ -146,6 +152,9 @@ resource "aws_rds_cluster_parameter_group" "aurora" {
 
   lifecycle {
     create_before_destroy = true
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
   }
 }
 

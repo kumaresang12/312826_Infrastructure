@@ -18,6 +18,12 @@ resource "aws_ssm_parameter" "opa_namespace" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "opa_external_url" {
@@ -30,6 +36,12 @@ resource "aws_ssm_parameter" "opa_external_url" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "opa_endpoint" {
@@ -40,5 +52,11 @@ resource "aws_ssm_parameter" "opa_endpoint" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 

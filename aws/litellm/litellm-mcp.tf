@@ -131,6 +131,12 @@ resource "aws_iam_policy" "litellm_mcp_secrets" {
   policy      = data.aws_iam_policy_document.litellm_mcp_secrets[0].json
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "litellm_mcp_secrets" {

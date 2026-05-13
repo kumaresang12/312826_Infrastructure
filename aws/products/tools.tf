@@ -162,6 +162,12 @@ resource "aws_ssm_parameter" "tools_backend_client_id" {
   description = "Keycloak client ID for tools backend (confidential client)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "tools_backend_client_secret" {
@@ -172,4 +178,10 @@ resource "aws_ssm_parameter" "tools_backend_client_secret" {
   description = "Keycloak client secret for tools backend (confidential client)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

@@ -190,4 +190,10 @@ resource "aws_ssm_parameter" "litellm_api_key" {
   value       = each.value
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

@@ -90,6 +90,12 @@ resource "aws_iam_role" "github_actions_ecr_push" {
   })
   
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions_ecr_push" {
@@ -162,6 +168,12 @@ resource "aws_iam_role" "github_actions_deploy_eks" {
   })
   
   tags = var.tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions_deploy_eks" {

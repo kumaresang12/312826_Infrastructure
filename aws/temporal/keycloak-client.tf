@@ -115,6 +115,12 @@ resource "aws_ssm_parameter" "temporal_client_id" {
   description = "Keycloak client ID for Temporal"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "temporal_client_secret" {
@@ -124,6 +130,12 @@ resource "aws_ssm_parameter" "temporal_client_secret" {
   description = "Keycloak client secret for Temporal (managed by Temporal pipeline)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================
