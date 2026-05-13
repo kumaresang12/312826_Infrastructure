@@ -320,6 +320,12 @@ resource "aws_ssm_parameter" "canvas_client_id" {
   description = "Keycloak client ID for canvas (public client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "canvas_backend_client_id" {
@@ -329,6 +335,12 @@ resource "aws_ssm_parameter" "canvas_backend_client_id" {
   description = "Keycloak client ID for canvas backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "canvas_backend_client_secret" {
@@ -338,6 +350,12 @@ resource "aws_ssm_parameter" "canvas_backend_client_secret" {
   description = "Keycloak client secret for canvas backend (confidential client)"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "canvas_keycloak_realm" {
@@ -347,6 +365,12 @@ resource "aws_ssm_parameter" "canvas_keycloak_realm" {
   description = "Keycloak realm for canvas"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "canvas_keycloak_url" {
@@ -356,6 +380,12 @@ resource "aws_ssm_parameter" "canvas_keycloak_url" {
   description = "Keycloak URL for canvas"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 resource "aws_ssm_parameter" "canvas_external_url" {
@@ -367,6 +397,12 @@ resource "aws_ssm_parameter" "canvas_external_url" {
   description = "canvas external URL"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # =============================================================================
@@ -442,4 +478,10 @@ resource "aws_ssm_parameter" "canvas_builder_agent_artifacts_bucket" {
   description = "S3 bucket name for Canvas builder agent artefacts"
 
   tags = local.module_tags
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }

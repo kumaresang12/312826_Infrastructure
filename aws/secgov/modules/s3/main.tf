@@ -30,6 +30,12 @@ resource "aws_s3_bucket" "evidence" {
   tags = merge(var.tags, {
     Purpose = "Evidence API file storage"
   })
+
+  lifecycle {
+    ignore_changes = [
+      tags["EnvironmentType"],
+    ]
+  }
 }
 
 # Enable versioning
