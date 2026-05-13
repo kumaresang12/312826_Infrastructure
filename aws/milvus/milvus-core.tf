@@ -598,6 +598,34 @@ resource "helm_release" "milvus" {
   }
 
   # =============================================================================
+  # Query Node Disk Configuration - only when mmap is enabled
+  # =============================================================================
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "queryNode.disk.enabled"
+      value = "true"
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "queryNode.disk.size.enabled"
+      value = "true"
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "queryNode.resources.limits.ephemeral-storage"
+      value = var.querynode_disk_size
+    }
+  }
+
+  # =============================================================================
   # Query Node MMap Configuration
   # =============================================================================
 
