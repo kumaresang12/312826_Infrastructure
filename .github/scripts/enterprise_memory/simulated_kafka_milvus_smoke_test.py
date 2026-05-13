@@ -1096,7 +1096,12 @@ def run_smoke_test(args: argparse.Namespace) -> int:
                    f"env={args.env} confirmed, flow enabled")
     report.add_step(s); _step(s)
 
-    # Track resources that need cleanup
+    # Simulated-mode note:
+    # This flow validates Kafka + Milvus infrastructure only.
+    # It does NOT call Enterprise Memory API and does NOT validate real EM ingestion.
+
+    # Track temporary resources created by this simulated flow.
+    # They are always cleaned up in the finally block below.
     topic_created = False
     collection_created = False
     milvus_client: "MilvusClient | None" = None     # type: ignore[name-defined]
@@ -1125,7 +1130,7 @@ def run_smoke_test(args: argparse.Namespace) -> int:
             return 2
 
         # ==============================================
-        # Phase 2: Kafka smoke test
+        # Phase 2: Kafka smoke test (temporary topic only)
         # ==============================================
         _banner("Phase 2: Kafka Smoke Test")
 
@@ -1178,7 +1183,7 @@ def run_smoke_test(args: argparse.Namespace) -> int:
             return 2
 
         # ==============================================
-        # Phase 3: Milvus smoke test
+        # Phase 3: Milvus smoke test (temporary collection only)
         # ==============================================
         _banner("Phase 3: Milvus Smoke Test")
 
@@ -1237,6 +1242,8 @@ def run_smoke_test(args: argparse.Namespace) -> int:
         # ==============================================
         # Phase 5: Cleanup
         # ==============================================
+        # Cleanup is always attempted for simulated resources, even if a step fails.
+        # This avoids leaving test-only topic/collection behind.
         _banner("Phase 5: Cleanup")
         cleanup_ok = True
 
