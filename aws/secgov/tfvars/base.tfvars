@@ -87,6 +87,7 @@ kafka_schema_registry_url = "http://localhost:8081"
 kafka_topic_traces  = "otel-traces"
 kafka_topic_logs    = "otel-logs"
 kafka_topic_metrics = "otel-metrics"
+otel_consumer_log_group_prefix	= "otel-consumer"
 
 # ── Kafka Producer ────────────────────────────────────────────────────────────
 kafka_producer_enable_idempotence    = "true"
