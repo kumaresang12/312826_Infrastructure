@@ -587,7 +587,7 @@ variable "querynode_memory_limit" {
 variable "querynode_disk_size" {
   description = "Size of the querynode disk PVC (used when mmap is enabled)"
   type        = string
-  default     = "10Gi"
+  default     = "100Gi"
 }
 
 variable "querynode_mmap_enabled" {

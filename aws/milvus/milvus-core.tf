@@ -599,29 +599,49 @@ resource "helm_release" "milvus" {
 
   # =============================================================================
   # Query Node Disk Configuration - only when mmap is enabled
+  # Uses a dedicated PVC instead of the chart's default emptyDir.
+  # We disable the chart's emptyDir (disk.enabled=false) and inject our PVC
+  # via global volumes/volumeMounts. The queryNode.enableDisk config is
+  # preserved via extraConfigFiles.
   # =============================================================================
 
   dynamic "set" {
     for_each = var.querynode_mmap_enabled ? [1] : []
     content {
       name  = "queryNode.disk.enabled"
-      value = "true"
+      value = "false"
     }
   }
 
   dynamic "set" {
     for_each = var.querynode_mmap_enabled ? [1] : []
     content {
-      name  = "queryNode.disk.size.enabled"
-      value = "true"
+      name  = "volumes[0].name"
+      value = "disk"
     }
   }
 
   dynamic "set" {
     for_each = var.querynode_mmap_enabled ? [1] : []
     content {
-      name  = "queryNode.resources.limits.ephemeral-storage"
-      value = var.querynode_disk_size
+      name  = "volumes[0].persistentVolumeClaim.claimName"
+      value = "${var.milvus_release_name}-querynode-data"
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "volumeMounts[0].name"
+      value = "disk"
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "volumeMounts[0].mountPath"
+      value = "/var/lib/milvus/data"
     }
   }
 
@@ -635,6 +655,7 @@ resource "helm_release" "milvus" {
       name  = "extraConfigFiles.user\\.yaml"
       value = yamlencode({
         queryNode = {
+          enableDisk = true
           mmap = {
             mmapEnabled = true
           }
@@ -649,6 +670,36 @@ resource "helm_release" "milvus" {
     kubernetes_storage_class.ebs_gp3,
     aws_s3_bucket.milvus
   ]
+}
+
+# =============================================================================
+# Query Node PVC for mmap data (only when mmap is enabled)
+# =============================================================================
+
+resource "kubernetes_persistent_volume_claim" "querynode_data" {
+  count = var.querynode_mmap_enabled ? 1 : 0
+
+  metadata {
+    name      = "${var.milvus_release_name}-querynode-data"
+    namespace = kubernetes_namespace.milvus.metadata[0].name
+    labels = {
+      app       = "milvus"
+      component = "querynode"
+    }
+  }
+
+  spec {
+    access_modes       = ["ReadWriteOnce"]
+    storage_class_name = var.storage_class_name
+
+    resources {
+      requests = {
+        storage = var.querynode_disk_size
+      }
+    }
+  }
+
+  depends_on = [kubernetes_storage_class.ebs_gp3]
 }
 
 # =============================================================================
