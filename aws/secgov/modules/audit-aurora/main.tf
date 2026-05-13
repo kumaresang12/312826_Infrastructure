@@ -133,7 +133,7 @@ resource "null_resource" "wait_for_db_init" {
     command     = <<-EOT
       echo "Waiting for audit database initialization job to complete..."
       
-      MAX_RETRIES=120
+      MAX_RETRIES=240
       RETRY_INTERVAL=5
       RETRY_COUNT=0
       
