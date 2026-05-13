@@ -16,7 +16,6 @@ locals {
   common_tags = merge(
     {
       EnvironmentName = var.environment_name
-      EnvironmentType = var.environment_type
       Application     = "litellm"
       ClientId        = var.client_id
       Product         = var.product
