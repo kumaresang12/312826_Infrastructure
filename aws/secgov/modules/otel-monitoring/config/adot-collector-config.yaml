@@ -142,7 +142,7 @@ processors:
   resource/traces:
     attributes:
       - key: aws.log.group.names
-        value: "${log_group_prefix}/otel-traces"
+        value: "${log_group_prefix}/otel-logs"
         action: upsert
 
   resource/logs:
@@ -255,11 +255,6 @@ exporters:
     log_group_name: "${log_group_prefix}/otel-logs"
     log_stream_name: "otel-logs"
 
-  awscloudwatchtraces:
-    region: "${aws_region}"
-    log_group_name: "${log_group_prefix}/otel-traces"
-    log_stream_name: "otel-traces"
-
   # ------------------------------------------------------------------
   # AWS X-Ray — traces from instrumented consumers
   # Indexed log group names enable "View in CloudWatch Logs" from X-Ray.
@@ -314,7 +309,6 @@ service:
         - resource/traces
       exporters:
         - awsxray
-        - awscloudwatchtraces
 
     # Logs: all services → CloudWatch Logs (dedicated log group).
     # Use CloudWatch Logs Insights filter on service.name to isolate
