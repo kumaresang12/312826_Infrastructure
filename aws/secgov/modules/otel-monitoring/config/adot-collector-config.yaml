@@ -161,7 +161,7 @@ exporters:
     region: "${aws_region}"
     namespace: "${cloudwatch_namespace}"
     log_group_name: "/aws/otel/${environment_name}/metrics"
-    log_stream_name: "adot-collector"
+    log_stream_name: "adot-collector/%Y-%m-%d/%H"
     resource_to_telemetry_conversion:
       enabled: true
     # dimension_rollup_option: NoDimensionRollup
@@ -253,7 +253,7 @@ exporters:
   awscloudwatchlogs:
     region: "${aws_region}"
     log_group_name: "/aws/otel/${environment_name}/logs"
-    log_stream_name: "otel-logs"
+    log_stream_name: "otel-logs/%Y-%m-%d/%H"
 
   # ------------------------------------------------------------------
   # AWS X-Ray — traces from instrumented consumers
