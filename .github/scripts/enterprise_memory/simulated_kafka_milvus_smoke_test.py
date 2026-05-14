@@ -745,6 +745,42 @@ def _milvus_row_count(client: "MilvusClient", coll: str) -> int | None:
             return int(v) if v is not None else None
     except Exception:
         pass
+    try:
+        desc = client.describe_collection(collection_name=coll)
+        if isinstance(desc, dict):
+            for k in ("num_entities", "numEntities", "row_count", "rowCount"):
+                if k in desc and desc[k] is not None:
+                    return int(desc[k])
+    except Exception:
+        pass
+    return None
+
+
+def _milvus_count_by_test_id(client: "MilvusClient", coll: str,
+                             test_id: str, expected: int) -> int | None:
+    limit = max(expected, 200)
+    filt = f'test_id == "{test_id}"'
+    query_attempts = [
+        {
+            "collection_name": coll,
+            "filter": filt,
+            "output_fields": ["id"],
+            "limit": limit,
+        },
+        {
+            "collection_name": coll,
+            "expr": filt,
+            "output_fields": ["id"],
+            "limit": limit,
+        },
+    ]
+    for kwargs in query_attempts:
+        try:
+            rows = client.query(**kwargs)
+            if isinstance(rows, list):
+                return len(rows)
+        except Exception:
+            continue
     return None
 
 
@@ -805,7 +841,8 @@ def step_milvus_insert_vectors(report: SmokeTestReport, client: "MilvusClient",
 
 
 def step_milvus_flush_load_wait(report: SmokeTestReport, client: "MilvusClient",
-                                collection: str, expected: int) -> bool:
+                                collection: str, expected: int,
+                                test_id: str) -> bool:
     name = "Flush / load / wait visibility"
     # Flush
     t0 = time.monotonic()
@@ -899,6 +936,10 @@ def step_milvus_flush_load_wait(report: SmokeTestReport, client: "MilvusClient",
     actual: int | None = None
     for _ in range(MILVUS_ENTITY_WAIT_MAX_RETRIES):
         actual = _milvus_row_count(client, collection)
+        if actual is None or actual < expected:
+            scoped_count = _milvus_count_by_test_id(client, collection, test_id, expected)
+            if scoped_count is not None:
+                actual = scoped_count
         if actual is not None and actual >= expected:
             break
         time.sleep(MILVUS_ENTITY_WAIT_RETRY_DELAY)
@@ -1324,7 +1365,8 @@ def run_smoke_test(args: argparse.Namespace) -> int:
         if not ins_ok:
             return 2
         if not step_milvus_flush_load_wait(report, milvus_client,
-                                            report.test_collection, args.vector_count):
+                            report.test_collection, args.vector_count,
+                            test_id):
             return 2
         if not step_milvus_query_check(report, milvus_client,
                                         report.test_collection, 0, test_id):
