@@ -328,6 +328,18 @@ resource "aws_ssm_parameter" "otel_cloudwatch_metric_namespace" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "otel_consumer_log_group_prefix" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/otel_consumer_log_group_prefix"
+  type        = "String"
+  value       = var.otel_consumer_log_group_prefix
+  description = "CloudWatch log group prefix for otel consumer"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "otel_irsa_role_arn" {
   count = var.enable_otel_monitoring ? 1 : 0
 
