@@ -101,7 +101,7 @@ except ImportError:
 # Constants
 # ============================================================================
 TOOL_NAME: Final[str] = "Simulated Kafka + Milvus Smoke Test"
-TOOL_VERSION: Final[str] = "2.1.0"
+TOOL_VERSION: Final[str] = "2.2.0"
 
 CONFIRM_PHRASE: Final[str] = "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
 DEFAULT_ALLOWED_ENVS: Final[str] = "devops18,sandbox"
@@ -135,6 +135,18 @@ DEFAULT_SEARCH_TOP_K: Final[int] = 5
 DEFAULT_QUERY_COUNT: Final[int] = 3
 DEFAULT_VECTOR_MODE: Final[str] = "deterministic"
 DEFAULT_VECTOR_SEED: Final[int] = 42
+DEFAULT_NOISE_LEVEL: Final[float] = 0.01
+DEFAULT_GROUP_COUNT: Final[int] = 3
+DEFAULT_GROUP_NAMES: Final[str] = "A,B,C"
+DEFAULT_GROUPED_QUERY_COUNT: Final[int] = 15
+DEFAULT_GROUP_SPREAD: Final[float] = 0.05
+
+NOISY_PASS_TOPK_HIT_RATE: Final[float] = 0.95
+NOISY_WARNING_TOPK_HIT_RATE: Final[float] = 0.80
+GROUPED_PASS_TOP1_RATE: Final[float] = 0.90
+GROUPED_PASS_RATIO_TOPK: Final[float] = 0.80
+GROUPED_WARNING_TOP1_RATE: Final[float] = 0.70
+GROUPED_WARNING_RATIO_TOPK: Final[float] = 0.60
 
 # Test-size presets (query_count included)
 TEST_SIZE_PRESETS: Final[dict[str, dict[str, int]]] = {
@@ -201,6 +213,35 @@ class SearchQueryResult:
 
 
 @dataclass
+class NoisySearchQueryResult:
+    query_record_index: int
+    expected_primary_key: Any = None
+    top1_id: Any = None
+    top1_score: float = 0.0
+    expected_found_in_top_k: bool = False
+    expected_rank: int = -1
+    top1_match: bool = False
+    result_count: int = 0
+    search_latency_ms: float = 0.0
+    noise_level: float = DEFAULT_NOISE_LEVEL
+
+
+@dataclass
+class GroupedSearchQueryResult:
+    query_record_index: int
+    query_group: str = ""
+    top1_id: Any = None
+    top1_group: str = ""
+    same_group_top1: bool = False
+    same_group_count_in_top_k: int = 0
+    same_group_ratio_in_top_k: float = 0.0
+    expected_self_found_in_top_k: bool = False
+    expected_self_rank: int = -1
+    result_count: int = 0
+    search_latency_ms: float = 0.0
+
+
+@dataclass
 class AggregateSearchMetrics:
     """Aggregate search-quality and latency metrics."""
     query_count: int = 0
@@ -218,6 +259,36 @@ class AggregateSearchMetrics:
     p95_search_latency_ms: float = 0.0
     p99_search_latency_ms: float = 0.0
     max_search_latency_ms: float = 0.0
+
+    def to_dict(self) -> dict:
+        return {k: round(v, 4) if isinstance(v, float) else v
+                for k, v in self.__dict__.items()}
+
+
+@dataclass
+class NoisyAggregateSearchMetrics:
+    noisy_query_count: int = 0
+    noisy_top1_match_rate: float = 0.0
+    noisy_topK_hit_rate: float = 0.0
+    noisy_average_expected_rank: float = -1.0
+    noisy_avg_search_latency_ms: float = 0.0
+    noisy_p95_search_latency_ms: float = 0.0
+    noisy_zero_result_query_count: int = 0
+
+    def to_dict(self) -> dict:
+        return {k: round(v, 4) if isinstance(v, float) else v
+                for k, v in self.__dict__.items()}
+
+
+@dataclass
+class GroupedAggregateSearchMetrics:
+    grouped_query_count: int = 0
+    same_group_top1_rate: float = 0.0
+    avg_same_group_ratio_topK: float = 0.0
+    self_topK_hit_rate: float = 0.0
+    grouped_avg_search_latency_ms: float = 0.0
+    grouped_p95_search_latency_ms: float = 0.0
+    grouped_zero_result_query_count: int = 0
 
     def to_dict(self) -> dict:
         return {k: round(v, 4) if isinstance(v, float) else v
@@ -267,6 +338,13 @@ class SmokeTestReport:
     search_top_k: int = DEFAULT_SEARCH_TOP_K
     vector_mode: str = DEFAULT_VECTOR_MODE
     vector_seed: int = DEFAULT_VECTOR_SEED
+    enable_noisy_search: bool = False
+    noise_level: float = DEFAULT_NOISE_LEVEL
+    enable_grouped_search: bool = False
+    group_count: int = DEFAULT_GROUP_COUNT
+    group_names: list[str] = field(default_factory=lambda: ["A", "B", "C"])
+    grouped_query_count: int = DEFAULT_GROUPED_QUERY_COUNT
+    group_spread: float = DEFAULT_GROUP_SPREAD
     metric_type: str = ""
     inserted_count: int = 0
     expected_entity_count: int = 0
@@ -276,6 +354,11 @@ class SmokeTestReport:
     query_indices: list[int] = field(default_factory=list)
     search_quality_results: list[SearchQueryResult] = field(default_factory=list)
     aggregate_metrics: AggregateSearchMetrics = field(default_factory=AggregateSearchMetrics)
+    noisy_search_results: list[NoisySearchQueryResult] = field(default_factory=list)
+    noisy_aggregate_metrics: NoisyAggregateSearchMetrics = field(default_factory=NoisyAggregateSearchMetrics)
+    grouped_search_results: list[GroupedSearchQueryResult] = field(default_factory=list)
+    grouped_aggregate_metrics: GroupedAggregateSearchMetrics = field(default_factory=GroupedAggregateSearchMetrics)
+    grouped_assignments_sample: list[dict[str, Any]] = field(default_factory=list)
     perf: PerformanceMetrics = field(default_factory=PerformanceMetrics)
     keep_on_failure: bool = False
 
@@ -309,6 +392,13 @@ class SmokeTestReport:
             "search_top_k": self.search_top_k,
             "vector_mode": self.vector_mode,
             "vector_seed": self.vector_seed,
+            "enable_noisy_search": self.enable_noisy_search,
+            "noise_level": self.noise_level,
+            "enable_grouped_search": self.enable_grouped_search,
+            "group_count": self.group_count,
+            "group_names": self.group_names,
+            "grouped_query_count": self.grouped_query_count,
+            "group_spread": self.group_spread,
             "metric_type": self.metric_type,
             "inserted_count": self.inserted_count,
             "expected_entity_count": self.expected_entity_count,
@@ -317,6 +407,9 @@ class SmokeTestReport:
             "query_by_id_result": self.query_by_id_result,
             "query_indices": self.query_indices,
             "aggregate_search_metrics": self.aggregate_metrics.to_dict(),
+            "noisy_aggregate_search_metrics": self.noisy_aggregate_metrics.to_dict(),
+            "grouped_aggregate_search_metrics": self.grouped_aggregate_metrics.to_dict(),
+            "grouped_assignments_sample": self.grouped_assignments_sample[:30],
             "performance_metrics": self.perf.to_dict(),
             "steps": [
                 {"name": s.name, "status": s.status,
@@ -331,6 +424,8 @@ class SmokeTestReport:
                 "Does not validate real EM consumer groups or lag",
                 "Does not validate real embedding generation",
                 "Does not validate real EM write to Milvus",
+                "Grouped/noisy checks validate synthetic vector consistency only",
+                "Does not validate real semantic retrieval quality",
                 "Does not validate MinIO upload/download path",
                 "Does not validate application-level retrieval/memory flow",
             ],
@@ -383,6 +478,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    choices=["deterministic", "random"])
     p.add_argument("--test-size", default=None,
                    choices=["small", "medium", "large", "stress"])
+    p.add_argument("--enable-noisy-search", action="store_true", default=False)
+    p.add_argument("--noise-level", type=float, default=DEFAULT_NOISE_LEVEL)
+    p.add_argument("--enable-grouped-search", action="store_true", default=False)
+    p.add_argument("--group-count", type=int, default=DEFAULT_GROUP_COUNT)
+    p.add_argument("--group-names", default=DEFAULT_GROUP_NAMES)
+    p.add_argument("--grouped-query-count", type=int, default=DEFAULT_GROUPED_QUERY_COUNT)
+    p.add_argument("--group-spread", type=float, default=DEFAULT_GROUP_SPREAD)
     p.add_argument("--keep-on-failure", action="store_true", default=False)
     p.add_argument("--allow-stress", action="store_true", default=False,
                    help="Required to use --test-size stress")
@@ -403,6 +505,80 @@ def apply_test_size_preset(args: argparse.Namespace) -> None:
     # Only override query_count if user did not explicitly set it
     if args.query_count <= 0:
         args.query_count = preset["query_count"]
+
+
+def metric_requires_normalization(metric_type: str | None) -> bool:
+    mt = (metric_type or "").upper()
+    return mt in {"COSINE", "IP"}
+
+
+def parse_group_names(raw: str, group_count: int) -> list[str]:
+    names = [x.strip() for x in (raw or "").split(",") if x.strip()]
+    if not names:
+        names = ["A", "B", "C"]
+    # de-duplicate while preserving order
+    unique: list[str] = []
+    for name in names:
+        if name not in unique:
+            unique.append(name)
+    names = unique
+    while len(names) < max(1, group_count):
+        names.append(f"G{len(names) + 1}")
+    return names[:max(1, group_count)]
+
+
+def generate_grouped_vectors(vector_dim: int,
+                             vector_count: int,
+                             seed: int,
+                             group_names: list[str],
+                             group_spread: float,
+                             normalize: bool = True
+                             ) -> tuple[list[list[float]], list[str]]:
+    groups = group_names if group_names else ["A", "B", "C"]
+    centroids: dict[str, list[float]] = {}
+    centroid_seed = seed ^ 0x9E3779B9
+    for group_name in groups:
+        centroid_seed += 17
+        centroids[group_name] = generate_vectors(
+            vector_dim=vector_dim,
+            vector_count=1,
+            seed=centroid_seed,
+            mode="deterministic",
+            normalize=normalize,
+        )[0]
+
+    vectors: list[list[float]] = []
+    assignments: list[str] = []
+    state = seed ^ 0xA5A5A5A5
+    for i in range(vector_count):
+        group_name = groups[i % len(groups)]
+        base = centroids[group_name]
+        vec: list[float] = []
+        for d in range(vector_dim):
+            state, val = _lcg_next(state)
+            jitter = (val * 2.0 - 1.0) * group_spread
+            vec.append(base[d] + jitter)
+        if normalize:
+            norm = math.sqrt(sum(v * v for v in vec)) or 1e-10
+            vec = [v / norm for v in vec]
+        vectors.append(vec)
+        assignments.append(group_name)
+    return vectors, assignments
+
+
+def make_noisy_vector(base_vector: list[float],
+                      seed: int,
+                      noise_level: float,
+                      normalize: bool = True) -> list[float]:
+    vec = list(base_vector)
+    state = seed
+    for i in range(len(vec)):
+        state, val = _lcg_next(state)
+        vec[i] += (val * 2.0 - 1.0) * noise_level
+    if normalize:
+        norm = math.sqrt(sum(v * v for v in vec)) or 1e-10
+        vec = [v / norm for v in vec]
+    return vec
 
 
 # ============================================================================
@@ -426,6 +602,14 @@ def check_safety_gates(args: argparse.Namespace) -> tuple[bool, str]:
         return False, (
             "Stress mode creates 10,000 simulated vectors and must be "
             "explicitly enabled with --allow-stress.")
+    if args.noise_level < 0:
+        return False, "--noise-level must be >= 0"
+    if args.group_count <= 0:
+        return False, "--group-count must be >= 1"
+    if args.grouped_query_count <= 0:
+        return False, "--grouped-query-count must be >= 1"
+    if args.group_spread < 0:
+        return False, "--group-spread must be >= 0"
     return True, ""
 
 
@@ -724,6 +908,7 @@ def step_milvus_create_collection(report: SmokeTestReport, client: "MilvusClient
             FieldSchema("vector", DataType.FLOAT_VECTOR, dim=dim),
             FieldSchema("test_id", DataType.VARCHAR, max_length=256),
             FieldSchema("record_index", DataType.INT64),
+            FieldSchema("group_name", DataType.VARCHAR, max_length=64),
             FieldSchema("marker", DataType.VARCHAR, max_length=256),
         ], description="Simulated smoke test collection")
         client.create_collection(collection_name=collection, schema=schema)
@@ -807,13 +992,19 @@ def _milvus_index_metric_type(client: "MilvusClient", coll: str) -> str | None:
 
 def step_milvus_insert_vectors(report: SmokeTestReport, client: "MilvusClient",
                                collection: str, vectors: list[list[float]],
-                               test_id: str) -> tuple[bool, list[int]]:
+                               test_id: str,
+                               group_assignments: list[str] | None = None
+                               ) -> tuple[bool, list[int]]:
     name = "Insert vectors into Milvus"
     n = len(vectors)
     t0 = time.monotonic()
     try:
         data = [{"id": i, "vector": vectors[i], "test_id": test_id,
-                 "record_index": i, "marker": f"smoke_test_record_{i}"}
+                 "record_index": i,
+                 "group_name": (group_assignments[i]
+                                 if group_assignments and i < len(group_assignments)
+                                 else ""),
+                 "marker": f"smoke_test_record_{i}"}
                 for i in range(n)]
         bs = 500
         ids: list[int] = []
@@ -1116,6 +1307,190 @@ def step_milvus_search_quality(report: SmokeTestReport, client: "MilvusClient",
     report.add_step(s); _step(s); return True
 
 
+def step_milvus_noisy_search_quality(report: SmokeTestReport,
+                                     client: "MilvusClient",
+                                     collection: str,
+                                     vectors: list[list[float]],
+                                     top_k: int,
+                                     query_indices: list[int],
+                                     noise_level: float) -> bool:
+    name = "Noisy vector search quality check"
+    metric_type = report.metric_type or "COSINE"
+    normalize = metric_requires_normalization(metric_type)
+    results: list[NoisySearchQueryResult] = []
+    for idx in query_indices:
+        noisy_query = make_noisy_vector(
+            base_vector=vectors[idx],
+            seed=DEFAULT_VECTOR_SEED + idx * 97 + 11,
+            noise_level=noise_level,
+            normalize=normalize,
+        )
+        exact_res = _single_vector_search(client, collection, noisy_query, idx, top_k)
+        results.append(NoisySearchQueryResult(
+            query_record_index=idx,
+            expected_primary_key=idx,
+            top1_id=exact_res.top1_id,
+            top1_score=exact_res.top1_score,
+            expected_found_in_top_k=exact_res.expected_found_in_top_k,
+            expected_rank=exact_res.expected_rank,
+            top1_match=exact_res.top1_match,
+            result_count=exact_res.result_count,
+            search_latency_ms=exact_res.search_latency_ms,
+            noise_level=noise_level,
+        ))
+
+    report.noisy_search_results = results
+    m = NoisyAggregateSearchMetrics()
+    m.noisy_query_count = len(results)
+    if results:
+        m.noisy_top1_match_rate = sum(1 for r in results if r.top1_match) / len(results)
+        m.noisy_topK_hit_rate = sum(1 for r in results if r.expected_found_in_top_k) / len(results)
+        ranks = [r.expected_rank for r in results if r.expected_rank >= 0]
+        m.noisy_average_expected_rank = (sum(ranks) / len(ranks)) if ranks else -1.0
+        lats = sorted(r.search_latency_ms for r in results)
+        m.noisy_avg_search_latency_ms = sum(lats) / len(lats)
+        m.noisy_p95_search_latency_ms = _percentile(lats, 95)
+        m.noisy_zero_result_query_count = sum(1 for r in results if r.result_count == 0)
+    report.noisy_aggregate_metrics = m
+
+    if m.noisy_zero_result_query_count > 0:
+        s = StepResult(
+            name,
+            FAIL,
+            f"zero_results={m.noisy_zero_result_query_count}/{m.noisy_query_count} "
+            f"topK_hit_rate={m.noisy_topK_hit_rate:.1%}",
+            "Synthetic noisy search only; not real EM retrieval quality.",
+        )
+        report.add_step(s); _step(s); return False
+
+    if m.noisy_topK_hit_rate < NOISY_WARNING_TOPK_HIT_RATE:
+        s = StepResult(
+            name,
+            FAIL,
+            f"noisy_topK_hit_rate={m.noisy_topK_hit_rate:.1%} "
+            f"(<{NOISY_WARNING_TOPK_HIT_RATE:.0%})",
+            "Thresholds are synthetic quality signals, not semantic EM quality.",
+        )
+        report.add_step(s); _step(s); return False
+
+    if m.noisy_topK_hit_rate < NOISY_PASS_TOPK_HIT_RATE:
+        s = StepResult(
+            name,
+            WARNING,
+            f"noisy_topK_hit_rate={m.noisy_topK_hit_rate:.1%} "
+            f"avg_lat={m.noisy_avg_search_latency_ms:.1f}ms "
+            f"p95={m.noisy_p95_search_latency_ms:.1f}ms",
+            "Synthetic noisy search only; not real EM retrieval quality.",
+        )
+        report.add_step(s); _step(s)
+        if report.overall_status == PASS:
+            report.overall_status = WARNING
+            report.overall_reason = s.message
+        return True
+
+    s = StepResult(
+        name,
+        PASS,
+        f"{m.noisy_query_count} noisy queries: top1={m.noisy_top1_match_rate:.0%} "
+        f"topK={m.noisy_topK_hit_rate:.0%} avg_lat={m.noisy_avg_search_latency_ms:.1f}ms "
+        f"p95={m.noisy_p95_search_latency_ms:.1f}ms",
+    )
+    report.add_step(s); _step(s); return True
+
+
+def step_milvus_grouped_search_consistency(report: SmokeTestReport,
+                                           client: "MilvusClient",
+                                           collection: str,
+                                           vectors: list[list[float]],
+                                           top_k: int,
+                                           grouped_query_count: int,
+                                           group_by_index: dict[int, str]) -> bool:
+    name = "Grouped synthetic vector consistency check"
+    query_indices = select_query_indices(len(vectors), grouped_query_count)
+    results: list[GroupedSearchQueryResult] = []
+
+    for idx in query_indices:
+        query_group = group_by_index.get(idx, "")
+        qr = _single_vector_search(client, collection, vectors[idx], idx, top_k)
+        top1_group = group_by_index.get(qr.top1_id, "") if qr.top1_id is not None else ""
+        same_group_count = sum(1 for hid in qr.top_k_ids if group_by_index.get(hid, "") == query_group)
+        ratio = (same_group_count / len(qr.top_k_ids)) if qr.top_k_ids else 0.0
+        results.append(GroupedSearchQueryResult(
+            query_record_index=idx,
+            query_group=query_group,
+            top1_id=qr.top1_id,
+            top1_group=top1_group,
+            same_group_top1=(top1_group == query_group and top1_group != ""),
+            same_group_count_in_top_k=same_group_count,
+            same_group_ratio_in_top_k=ratio,
+            expected_self_found_in_top_k=qr.expected_found_in_top_k,
+            expected_self_rank=qr.expected_rank,
+            result_count=qr.result_count,
+            search_latency_ms=qr.search_latency_ms,
+        ))
+
+    report.grouped_search_results = results
+    m = GroupedAggregateSearchMetrics()
+    m.grouped_query_count = len(results)
+    if results:
+        m.same_group_top1_rate = sum(1 for r in results if r.same_group_top1) / len(results)
+        m.avg_same_group_ratio_topK = (
+            sum(r.same_group_ratio_in_top_k for r in results) / len(results)
+        )
+        m.self_topK_hit_rate = sum(1 for r in results if r.expected_self_found_in_top_k) / len(results)
+        lats = sorted(r.search_latency_ms for r in results)
+        m.grouped_avg_search_latency_ms = sum(lats) / len(lats)
+        m.grouped_p95_search_latency_ms = _percentile(lats, 95)
+        m.grouped_zero_result_query_count = sum(1 for r in results if r.result_count == 0)
+    report.grouped_aggregate_metrics = m
+
+    if m.grouped_zero_result_query_count > 0:
+        s = StepResult(
+            name,
+            FAIL,
+            f"zero_results={m.grouped_zero_result_query_count}/{m.grouped_query_count}",
+            "This is grouped synthetic vector consistency, not real semantic retrieval quality.",
+        )
+        report.add_step(s); _step(s); return False
+
+    if (m.same_group_top1_rate >= GROUPED_PASS_TOP1_RATE and
+            m.avg_same_group_ratio_topK >= GROUPED_PASS_RATIO_TOPK):
+        s = StepResult(
+            name,
+            PASS,
+            f"queries={m.grouped_query_count} same_group_top1={m.same_group_top1_rate:.0%} "
+            f"ratio_topK={m.avg_same_group_ratio_topK:.0%} "
+            f"self_topK={m.self_topK_hit_rate:.0%}",
+        )
+        report.add_step(s); _step(s); return True
+
+    if (m.same_group_top1_rate >= GROUPED_WARNING_TOP1_RATE or
+            m.avg_same_group_ratio_topK >= GROUPED_WARNING_RATIO_TOPK):
+        s = StepResult(
+            name,
+            WARNING,
+            f"same_group_top1={m.same_group_top1_rate:.1%} "
+            f"ratio_topK={m.avg_same_group_ratio_topK:.1%} "
+            f"self_topK={m.self_topK_hit_rate:.1%}",
+            "Synthetic consistency warning; not a real EM semantic quality signal.",
+        )
+        report.add_step(s); _step(s)
+        if report.overall_status == PASS:
+            report.overall_status = WARNING
+            report.overall_reason = s.message
+        return True
+
+    s = StepResult(
+        name,
+        FAIL,
+        f"same_group_top1={m.same_group_top1_rate:.1%} "
+        f"ratio_topK={m.avg_same_group_ratio_topK:.1%} "
+        f"self_topK={m.self_topK_hit_rate:.1%}",
+        "This is grouped synthetic vector consistency, not real semantic retrieval quality.",
+    )
+    report.add_step(s); _step(s); return False
+
+
 def step_milvus_drop_collection(client: "MilvusClient", coll: str) -> bool:
     try:
         if client.has_collection(coll):
@@ -1150,6 +1525,13 @@ def generate_summary_md(report: SmokeTestReport) -> str:
     for k, v in [("test_size", report.test_size), ("vector_dim", report.vector_dim),
                  ("vector_count", report.vector_count), ("query_count", report.query_count),
                  ("search_top_k", report.search_top_k), ("vector_mode", report.vector_mode),
+                 ("enable_noisy_search", report.enable_noisy_search),
+                 ("noise_level", report.noise_level),
+                 ("enable_grouped_search", report.enable_grouped_search),
+                 ("group_count", report.group_count),
+                 ("group_names", ",".join(report.group_names)),
+                 ("grouped_query_count", report.grouped_query_count),
+                 ("group_spread", report.group_spread),
                  ("seed", report.vector_seed), ("metric_type", report.metric_type or "auto"),
                  ("inserted_count", report.inserted_count),
                  ("actual_entity_count", report.actual_entity_count),
@@ -1170,6 +1552,52 @@ def generate_summary_md(report: SmokeTestReport) -> str:
                  ("**Total Milvus**", p.total_milvus_test_time_ms),
                  ("**Total test**", p.total_test_duration_ms)]:
         ln.append(f"| {k} | {v:.0f}ms |")
+
+    ln += ["", "## A. Exact self-search", "",
+           "| Metric | Value |", "|--------|-------|"]
+    for k, v in [
+        ("top1_match_rate", f"{a.top1_match_rate:.1%}"),
+        ("topK_hit_rate", f"{a.topK_hit_rate:.1%}"),
+        ("avg_latency_ms", f"{a.avg_search_latency_ms:.1f}"),
+        ("p95_latency_ms", f"{a.p95_search_latency_ms:.1f}"),
+    ]:
+        ln.append(f"| {k} | {v} |")
+
+    if report.enable_noisy_search:
+        n = report.noisy_aggregate_metrics
+        ln += ["", "## B. Noisy search", "",
+               "| Metric | Value |", "|--------|-------|"]
+        for k, v in [
+            ("noise_level", report.noise_level),
+            ("noisy_top1_match_rate", f"{n.noisy_top1_match_rate:.1%}"),
+            ("noisy_topK_hit_rate", f"{n.noisy_topK_hit_rate:.1%}"),
+            ("noisy_avg_latency_ms", f"{n.noisy_avg_search_latency_ms:.1f}"),
+            ("noisy_p95_latency_ms", f"{n.noisy_p95_search_latency_ms:.1f}"),
+        ]:
+            ln.append(f"| {k} | {v} |")
+
+    if report.enable_grouped_search:
+        g = report.grouped_aggregate_metrics
+        ln += ["", "## C. Grouped search", "",
+               "| Metric | Value |", "|--------|-------|"]
+        for k, v in [
+            ("group_count", report.group_count),
+            ("group_names", ",".join(report.group_names)),
+            ("grouped_query_count", g.grouped_query_count),
+            ("same_group_top1_rate", f"{g.same_group_top1_rate:.1%}"),
+            ("avg_same_group_ratio_topK", f"{g.avg_same_group_ratio_topK:.1%}"),
+            ("self_topK_hit_rate", f"{g.self_topK_hit_rate:.1%}"),
+            ("grouped_avg_latency_ms", f"{g.grouped_avg_search_latency_ms:.1f}"),
+            ("grouped_p95_latency_ms", f"{g.grouped_p95_search_latency_ms:.1f}"),
+        ]:
+            ln.append(f"| {k} | {v} |")
+
+    ln += ["", "## D. Overall", "",
+           "| Metric | Value |", "|--------|-------|",
+           f"| overall_status | **{report.overall_status}** |",
+           f"| cleanup_status | {report.cleanup_status} |",
+           f"| total_test_duration_ms | {p.total_test_duration_ms:.0f} |",
+           f"| disclaimer | {DISCLAIMER} |"]
     # Search quality table (first 20 rows)
     if report.search_quality_results:
         ln += ["", "## Search Quality Results (sample)", "",
@@ -1200,6 +1628,8 @@ def generate_summary_md(report: SmokeTestReport) -> str:
 
 def generate_step_summary_snippet(report: SmokeTestReport) -> str:
     a = report.aggregate_metrics
+    n = report.noisy_aggregate_metrics
+    g = report.grouped_aggregate_metrics
     p = report.perf
     ln = ["| Field | Value |", "|-------|-------|"]
     for k, v in [("test_size", report.test_size),
@@ -1211,6 +1641,11 @@ def generate_step_summary_snippet(report: SmokeTestReport) -> str:
                  ("topK_hit_rate", f"{a.topK_hit_rate:.1%}"),
                  ("avg_latency_ms", f"{a.avg_search_latency_ms:.1f}"),
                  ("p95_latency_ms", f"{a.p95_search_latency_ms:.1f}"),
+                 ("noisy_enabled", report.enable_noisy_search),
+                 ("noisy_topK_hit_rate", f"{n.noisy_topK_hit_rate:.1%}"),
+                 ("grouped_enabled", report.enable_grouped_search),
+                 ("same_group_top1_rate", f"{g.same_group_top1_rate:.1%}"),
+                 ("avg_same_group_ratio_topK", f"{g.avg_same_group_ratio_topK:.1%}"),
                  ("insert_vec_per_s", f"{p.insert_vectors_per_second:.0f}"),
                  ("status", f"**{report.overall_status}**"),
                  ("cleanup", report.cleanup_status)]:
@@ -1237,6 +1672,13 @@ def run_smoke_test(args: argparse.Namespace) -> int:
         vector_dim=args.vector_dim, vector_count=args.vector_count,
         query_count=args.query_count, search_top_k=args.search_top_k,
         vector_mode=args.vector_mode, vector_seed=DEFAULT_VECTOR_SEED,
+        enable_noisy_search=args.enable_noisy_search,
+        noise_level=args.noise_level,
+        enable_grouped_search=args.enable_grouped_search,
+        group_count=max(1, args.group_count),
+        group_names=parse_group_names(args.group_names, max(1, args.group_count)),
+        grouped_query_count=max(1, args.grouped_query_count),
+        group_spread=max(0.0, args.group_spread),
         keep_on_failure=args.keep_on_failure,
     )
     output_dir = Path(args.output_dir) if args.output_dir else Path(
@@ -1255,6 +1697,13 @@ def run_smoke_test(args: argparse.Namespace) -> int:
                  ("Query count", args.query_count),
                  ("Search top-k", args.search_top_k),
                  ("Vector mode", args.vector_mode),
+                 ("Noisy search", args.enable_noisy_search),
+                 ("Noise level", args.noise_level),
+                 ("Grouped search", args.enable_grouped_search),
+                 ("Group count", args.group_count),
+                 ("Group names", args.group_names),
+                 ("Grouped queries", args.grouped_query_count),
+                 ("Group spread", args.group_spread),
                  ("Keep on fail", args.keep_on_failure),
                  ("Output", output_dir)]:
         print(f"  {k + ':':<16}{v}")
@@ -1274,8 +1723,24 @@ def run_smoke_test(args: argparse.Namespace) -> int:
 
     # Generate vectors
     vgen_t0 = time.monotonic()
-    vectors = generate_vectors(args.vector_dim, args.vector_count,
-                               DEFAULT_VECTOR_SEED, args.vector_mode)
+    group_assignments: list[str] = []
+    if args.enable_grouped_search:
+        group_names = parse_group_names(args.group_names, max(1, args.group_count))
+        vectors, group_assignments = generate_grouped_vectors(
+            vector_dim=args.vector_dim,
+            vector_count=args.vector_count,
+            seed=DEFAULT_VECTOR_SEED,
+            group_names=group_names,
+            group_spread=max(0.0, args.group_spread),
+            normalize=True,
+        )
+        report.grouped_assignments_sample = [
+            {"record_index": i, "group_name": g}
+            for i, g in enumerate(group_assignments[:100])
+        ]
+    else:
+        vectors = generate_vectors(args.vector_dim, args.vector_count,
+                                   DEFAULT_VECTOR_SEED, args.vector_mode)
     report.perf.vector_generation_time_ms = (time.monotonic() - vgen_t0) * 1000
 
     # Select query indices
@@ -1361,7 +1826,8 @@ def run_smoke_test(args: argparse.Namespace) -> int:
             return 2
         collection_created = True
         ins_ok, ins_ids = step_milvus_insert_vectors(
-            report, milvus_client, report.test_collection, vectors, test_id)
+            report, milvus_client, report.test_collection, vectors, test_id,
+            group_assignments=group_assignments if group_assignments else None)
         if not ins_ok:
             return 2
         if not step_milvus_flush_load_wait(report, milvus_client,
@@ -1375,6 +1841,20 @@ def run_smoke_test(args: argparse.Namespace) -> int:
                                            report.test_collection, vectors,
                                            args.search_top_k, query_indices):
             return 2
+        if args.enable_noisy_search:
+            if not step_milvus_noisy_search_quality(
+                    report, milvus_client, report.test_collection,
+                    vectors, args.search_top_k, query_indices,
+                    max(0.0, args.noise_level)):
+                return 2
+        if args.enable_grouped_search:
+            group_by_index = {i: g for i, g in enumerate(group_assignments)}
+            if not step_milvus_grouped_search_consistency(
+                    report, milvus_client, report.test_collection,
+                    vectors, args.search_top_k,
+                    max(1, args.grouped_query_count),
+                    group_by_index):
+                return 2
         report.perf.total_milvus_test_time_ms = (time.monotonic() - milvus_t0) * 1000
 
         # Phase 4: Combined
@@ -1431,6 +1911,14 @@ def run_smoke_test(args: argparse.Namespace) -> int:
           f"(dim={report.vector_dim})")
     print(f"  Queries: {a.query_count}  top1={a.top1_match_rate:.0%} "
           f"topK={a.topK_hit_rate:.0%}")
+    if report.enable_noisy_search:
+        n = report.noisy_aggregate_metrics
+        print(f"  Noisy:   queries={n.noisy_query_count} top1={n.noisy_top1_match_rate:.0%} "
+              f"topK={n.noisy_topK_hit_rate:.0%} p95={n.noisy_p95_search_latency_ms:.1f}ms")
+    if report.enable_grouped_search:
+        g = report.grouped_aggregate_metrics
+        print(f"  Grouped: queries={g.grouped_query_count} same_top1={g.same_group_top1_rate:.0%} "
+              f"same_ratio={g.avg_same_group_ratio_topK:.0%} self_topK={g.self_topK_hit_rate:.0%}")
     print(f"  Latency: avg={a.avg_search_latency_ms:.1f}ms "
           f"p95={a.p95_search_latency_ms:.1f}ms "
           f"p99={a.p99_search_latency_ms:.1f}ms")
@@ -1467,9 +1955,65 @@ def _write_reports(report: SmokeTestReport, output_dir: Path) -> None:
                            "top_k_ids": r.top_k_ids,
                            "top_k_scores": [round(s, 6) for s in r.top_k_scores],
                        } for r in report.search_quality_results], indent=2))
+        write_artifact(output_dir, "milvus_noisy_search_results.json",
+                       json.dumps({
+                           "enabled": report.enable_noisy_search,
+                           "noise_level": report.noise_level,
+                           "thresholds": {
+                               "pass_noisy_topK_hit_rate_gte": NOISY_PASS_TOPK_HIT_RATE,
+                               "warning_noisy_topK_hit_rate_gte": NOISY_WARNING_TOPK_HIT_RATE,
+                           },
+                           "aggregate_metrics": report.noisy_aggregate_metrics.to_dict(),
+                           "results": [{
+                               "query_record_index": r.query_record_index,
+                               "expected_primary_key": r.expected_primary_key,
+                               "top1_id": r.top1_id,
+                               "top1_score": round(r.top1_score, 6),
+                               "expected_found_in_top_k": r.expected_found_in_top_k,
+                               "expected_rank": r.expected_rank,
+                               "top1_match": r.top1_match,
+                               "result_count": r.result_count,
+                               "search_latency_ms": round(r.search_latency_ms, 4),
+                               "noise_level": r.noise_level,
+                           } for r in report.noisy_search_results],
+                       }, indent=2))
+        write_artifact(output_dir, "milvus_grouped_search_results.json",
+                       json.dumps({
+                           "enabled": report.enable_grouped_search,
+                           "group_count": report.group_count,
+                           "group_names": report.group_names,
+                           "grouped_query_count_requested": report.grouped_query_count,
+                           "group_spread": report.group_spread,
+                           "thresholds": {
+                               "pass_same_group_top1_rate_gte": GROUPED_PASS_TOP1_RATE,
+                               "pass_avg_same_group_ratio_topK_gte": GROUPED_PASS_RATIO_TOPK,
+                               "warning_same_group_top1_rate_gte": GROUPED_WARNING_TOP1_RATE,
+                               "warning_avg_same_group_ratio_topK_gte": GROUPED_WARNING_RATIO_TOPK,
+                           },
+                           "aggregate_metrics": report.grouped_aggregate_metrics.to_dict(),
+                           "grouped_assignments_sample": report.grouped_assignments_sample,
+                           "results": [{
+                               "query_record_index": r.query_record_index,
+                               "query_group": r.query_group,
+                               "top1_id": r.top1_id,
+                               "top1_group": r.top1_group,
+                               "same_group_top1": r.same_group_top1,
+                               "same_group_count_in_top_k": r.same_group_count_in_top_k,
+                               "same_group_ratio_in_top_k": round(r.same_group_ratio_in_top_k, 6),
+                               "expected_self_found_in_top_k": r.expected_self_found_in_top_k,
+                               "expected_self_rank": r.expected_self_rank,
+                               "result_count": r.result_count,
+                               "search_latency_ms": round(r.search_latency_ms, 4),
+                           } for r in report.grouped_search_results],
+                       }, indent=2))
         # Performance metrics
         write_artifact(output_dir, "milvus_performance_metrics.json",
-                       json.dumps(report.perf.to_dict(), indent=2))
+                       json.dumps({
+                           "performance_metrics": report.perf.to_dict(),
+                           "exact_search_metrics": report.aggregate_metrics.to_dict(),
+                           "noisy_search_metrics": report.noisy_aggregate_metrics.to_dict(),
+                           "grouped_search_metrics": report.grouped_aggregate_metrics.to_dict(),
+                       }, indent=2))
         print(f"\n  Reports written to: {output_dir}")
     except Exception as exc:
         print(f"\n  [!!] Failed to write reports: {exc}")

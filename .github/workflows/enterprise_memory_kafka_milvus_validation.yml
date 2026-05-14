@@ -142,6 +142,41 @@ on:
         required: false
         type: boolean
         default: false
+      enable_noisy_search:
+        description: 'Enable noisy vector search check (optional synthetic check)'
+        required: false
+        type: boolean
+        default: false
+      noise_level:
+        description: 'Noise level for noisy search (default: 0.01)'
+        required: false
+        type: number
+        default: 0.01
+      enable_grouped_search:
+        description: 'Enable grouped synthetic vector consistency check'
+        required: false
+        type: boolean
+        default: false
+      group_count:
+        description: 'Synthetic group count for grouped search (default: 3)'
+        required: false
+        type: number
+        default: 3
+      group_names:
+        description: 'Comma-separated group names (default: A,B,C)'
+        required: false
+        type: string
+        default: 'A,B,C'
+      grouped_query_count:
+        description: 'Grouped search query count (default: 15)'
+        required: false
+        type: number
+        default: 15
+      group_spread:
+        description: 'Intra-group vector spread (default: 0.05)'
+        required: false
+        type: number
+        default: 0.05
 
 permissions:
   id-token: write
@@ -368,6 +403,17 @@ jobs:
           if [ "${{ inputs.allow_stress }}" == "true" ]; then
             CMD+=(--allow-stress)
           fi
+          if [ "${{ inputs.enable_noisy_search }}" == "true" ]; then
+            CMD+=(--enable-noisy-search)
+          fi
+          CMD+=(--noise-level "${{ inputs.noise_level }}")
+          if [ "${{ inputs.enable_grouped_search }}" == "true" ]; then
+            CMD+=(--enable-grouped-search)
+          fi
+          CMD+=(--group-count "${{ inputs.group_count }}")
+          CMD+=(--group-names "${{ inputs.group_names }}")
+          CMD+=(--grouped-query-count "${{ inputs.grouped_query_count }}")
+          CMD+=(--group-spread "${{ inputs.group_spread }}")
           CMD+=(--run-simulated-flow)
           CMD+=(--confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA")
 
