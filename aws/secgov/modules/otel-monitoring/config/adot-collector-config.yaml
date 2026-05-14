@@ -250,12 +250,12 @@ exporters:
   # service.name is preserved on every record so CloudWatch Logs
   # Insights can filter per service within each log group.
   # ------------------------------------------------------------------
-  awscloudwatchlogs/logs:
+  awscloudwatchlogs:
     region: "${aws_region}"
     log_group_name: "${log_group_prefix}/otel-logs"
     log_stream_name: "otel-logs"
 
-  awscloudwatchlogs/traces:
+  awscloudwatchtraces:
     region: "${aws_region}"
     log_group_name: "${log_group_prefix}/otel-traces"
     log_stream_name: "otel-traces"
@@ -314,7 +314,7 @@ service:
         - resource/traces
       exporters:
         - awsxray
-        - awscloudwatchlogs/traces
+        - awscloudwatchtraces
 
     # Logs: all services → CloudWatch Logs (dedicated log group).
     # Use CloudWatch Logs Insights filter on service.name to isolate
@@ -328,7 +328,7 @@ service:
         - attributes/add_environment
         - resource/logs
       exporters:
-        - awscloudwatchlogs/logs
+        - awscloudwatchlogs
 
   telemetry:
     logs:
