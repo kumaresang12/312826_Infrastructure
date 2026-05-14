@@ -312,37 +312,41 @@ litellm_mcp_secrets = {
 
 litellm_mcp_servers = {
   umappollination = {
-    transport = "stdio"
-    command   = "node"
-    args      = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+    alias       = "umappollination"
+    transport   = "stdio"
+    command     = "node"
+    args        = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
     env = {
       POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY"
     }
     description = "Pollinations AI image generation MCP server"
   }
   umaptavily = {
-    transport = "stdio"
-    command   = "node"
-    args      = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+    alias       = "umaptavily"
+    transport   = "stdio"
+    command     = "node"
+    args        = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
     env = {
       TAVILY_API_KEY = "os.environ/TAVILY_API_KEY"
     }
     description = "Tavily web search MCP server"
   }
   umapfetch = {
-    transport = "stdio"
-    command   = "/usr/bin/python"
-    args      = ["-m", "mcp_server_fetch"]
+    alias       = "umapfetch"
+    transport   = "stdio"
+    command     = "/usr/bin/python"
+    args        = ["-m", "mcp_server_fetch"]
     env = {
       PYTHONIOENCODING = "utf-8"
     }
     description = "Fetch MCP server for web content retrieval"
   }
   umapskills = {
-    transport = "stdio"
-    command   = "/usr/bin/skillz"
-    args      = ["/app/.skillz"]
-    env       = {}
+    alias       = "umapskills"
+    transport   = "stdio"
+    command     = "/usr/bin/skillz"
+    args        = ["/app/.skillz"]
+    env         = {}
     description = "Skillz MCP server"
   }
   pinkfish = {

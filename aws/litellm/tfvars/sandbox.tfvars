@@ -358,6 +358,7 @@ litellm_mcp_secrets = {
   PINKFISH_ORG_ID          = { secret_name = "riai/sandbox/pinkfish", secret_key = "org_id" }
   PINKFISH_SERVER          = { secret_name = "riai/sandbox/pinkfish", secret_key = "server" }
   PINKFISH_SALESFORCE_PCID = { secret_name = "riai/sandbox/pinkfish", secret_key = "salesforce_pcid" }
+  PINKFISH_SERVICENOW_PCID = { secret_name = "riai/sandbox/pinkfish", secret_key = "servicenow_pcid" }
   PINKFISH_EXCEL_PCID      = { secret_name = "riai/sandbox/pinkfish", secret_key = "excel_pcid" }
 }
 
@@ -489,6 +490,24 @@ litellm_mcp_servers = {
       "allow_all_keys" = true
     }
     description = "Pinkfish Sidekick MCP server"
+  },
+  pinkfish_servicenow = {
+    alias          = "pinkfish_sidekick"
+    transport      = "http"
+    url            = "https://mcp.app.pinkfish.ai/servicenow"
+    auth_type      = "oauth2"
+    oauth2_flow    = "client_credentials"
+    client_id      = "os.environ/PINKFISH_CLIENT_ID"
+    client_secret  = "os.environ/PINKFISH_CLIENT_SECRET"
+    token_url      = "https://app-api.app.pinkfish.ai/oauth/token"
+    scopes         = ["org:133738997602"]
+    static_headers = {
+      "X-Selected-Org" = "133738997602"
+    }
+    mcp_info = {
+      "allow_all_keys" = true
+    }
+    description = "Pinkfish ServiceNow MCP server"
   }
 }
 
