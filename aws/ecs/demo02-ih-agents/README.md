@@ -1,11 +1,11 @@
-# demo02-ih-agents ECS Cluster Deployment
+# uat01-ih-agents ECS Cluster Deployment
 
-This directory contains PowerShell scripts and configuration files to deploy the `demo02-ih-agents` ECS cluster with all 9 agent services.
+This directory contains PowerShell scripts and configuration files to deploy the `uat01-ih-agents` ECS cluster with all 9 agent services.
 
 ## Overview
 
 The deployment creates:
-- **ECS Cluster** (`demo02-ih-agents`) with Fargate capacity provider and Container Insights
+- **ECS Cluster** (`uat01-ih-agents`) with Fargate capacity provider and Container Insights
 - **9 Agent Services**: developer, ui-developer, ux-expert, builder, architect, business-analyst, scrum-master, deployer, tester
 - **Application Load Balancer** with path-based routing (`/riai/agent/{agent-type}/*`)
 - **IAM Roles** for task execution and task operations (Bedrock, Lambda, S3 access)
@@ -15,7 +15,7 @@ The deployment creates:
 ## Directory Structure
 
 ```
-demo02-ih-agents/
+uat01-ih-agents/
 ├── config.ps1                                    # Configuration with placeholders
 ├── deploy.ps1                                    # Main deployment script
 ├── destroy.ps1                                   # Cleanup script
@@ -90,7 +90,7 @@ $Config = @{
 
 ```powershell
 # Navigate to the deployment directory
-cd c:\Work\RIAI-GHE\312826_Infrastructure\aws\ecs\demo02-ih-agents
+cd c:\Work\RIAI-GHE\312826_Infrastructure\aws\ecs\uat01-ih-agents
 
 # Dry run to see what will be created
 .\deploy.ps1 -DryRun
@@ -143,7 +143,7 @@ Health check endpoint: `/api/health`
 
 All resources are tagged with:
 - `Owner`: eloy.domingo
-- `Environment`: demo02
+- `Environment`: uat01
 - `Project`: IH-agent
 - `AgentType`: (varies per agent service)
 
@@ -152,11 +152,11 @@ All resources are tagged with:
 ### Services not starting
 ```powershell
 # Check service events
-aws ecs describe-services --cluster demo02-ih-agents --services demo02-ih-agent-developer-service --query "services[].events[:5]"
+aws ecs describe-services --cluster uat01-ih-agents --services uat01-ih-agent-developer-service --query "services[].events[:5]"
 
 # Check task failures
-aws ecs list-tasks --cluster demo02-ih-agents --desired-status STOPPED --query taskArns
-aws ecs describe-tasks --cluster demo02-ih-agents --tasks <task-arn>
+aws ecs list-tasks --cluster uat01-ih-agents --desired-status STOPPED --query taskArns
+aws ecs describe-tasks --cluster uat01-ih-agents --tasks <task-arn>
 ```
 
 ### Target group unhealthy
@@ -165,7 +165,7 @@ aws ecs describe-tasks --cluster demo02-ih-agents --tasks <task-arn>
 aws elbv2 describe-target-health --target-group-arn <tg-arn>
 
 # Check container logs
-aws logs tail /ecs/demo02-ih-agents/developer --follow
+aws logs tail /ecs/uat01-ih-agents/developer --follow
 ```
 
 ### IAM permission issues

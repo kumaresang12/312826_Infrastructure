@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Checks the status of demo02-ih-agents ECS cluster and all related resources.
+    Checks the status of train-ih-agents ECS cluster and all related resources.
 
 .DESCRIPTION
     This script provides a comprehensive status check of:
@@ -41,7 +41,7 @@ $clusterName = $Config.CLUSTER_NAME
 $albName = "${prefix}-ih-agents-alb"
 
 Write-Host "`n========================================" -ForegroundColor Cyan
-Write-Host "demo02-ih-agents Status Check" -ForegroundColor Cyan
+Write-Host "train-ih-agents Status Check" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 
 # =============================================================================
