@@ -20,6 +20,10 @@ data "aws_eks_cluster_auth" "cluster" {
 
 provider "aws" {
   region = var.aws_region
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 provider "kubernetes" {

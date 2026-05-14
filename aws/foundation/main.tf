@@ -2,6 +2,10 @@
 provider "aws" {
   region = var.aws_region
   #profile = "coe_test"
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 # Configure Helm Provider
