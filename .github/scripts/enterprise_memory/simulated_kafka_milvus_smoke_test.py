@@ -823,12 +823,57 @@ def step_milvus_flush_load_wait(report: SmokeTestReport, client: "MilvusClient",
     report.perf.flush_time_ms = (time.monotonic() - t0) * 1000
     # Index
     try:
-        if not client.list_indexes(collection):
-            client.create_index(collection_name=collection, field_name="vector",
-                                index_params={"index_type": "FLAT",
-                                              "metric_type": "COSINE", "params": {}})
-    except Exception:
-        pass
+        try:
+            existing_indexes = client.list_indexes(collection)
+        except TypeError:
+            existing_indexes = client.list_indexes(collection_name=collection)
+        if not existing_indexes:
+            index_created = False
+            index_errors: list[str] = []
+
+            # Newer MilvusClient API variant
+            try:
+                prep = getattr(client, "prepare_index_params", None)
+                if callable(prep):
+                    params = prep()
+                    params.add_index(field_name="vector", metric_type="COSINE",
+                                     index_type="FLAT")
+                    client.create_index(collection_name=collection, index_params=params)
+                    index_created = True
+            except Exception as exc:
+                index_errors.append(f"new-api: {type(exc).__name__}: {str(exc)[:120]}")
+
+            # Legacy API variant
+            if not index_created:
+                try:
+                    client.create_index(
+                        collection_name=collection,
+                        field_name="vector",
+                        index_params={
+                            "index_type": "FLAT",
+                            "metric_type": "COSINE",
+                            "params": {}
+                        },
+                    )
+                    index_created = True
+                except Exception as exc:
+                    index_errors.append(f"legacy-api: {type(exc).__name__}: {str(exc)[:120]}")
+
+            if not index_created:
+                s = StepResult(name, FAIL, f"Index creation failed: {' | '.join(index_errors)}")
+                report.add_step(s); _step(s); return False
+
+            # Verify index is now visible
+            try:
+                existing_indexes = client.list_indexes(collection)
+            except TypeError:
+                existing_indexes = client.list_indexes(collection_name=collection)
+            if not existing_indexes:
+                s = StepResult(name, FAIL, "Index creation returned success but no index found")
+                report.add_step(s); _step(s); return False
+    except Exception as exc:
+        s = StepResult(name, FAIL, f"Index check/create: {exc}")
+        report.add_step(s); _step(s); return False
     # Load
     t0 = time.monotonic()
     try:
