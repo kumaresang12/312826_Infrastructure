@@ -810,7 +810,12 @@ def step_milvus_flush_load_wait(report: SmokeTestReport, client: "MilvusClient",
     # Flush
     t0 = time.monotonic()
     try:
-        client.flush(collection_name=collection)
+        flush_fn = getattr(client, "flush", None)
+        if callable(flush_fn):
+            try:
+                flush_fn(collection_name=collection)
+            except TypeError:
+                flush_fn(collection)
     except Exception as exc:
         report.perf.flush_time_ms = (time.monotonic() - t0) * 1000
         s = StepResult(name, FAIL, f"Flush: {exc}")
@@ -827,10 +832,18 @@ def step_milvus_flush_load_wait(report: SmokeTestReport, client: "MilvusClient",
     # Load
     t0 = time.monotonic()
     try:
-        try:
-            client.load_collection(collection_name=collection)
-        except TypeError:
-            client.load_collection(collection)
+        load_collection_fn = getattr(client, "load_collection", None)
+        load_fn = getattr(client, "load", None)
+        if callable(load_collection_fn):
+            try:
+                load_collection_fn(collection_name=collection)
+            except TypeError:
+                load_collection_fn(collection)
+        elif callable(load_fn):
+            try:
+                load_fn(collection_name=collection)
+            except TypeError:
+                load_fn(collection)
     except Exception as exc:
         report.perf.load_time_ms = (time.monotonic() - t0) * 1000
         s = StepResult(name, FAIL, f"Load: {exc}")
