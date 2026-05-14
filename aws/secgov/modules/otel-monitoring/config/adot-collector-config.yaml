@@ -250,10 +250,15 @@ exporters:
   # service.name is preserved on every record so CloudWatch Logs
   # Insights can filter per service within each log group.
   # ------------------------------------------------------------------
-  awscloudwatchlogs:
+  awscloudwatchlogs/logs:
     region: "${aws_region}"
     log_group_name: "${log_group_prefix}/otel-logs"
     log_stream_name: "otel-logs"
+
+  awscloudwatchlogs/traces:
+    region: "${aws_region}"
+    log_group_name: "${log_group_prefix}/otel-traces"
+    log_stream_name: "otel-traces"
 
   # ------------------------------------------------------------------
   # AWS X-Ray — traces from instrumented consumers
@@ -271,7 +276,7 @@ exporters:
 service:
   extensions:
     - health_check
-  pipelines:
+  pipelines: 
     # Metrics: Prometheus scrape (consumer lag + pod restarts) → CloudWatch EMF
     metrics/consumer_lag:
       receivers:
@@ -309,6 +314,7 @@ service:
         - resource/traces
       exporters:
         - awsxray
+        - awscloudwatchlogs/traces
 
     # Logs: all services → CloudWatch Logs (dedicated log group).
     # Use CloudWatch Logs Insights filter on service.name to isolate
@@ -322,7 +328,7 @@ service:
         - attributes/add_environment
         - resource/logs
       exporters:
-        - awscloudwatchlogs
+        - awscloudwatchlogs/logs
 
   telemetry:
     logs:
