@@ -254,7 +254,7 @@ variable "kafka_topic_replication_factor" {
     condition     = !var.enable_kafka_topics || var.kafka_topic_replication_factor != null
     error_message = "kafka_topic_replication_factor must be set (non-null) when enable_kafka_topics is true."
   }
-} 
+}
 
 variable "kafka_topic_retention_ms" {
   description = "Retention in milliseconds for SecGov topics. Required when enable_kafka_topics is true."
@@ -334,6 +334,30 @@ variable "audit_namespace" {
   description = "Kubernetes namespace for Audit"
   type        = string
   default     = "audit"
+}
+
+variable "audit_consumer_namespace_domain_event_router" {
+  description = "Kubernetes namespace for the domain-event-router audit consumer"
+  type        = string
+  default     = "audit-domain-event-router"
+}
+
+variable "audit_consumer_namespace_audit_events" {
+  description = "Kubernetes namespace for the audit-events consumer"
+  type        = string
+  default     = "audit-events"
+}
+
+variable "audit_consumer_namespace_decision_audit_events" {
+  description = "Kubernetes namespace for the decision-audit-events consumer"
+  type        = string
+  default     = "decision-audit-events"
+}
+
+variable "security_api_namespace" {
+  description = "Kubernetes namespace for the security-api deployment"
+  type        = string
+  default     = "security-api"
 }
 
 variable "audit_database_name" {
@@ -513,12 +537,38 @@ variable "consumer_log_level" {
   default     = "INFO"
 }
 
+# =============================================================================
+# Security API (control-plane-api) Pod Configuration
+# =============================================================================
+
+variable "control_plane_api_replicas" {
+  description = "Number of security API pod replicas to deploy"
+  type        = number
+  default     = 2
+}
+
+variable "control_plane_api_resources" {
+  description = "CPU/memory requests and limits for the security API pod"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "250m"
+    requests_memory = "256Mi"
+    limits_cpu      = "500m"
+    limits_memory   = "512Mi"
+  }
+}
+
 variable "kafka_exporter_port" {
   description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
   type        = number
   # Strimzi kafkaExporter and the explicit kubernetes_service in aws/kafka/kafka-core.tf
   # both use port 9404. The previous default of 9308 would silently produce no metrics.
-  default     = 9404
+  default = 9404
 }
 
 variable "otel_consumer_log_group_prefix" {

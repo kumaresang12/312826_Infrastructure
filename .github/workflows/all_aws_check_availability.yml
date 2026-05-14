@@ -84,6 +84,11 @@ on:
         required: false
         type: boolean
         default: true
+      run_eks_diagnostics:
+        description: 'Run EKS Runtime Diagnostics (read-only cluster health scan)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
@@ -174,6 +179,8 @@ jobs:
       integration_hub_duration: ${{ steps.results.outputs.integration_hub_duration }}
       enterprise_memory_status: ${{ steps.results.outputs.enterprise_memory_status }}
       enterprise_memory_duration: ${{ steps.results.outputs.enterprise_memory_duration }}
+      eks_diagnostics_status: ${{ steps.results.outputs.eks_diagnostics_status }}
+      eks_diagnostics_duration: ${{ steps.results.outputs.eks_diagnostics_duration }}
 
     steps:
       # ------------------------------------------
@@ -2386,6 +2393,71 @@ jobs:
           esac
 
       # ------------------------------------------
+      # EKS RUNTIME DIAGNOSTICS (opt-in)
+      # ------------------------------------------
+      - name: Run EKS Runtime Diagnostics
+        id: eks-diagnostics
+        if: always() && inputs.run_eks_diagnostics == true
+        continue-on-error: true
+        env:
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+        run: |
+          START_TIME=$(date +%s)
+
+          # Derive cluster name from environment
+          EKS_CLUSTER="${{ steps.eks-access.outputs.eks-cluster-name }}"
+
+          echo "Running EKS Runtime Diagnostics for environment '${{ inputs.environment }}'"
+          echo "Cluster: ${EKS_CLUSTER} | Region: ${{ vars.AWS_REGION }}"
+
+          python .github/scripts/diagnostics/eks_runtime_diagnostics.py \
+            --env "${{ inputs.environment }}" \
+            --cluster "${EKS_CLUSTER}" \
+            --region "${{ vars.AWS_REGION }}"
+
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+
+      - name: EKS Diagnostics Step Summary
+        if: always() && inputs.run_eks_diagnostics == true
+        run: |
+          echo "## EKS Runtime Diagnostics" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Find the latest report directory
+          REPORT_DIR=$(ls -td reports/eks_runtime_diagnostics/${{ inputs.environment }}/*/ 2>/dev/null | head -1)
+          if [ -n "$REPORT_DIR" ] && [ -f "$REPORT_DIR/summary.md" ]; then
+            cat "$REPORT_DIR/summary.md" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "No diagnostics report generated." >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "${{ steps.eks-diagnostics.outcome }}" in
+            success)
+              echo "| EKS Diagnostics | ✅ PASS | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| EKS Diagnostics | ❌ FAILED | ${{ steps.eks-diagnostics.outputs.duration }} | Check logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      - name: Upload EKS Diagnostics Report
+        if: always() && inputs.run_eks_diagnostics == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: eks-diagnostics-${{ inputs.environment }}-${{ github.run_number }}
+          path: reports/eks_runtime_diagnostics/${{ inputs.environment }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # ------------------------------------------
       # COMPUTE SANITY RESULTS (single source of truth)
       # ------------------------------------------
       # Derives effective status & duration for each component
@@ -2649,6 +2721,15 @@ jobs:
           echo "integration_hub_status=${IH_STATUS}" >> $GITHUB_OUTPUT
           echo "integration_hub_duration=$(format_duration "${IH_STATUS}" "${{ steps.integration-hub-prereq.outputs.duration }}")" >> $GITHUB_OUTPUT
 
+          # --- EKS Runtime Diagnostics (steps: eks-diagnostics) ---
+          if [ "${{ inputs.run_eks_diagnostics }}" == "true" ]; then
+            DIAG_STATUS="${{ steps.eks-diagnostics.outcome }}"
+          else
+            DIAG_STATUS="skipped"
+          fi
+          echo "eks_diagnostics_status=${DIAG_STATUS}" >> $GITHUB_OUTPUT
+          echo "eks_diagnostics_duration=$(format_duration "${DIAG_STATUS}" "${{ steps.eks-diagnostics.outputs.duration }}")" >> $GITHUB_OUTPUT
+
       # ------------------------------------------
       # FINAL SUMMARY TABLE (after all checks)
       # ------------------------------------------
@@ -2699,6 +2780,7 @@ jobs:
           emit_row "Tools API" "${{ steps.results.outputs.tools_api_status }}" "${{ steps.results.outputs.tools_api_duration }}"
           emit_row "Integration Hub" "${{ steps.results.outputs.integration_hub_status }}" "${{ steps.results.outputs.integration_hub_duration }}"
           emit_row "Enterprise Memory" "${{ steps.results.outputs.enterprise_memory_status }}" "${{ steps.results.outputs.enterprise_memory_duration }}"
+          emit_row "EKS Diagnostics" "${{ steps.results.outputs.eks_diagnostics_status }}" "${{ steps.results.outputs.eks_diagnostics_duration }}"
 
       # ------------------------------------------
       # SHARED CLEANUP (final)

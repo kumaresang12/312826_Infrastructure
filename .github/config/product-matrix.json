@@ -43,6 +43,11 @@
       "description": "AI Canvas application for visual workflow design",
       "modules": ["foundation","aurora","keycloak","minio"]
     },
+    "canvas_ide": {
+      "displayName": "Canvas IDE",
+      "description": "Canvas IDE VSCode extension backend",
+      "modules": ["foundation"]
+    },
     "ent_memory": {
       "displayName": "Ent. Memory",
       "description": "Ent. Memory",
