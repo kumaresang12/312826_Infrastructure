@@ -64,12 +64,12 @@ otel_no_consumption_evaluation_periods = 3
 otel_pg_error_threshold                = 10
 otel_log_retention_days                = 14
 
-# Audit Consumer resource requests/limits for development; adjust as needed for local testing
-audit_consumer_resources = {
+# Consumer resource requests/limits for testing
+consumer_resources = {
   requests_cpu    = "200m"
   requests_memory = "384Mi"
   limits_cpu      = "400m"
   limits_memory   = "768Mi"
 }
-audit_consumer_replicas     = 2
-audit_consumer_log_level    = "DEBUG"
+consumer_replicas     = 2
+consumer_log_level    = "DEBUG"

@@ -145,12 +145,12 @@ otel_pg_error_threshold                = 5
 # Alert email — override per environment or leave empty to skip subscription
 otel_alert_email = ""
 
-# Audit Consumer resource requests/limits for development; adjust as needed for local testing
-audit_consumer_resources = {
+# Consumer resource requests/limits base configuration
+consumer_resources = {
   requests_cpu    = "100m"
   requests_memory = "256Mi"
   limits_cpu      = "250m"
   limits_memory   = "512Mi"
 }
-audit_consumer_replicas     = 1
-audit_consumer_log_level    = "DEBUG"
+consumer_replicas     = 1
+consumer_log_level    = "DEBUG"
