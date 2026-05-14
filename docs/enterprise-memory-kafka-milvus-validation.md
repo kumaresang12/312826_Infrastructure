@@ -488,9 +488,11 @@ However, it is still valuable to verify that the **Kafka and Milvus infrastructu
 | **Kafka produce** | Produces 1 deterministic JSON message |
 | **Kafka consume** | Consumes and verifies the message |
 | **Milvus connection** | Connects via port-forward using pymilvus |
-| **Milvus collection create** | Creates a temporary collection (dim=128) |
-| **Milvus vector insert** | Inserts 1 deterministic dummy vector |
-| **Milvus vector search** | Searches and verifies recall |
+| **Milvus collection create** | Creates a temporary collection (dim=1024 by default, extended schema) |
+| **Milvus vector insert** | Inserts N deterministic vectors (default 10, configurable up to 1000) |
+| **Flush / load / wait** | Explicit flush, index create, load, entity visibility wait |
+| **Query-by-id check** | Verifies inserted record via primary key and metadata filter |
+| **Vector search quality** | Searches 3 representative vectors, checks self-recall in top-K |
 | **Combined flow** | Kafka consumed message used as Milvus record payload |
 | **Cleanup** | Deletes temp topic + drops temp collection |
 
@@ -554,6 +556,124 @@ Without `--run-simulated-flow` and `--confirm`, the script prints a dry-run mess
 |----------|-------------|---------|
 | Kafka topic | `em-simulated-smoke-test-<YYYYMMDDHHMMSS>` | Deleted in `finally` block. Even if cleanup fails, topic expires after 10 minutes (retention.ms=600000). |
 | Milvus collection | `em_simulated_smoke_test_<YYYYMMDDHHMMSS>` | Dropped in `finally` block. |
+
+### Extended Simulated Vector Search Check
+
+Since v2.0.0, the simulated smoke test supports multi-vector insert and search quality checks.
+Since v2.1.0 it adds proper presets with `query_count`, a `stress` tier, aggregate metrics, and
+separate artifact files for search quality and performance.
+
+**What changed (v2.1.0):**
+
+- Presets now include `query_count` and a new `stress` tier (10,000 vectors).
+- `--query-count` CLI parameter lets you override the preset default (0 = use preset).
+- `--allow-stress` safety gate is required to run `stress` mode.
+- Query selection uses evenly-spaced indices instead of first/middle/last.
+- Aggregate metrics: `top1_match_rate`, `topK_hit_rate`, `average_expected_rank`,
+  `min/avg/p50/p95/p99/max_search_latency_ms`.
+- Performance metrics: `insert_vectors_per_second`, `estimated_search_qps`, all in ms.
+- Two new artifact files: `milvus_search_quality_results.json`, `milvus_performance_metrics.json`.
+- Updated Step Summary with rates and percentile latencies.
+
+**CLI parameters:**
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `--vector-dim` | 1024 | Vector dimension |
+| `--vector-count` | 10 | Number of vectors to insert |
+| `--search-top-k` | 5 | Top-K for search queries |
+| `--query-count` | 0 | Number of search queries (0 = use preset default) |
+| `--vector-mode` | deterministic | `deterministic` (LCG-based, reproducible) or `random` |
+| `--test-size` | (none) | Preset: `small`, `medium`, `large`, `stress` |
+| `--keep-on-failure` | false | Keep temp resources on failure for debugging |
+| `--allow-stress` | false | Required to use `stress` preset |
+
+### Simulated Vector Search Test Sizes
+
+| Preset | vector_dim | vector_count | query_count | search_top_k |
+|--------|------------|-------------|-------------|-------------|
+| small | 1024 | 10 | 3 | 5 |
+| medium | 1024 | 100 | 10 | 10 |
+| large | 1024 | 1000 | 20 | 10 |
+| stress | 1024 | 10,000 | 50 | 10 |
+
+> **Stress mode** creates 10,000 simulated vectors and requires `--allow-stress`.
+> It should only be used for targeted capacity testing in non-production environments.
+
+**Example: small (default)**
+
+```bash
+python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py \
+    --env devops18 --region us-east-1 \
+    --test-size small \
+    --run-simulated-flow \
+    --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
+```
+
+**Example: medium (100 vectors, 10 queries)**
+
+```bash
+python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py \
+    --env devops18 --region us-east-1 \
+    --test-size medium \
+    --run-simulated-flow \
+    --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
+```
+
+**Example: large (1,000 vectors, 20 queries)**
+
+```bash
+python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py \
+    --env devops18 --region us-east-1 \
+    --test-size large \
+    --run-simulated-flow \
+    --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
+```
+
+**Example: stress (10,000 vectors, 50 queries)**
+
+```bash
+python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py \
+    --env devops18 --region us-east-1 \
+    --test-size stress --allow-stress \
+    --run-simulated-flow \
+    --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
+```
+
+### How We Measure Simulated Search Quality
+
+The search quality check runs `query_count` evenly-spaced queries against the inserted vectors.
+Each query searches for its own vector (self-recall) and reports:
+
+- **top1_match** — is the nearest neighbor the exact vector we queried with?
+- **topK_hit** — is the queried vector found anywhere in the top-K results?
+- **expected_rank** — 0-based rank of the queried vector in the result set (-1 = not found)
+- **search_latency_ms** — wall-clock time for that single search call
+
+Aggregated across all queries:
+
+| Metric | Description |
+|--------|-------------|
+| `top1_match_rate` | Fraction of queries where top-1 result is the exact query vector |
+| `topK_hit_rate` | Fraction of queries where the query vector appears in top-K |
+| `average_expected_rank` | Mean rank of the query vector across all queries (0 = perfect) |
+| `min/avg/p50/p95/p99/max_search_latency_ms` | Latency distribution of search queries |
+| `insert_vectors_per_second` | Throughput during the insert phase |
+| `estimated_search_qps` | Queries per second during the search phase |
+
+**Classification:**
+
+| Result | Condition |
+|--------|----------|
+| **PASS** | `topK_hit_rate == 100%` and `zero_result_queries == 0` and `top1_match_rate >= 90%` |
+| **WARNING** | `topK_hit_rate == 100%` but `top1_match_rate < 90%` |
+| **FAIL** | `topK_hit_rate < 100%` or any zero-result queries |
+
+**Correct wording:**
+
+- This validates simulated Kafka and Milvus infrastructure readiness.
+- This makes the Milvus search smoke test closer to real vector dimensions.
+- Real Enterprise Memory E2E validation still requires the approved EM ingestion path.
 
 ### Safety Limitations
 
@@ -704,6 +824,8 @@ Interpretation guidance:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 5.1.0 | 2026-05-14 | Extended simulated smoke test v2.1.0: updated presets (small/medium/large/stress with query_count), --query-count CLI param, --allow-stress safety gate for stress mode (10k vectors), evenly-spaced query selection, aggregate search-quality metrics (top1_match_rate, topK_hit_rate, average_expected_rank, p50/p95/p99 latencies), performance metrics (insert_vectors_per_second, estimated_search_qps, all in ms), new artifact files (milvus_search_quality_results.json, milvus_performance_metrics.json), updated Step Summary, workflow inputs (query_count, allow_stress), documentation (preset table, search quality methodology, classification). |
+| 5.0.0 | 2026-05-13 | Extended simulated smoke test: multi-vector insert (10/100/1000), dim=1024, explicit schema (id/vector/test_id/record_index/marker), flush/load/entity-wait, query-by-id+metadata check, vector search quality (3 queries, self-recall), performance timings, --test-size presets, --keep-on-failure, new workflow inputs (vector_dim/vector_count/search_top_k/test_size). Script version bumped to 2.0.0. |
 | 4.2.0 | 2026-05-13 | Added plain-language explanation sections for simulated mode: what PASS means/does not mean, mentor summary, troubleshooting of previous Kafka/Milvus simulated failures, and next validation steps. Added clarifying comments in simulated smoke test code that it validates infrastructure only using temporary resources with cleanup. |
 | 4.1.0 | 2026-05-13 | Added simulated Kafka + Milvus smoke test mode. New script `simulated_kafka_milvus_smoke_test.py`. Extended existing workflow with `validation_mode` input (choice: `em-read-only-validation` / `simulated-kafka-milvus-smoke-test`). Default mode unchanged. Documentation updated. |
 | 4.0.0 | 2026-05-11 | Refactored to reuse existing repository tooling. Created `utilities/validation_helpers.py` with shared Kafka/Milvus/kubectl helpers. Removed inline `mask_sensitive_data` fallback — now imports from `utilities/utility.py`. Removed legacy duplicate scripts from `.github/scripts/diagnostics/`. Added "Reuse of Existing Validation Tooling" documentation section. Functions renamed to match spec (`run_kubernetes_checks`, `run_kafka_checks`, etc.). |
