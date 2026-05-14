@@ -142,7 +142,7 @@ processors:
   resource/traces:
     attributes:
       - key: aws.log.group.names
-        value: "${log_group_prefix}/otel-logs"
+        value: "/aws/otel/${environment_name}/traces"
         action: upsert
 
   resource/logs:
@@ -252,7 +252,7 @@ exporters:
   # ------------------------------------------------------------------
   awscloudwatchlogs:
     region: "${aws_region}"
-    log_group_name: "${log_group_prefix}/otel-logs"
+    log_group_name: "/aws/otel/${environment_name}/logs"
     log_stream_name: "otel-logs"
 
   # ------------------------------------------------------------------
