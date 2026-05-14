@@ -484,7 +484,6 @@ litellm_mcp_servers = {
     scopes         = ["org:133738997602"]
     static_headers = {
       "X-Selected-Org" = "133738997602"
-      "X-PinkConnect-Connection-Id": "os.environ/PINKFISH_SERVICENOW_PCID"
     }
     mcp_info = {
       "allow_all_keys" = true
