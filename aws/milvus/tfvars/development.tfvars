@@ -94,3 +94,4 @@ querynode_cpu_limit      = "2"
 querynode_memory_request = "8Gi"
 querynode_memory_limit   = "16Gi"
 querynode_mmap_enabled   = true
+querynode_disk_size      = "10Gi"
