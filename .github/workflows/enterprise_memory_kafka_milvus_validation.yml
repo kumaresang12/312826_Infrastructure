@@ -247,7 +247,10 @@ jobs:
       # ------------------------------------------
       - name: Install pymilvus (simulated mode only)
         if: inputs.validation_mode == 'simulated-kafka-milvus-smoke-test'
-        run: pip install "pymilvus==2.4.9"
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pymilvus==2.4.9"
+          python -c "import pymilvus; print('pymilvus OK')"
 
       # ------------------------------------------
       # RUN VALIDATION — EM read-only / write mode
@@ -337,6 +340,13 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           START_TIME=$(date +%s)
+
+          # Defensive re-check in the same interpreter used by the test script
+          python -c "import pymilvus" || {
+            echo "pymilvus missing in runtime interpreter, reinstalling..."
+            python -m pip install "pymilvus==2.4.9"
+            python -c "import pymilvus"
+          }
 
           # Build command (bash array — no eval, safe from injection)
           CMD=(python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py)
