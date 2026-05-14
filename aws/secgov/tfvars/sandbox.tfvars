@@ -81,15 +81,15 @@ otel_no_consumption_evaluation_periods = 3
 otel_pg_error_threshold                = 10
 otel_log_retention_days                = 7
 
-# Audit Consumer resource requests/limits for development; adjust as needed for local testing
-audit_consumer_resources = {
+# Consumer resource requests/limits for sandbox
+consumer_resources = {
   requests_cpu    = "100m"
   requests_memory = "256Mi"
   limits_cpu      = "250m"
   limits_memory   = "512Mi"
 }
-audit_consumer_replicas     = 1
-audit_consumer_log_level    = "DEBUG"
+consumer_replicas     = 1
+consumer_log_level    = "DEBUG"
 
 # Security & Governance Control Plane API — sandbox replica count and resource settings
 control_plane_api_replicas = 2

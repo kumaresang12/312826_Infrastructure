@@ -509,8 +509,8 @@ variable "adot_resources" {
   }
 }
 
-variable "audit_consumer_resources" {
-  description = "CPU/memory requests and limits for the audit consumer pod"
+variable "consumer_resources" {
+  description = "CPU/memory requests and limits for consumer pods"
   type = object({
     requests_cpu    = string
     requests_memory = string
@@ -525,14 +525,14 @@ variable "audit_consumer_resources" {
   }
 }
 
-variable "audit_consumer_replicas" {
-  description = "Number of audit consumer pod replicas to deploy"
+variable "consumer_replicas" {
+  description = "Number of consumer pod replicas to deploy"
   type        = number
   default     = 1
 }
 
-variable "audit_consumer_log_level" {
-  description = "Log level for audit consumer applications (DEBUG, INFO, WARN, ERROR)"
+variable "consumer_log_level" {
+  description = "Log level for consumer applications (DEBUG, INFO, WARN, ERROR)"
   type        = string
   default     = "INFO"
 }
@@ -572,14 +572,14 @@ variable "kafka_exporter_port" {
 }
 
 variable "otel_consumer_log_group_prefix" {
-  description = "CloudWatch Logs group prefix for audit consumer logs. Defaults to /riai/{environment_name}/audit-consumers when not set, ensuring each environment gets isolated log groups."
+  description = "CloudWatch Logs group prefix for consumer logs. Defaults to /riai/{environment_name}/consumers when not set, ensuring each environment gets isolated log groups."
   type        = string
   default     = null
   nullable    = true
 }
 
 variable "otel_log_retention_days" {
-  description = "CloudWatch log retention period in days for audit consumer log groups"
+  description = "CloudWatch log retention period in days for consumer log groups"
   type        = number
   default     = 30
 
@@ -590,7 +590,7 @@ variable "otel_log_retention_days" {
 }
 
 variable "otel_cloudwatch_metric_namespace" {
-  description = "CloudWatch metric namespace for audit consumer custom metrics. Defaults to RIAI/{environment_name}/AuditConsumers when not set, ensuring each environment's metrics are isolated."
+  description = "CloudWatch metric namespace for consumer custom metrics. Defaults to RIAI/{environment_name}/Consumers when not set, ensuring each environment's metrics are isolated."
   type        = string
   default     = null
   nullable    = true
