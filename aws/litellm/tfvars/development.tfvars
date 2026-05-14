@@ -473,7 +473,7 @@ litellm_mcp_servers = {
     description = "Pinkfish Sidekick MCP server"
   },
   pinkfish_servicenow = {
-    alias          = "pinkfish_sidekick"
+    alias          = "pinkfish_servicenow"
     transport      = "http"
     url            = "https://mcp.app.pinkfish.ai/servicenow"
     auth_type      = "oauth2"
