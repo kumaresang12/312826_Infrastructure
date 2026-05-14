@@ -148,7 +148,7 @@ processors:
   resource/logs:
     attributes:
       - key: aws.log.group.names
-        value: "${log_group_prefix}/otel-logs"
+        value: "/aws/otel/${environment_name}/logs"
         action: upsert
 
 exporters:
