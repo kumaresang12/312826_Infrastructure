@@ -285,7 +285,6 @@ service:
         - prometheus
       processors:
         - memory_limiter
-        - batch
         - resourcedetection
         - attributes/add_environment
       exporters:
@@ -320,7 +319,7 @@ service:
 
     # Logs: all services → single CloudWatch Logs group.
     # Use CloudWatch Logs Insights filter on service.name to isolate
-    # per-service logs within the shared gr
+    # per-service logs within the shared group.
     logs:
       receivers:
         - otlp
