@@ -59,6 +59,7 @@ resource "helm_release" "dynatrace_operator" {
 
 # -----------------------------------------------------------------------------
 # DynKube Custom Resource (local Helm chart) — Phase 2
+# Application monitoring mode with routing/debugging ActiveGate.
 # Requires the DynaKube CRD to exist (operator must be deployed first).
 # On a new environment, set enable_dynakube = true on the second apply.
 # -----------------------------------------------------------------------------
@@ -80,74 +81,73 @@ resource "helm_release" "dynakube" {
     value = var.dynatrace_api_url
   }
 
+  # ActiveGate
   set {
-    name  = "skipCertCheck"
-    value = tostring(var.skip_cert_check)
+    name  = "activeGate.requestsCpu"
+    value = var.activegate_resources.requests_cpu
   }
 
+  set {
+    name  = "activeGate.requestsMemory"
+    value = var.activegate_resources.requests_memory
+  }
+
+  set {
+    name  = "activeGate.limitsCpu"
+    value = var.activegate_resources.limits_cpu
+  }
+
+  set {
+    name  = "activeGate.limitsMemory"
+    value = var.activegate_resources.limits_memory
+  }
+
+  set {
+    name  = "activeGate.replicas"
+    value = var.activegate_replicas
+  }
+
+  # Telemetry Ingest
+  set {
+    name  = "enableTelemetryIngest"
+    value = tostring(var.enable_telemetry_ingest)
+  }
+
+  set {
+    name  = "telemetryIngestProtocols"
+    value = "{${join(",", var.telemetry_ingest_protocols)}}"
+  }
+
+  # OTel Collector
+  set {
+    name  = "enableOtelCollector"
+    value = tostring(var.enable_otel_collector)
+  }
+
+  set {
+    name  = "otelCollectorImage.repository"
+    value = var.otel_collector_image.repository
+  }
+
+  set {
+    name  = "otelCollectorImage.tag"
+    value = var.otel_collector_image.tag
+  }
+
+  # Log Monitoring
   set {
     name  = "enableLogMonitoring"
     value = tostring(var.enable_log_monitoring)
   }
 
   set {
-    name  = "enableMetadataEnrichment"
-    value = tostring(var.enable_metadata_enrichment)
+    name  = "logMonitoringImage.repository"
+    value = var.log_monitoring_image.repository
   }
 
   set {
-    name  = "activeGateCapabilities"
-    value = "{${join(",", var.activegate_capabilities)}}"
-  }
-
-  set {
-    name  = "activeGateResources.requestsCpu"
-    value = var.activegate_resources.requests_cpu
-  }
-
-  set {
-    name  = "activeGateResources.requestsMemory"
-    value = var.activegate_resources.requests_memory
-  }
-
-  set {
-    name  = "activeGateResources.limitsCpu"
-    value = var.activegate_resources.limits_cpu
-  }
-
-  set {
-    name  = "activeGateResources.limitsMemory"
-    value = var.activegate_resources.limits_memory
-  }
-
-  set {
-    name  = "oneAgentTolerations[0].key"
-    value = "node-role.kubernetes.io/master"
-  }
-
-  set {
-    name  = "oneAgentTolerations[0].operator"
-    value = "Exists"
-  }
-
-  set {
-    name  = "oneAgentTolerations[0].effect"
-    value = "NoSchedule"
-  }
-
-  set {
-    name  = "oneAgentTolerations[1].key"
-    value = "node-role.kubernetes.io/control-plane"
-  }
-
-  set {
-    name  = "oneAgentTolerations[1].operator"
-    value = "Exists"
-  }
-
-  set {
-    name  = "oneAgentTolerations[1].effect"
-    value = "NoSchedule"
+    name  = "logMonitoringImage.tag"
+    value = var.log_monitoring_image.tag
   }
 
   wait = true
