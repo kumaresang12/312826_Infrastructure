@@ -16,6 +16,17 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_pack_items (
                            REFERENCES ${audit_db_schema}.evidence_packs(pack_id),
     control_id         VARCHAR(50)  NOT NULL
                            REFERENCES ${audit_db_schema}.controls(control_id),
+    -- Ensure the control belongs to the pack's control_set, preventing evidence from
+    -- unrelated control sets being attached and skewing completeness counts
+    CONSTRAINT chk_control_in_pack_control_set
+        CHECK (EXISTS (
+            SELECT 1
+            FROM ${audit_db_schema}.evidence_packs     ep
+            JOIN ${audit_db_schema}.controls_to_control_set cs
+              ON cs.control_set = ep.control_set
+            WHERE ep.pack_id    = evidence_pack_items.pack_id
+              AND cs.control_id = evidence_pack_items.control_id
+        )),
     evidence_type      VARCHAR(50)  NOT NULL,
     audit_event_count  BIGINT       NOT NULL DEFAULT 0,
     audit_event_query  JSONB,

@@ -13,9 +13,14 @@ SET search_path TO ${audit_db_schema};
 
 CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_audit_trail (
     audit_id    UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
-    -- tenant_id added for consistency with the broader audit model (audit_events, evidence_packs)
-    -- enabling tenant-isolated queries and retention/export controls
-    tenant_id   VARCHAR(255) NOT NULL,
+    -- tenant_id is NULL for 'control' entity_type because controls are global (not tenant-scoped).
+    -- For 'pack' and 'item' entities it must be populated to enable tenant-isolated queries.
+    tenant_id   VARCHAR(255),
+    CONSTRAINT chk_audit_trail_tenant_id
+        CHECK (
+            (entity_type = 'control' AND tenant_id IS NULL)
+            OR (entity_type <> 'control' AND tenant_id IS NOT NULL)
+        ),
     entity_type VARCHAR(50)  NOT NULL
                     CONSTRAINT chk_evidence_audit_entity_type
                         CHECK (entity_type IN ('pack', 'item', 'control')),
@@ -34,12 +39,13 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_audit_trail (
     user_agent  TEXT
 );
 
--- Composite indexes for the two dominant query patterns
+-- Lead with tenant_id so tenant-scoped audit queries, exports, and retention jobs
+-- can use index lookups without scanning rows across all tenants.
 CREATE INDEX IF NOT EXISTS idx_evidence_audit_entity
-    ON ${audit_db_schema}.evidence_audit_trail(entity_type, entity_id, timestamp);
+    ON ${audit_db_schema}.evidence_audit_trail(tenant_id, entity_type, entity_id, timestamp);
 
 CREATE INDEX IF NOT EXISTS idx_evidence_audit_actor
-    ON ${audit_db_schema}.evidence_audit_trail(actor_id, timestamp);
+    ON ${audit_db_schema}.evidence_audit_trail(tenant_id, actor_id, timestamp);
 
 -- ----------------------------------------------------------------
 -- Immutability trigger — prevents modification or deletion of rows
@@ -51,7 +57,7 @@ CREATE INDEX IF NOT EXISTS idx_evidence_audit_actor
 CREATE OR REPLACE FUNCTION ${audit_db_schema}.prevent_evidence_audit_modification()
 RETURNS TRIGGER AS $$
 BEGIN
-    RAISE EXCEPTION 'Audit event records cannot be modified or deleted';
+    RAISE EXCEPTION 'Evidence audit trail records cannot be modified or deleted';
 END;
 $$ LANGUAGE plpgsql;
 

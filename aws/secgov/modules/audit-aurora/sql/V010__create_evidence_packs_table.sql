@@ -16,7 +16,14 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_packs (
     tenant_id                 VARCHAR(255) NOT NULL,
     time_window_start         TIMESTAMPTZ  NOT NULL,
     time_window_end           TIMESTAMPTZ  NOT NULL,
-    control_set               VARCHAR(50)  NOT NULL,
+    -- control_set must match a set name that exists in controls_to_control_set, enforced via CHECK
+    -- using a subquery so a typo cannot create an empty pack with no backing controls
+    control_set               VARCHAR(50)  NOT NULL
+                                  CONSTRAINT chk_control_set_exists
+                                      CHECK (EXISTS (
+                                          SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
+                                          WHERE control_set = ${audit_db_schema}.evidence_packs.control_set
+                                      )),
     status                    VARCHAR(50)  NOT NULL DEFAULT 'generating',
     validation_status         VARCHAR(50),
     validation_details        JSONB,

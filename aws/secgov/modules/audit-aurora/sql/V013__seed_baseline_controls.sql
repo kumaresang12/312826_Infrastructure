@@ -122,25 +122,26 @@ ON CONFLICT (control_id) DO UPDATE SET
 -- controls_to_control_set
 -- ============================================================
 -- Stable UUIDs sourced from seed-controls-isms-baseline.json.
--- ON CONFLICT DO NOTHING — set mappings are never updated,
--- only added or left untouched.
+-- ON CONFLICT covers both the PK (id) and the unique constraint on (control_id, control_set).
+-- Using DO NOTHING on the unique index ensures that if the same mapping already exists under
+-- a different id this migration leaves it untouched rather than failing.
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 VALUES ('a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', 'ISMS-AUTH-001', 'ISO27001')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT ON CONSTRAINT idx_controls_to_control_set_unique DO NOTHING;
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 VALUES ('b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e', 'ISMS-AUTH-001', 'SOC2')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT ON CONSTRAINT idx_controls_to_control_set_unique DO NOTHING;
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 VALUES ('c3d4e5f6-a7b8-4c9d-ae1f-2a3b4c5d6e7f', 'ISMS-RES-001', 'ISO27001')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT ON CONSTRAINT idx_controls_to_control_set_unique DO NOTHING;
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 VALUES ('d4e5f6a7-b8c9-4d0e-bf2a-3b4c5d6e7f80', 'ISMS-RES-001', 'SOC2')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT ON CONSTRAINT idx_controls_to_control_set_unique DO NOTHING;
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 VALUES ('e5f6a7b8-c9d0-4e1f-8a3b-4c5d6e7f8091', 'ISMS-CON-001', 'RIAI')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT ON CONSTRAINT idx_controls_to_control_set_unique DO NOTHING;

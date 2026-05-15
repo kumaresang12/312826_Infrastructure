@@ -136,9 +136,15 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.controls (
     CONSTRAINT chk_frequency CHECK (frequency IN (
         'every_build', 'every_release', 'quarterly', 'annual'
     )),
-    -- related_controls must always be a JSON array of control ID strings
+    -- related_controls must always be a JSON array where every element is a string (control ID)
     CONSTRAINT chk_related_controls_is_array
-        CHECK (jsonb_typeof(related_controls) = 'array'),
+        CHECK (
+            jsonb_typeof(related_controls) = 'array'
+            AND NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements(related_controls) AS rc
+                WHERE jsonb_typeof(rc) <> 'string'
+            )
+        ),
     CONSTRAINT chk_required_evidence_structure
         CHECK (${audit_db_schema}.validate_required_evidence_structure(required_evidence))
 );
