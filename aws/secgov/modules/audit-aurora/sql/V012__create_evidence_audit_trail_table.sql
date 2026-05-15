@@ -11,7 +11,7 @@
 
 SET search_path TO ${audit_db_schema};
 
-CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_audit_trail (
+CREATE TABLE ${audit_db_schema}.evidence_audit_trail (
     audit_id    UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     -- tenant_id is NULL for 'control' entity_type because controls are global (not tenant-scoped).
     -- For 'pack' and 'item' entities it must be populated to enable tenant-isolated queries.

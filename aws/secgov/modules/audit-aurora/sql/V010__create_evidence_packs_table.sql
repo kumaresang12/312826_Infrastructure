@@ -11,7 +11,7 @@
 
 SET search_path TO ${audit_db_schema};
 
-CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_packs (
+CREATE TABLE ${audit_db_schema}.evidence_packs (
     pack_id                   UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id                 VARCHAR(255) NOT NULL,
     time_window_start         TIMESTAMPTZ  NOT NULL,
@@ -93,3 +93,30 @@ CREATE INDEX IF NOT EXISTS idx_packs_validation  ON ${audit_db_schema}.evidence_
 CREATE INDEX IF NOT EXISTS idx_packs_time_window ON ${audit_db_schema}.evidence_packs(tenant_id, time_window_start, time_window_end);
 CREATE INDEX IF NOT EXISTS idx_packs_created     ON ${audit_db_schema}.evidence_packs(created_at);
 CREATE INDEX IF NOT EXISTS idx_packs_generated_by ON ${audit_db_schema}.evidence_packs(generated_by);
+
+-- ----------------------------------------------------------------
+-- Trigger: validate control_set exists in controls_to_control_set
+-- ----------------------------------------------------------------
+-- PostgreSQL CHECK constraints cannot contain subqueries, so this
+-- cross-table existence rule is enforced via a BEFORE trigger.
+CREATE OR REPLACE FUNCTION ${audit_db_schema}.validate_evidence_pack_control_set()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
+        WHERE control_set = NEW.control_set
+    ) THEN
+        RAISE EXCEPTION
+            'control_set % does not exist in controls_to_control_set',
+            NEW.control_set;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_evidence_packs_control_set_check
+    ON ${audit_db_schema}.evidence_packs;
+
+CREATE TRIGGER trg_evidence_packs_control_set_check
+    BEFORE INSERT OR UPDATE ON ${audit_db_schema}.evidence_packs
+    FOR EACH ROW EXECUTE FUNCTION ${audit_db_schema}.validate_evidence_pack_control_set();

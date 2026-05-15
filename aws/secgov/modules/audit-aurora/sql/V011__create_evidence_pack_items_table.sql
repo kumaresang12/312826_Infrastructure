@@ -10,7 +10,7 @@
 
 SET search_path TO ${audit_db_schema};
 
-CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_pack_items (
+CREATE TABLE ${audit_db_schema}.evidence_pack_items (
     item_id            UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     pack_id            UUID         NOT NULL
                            REFERENCES ${audit_db_schema}.evidence_packs(pack_id),
@@ -33,8 +33,12 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_pack_items (
     item_status        VARCHAR(50)  NOT NULL DEFAULT 'collected',
     validation_notes   TEXT,
     created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    -- evidence_type accepted values:
+    -- 'audit_event'  — singular, matches the type field used in required_evidence descriptors
+    -- 'audit_events' — plural alias retained for backwards compatibility
+    -- 'test_results', 'artifact', 'policy' — other evidence categories
     CONSTRAINT chk_evidence_type CHECK (evidence_type IN (
-        'audit_events', 'test_results', 'artifact', 'policy'
+        'audit_event', 'audit_events', 'test_results', 'artifact', 'policy'
     )),
     CONSTRAINT chk_item_status CHECK (item_status IN (
         'collected', 'validated', 'missing', 'insufficient'
@@ -45,26 +49,32 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_pack_items (
     -- Non-negative event count
     CONSTRAINT chk_audit_event_count_non_negative
         CHECK (audit_event_count >= 0),
-    -- Per-type required field constraints: prevents empty 'collected' rows that
+    -- Per-type required field constraints: prevents empty 'collected'/'validated' rows that
     -- would skew completeness counts without carrying any real evidence data.
+    -- 'missing' and 'insufficient' statuses are explicitly exempted because by definition
+    -- those rows record the absence of evidence — the fields will not be populated.
     CONSTRAINT chk_test_results_fields
         CHECK (
             evidence_type <> 'test_results'
+            OR item_status IN ('missing', 'insufficient')
             OR (test_name IS NOT NULL AND test_passed IS NOT NULL)
         ),
     CONSTRAINT chk_artifact_fields
         CHECK (
             evidence_type <> 'artifact'
+            OR item_status IN ('missing', 'insufficient')
             OR artifact_ref IS NOT NULL
         ),
     CONSTRAINT chk_policy_fields
         CHECK (
             evidence_type <> 'policy'
+            OR item_status IN ('missing', 'insufficient')
             OR evidence_filename IS NOT NULL
         ),
     CONSTRAINT chk_audit_events_fields
         CHECK (
-            evidence_type <> 'audit_events'
+            evidence_type NOT IN ('audit_event', 'audit_events')
+            OR item_status IN ('missing', 'insufficient')
             OR (audit_event_count > 0 OR audit_event_query IS NOT NULL)
         )
 );
