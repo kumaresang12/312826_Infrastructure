@@ -91,6 +91,16 @@ from utilities.validation_helpers import (              # noqa: E402
     write_artifact,
 )
 
+# Excel / CSV report generator (sibling module)
+try:
+    from enterprise_memory.excel_report_generator import (  # noqa: E402
+        generate_csv_artifacts,
+        generate_xlsx_workbook,
+    )
+    _HAS_EXCEL_GENERATOR = True
+except ImportError:
+    _HAS_EXCEL_GENERATOR = False
+
 try:
     from utilities.utility import mask_sensitive_data   # noqa: E402
 except ImportError:
@@ -2014,6 +2024,37 @@ def _write_reports(report: SmokeTestReport, output_dir: Path) -> None:
                            "noisy_search_metrics": report.noisy_aggregate_metrics.to_dict(),
                            "grouped_search_metrics": report.grouped_aggregate_metrics.to_dict(),
                        }, indent=2))
+
+        # ---------------------------------------------------------------
+        # CSV + XLSX structured report
+        # ---------------------------------------------------------------
+        if _HAS_EXCEL_GENERATOR:
+            try:
+                report_dict = report.to_dict()
+                # Enrich with per-query results for the Per-Query Results sheet
+                report_dict["_per_query_results"] = [{
+                    "query_record_index": r.query_record_index,
+                    "expected_id": r.expected_id,
+                    "top1_id": r.top1_id,
+                    "top1_score": r.top1_score,
+                    "top1_match": r.top1_match,
+                    "expected_found_in_top_k": r.expected_found_in_top_k,
+                    "expected_rank": r.expected_rank,
+                    "result_count": r.result_count,
+                    "search_latency_ms": round(r.search_latency_ms, 4),
+                } for r in report.search_quality_results]
+
+                csv_files = generate_csv_artifacts(report_dict, output_dir)
+                print(f"  CSV artifacts: {csv_files}")
+
+                xlsx_name = generate_xlsx_workbook(report_dict, output_dir)
+                if xlsx_name:
+                    print(f"  XLSX workbook: {xlsx_name}")
+            except Exception as exc:
+                print(f"  [!!] CSV/XLSX generation error: {exc}")
+        else:
+            print("  [!!] excel_report_generator not available — CSV/XLSX skipped")
+
         print(f"\n  Reports written to: {output_dir}")
     except Exception as exc:
         print(f"\n  [!!] Failed to write reports: {exc}")

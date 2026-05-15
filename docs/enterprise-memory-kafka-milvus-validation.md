@@ -815,8 +815,85 @@ Interpretation guidance:
 | File | Path |
 |------|------|
 | Smoke test script | `.github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py` |
+| Excel/CSV generator | `.github/scripts/enterprise_memory/excel_report_generator.py` |
 | Workflow | `.github/workflows/enterprise_memory_kafka_milvus_validation.yml` (shared) |
 | Shared helpers | `.github/scripts/utilities/validation_helpers.py` |
+
+---
+
+## Result Artifacts and Excel Comparison
+
+### Artifact output directory
+
+All artifacts are written to:
+
+```
+reports/em_kafka_milvus_validation/<env>/<timestamp>/simulated-kafka-milvus/
+```
+
+### Artifact inventory
+
+| File | Format | Description |
+|------|--------|-------------|
+| `summary.md` | Markdown | Full human-readable report |
+| `summary.json` | JSON | Machine-readable report (all metrics, steps, config) |
+| `step_summary_snippet.md` | Markdown | Compact table for GitHub Step Summary |
+| `milvus_search_quality_results.json` | JSON | Per-query exact search results |
+| `milvus_noisy_search_results.json` | JSON | Per-query noisy search results |
+| `milvus_grouped_search_results.json` | JSON | Per-query grouped search results |
+| `milvus_performance_metrics.json` | JSON | Performance + aggregate metrics |
+| `run_summary.csv` | CSV | Key-value run summary |
+| `performance.csv` | CSV | Performance timings |
+| `exact_search.csv` | CSV | Exact search quality metrics |
+| `noisy_search.csv` | CSV | Noisy search quality metrics (if enabled) |
+| `grouped_search.csv` | CSV | Grouped search quality metrics (if enabled) |
+| `per_query_results.csv` | CSV | Per-query search results |
+| `steps.csv` | CSV | All step results |
+| `smoke_test_report.xlsx` | Excel | Multi-sheet workbook combining all sections |
+
+### Excel workbook sheets
+
+| Sheet | Content |
+|-------|---------|
+| **Run Summary** | Key-value configuration and overall results |
+| **Performance** | Operation timings, insert throughput, search QPS |
+| **Exact Search Quality** | Aggregate exact self-search metrics |
+| **Noisy Search Quality** | Aggregate noisy-vector search metrics (if enabled) |
+| **Grouped Search Quality** | Aggregate grouped consistency metrics (if enabled) |
+| **Per-Query Results** | Individual query-level search results |
+| **Steps** | All test step outcomes |
+| **Comparison** | Side-by-side current vs. previous run (if found) |
+
+### Historical comparison
+
+When a previous `summary.json` exists in the same environment's report tree, the
+Excel generator automatically creates a **Comparison** sheet showing:
+
+- Current vs. previous values for all key metrics
+- Delta (numeric difference)
+- Trend indicator (**BETTER** / **WORSE** / **=**)
+- Colour coding: green for improvements, red for regressions
+
+The comparison scans for prior runs in `reports/em_kafka_milvus_validation/<env>/`.
+
+### Excel formatting
+
+- Frozen header rows with bold white-on-blue headers
+- Auto-filter on every data sheet
+- Auto column width (capped at 55 characters)
+- Status cells coloured: green (PASS), yellow (WARNING), red (FAIL)
+- Latency distribution bar chart on the Performance sheet
+
+### Standalone Excel generation
+
+The Excel/CSV generator can also be run independently:
+
+```bash
+python .github/scripts/enterprise_memory/excel_report_generator.py \
+    --summary-json reports/.../summary.json \
+    --per-query-json reports/.../milvus_search_quality_results.json \
+    --output-dir ./output
+```
 
 ---
 
@@ -824,6 +901,7 @@ Interpretation guidance:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 5.2.0 | 2026-05-15 | Added Excel/XLSX and CSV structured reporting (v2.2.0): new `excel_report_generator.py` module producing 7 CSV files + multi-sheet XLSX workbook (Run Summary, Performance, Exact/Noisy/Grouped Search Quality, Per-Query Results, Steps), frozen headers, auto-filters, auto-width, status colouring, latency bar chart. Historical comparison sheet auto-generated when prior `summary.json` found. Workflow simplified: removed low-level inputs (`vector_dim`, `vector_count`, `search_top_k`, `query_count`), added `enable_noisy_search` and `enable_grouped_search` toggles. Added `openpyxl>=3.1` to pip install. XLSX/CSV artifacts included in upload. Documentation updated with artifact inventory, Excel sheet descriptions, comparison methodology. |
 | 5.1.0 | 2026-05-14 | Extended simulated smoke test v2.1.0: updated presets (small/medium/large/stress with query_count), --query-count CLI param, --allow-stress safety gate for stress mode (10k vectors), evenly-spaced query selection, aggregate search-quality metrics (top1_match_rate, topK_hit_rate, average_expected_rank, p50/p95/p99 latencies), performance metrics (insert_vectors_per_second, estimated_search_qps, all in ms), new artifact files (milvus_search_quality_results.json, milvus_performance_metrics.json), updated Step Summary, workflow inputs (query_count, allow_stress), documentation (preset table, search quality methodology, classification). |
 | 5.0.0 | 2026-05-13 | Extended simulated smoke test: multi-vector insert (10/100/1000), dim=1024, explicit schema (id/vector/test_id/record_index/marker), flush/load/entity-wait, query-by-id+metadata check, vector search quality (3 queries, self-recall), performance timings, --test-size presets, --keep-on-failure, new workflow inputs (vector_dim/vector_count/search_top_k/test_size). Script version bumped to 2.0.0. |
 | 4.2.0 | 2026-05-13 | Added plain-language explanation sections for simulated mode: what PASS means/does not mean, mentor summary, troubleshooting of previous Kafka/Milvus simulated failures, and next validation steps. Added clarifying comments in simulated smoke test code that it validates infrastructure only using temporary resources with cleanup. |
