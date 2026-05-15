@@ -33,7 +33,7 @@ VALUES (
     'Least Privilege RBAC/ABAC',
     'Every access decision made by the policy enforcement engine must be recorded as an audit event to ensure complete auditability of all authorization actions across the platform.',
     '[]'::jsonb,
-    '[{"type":"audit_event","pattern":"policy.decision.made*","filter":{},"description":"All policy decisions (allow and deny) recorded by the policy enforcement engine during the audit window.","filename":"authorization_policy_decisions.csv"}]'::jsonb,
+    '[{"type":"audit_event","pattern":"policy.decision.*","filter":{},"description":"All policy decisions (allow and deny) recorded by the policy enforcement engine during the audit window.","filename":"authorization_policy_decisions.csv"}]'::jsonb,
     'quarterly',
     'platform',
     'Proves that every access decision made by the policy engine is recorded for audit and investigation.',

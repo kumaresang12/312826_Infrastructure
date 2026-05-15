@@ -16,16 +16,19 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_packs (
     tenant_id                 VARCHAR(255) NOT NULL,
     time_window_start         TIMESTAMPTZ  NOT NULL,
     time_window_end           TIMESTAMPTZ  NOT NULL,
-    control_set               VARCHAR(100) NOT NULL,
+    control_set               VARCHAR(50)  NOT NULL,
     status                    VARCHAR(50)  NOT NULL DEFAULT 'generating',
     validation_status         VARCHAR(50),
     validation_details        JSONB,
     validated_at              TIMESTAMPTZ,
     artifact_refs             JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    -- artifact_refs must be a JSON object (keyed by control/artifact name) not a scalar or array
+    CONSTRAINT chk_artifact_refs_is_object
+        CHECK (jsonb_typeof(artifact_refs) = 'object'),
     signature                 TEXT,
     signed_at                 TIMESTAMPTZ,
     signing_key_id            VARCHAR(255),
-    generated_by              UUID         NOT NULL,
+    generated_by              VARCHAR(255) NOT NULL,
     generation_trigger        VARCHAR(50)  NOT NULL DEFAULT 'manual',
     generation_duration_ms    BIGINT,
     total_controls            INT          NOT NULL DEFAULT 0,
@@ -41,12 +44,39 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_packs (
         'incomplete', 'failed', 'exported'
     )),
     CONSTRAINT chk_time_window CHECK (time_window_end > time_window_start),
-    CONSTRAINT chk_time_window_not_future CHECK (time_window_end <= NOW()),
+    -- chk_time_window_not_future removed: NOW() in a CHECK is evaluated only at write time;
+    -- PostgreSQL treats the result as immutable for stored rows, making the constraint
+    -- unreliable for historical records. Enforce in application code instead.
     CONSTRAINT chk_validation_status CHECK (
         validation_status IS NULL OR validation_status IN (
             'complete', 'incomplete', 'failed', 'complete_with_warnings'
         )
-    )
+    ),
+    -- Non-negative numeric stats
+    CONSTRAINT chk_generation_duration_non_negative  CHECK (generation_duration_ms IS NULL OR generation_duration_ms >= 0),
+    CONSTRAINT chk_total_controls_non_negative        CHECK (total_controls >= 0),
+    CONSTRAINT chk_controls_with_evidence_non_neg     CHECK (controls_with_evidence >= 0),
+    CONSTRAINT chk_controls_missing_evidence_non_neg  CHECK (controls_missing_evidence >= 0),
+    CONSTRAINT chk_total_audit_events_non_negative    CHECK (total_audit_events >= 0),
+    CONSTRAINT chk_total_test_results_non_negative    CHECK (total_test_results >= 0),
+    -- Control count consistency: with + missing must not exceed total
+    CONSTRAINT chk_control_counts_consistent
+        CHECK (controls_with_evidence + controls_missing_evidence <= total_controls),
+    -- Validation metadata coherency: status and timestamp must be set together
+    CONSTRAINT chk_validation_metadata_coherent
+        CHECK ((validation_status IS NULL) = (validated_at IS NULL)),
+    -- Status/validation_status lifecycle coherency
+    CONSTRAINT chk_status_validation_coherent
+        CHECK (
+            NOT (status = 'validated' AND validation_status IS NULL)
+            AND NOT (status IN ('generating', 'generated') AND validation_status IS NOT NULL)
+        ),
+    -- Signature coherency: all three fields must be set together or all left NULL
+    CONSTRAINT chk_signature_coherent
+        CHECK (
+            (signature IS NULL) = (signed_at IS NULL)
+            AND (signature IS NULL) = (signing_key_id IS NULL)
+        )
 );
 
 CREATE INDEX IF NOT EXISTS idx_packs_tenant      ON ${audit_db_schema}.evidence_packs(tenant_id);
