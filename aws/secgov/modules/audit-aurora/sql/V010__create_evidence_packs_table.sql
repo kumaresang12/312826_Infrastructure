@@ -68,11 +68,14 @@ CREATE TABLE ${audit_db_schema}.evidence_packs (
     -- Terminal-state count coherency: for terminal validation states all controls must be
     -- accounted for (with_evidence + missing = total) and the counts must be consistent
     -- with the declared validation outcome (complete = no missing; incomplete = some missing).
+    -- Also requires total_controls > 0 so a pack cannot reach a terminal
+    -- validation state with uninitialised (default 0/0/0) counts.
     CONSTRAINT chk_terminal_control_counts_coherent
         CHECK (
             status NOT IN ('validated', 'exported', 'incomplete')
             OR (
-                controls_with_evidence + controls_missing_evidence = total_controls
+                total_controls > 0
+                AND controls_with_evidence + controls_missing_evidence = total_controls
                 AND (validation_status <> 'complete' OR controls_missing_evidence = 0)
                 AND (validation_status <> 'incomplete' OR controls_missing_evidence > 0)
             )
@@ -84,13 +87,16 @@ CREATE TABLE ${audit_db_schema}.evidence_packs (
     -- 'failed' is intentionally allowed with validation_status IS NULL because a pack can
     -- fail during generation or export before validation ever runs; chk_validation_metadata_coherent
     -- already ensures validated_at and validation_status are always set together.
+    -- IS NOT NULL guards on terminal arms prevent PostgreSQL NULL-passthrough:
+    -- without them, (status = 'validated' AND NULL IN (...)) evaluates to NULL, which
+    -- PostgreSQL treats as passing, allowing validated rows with no validation_status.
     CONSTRAINT chk_status_validation_coherent
         CHECK (
             (status IN ('generating', 'generated', 'validating', 'failed') AND validation_status IS NULL)
-            OR (status = 'validated'  AND validation_status IN ('complete', 'complete_with_warnings'))
-            OR (status = 'exported'   AND validation_status IN ('complete', 'complete_with_warnings'))
-            OR (status = 'incomplete' AND validation_status = 'incomplete')
-            OR (status = 'failed'     AND validation_status = 'failed')
+            OR (status = 'validated'  AND validation_status IS NOT NULL AND validation_status IN ('complete', 'complete_with_warnings'))
+            OR (status = 'exported'   AND validation_status IS NOT NULL AND validation_status IN ('complete', 'complete_with_warnings'))
+            OR (status = 'incomplete' AND validation_status IS NOT NULL AND validation_status = 'incomplete')
+            OR (status = 'failed'     AND validation_status IS NOT NULL AND validation_status = 'failed')
         ),
     -- Signature coherency: all three fields must be set together or all left NULL
     CONSTRAINT chk_signature_coherent

@@ -31,14 +31,32 @@ CREATE UNIQUE INDEX idx_controls_to_control_set_unique
 CREATE INDEX IF NOT EXISTS idx_controls_controlset ON ${audit_db_schema}.controls_to_control_set(control_set);
 
 -- ----------------------------------------------------------------
--- Trigger: prevent UPDATE/DELETE of mappings referenced by evidence data
+-- Trigger: prevent INSERT/UPDATE/DELETE that would mutate a live set
 -- ----------------------------------------------------------------
--- Changing or removing a mapping after packs/items have been created can
--- orphan packs (control_set no longer backed by any controls) or make
--- existing items no longer match their pack's set.
+-- Packs store only the control_set string; item validation reads the current
+-- mappings at validation time. Inserting a new control into a set that already
+-- has packs would retroactively expand the expected membership of those packs,
+-- making old packs appear incomplete. Changing or removing a mapping can orphan
+-- packs or make existing items no longer match their pack's set.
 CREATE OR REPLACE FUNCTION ${audit_db_schema}.prevent_referenced_control_set_mutation()
 RETURNS TRIGGER AS $$
 BEGIN
+    -- Block INSERT when the target control_set already has active evidence_packs.
+    -- Use FOR SHARE to prevent a concurrent DELETE on evidence_packs winning a
+    -- READ COMMITTED race between our visibility check and our commit.
+    IF TG_OP = 'INSERT' THEN
+        IF EXISTS (
+            SELECT 1 FROM ${audit_db_schema}.evidence_packs
+            WHERE control_set = NEW.control_set
+            FOR SHARE
+        ) THEN
+            RAISE EXCEPTION
+                'Cannot add control % to control_set %: evidence_packs already reference this set',
+                NEW.control_id, NEW.control_set;
+        END IF;
+        RETURN NEW;
+    END IF;
+
     -- Block DELETE when any pack references this specific (control_id, control_set) mapping.
     -- Join through evidence_pack_items to evidence_packs to scope the check to exactly
     -- this mapping; a control with items in a *different* control_set must not be blocked.
@@ -92,5 +110,5 @@ DROP TRIGGER IF EXISTS trg_controls_to_control_set_immutable
     ON ${audit_db_schema}.controls_to_control_set;
 
 CREATE TRIGGER trg_controls_to_control_set_immutable
-    BEFORE UPDATE OR DELETE ON ${audit_db_schema}.controls_to_control_set
+    BEFORE INSERT OR UPDATE OR DELETE ON ${audit_db_schema}.controls_to_control_set
     FOR EACH ROW EXECUTE FUNCTION ${audit_db_schema}.prevent_referenced_control_set_mutation();
