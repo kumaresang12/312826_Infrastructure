@@ -29,3 +29,59 @@ CREATE UNIQUE INDEX idx_controls_to_control_set_unique
 -- idx_rel_controlset_control is omitted: the unique btree index on (control_id, control_set)
 -- already satisfies control_id-only lookups; a separate single-column index would be redundant.
 CREATE INDEX IF NOT EXISTS idx_controls_controlset ON ${audit_db_schema}.controls_to_control_set(control_set);
+
+-- ----------------------------------------------------------------
+-- Trigger: prevent UPDATE/DELETE of mappings referenced by evidence data
+-- ----------------------------------------------------------------
+-- Changing or removing a mapping after packs/items have been created can
+-- orphan packs (control_set no longer backed by any controls) or make
+-- existing items no longer match their pack's set.
+CREATE OR REPLACE FUNCTION ${audit_db_schema}.prevent_referenced_control_set_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    -- Block DELETE when any pack references this control_set
+    IF TG_OP = 'DELETE' THEN
+        IF EXISTS (
+            SELECT 1 FROM ${audit_db_schema}.evidence_packs
+            WHERE control_set = OLD.control_set
+        ) THEN
+            RAISE EXCEPTION
+                'Cannot delete controls_to_control_set mapping (%, %): referenced by evidence_packs',
+                OLD.control_id, OLD.control_set;
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM ${audit_db_schema}.evidence_pack_items
+            WHERE control_id = OLD.control_id
+        ) THEN
+            RAISE EXCEPTION
+                'Cannot delete controls_to_control_set mapping (%, %): referenced by evidence_pack_items',
+                OLD.control_id, OLD.control_set;
+        END IF;
+        RETURN OLD;
+    END IF;
+
+    -- Block UPDATE of control_id or control_set when either is already referenced
+    IF (OLD.control_id IS DISTINCT FROM NEW.control_id
+        OR OLD.control_set IS DISTINCT FROM NEW.control_set) THEN
+        IF EXISTS (
+            SELECT 1 FROM ${audit_db_schema}.evidence_packs
+            WHERE control_set = OLD.control_set
+        ) OR EXISTS (
+            SELECT 1 FROM ${audit_db_schema}.evidence_pack_items
+            WHERE control_id = OLD.control_id
+        ) THEN
+            RAISE EXCEPTION
+                'Cannot change controls_to_control_set mapping (%, %): referenced by existing evidence data',
+                OLD.control_id, OLD.control_set;
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_controls_to_control_set_immutable
+    ON ${audit_db_schema}.controls_to_control_set;
+
+CREATE TRIGGER trg_controls_to_control_set_immutable
+    BEFORE UPDATE OR DELETE ON ${audit_db_schema}.controls_to_control_set
+    FOR EACH ROW EXECUTE FUNCTION ${audit_db_schema}.prevent_referenced_control_set_mutation();

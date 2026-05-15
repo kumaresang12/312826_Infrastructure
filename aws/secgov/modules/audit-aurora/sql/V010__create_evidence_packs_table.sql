@@ -65,6 +65,18 @@ CREATE TABLE ${audit_db_schema}.evidence_packs (
     -- Control count consistency: with + missing must not exceed total
     CONSTRAINT chk_control_counts_consistent
         CHECK (controls_with_evidence + controls_missing_evidence <= total_controls),
+    -- Terminal-state count coherency: for terminal validation states all controls must be
+    -- accounted for (with_evidence + missing = total) and the counts must be consistent
+    -- with the declared validation outcome (complete = no missing; incomplete = some missing).
+    CONSTRAINT chk_terminal_control_counts_coherent
+        CHECK (
+            status NOT IN ('validated', 'exported', 'incomplete')
+            OR (
+                controls_with_evidence + controls_missing_evidence = total_controls
+                AND (validation_status <> 'complete' OR controls_missing_evidence = 0)
+                AND (validation_status <> 'incomplete' OR controls_missing_evidence > 0)
+            )
+        ),
     -- Validation metadata coherency: status and timestamp must be set together
     CONSTRAINT chk_validation_metadata_coherent
         CHECK ((validation_status IS NULL) = (validated_at IS NULL)),
@@ -99,12 +111,22 @@ CREATE INDEX IF NOT EXISTS idx_packs_generated_by ON ${audit_db_schema}.evidence
 
 -- ----------------------------------------------------------------
 -- Trigger: validate control_set exists in controls_to_control_set
+-- and prevent changing it after insert
 -- ----------------------------------------------------------------
 -- PostgreSQL CHECK constraints cannot contain subqueries, so this
 -- cross-table existence rule is enforced via a BEFORE trigger.
+-- control_set is immutable after insert because changing it without
+-- revalidating existing evidence_pack_items can leave the pack in an
+-- inconsistent state.
 CREATE OR REPLACE FUNCTION ${audit_db_schema}.validate_evidence_pack_control_set()
 RETURNS TRIGGER AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.control_set IS DISTINCT FROM OLD.control_set THEN
+        RAISE EXCEPTION
+            'control_set cannot be changed for existing evidence_packs (id: %)',
+            OLD.pack_id;
+    END IF;
+
     IF NOT EXISTS (
         SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
         WHERE control_set = NEW.control_set

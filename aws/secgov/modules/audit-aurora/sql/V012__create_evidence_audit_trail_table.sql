@@ -49,6 +49,10 @@ CREATE INDEX IF NOT EXISTS idx_evidence_audit_entity
 CREATE INDEX IF NOT EXISTS idx_evidence_audit_actor
     ON ${audit_db_schema}.evidence_audit_trail(tenant_id, actor_id, timestamp);
 
+-- Supports tenant-wide time-window queries used by exports and retention jobs.
+CREATE INDEX IF NOT EXISTS idx_evidence_audit_tenant_timestamp
+    ON ${audit_db_schema}.evidence_audit_trail(tenant_id, timestamp);
+
 -- ----------------------------------------------------------------
 -- Immutability trigger — prevents modification or deletion of rows
 -- ----------------------------------------------------------------
