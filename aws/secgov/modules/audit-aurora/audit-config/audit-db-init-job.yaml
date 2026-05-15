@@ -170,6 +170,18 @@ spec:
                 info
 
               echo ""
+              echo "Repairing schema history checksums..."
+              echo "(updates checksums for any migrations whose SQL files changed since last apply)"
+
+              flyway \
+                -url="jdbc:postgresql://$PGHOST:$PGPORT/$AUDIT_DB_NAME?sslmode=$PGSSLMODE" \
+                -user="$PGUSER" \
+                -password="$PGPASSWORD" \
+                -locations="filesystem:/flyway/sql" \
+                -placeholders.audit_db_schema="$AUDIT_DB_SCHEMA" \
+                repair
+
+              echo ""
               echo "Applying migrations..."
 
               flyway \
