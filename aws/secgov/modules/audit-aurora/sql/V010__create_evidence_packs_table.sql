@@ -4,7 +4,7 @@
 -- An evidence pack is a point-in-time bundle of evidence
 -- collected for a given control set and tenant, covering a
 -- defined time window.  Supports full lifecycle tracking:
--- generating → generated → validating → validated / incomplete / failed.
+-- generating → generated → validating → validated / incomplete / failed / exported.
 --
 -- Replaces: init_db.sh (local developer initialisation script)
 -- ============================================================
@@ -68,10 +68,13 @@ CREATE TABLE ${audit_db_schema}.evidence_packs (
     -- Validation metadata coherency: status and timestamp must be set together
     CONSTRAINT chk_validation_metadata_coherent
         CHECK ((validation_status IS NULL) = (validated_at IS NULL)),
-    -- Status/validation_status lifecycle coherency: only allow documented pairings
+    -- Status/validation_status lifecycle coherency: only allow documented pairings.
+    -- 'failed' is intentionally allowed with validation_status IS NULL because a pack can
+    -- fail during generation or export before validation ever runs; chk_validation_metadata_coherent
+    -- already ensures validated_at and validation_status are always set together.
     CONSTRAINT chk_status_validation_coherent
         CHECK (
-            (status IN ('generating', 'generated', 'validating') AND validation_status IS NULL)
+            (status IN ('generating', 'generated', 'validating', 'failed') AND validation_status IS NULL)
             OR (status = 'validated'  AND validation_status IN ('complete', 'complete_with_warnings'))
             OR (status = 'exported'   AND validation_status IN ('complete', 'complete_with_warnings'))
             OR (status = 'incomplete' AND validation_status = 'incomplete')

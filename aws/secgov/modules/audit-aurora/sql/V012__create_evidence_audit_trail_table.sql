@@ -27,7 +27,7 @@ CREATE TABLE ${audit_db_schema}.evidence_audit_trail (
     entity_id   VARCHAR(255) NOT NULL,
     action      VARCHAR(50)  NOT NULL
                     CONSTRAINT chk_evidence_audit_action
-                        CHECK (action IN ('create', 'update', 'delete', 'validate', 'export', 'sign')),
+                        CHECK (action IN ('create', 'update', 'delete', 'validate', 'export', 'sign', 'generate')),
     -- VARCHAR(255) matches audit_events.actor_id which supports both UUID users
     -- and non-UUID service account principals
     actor_id    VARCHAR(255) NOT NULL,

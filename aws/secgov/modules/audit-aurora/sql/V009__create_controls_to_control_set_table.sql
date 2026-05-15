@@ -21,7 +21,9 @@ CREATE TABLE ${audit_db_schema}.controls_to_control_set (
 
 -- Prevents the same (control_id, control_set) pair being inserted with a different ID,
 -- which would produce duplicate entries in set lookups and distort control counts.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_controls_to_control_set_unique
+-- No IF NOT EXISTS: this is a versioned migration; a pre-existing index with a different
+-- definition should cause a fast failure rather than be silently accepted.
+CREATE UNIQUE INDEX idx_controls_to_control_set_unique
     ON ${audit_db_schema}.controls_to_control_set(control_id, control_set);
 
 -- idx_rel_controlset_control is omitted: the unique btree index on (control_id, control_set)

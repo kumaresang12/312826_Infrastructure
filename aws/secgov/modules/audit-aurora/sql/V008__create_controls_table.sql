@@ -102,6 +102,15 @@ BEGIN
                 RETURN FALSE;
             END IF;
 
+        ELSIF elem_type = 'artifact' OR elem_type = 'test_results' THEN
+            -- artifact/test_results: recognised evidence categories;
+            -- description is optional but if present must be a string
+            IF elem ? 'description'
+               AND elem->'description' IS NOT NULL
+               AND jsonb_typeof(elem->'description') <> 'string' THEN
+                RETURN FALSE;
+            END IF;
+
         ELSE
             -- Unknown type: fail the constraint
             RETURN FALSE;

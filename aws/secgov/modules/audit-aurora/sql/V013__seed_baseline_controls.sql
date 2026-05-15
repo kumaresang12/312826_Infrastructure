@@ -33,7 +33,7 @@ VALUES (
     'Least Privilege RBAC/ABAC',
     'Access to systems and data must be governed by RBAC and/or ABAC policies that enforce least privilege, with permissions scoped to job function or service need, role or attribute assignments documented, and authorization decisions enforced and reviewable during the audit window.',
     '[{"name":"entitlement_review","description":"Verify sampled user and service accounts have only approved roles, attributes, and permissions required for their function and that excessive access is removed."},{"name":"authorization_enforcement_test","description":"Verify the policy engine permits approved access paths and denies requests outside assigned roles or attributes."}]'::jsonb,
-    '[{"type":"policy","pattern":"rbac_abac_policy.*","filter":{},"description":"Current RBAC/ABAC policy definitions showing roles, attributes, permissions, and scope boundaries.","filename":"rbac_abac_policy.json"},{"type":"audit_event","pattern":"export.*","filter":{},"description":"User and service role/attribute assignment export for the audit window.","filename":"role_attribute_assignments.csv"},{"type":"audit_event","pattern":"access_review.*","filter":{},"description":"Periodic access review or entitlement attestation demonstrating least-privilege validation and remediation of excessive access.","filename":"access_review_report.pdf"},{"type":"audit_event","pattern":"policy.decision.*","filter":{},"description":"Authorization decision events, including allowed and denied requests, demonstrating policy enforcement against assigned roles or attributes.","filename":"authorization_policy_decisions.csv"}]'::jsonb,
+    '[{"type":"policy","path":"rbac_abac_policy","filename":"rbac_abac_policy.json","filter":{},"description":"Current RBAC/ABAC policy definitions showing roles, attributes, permissions, and scope boundaries."},{"type":"audit_event","pattern":"export.*","filename":"role_attribute_assignments.csv","filter":{},"description":"User and service role/attribute assignment export for the audit window."},{"type":"audit_event","pattern":"access_review.*","filename":"access_review_report.pdf","filter":{},"description":"Periodic access review or entitlement attestation demonstrating least-privilege validation and remediation of excessive access."},{"type":"audit_event","pattern":"policy.decision.*","filename":"authorization_policy_decisions.csv","filter":{},"description":"Authorization decision events, including allowed and denied requests, demonstrating policy enforcement against assigned roles or attributes."}]'::jsonb,
     'quarterly',
     'platform',
     'Proves that least-privilege access is defined and enforced through RBAC/ABAC policy, documented role or attribute assignments, periodic entitlement review, and authorization decision evidence.',
@@ -122,50 +122,40 @@ ON CONFLICT (control_id) DO UPDATE SET
 -- controls_to_control_set
 -- ============================================================
 -- Stable UUIDs sourced from seed-controls-isms-baseline.json.
--- ON CONFLICT covers both the PK (id) and the unique constraint on (control_id, control_set).
--- Using DO NOTHING on the unique index ensures that if the same mapping already exists under
--- a different id this migration leaves it untouched rather than failing.
-
--- ON CONFLICT (control_id, control_set) handles duplicate unique-index conflicts.
--- A separate PK conflict on `id` (stable UUID reused for a different mapping) is
--- prevented by the WHERE NOT EXISTS guard, which skips the insert when either
--- the id or the (control_id, control_set) pair already exists.
+-- Strategy: skip the insert when the (control_id, control_set) pair already exists
+-- (idempotent re-run). A PK conflict on `id` for a *different* mapping is a data-
+-- corruption signal and is intentionally allowed to fail fast.
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 SELECT 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'::uuid, 'ISMS-AUTH-001', 'ISO27001'
 WHERE NOT EXISTS (
     SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
-    WHERE id = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'
-       OR (control_id = 'ISMS-AUTH-001' AND control_set = 'ISO27001')
+    WHERE control_id = 'ISMS-AUTH-001' AND control_set = 'ISO27001'
 );
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 SELECT 'b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e'::uuid, 'ISMS-AUTH-001', 'SOC2'
 WHERE NOT EXISTS (
     SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
-    WHERE id = 'b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e'
-       OR (control_id = 'ISMS-AUTH-001' AND control_set = 'SOC2')
+    WHERE control_id = 'ISMS-AUTH-001' AND control_set = 'SOC2'
 );
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 SELECT 'c3d4e5f6-a7b8-4c9d-ae1f-2a3b4c5d6e7f'::uuid, 'ISMS-RES-001', 'ISO27001'
 WHERE NOT EXISTS (
     SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
-    WHERE id = 'c3d4e5f6-a7b8-4c9d-ae1f-2a3b4c5d6e7f'
-       OR (control_id = 'ISMS-RES-001' AND control_set = 'ISO27001')
+    WHERE control_id = 'ISMS-RES-001' AND control_set = 'ISO27001'
 );
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 SELECT 'd4e5f6a7-b8c9-4d0e-bf2a-3b4c5d6e7f80'::uuid, 'ISMS-RES-001', 'SOC2'
 WHERE NOT EXISTS (
     SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
-    WHERE id = 'd4e5f6a7-b8c9-4d0e-bf2a-3b4c5d6e7f80'
-       OR (control_id = 'ISMS-RES-001' AND control_set = 'SOC2')
+    WHERE control_id = 'ISMS-RES-001' AND control_set = 'SOC2'
 );
 
 INSERT INTO ${audit_db_schema}.controls_to_control_set (id, control_id, control_set)
 SELECT 'e5f6a7b8-c9d0-4e1f-8a3b-4c5d6e7f8091'::uuid, 'ISMS-CON-001', 'RIAI'
 WHERE NOT EXISTS (
     SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
-    WHERE id = 'e5f6a7b8-c9d0-4e1f-8a3b-4c5d6e7f8091'
-       OR (control_id = 'ISMS-CON-001' AND control_set = 'RIAI')
+    WHERE control_id = 'ISMS-CON-001' AND control_set = 'RIAI'
 );
