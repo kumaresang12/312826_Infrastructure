@@ -1,9 +1,14 @@
 name: Enterprise Memory / Kafka / Milvus Validation
-run-name: "EM/Kafka/Milvus Validation —> [${{ inputs.environment }}] ${{ inputs.validation_mode == 'simulated-kafka-milvus-smoke-test' && '(SIMULATED)' || (inputs.run_write_flow && '(WRITE)' || '(READ-ONLY)') }}"
+run-name: "EM/Kafka/Milvus Validation —> [${{ inputs.environment }}] ${{ inputs.validation_mode == 'simulated-kafka-milvus-smoke-test' && '(SIMULATED)' || '(READ-ONLY)' }}"
 
 on:
   workflow_dispatch:
     inputs:
+      environment:
+        description: 'Target Environment (e.g., devops18, devops01, devops15)'
+        required: true
+        type: string
+        default: 'devops18'
       validation_mode:
         description: 'Validation mode'
         required: true
@@ -12,99 +17,11 @@ on:
         options:
           - em-read-only-validation
           - simulated-kafka-milvus-smoke-test
-      environment:
-        description: 'Target Environment (e.g., devops18, devops01, devops15)'
-        required: true
-        type: string
-        default: 'devops18'
-      read_only:
-        description: 'Read-only mode (no mutations)'
-        required: false
-        type: boolean
-        default: true
-
-      # --- Namespace overrides ---
-      enterprise_memory_namespace:
-        description: 'EM namespace'
-        required: false
-        type: string
-        default: 'enterprise-memory'
-      milvus_namespace:
-        description: 'Milvus namespace'
-        required: false
-        type: string
-        default: 'milvus'
-      kafka_namespace:
-        description: 'Kafka namespace'
-        required: false
-        type: string
-        default: 'kafka'
-
-      # --- Kafka overrides ---
-      kafka_topic:
-        description: 'Kafka ingestion topic'
-        required: false
-        type: string
-        default: 'document.ingestion.events'
-      kafka_dlq_topic:
-        description: 'Kafka DLQ topic'
-        required: false
-        type: string
-        default: 'document.ingestion.dlq'
-      kafka_consumer_group:
-        description: 'Kafka consumer group'
-        required: false
-        type: string
-        default: 'enterprise-memory-ingestion-group'
-
-      # --- Optional toggles ---
-      skip_aws:
-        description: 'Skip AWS checks (S3, EBS, Backup)'
-        required: false
-        type: boolean
-        default: false
-      skip_pulsar:
-        description: 'Skip Milvus Pulsar checks'
-        required: false
-        type: boolean
-        default: false
-      log_tail_lines:
-        description: 'Number of log tail lines to collect'
-        required: false
-        type: number
-        default: 200
       fail_on_critical:
         description: 'Fail workflow if validation returns CRITICAL'
         required: false
         type: boolean
         default: false
-
-      # --- Write / E2E flow (disabled by default) ---
-      run_write_flow:
-        description: 'Enable write/E2E flow (sandbox only, requires confirmation)'
-        required: false
-        type: boolean
-        default: false
-      write_confirm:
-        description: 'Confirmation phrase for write flow'
-        required: false
-        type: string
-        default: ''
-      test_tenant:
-        description: 'Tenant ID for write flow'
-        required: false
-        type: string
-        default: ''
-      test_context:
-        description: 'Classification context for write flow'
-        required: false
-        type: string
-        default: ''
-      test_language:
-        description: 'Language for write flow'
-        required: false
-        type: string
-        default: 'en'
 
       # --- Simulated smoke test parameters ---
       test_size:
@@ -264,40 +181,13 @@ jobs:
           CMD+=(--env "${ENVIRONMENT}")
           CMD+=(--region "${AWS_REGION}")
           CMD+=(--cluster-name "${{ steps.eks-access.outputs.eks-cluster-name }}")
-          CMD+=(--enterprise-memory-namespace "${{ inputs.enterprise_memory_namespace }}")
-          CMD+=(--milvus-namespace "${{ inputs.milvus_namespace }}")
-          CMD+=(--kafka-namespace "${{ inputs.kafka_namespace }}")
-          CMD+=(--kafka-topic "${{ inputs.kafka_topic }}")
-          CMD+=(--kafka-dlq-topic "${{ inputs.kafka_dlq_topic }}")
-          CMD+=(--kafka-consumer-group "${{ inputs.kafka_consumer_group }}")
-          CMD+=(--tail "${{ inputs.log_tail_lines }}")
-
-          if [ "${{ inputs.skip_aws }}" == "true" ]; then
-            CMD+=(--skip-aws)
-          fi
-
-          if [ "${{ inputs.skip_pulsar }}" == "true" ]; then
-            CMD+=(--skip-pulsar)
-          fi
-
-          # Write flow
-          if [ "${{ inputs.run_write_flow }}" == "true" ]; then
-            CMD+=(--run-write-flow)
-            CONFIRM="${{ inputs.write_confirm }}"
-            if [ -n "${CONFIRM}" ]; then
-              CMD+=(--confirm "${CONFIRM}")
-            fi
-            TENANT="${{ inputs.test_tenant }}"
-            if [ -n "${TENANT}" ]; then
-              CMD+=(--test-tenant "${TENANT}")
-            fi
-            CONTEXT="${{ inputs.test_context }}"
-            if [ -n "${CONTEXT}" ]; then
-              CMD+=(--test-context "${CONTEXT}")
-            fi
-            CMD+=(--test-language "${{ inputs.test_language }}")
-            CMD+=(--allowed-write-envs devops18,sandbox)
-          fi
+          CMD+=(--enterprise-memory-namespace "enterprise-memory")
+          CMD+=(--milvus-namespace "milvus")
+          CMD+=(--kafka-namespace "kafka")
+          CMD+=(--kafka-topic "document.ingestion.events")
+          CMD+=(--kafka-dlq-topic "document.ingestion.dlq")
+          CMD+=(--kafka-consumer-group "enterprise-memory-ingestion-group")
+          CMD+=(--tail "200")
 
           echo "Running: ${CMD[*]}"
           set +e
@@ -347,8 +237,8 @@ jobs:
           CMD+=(--env "${ENVIRONMENT}")
           CMD+=(--region "${AWS_REGION}")
           CMD+=(--cluster-name "${{ steps.eks-access.outputs.eks-cluster-name }}")
-          CMD+=(--kafka-namespace "${{ inputs.kafka_namespace }}")
-          CMD+=(--milvus-namespace "${{ inputs.milvus_namespace }}")
+          CMD+=(--kafka-namespace "kafka")
+          CMD+=(--milvus-namespace "milvus")
           CMD+=(--test-size "${{ inputs.test_size }}")
           if [ "${{ inputs.allow_stress }}" == "true" ]; then
             CMD+=(--allow-stress)
@@ -410,7 +300,7 @@ jobs:
             EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
             DURATION="${{ steps.run-validation.outputs.duration }}"
             STATUS="${{ steps.run-validation.outputs.validation_status }}"
-            MODE="${{ inputs.run_write_flow == true && 'WRITE' || 'READ-ONLY' }}"
+            MODE="READ-ONLY"
           fi
 
           if [ -z "${STATUS}" ] || [ -z "${EXIT_CODE}" ] || [ -z "${DURATION}" ]; then

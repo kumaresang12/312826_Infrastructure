@@ -222,6 +222,7 @@ def _build_run_summary(d: dict) -> tuple[list[str], list[list[Any]]]:
     headers = ["Parameter", "Value"]
     agg = d.get("aggregate_search_metrics", {})
     perf = d.get("performance_metrics", {})
+    resolved = d.get("resolved_preset_configuration", {})
     rows = [
         ["tool", d.get("tool", "")],
         ["version", d.get("version", "")],
@@ -231,11 +232,13 @@ def _build_run_summary(d: dict) -> tuple[list[str], list[list[Any]]]:
         ["overall_status", d.get("overall_status", "")],
         ["overall_reason", d.get("overall_reason", "")],
         ["cleanup_status", d.get("cleanup_status", "")],
-        ["test_size", d.get("test_size", "")],
-        ["vector_dim", d.get("vector_dim", "")],
-        ["vector_count", d.get("vector_count", "")],
-        ["query_count", d.get("query_count", "")],
-        ["search_top_k", d.get("search_top_k", "")],
+        ["section", "Resolved preset configuration"],
+        ["resolved.test_size", resolved.get("test_size", d.get("test_size", ""))],
+        ["resolved.vector_dim", resolved.get("vector_dim", d.get("vector_dim", ""))],
+        ["resolved.vector_count", resolved.get("vector_count", d.get("vector_count", ""))],
+        ["resolved.query_count", resolved.get("query_count", d.get("query_count", ""))],
+        ["resolved.search_top_k", resolved.get("search_top_k", d.get("search_top_k", ""))],
+        ["resolved.source", resolved.get("source", "test_size_preset")],
         ["vector_mode", d.get("vector_mode", "")],
         ["vector_seed", d.get("vector_seed", "")],
         ["metric_type", d.get("metric_type", "")],

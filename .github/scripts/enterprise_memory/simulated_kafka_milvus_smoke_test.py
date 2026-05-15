@@ -400,6 +400,14 @@ class SmokeTestReport:
             "vector_count": self.vector_count,
             "query_count": self.query_count,
             "search_top_k": self.search_top_k,
+            "resolved_preset_configuration": {
+                "test_size": self.test_size,
+                "vector_dim": self.vector_dim,
+                "vector_count": self.vector_count,
+                "query_count": self.query_count,
+                "search_top_k": self.search_top_k,
+                "source": "test_size_preset" if self.test_size in TEST_SIZE_PRESETS else "custom_cli_overrides",
+            },
             "vector_mode": self.vector_mode,
             "vector_seed": self.vector_seed,
             "enable_noisy_search": self.enable_noisy_search,
@@ -610,8 +618,8 @@ def check_safety_gates(args: argparse.Namespace) -> tuple[bool, str]:
     # Stress safety gate
     if args.test_size == "stress" and not args.allow_stress:
         return False, (
-            "Stress mode creates 10,000 simulated vectors and must be "
-            "explicitly enabled with --allow-stress.")
+            "Safety gate: test_size=stress resolves to 10,000 vectors and is blocked by default. "
+            "Set --allow-stress (workflow input allow_stress=true) to proceed.")
     if args.noise_level < 0:
         return False, "--noise-level must be >= 0"
     if args.group_count <= 0:
@@ -1528,13 +1536,18 @@ def generate_summary_md(report: SmokeTestReport) -> str:
         ln.append(f"| {k} | `{v}` |")
     if report.overall_reason:
         ln.append(f"| Failure reason | {report.overall_reason} |")
-    ln += ["", "## Vector Search Configuration", "",
+    ln += ["", "## Resolved preset configuration", "",
            "| Parameter | Value |", "|-----------|-------|"]
     a = report.aggregate_metrics
     p = report.perf
     for k, v in [("test_size", report.test_size), ("vector_dim", report.vector_dim),
                  ("vector_count", report.vector_count), ("query_count", report.query_count),
-                 ("search_top_k", report.search_top_k), ("vector_mode", report.vector_mode),
+                 ("search_top_k", report.search_top_k),
+                 ("source", "derived from test_size preset")]:
+        ln.append(f"| {k} | {v} |")
+    ln += ["", "## Vector search options and results", "",
+           "| Parameter | Value |", "|-----------|-------|"]
+    for k, v in [("vector_mode", report.vector_mode),
                  ("enable_noisy_search", report.enable_noisy_search),
                  ("noise_level", report.noise_level),
                  ("enable_grouped_search", report.enable_grouped_search),
@@ -1642,11 +1655,13 @@ def generate_step_summary_snippet(report: SmokeTestReport) -> str:
     g = report.grouped_aggregate_metrics
     p = report.perf
     ln = ["| Field | Value |", "|-------|-------|"]
-    for k, v in [("test_size", report.test_size),
-                 ("vector_dim", report.vector_dim),
-                 ("vector_count", report.vector_count),
-                 ("query_count", report.query_count),
-                 ("top_k", report.search_top_k),
+    for k, v in [("section", "Resolved preset configuration"),
+                 ("resolved_test_size", report.test_size),
+                 ("resolved_vector_dim", report.vector_dim),
+                 ("resolved_vector_count", report.vector_count),
+                 ("resolved_query_count", report.query_count),
+                 ("resolved_search_top_k", report.search_top_k),
+                 ("resolved_source", "derived from test_size preset" if report.test_size in TEST_SIZE_PRESETS else "custom_cli_overrides"),
                  ("top1_match_rate", f"{a.top1_match_rate:.1%}"),
                  ("topK_hit_rate", f"{a.topK_hit_rate:.1%}"),
                  ("avg_latency_ms", f"{a.avg_search_latency_ms:.1f}"),

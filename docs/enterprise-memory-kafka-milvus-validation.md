@@ -283,14 +283,10 @@ The EM consumer's first step is to download the file from MinIO using `minio_pat
 Preferred approach: Use the Enterprise Memory API (`POST /v1/ingestions`) when available.
 See the API-based E2E design in `docs/runbooks/enterprise-memory-kafka-milvus-diagnostics.md`.
 
-### How to Run Write Flow via GitHub Actions
+### Write Flow and GitHub Actions UI
 
-1. Go to **Actions** → **Enterprise Memory / Kafka / Milvus Validation**
-2. Click **Run workflow**
-3. Set `run_write_flow` = true
-4. Set `write_confirm` = `I_UNDERSTAND_THIS_CREATES_TEST_DATA`
-5. Set `test_tenant`, `test_context`, `test_language`
-6. Environment must be in the allowlist (default: devops18, sandbox)
+Write/E2E tuning inputs are not exposed in the simplified default workflow UI.
+Use local CLI execution for controlled write-flow testing in allowed non-production environments.
 
 ### How to Run Write Flow Locally (Dry-Run)
 
@@ -513,7 +509,10 @@ However, it is still valuable to verify that the **Kafka and Milvus infrastructu
 2. Click **Run workflow**
 3. Set `validation_mode` = **simulated-kafka-milvus-smoke-test**
 4. Set `environment` = target environment (e.g., `devops18`)
-5. Leave other inputs at defaults
+5. Choose `test_size` (`small`, `medium`, `large`, or `stress`)
+6. Optional: enable `enable_noisy_search` and/or `enable_grouped_search`
+7. For `stress`, you must set `allow_stress=true`
+8. Leave other inputs at defaults
 6. The workflow will:
    - Validate the environment exists
    - Authenticate to AWS and EKS
@@ -522,6 +521,21 @@ However, it is still valuable to verify that the **Kafka and Milvus infrastructu
    - Upload artifacts and generate step summary
 
 > When `validation_mode` = `em-read-only-validation` (default), the workflow runs the standard EM/Kafka/Milvus validation exactly as before.
+
+### Workflow UI inputs (simulated mode)
+
+The workflow keeps normal `workflow_dispatch` inputs intentionally simple:
+
+- `environment`
+- `validation_mode`
+- `test_size`
+- `enable_noisy_search`
+- `enable_grouped_search`
+- `allow_stress`
+- `fail_on_critical`
+
+Low-level tuning values (`vector_dim`, `vector_count`, `query_count`, `search_top_k`, `noise_level`, `group_count`, `group_names`, `group_spread`) are **not** exposed in the default workflow UI.
+Use advanced local CLI execution when you need explicit overrides.
 
 ### How to Run Locally
 
@@ -566,7 +580,7 @@ separate artifact files for search quality and performance.
 **What changed (v2.1.0):**
 
 - Presets now include `query_count` and a new `stress` tier (10,000 vectors).
-- `--query-count` CLI parameter lets you override the preset default (0 = use preset).
+- `--query-count` CLI parameter lets you override the preset default (0 = use preset) for advanced local runs.
 - `--allow-stress` safety gate is required to run `stress` mode.
 - Query selection uses evenly-spaced indices instead of first/middle/last.
 - Aggregate metrics: `top1_match_rate`, `topK_hit_rate`, `average_expected_rank`,
@@ -575,7 +589,7 @@ separate artifact files for search quality and performance.
 - Two new artifact files: `milvus_search_quality_results.json`, `milvus_performance_metrics.json`.
 - Updated Step Summary with rates and percentile latencies.
 
-**CLI parameters:**
+**Advanced CLI parameters (local/advanced usage):**
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -588,6 +602,8 @@ separate artifact files for search quality and performance.
 | `--keep-on-failure` | false | Keep temp resources on failure for debugging |
 | `--allow-stress` | false | Required to use `stress` preset |
 
+These advanced flags are for local/CLI tuning. In GitHub Actions, the default UI path is selecting `test_size`.
+
 ### Simulated Vector Search Test Sizes
 
 | Preset | vector_dim | vector_count | query_count | search_top_k |
@@ -599,6 +615,16 @@ separate artifact files for search quality and performance.
 
 > **Stress mode** creates 10,000 simulated vectors and requires `--allow-stress`.
 > It should only be used for targeted capacity testing in non-production environments.
+
+### Workflow UI vs resolved preset values in reports
+
+Reports (`summary.md`, `summary.json`, CSV, XLSX) include a section named **Resolved preset configuration**.
+This section shows `test_size` and the resolved values for `vector_dim`, `vector_count`, `query_count`, and `search_top_k`.
+
+Important interpretation:
+
+- `vector_count` in the report is the value resolved from `test_size`.
+- It is **not** a separate workflow UI selection in the default path.
 
 **Example: small (default)**
 
@@ -901,6 +927,7 @@ python .github/scripts/enterprise_memory/excel_report_generator.py \
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 5.3.0 | 2026-05-15 | Improved simulated workflow UX and reporting clarity: workflow_dispatch UI now keeps only high-level inputs (`environment`, `validation_mode`, `test_size`, `enable_noisy_search`, `enable_grouped_search`, `allow_stress`, `fail_on_critical`). Low-level tuning inputs are no longer exposed in default workflow UI. Reports now present preset-derived sizing values under **Resolved preset configuration** in `summary.md`, `summary.json`, CSV, and XLSX outputs. Added explicit documentation for workflow UI inputs vs resolved preset values, and clarified that advanced overrides remain CLI/local usage. |
 | 5.2.0 | 2026-05-15 | Added Excel/XLSX and CSV structured reporting (v2.2.0): new `excel_report_generator.py` module producing 7 CSV files + multi-sheet XLSX workbook (Run Summary, Performance, Exact/Noisy/Grouped Search Quality, Per-Query Results, Steps), frozen headers, auto-filters, auto-width, status colouring, latency bar chart. Historical comparison sheet auto-generated when prior `summary.json` found. Workflow simplified: removed low-level inputs (`vector_dim`, `vector_count`, `search_top_k`, `query_count`), added `enable_noisy_search` and `enable_grouped_search` toggles. Added `openpyxl>=3.1` to pip install. XLSX/CSV artifacts included in upload. Documentation updated with artifact inventory, Excel sheet descriptions, comparison methodology. |
 | 5.1.0 | 2026-05-14 | Extended simulated smoke test v2.1.0: updated presets (small/medium/large/stress with query_count), --query-count CLI param, --allow-stress safety gate for stress mode (10k vectors), evenly-spaced query selection, aggregate search-quality metrics (top1_match_rate, topK_hit_rate, average_expected_rank, p50/p95/p99 latencies), performance metrics (insert_vectors_per_second, estimated_search_qps, all in ms), new artifact files (milvus_search_quality_results.json, milvus_performance_metrics.json), updated Step Summary, workflow inputs (query_count, allow_stress), documentation (preset table, search quality methodology, classification). |
 | 5.0.0 | 2026-05-13 | Extended simulated smoke test: multi-vector insert (10/100/1000), dim=1024, explicit schema (id/vector/test_id/record_index/marker), flush/load/entity-wait, query-by-id+metadata check, vector search quality (3 queries, self-recall), performance timings, --test-size presets, --keep-on-failure, new workflow inputs (vector_dim/vector_count/search_top_k/test_size). Script version bumped to 2.0.0. |
