@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_audit_trail (
     -- and non-UUID service account principals
     actor_id    VARCHAR(255) NOT NULL,
     -- JSONB array matches audit_events.actor_roles; actors may hold multiple roles
-    actor_roles JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    actor_roles JSONB        NOT NULL DEFAULT '[]'::jsonb
+                    CONSTRAINT chk_evidence_audit_actor_roles_array
+                        CHECK (jsonb_typeof(actor_roles) = 'array'),
     timestamp   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     details     JSONB,
     ip_address  INET,

@@ -16,14 +16,10 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_packs (
     tenant_id                 VARCHAR(255) NOT NULL,
     time_window_start         TIMESTAMPTZ  NOT NULL,
     time_window_end           TIMESTAMPTZ  NOT NULL,
-    -- control_set must match a set name that exists in controls_to_control_set, enforced via CHECK
-    -- using a subquery so a typo cannot create an empty pack with no backing controls
-    control_set               VARCHAR(50)  NOT NULL
-                                  CONSTRAINT chk_control_set_exists
-                                      CHECK (EXISTS (
-                                          SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
-                                          WHERE control_set = ${audit_db_schema}.evidence_packs.control_set
-                                      )),
+    -- control_set identifies the control set for this pack.
+    -- Cross-table existence cannot be enforced with a PostgreSQL CHECK constraint;
+    -- validate against controls_to_control_set in application or trigger logic.
+    control_set               VARCHAR(50)  NOT NULL,
     status                    VARCHAR(50)  NOT NULL DEFAULT 'generating',
     validation_status         VARCHAR(50),
     validation_details        JSONB,
@@ -72,11 +68,14 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_packs (
     -- Validation metadata coherency: status and timestamp must be set together
     CONSTRAINT chk_validation_metadata_coherent
         CHECK ((validation_status IS NULL) = (validated_at IS NULL)),
-    -- Status/validation_status lifecycle coherency
+    -- Status/validation_status lifecycle coherency: only allow documented pairings
     CONSTRAINT chk_status_validation_coherent
         CHECK (
-            NOT (status = 'validated' AND validation_status IS NULL)
-            AND NOT (status IN ('generating', 'generated') AND validation_status IS NOT NULL)
+            (status IN ('generating', 'generated', 'validating') AND validation_status IS NULL)
+            OR (status = 'validated'  AND validation_status IN ('complete', 'complete_with_warnings'))
+            OR (status = 'exported'   AND validation_status IN ('complete', 'complete_with_warnings'))
+            OR (status = 'incomplete' AND validation_status = 'incomplete')
+            OR (status = 'failed'     AND validation_status = 'failed')
         ),
     -- Signature coherency: all three fields must be set together or all left NULL
     CONSTRAINT chk_signature_coherent

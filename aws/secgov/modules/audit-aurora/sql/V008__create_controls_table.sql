@@ -113,10 +113,38 @@ END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 
 -- ----------------------------------------------------------------
+-- Validation function for related_controls JSONB structure
+-- ----------------------------------------------------------------
+-- CHECK constraints cannot contain subqueries in PostgreSQL, so
+-- per-element string validation is delegated to this IMMUTABLE function.
+CREATE OR REPLACE FUNCTION ${audit_db_schema}.validate_related_controls_structure(controls JSONB)
+RETURNS BOOLEAN AS $$
+DECLARE
+    elem JSONB;
+BEGIN
+    IF controls IS NULL OR jsonb_typeof(controls) <> 'array' THEN
+        RETURN FALSE;
+    END IF;
+    IF jsonb_array_length(controls) = 0 THEN
+        RETURN TRUE;
+    END IF;
+    FOR elem IN SELECT * FROM jsonb_array_elements(controls)
+    LOOP
+        IF jsonb_typeof(elem) <> 'string' THEN
+            RETURN FALSE;
+        END IF;
+    END LOOP;
+    RETURN TRUE;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
+-- ----------------------------------------------------------------
 -- Controls catalogue
 -- ----------------------------------------------------------------
-
-CREATE TABLE IF NOT EXISTS ${audit_db_schema}.controls (
+-- Flyway versioned migration: omit IF NOT EXISTS so a pre-existing
+-- incompatible table causes the migration to fail fast rather than
+-- silently succeed with missing columns or constraints.
+CREATE TABLE ${audit_db_schema}.controls (
     control_id          VARCHAR(50)  PRIMARY KEY,
     title               VARCHAR(255) NOT NULL,
     statement           TEXT         NOT NULL,
@@ -136,15 +164,11 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.controls (
     CONSTRAINT chk_frequency CHECK (frequency IN (
         'every_build', 'every_release', 'quarterly', 'annual'
     )),
-    -- related_controls must always be a JSON array where every element is a string (control ID)
+    -- related_controls must always be a JSON array where every element is a string (control ID).
+    -- Per-element type validation is done via a helper function because PostgreSQL CHECK
+    -- constraints cannot contain subqueries.
     CONSTRAINT chk_related_controls_is_array
-        CHECK (
-            jsonb_typeof(related_controls) = 'array'
-            AND NOT EXISTS (
-                SELECT 1 FROM jsonb_array_elements(related_controls) AS rc
-                WHERE jsonb_typeof(rc) <> 'string'
-            )
-        ),
+        CHECK (${audit_db_schema}.validate_related_controls_structure(related_controls)),
     CONSTRAINT chk_required_evidence_structure
         CHECK (${audit_db_schema}.validate_required_evidence_structure(required_evidence))
 );

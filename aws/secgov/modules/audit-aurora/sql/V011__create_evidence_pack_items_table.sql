@@ -16,17 +16,9 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_pack_items (
                            REFERENCES ${audit_db_schema}.evidence_packs(pack_id),
     control_id         VARCHAR(50)  NOT NULL
                            REFERENCES ${audit_db_schema}.controls(control_id),
-    -- Ensure the control belongs to the pack's control_set, preventing evidence from
-    -- unrelated control sets being attached and skewing completeness counts
-    CONSTRAINT chk_control_in_pack_control_set
-        CHECK (EXISTS (
-            SELECT 1
-            FROM ${audit_db_schema}.evidence_packs     ep
-            JOIN ${audit_db_schema}.controls_to_control_set cs
-              ON cs.control_set = ep.control_set
-            WHERE ep.pack_id    = evidence_pack_items.pack_id
-              AND cs.control_id = evidence_pack_items.control_id
-        )),
+    -- NOTE: control-must-belong-to-pack's-control_set is enforced by
+    -- trg_pack_items_control_set_check (BEFORE INSERT OR UPDATE trigger below)
+    -- because PostgreSQL CHECK constraints cannot contain subqueries.
     evidence_type      VARCHAR(50)  NOT NULL,
     audit_event_count  BIGINT       NOT NULL DEFAULT 0,
     audit_event_query  JSONB,
@@ -53,14 +45,61 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_pack_items (
     -- Non-negative event count
     CONSTRAINT chk_audit_event_count_non_negative
         CHECK (audit_event_count >= 0),
-    -- test_results items must carry the minimum identifying fields
+    -- Per-type required field constraints: prevents empty 'collected' rows that
+    -- would skew completeness counts without carrying any real evidence data.
     CONSTRAINT chk_test_results_fields
         CHECK (
             evidence_type <> 'test_results'
             OR (test_name IS NOT NULL AND test_passed IS NOT NULL)
+        ),
+    CONSTRAINT chk_artifact_fields
+        CHECK (
+            evidence_type <> 'artifact'
+            OR artifact_ref IS NOT NULL
+        ),
+    CONSTRAINT chk_policy_fields
+        CHECK (
+            evidence_type <> 'policy'
+            OR evidence_filename IS NOT NULL
+        ),
+    CONSTRAINT chk_audit_events_fields
+        CHECK (
+            evidence_type <> 'audit_events'
+            OR (audit_event_count > 0 OR audit_event_query IS NOT NULL)
         )
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_pack    ON ${audit_db_schema}.evidence_pack_items(pack_id);
 CREATE INDEX IF NOT EXISTS idx_items_control ON ${audit_db_schema}.evidence_pack_items(control_id);
 CREATE INDEX IF NOT EXISTS idx_items_status  ON ${audit_db_schema}.evidence_pack_items(item_status);
+
+-- ----------------------------------------------------------------
+-- Trigger: enforce control belongs to pack's control_set
+-- ----------------------------------------------------------------
+-- CHECK constraints cannot contain subqueries in PostgreSQL, so this
+-- cross-table integrity rule is enforced via a BEFORE trigger instead.
+CREATE OR REPLACE FUNCTION ${audit_db_schema}.validate_pack_item_control_set()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM ${audit_db_schema}.evidence_packs ep
+        JOIN ${audit_db_schema}.controls_to_control_set cs
+          ON cs.control_set = ep.control_set
+        WHERE ep.pack_id    = NEW.pack_id
+          AND cs.control_id = NEW.control_id
+    ) THEN
+        RAISE EXCEPTION
+            'control_id % does not belong to the control_set of pack %',
+            NEW.control_id, NEW.pack_id;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_pack_items_control_set_check
+    ON ${audit_db_schema}.evidence_pack_items;
+
+CREATE TRIGGER trg_pack_items_control_set_check
+    BEFORE INSERT OR UPDATE ON ${audit_db_schema}.evidence_pack_items
+    FOR EACH ROW EXECUTE FUNCTION ${audit_db_schema}.validate_pack_item_control_set();

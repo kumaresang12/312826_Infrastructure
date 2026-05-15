@@ -24,5 +24,6 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.controls_to_control_set (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_controls_to_control_set_unique
     ON ${audit_db_schema}.controls_to_control_set(control_id, control_set);
 
-CREATE INDEX IF NOT EXISTS idx_rel_controlset_control ON ${audit_db_schema}.controls_to_control_set(control_id);
-CREATE INDEX IF NOT EXISTS idx_controls_controlset    ON ${audit_db_schema}.controls_to_control_set(control_set);
+-- idx_rel_controlset_control is omitted: the unique btree index on (control_id, control_set)
+-- already satisfies control_id-only lookups; a separate single-column index would be redundant.
+CREATE INDEX IF NOT EXISTS idx_controls_controlset ON ${audit_db_schema}.controls_to_control_set(control_set);
