@@ -139,23 +139,41 @@ resource "null_resource" "wait_for_db_init" {
       LAST_POD=""
 
       capture_logs() {
-        local pod="$1"
-        if [ -z "$pod" ]; then
-          echo "(no pod name available for log capture)"
+        # With restartPolicy: Never, each failure is a separate pod that stays
+        # in Failed state. Collect logs from every failed pod for the job.
+        echo ""
+        echo "=== All pods for job audit-db-init ==="
+        kubectl get pods -n ${var.audit_namespace} -l job-name=audit-db-init \
+          -o wide 2>&1 || true
+
+        FAILED_PODS=$(kubectl get pods -n ${var.audit_namespace} \
+          -l job-name=audit-db-init \
+          --field-selector=status.phase=Failed \
+          -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+
+        if [ -z "$FAILED_PODS" ]; then
+          echo "(no failed pods found — they may have been cleaned up already)"
+          # Fall back to the last known pod name tracked during polling
+          if [ -n "$LAST_POD" ]; then
+            echo "Attempting logs from last tracked pod: $LAST_POD"
+            kubectl logs -n ${var.audit_namespace} "$LAST_POD" -c db-setup --tail=100 2>&1 || true
+            kubectl logs -n ${var.audit_namespace} "$LAST_POD" -c flyway-migrate --tail=100 2>&1 || true
+          fi
           return
         fi
-        echo ""
-        echo "=== db-setup container logs ==="
-        kubectl logs -n ${var.audit_namespace} "$pod" -c db-setup --tail=100 2>&1 || true
-        echo ""
-        echo "=== flyway-migrate container logs (current) ==="
-        kubectl logs -n ${var.audit_namespace} "$pod" -c flyway-migrate --tail=100 2>&1 || true
-        echo ""
-        echo "=== flyway-migrate container logs (previous crashed instance) ==="
-        kubectl logs -n ${var.audit_namespace} "$pod" -c flyway-migrate --previous --tail=100 2>&1 || true
-        echo ""
-        echo "=== Pod description (container state / exit codes / events) ==="
-        kubectl describe pod -n ${var.audit_namespace} "$pod" 2>&1 || true
+
+        for pod in $FAILED_PODS; do
+          echo ""
+          echo "=== Pod: $pod ==="
+          echo "--- db-setup logs ---"
+          kubectl logs -n ${var.audit_namespace} "$pod" -c db-setup --tail=100 2>&1 || true
+          echo ""
+          echo "--- flyway-migrate logs ---"
+          kubectl logs -n ${var.audit_namespace} "$pod" -c flyway-migrate --tail=100 2>&1 || true
+          echo ""
+          echo "--- Pod description ---"
+          kubectl describe pod -n ${var.audit_namespace} "$pod" 2>&1 || true
+        done
       }
 
       while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
@@ -186,8 +204,8 @@ resource "null_resource" "wait_for_db_init" {
           echo "=== Kubernetes Job status ==="
           kubectl describe job audit-db-init -n ${var.audit_namespace} 2>&1 || true
           echo ""
-          echo "=== Container logs (last known pod: $LAST_POD) ==="
-          capture_logs "$LAST_POD"
+          echo "=== Container logs ==="
+          capture_logs
           echo ""
           echo "=== Recent Warning events in namespace ==="
           kubectl get events -n ${var.audit_namespace} \
@@ -204,7 +222,7 @@ resource "null_resource" "wait_for_db_init" {
       echo ""
       echo "=== Final diagnostics ==="
       kubectl describe job audit-db-init -n ${var.audit_namespace} 2>&1 || true
-      capture_logs "$LAST_POD"
+      capture_logs
       exit 1
     EOT
   }

@@ -23,7 +23,11 @@ spec:
         app: audit
         component: db-init
     spec:
-      restartPolicy: OnFailure
+      # Never: each failure creates a new pod that is left in Failed state.
+      # This preserves pod logs after BackoffLimitExceeded so diagnostics work.
+      # (OnFailure restarts in-place and the job controller deletes the pod
+      # immediately when the backoff limit is reached, before logs can be read.)
+      restartPolicy: Never
       initContainers:
         # =================================================================
         # Step 1: Create database and user using psql
