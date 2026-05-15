@@ -127,9 +127,14 @@ BEGIN
             OLD.pack_id;
     END IF;
 
+    -- Use SELECT FOR SHARE to take a shared lock on the matching mapping row.
+    -- This prevents a concurrent DELETE on controls_to_control_set from removing
+    -- the mapping between this trigger's visibility check and the insert commit
+    -- (READ COMMITTED race). The lock is held until the inserting transaction commits.
     IF NOT EXISTS (
         SELECT 1 FROM ${audit_db_schema}.controls_to_control_set
         WHERE control_set = NEW.control_set
+        FOR SHARE
     ) THEN
         RAISE EXCEPTION
             'control_set % does not exist in controls_to_control_set',

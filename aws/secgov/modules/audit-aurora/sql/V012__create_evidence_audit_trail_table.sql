@@ -54,10 +54,18 @@ CREATE INDEX IF NOT EXISTS idx_evidence_audit_tenant_timestamp
     ON ${audit_db_schema}.evidence_audit_trail(tenant_id, timestamp);
 
 -- ----------------------------------------------------------------
--- Immutability trigger — prevents modification or deletion of rows
+-- Append-only enforcement — blocks normal DML modification/deletion
 -- ----------------------------------------------------------------
--- Security note: this enforces tamper-evident audit history.
--- Any attempt to UPDATE or DELETE a row raises an exception.
+-- Note: blocking UPDATE/DELETE via triggers enforces append-only behaviour
+-- for standard DML paths. This is NOT a cryptographic tamper-evident log;
+-- a database superuser or partition-drop can still remove data. For full
+-- tamper-evidence, pair this table with an external immutable log or
+-- hash-chaining mechanism at the application layer.
+--
+-- Retention / archival: rows must not be deleted via normal DML.
+-- Use logical replication to an immutable archive store, or table
+-- partitioning with partition detach/drop by a privileged retention role,
+-- rather than row-level DELETE statements.
 
 
 CREATE OR REPLACE FUNCTION ${audit_db_schema}.prevent_evidence_audit_modification()
@@ -74,6 +82,9 @@ CREATE TRIGGER trg_evidence_audit_immutable_update
     BEFORE UPDATE ON ${audit_db_schema}.evidence_audit_trail
     FOR EACH ROW EXECUTE FUNCTION ${audit_db_schema}.prevent_evidence_audit_modification();
 
+-- DELETE is blocked for normal application roles.
+-- Retention/archival must use partition-level operations or a privileged role
+-- that bypasses this trigger; row-level DELETE is not a supported purge path.
 DROP TRIGGER IF EXISTS trg_evidence_audit_immutable_delete
     ON ${audit_db_schema}.evidence_audit_trail;
 

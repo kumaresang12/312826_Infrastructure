@@ -7,9 +7,10 @@
 -- Controls  : 3  (ISMS-AUTH-001, ISMS-RES-001, ISMS-CON-001)
 -- Set maps  : 5  (ISO27001 ×2, SOC2 ×2, RIAI ×1)
 --
--- Uses INSERT … ON CONFLICT so re-running is safe and
--- existing rows with different data are updated in place
--- (controls) or left unchanged (controls_to_control_set).
+-- Uses idempotent inserts so re-running is safe:
+-- controls use INSERT … ON CONFLICT to update changed rows,
+-- and controls_to_control_set uses INSERT … WHERE NOT EXISTS
+-- to leave existing mappings unchanged.
 --
 -- Replaces: init_baseline_controls.sh
 --           (local developer seed script)
@@ -121,7 +122,8 @@ ON CONFLICT (control_id) DO UPDATE SET
 -- ============================================================
 -- controls_to_control_set
 -- ============================================================
--- Stable UUIDs sourced from seed-controls-isms-baseline.json.
+-- Stable UUIDs are maintained inline in this migration for these baseline
+-- control-to-control-set mappings.
 -- Strategy: skip the insert when the (control_id, control_set) pair already exists
 -- (idempotent re-run). A PK conflict on `id` for a *different* mapping is a data-
 -- corruption signal and is intentionally allowed to fail fast.

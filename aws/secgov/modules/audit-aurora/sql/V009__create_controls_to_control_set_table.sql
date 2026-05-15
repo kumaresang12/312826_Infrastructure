@@ -39,7 +39,9 @@ CREATE INDEX IF NOT EXISTS idx_controls_controlset ON ${audit_db_schema}.control
 CREATE OR REPLACE FUNCTION ${audit_db_schema}.prevent_referenced_control_set_mutation()
 RETURNS TRIGGER AS $$
 BEGIN
-    -- Block DELETE when any pack references this control_set
+    -- Block DELETE when any pack references this specific (control_id, control_set) mapping.
+    -- Join through evidence_pack_items to evidence_packs to scope the check to exactly
+    -- this mapping; a control with items in a *different* control_set must not be blocked.
     IF TG_OP = 'DELETE' THEN
         IF EXISTS (
             SELECT 1 FROM ${audit_db_schema}.evidence_packs
@@ -50,8 +52,11 @@ BEGIN
                 OLD.control_id, OLD.control_set;
         END IF;
         IF EXISTS (
-            SELECT 1 FROM ${audit_db_schema}.evidence_pack_items
-            WHERE control_id = OLD.control_id
+            SELECT 1
+            FROM ${audit_db_schema}.evidence_pack_items  epi
+            JOIN ${audit_db_schema}.evidence_packs        ep  ON ep.pack_id    = epi.pack_id
+            WHERE epi.control_id = OLD.control_id
+              AND ep.control_set  = OLD.control_set
         ) THEN
             RAISE EXCEPTION
                 'Cannot delete controls_to_control_set mapping (%, %): referenced by evidence_pack_items',
@@ -60,15 +65,19 @@ BEGIN
         RETURN OLD;
     END IF;
 
-    -- Block UPDATE of control_id or control_set when either is already referenced
+    -- Block UPDATE of control_id or control_set when this specific mapping is already
+    -- referenced; join through evidence_packs to match both OLD.control_id and OLD.control_set.
     IF (OLD.control_id IS DISTINCT FROM NEW.control_id
         OR OLD.control_set IS DISTINCT FROM NEW.control_set) THEN
         IF EXISTS (
             SELECT 1 FROM ${audit_db_schema}.evidence_packs
             WHERE control_set = OLD.control_set
         ) OR EXISTS (
-            SELECT 1 FROM ${audit_db_schema}.evidence_pack_items
-            WHERE control_id = OLD.control_id
+            SELECT 1
+            FROM ${audit_db_schema}.evidence_pack_items  epi
+            JOIN ${audit_db_schema}.evidence_packs        ep  ON ep.pack_id    = epi.pack_id
+            WHERE epi.control_id = OLD.control_id
+              AND ep.control_set  = OLD.control_set
         ) THEN
             RAISE EXCEPTION
                 'Cannot change controls_to_control_set mapping (%, %): referenced by existing evidence data',
