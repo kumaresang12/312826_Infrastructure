@@ -105,7 +105,7 @@ variable "otel_collector_image" {
   })
   default = {
     repository = "public.ecr.aws/dynatrace/dynatrace-otel-collector"
-    tag        = "latest"
+    tag        = "0.48.0"
   }
 }
 

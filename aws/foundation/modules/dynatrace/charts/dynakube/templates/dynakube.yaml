@@ -38,7 +38,7 @@ spec:
   {{- if .Values.enableLogMonitoring }}
   logMonitoring: {}
   {{- end }}
-  {{- if .Values.enableTelemetryIngest }}
+  {{- if and .Values.enableOtelCollector .Values.enableTelemetryIngest }}
   telemetryIngest:
     protocols:
     {{- range .Values.telemetryIngestProtocols }}

@@ -700,8 +700,8 @@ variable "prisma_defender_install_bundle" {
 # =============================================================================
 # Dynatrace Configuration
 # =============================================================================
-# Deploys Dynatrace Operator and split DynKube CRs (infra + agents) for
-# application monitoring on EKS.
+# Deploys Dynatrace Operator and DynKube resources for application
+# monitoring on EKS.
 # Requires API and data ingest tokens from Dynatrace tenant.
 # =============================================================================
 
@@ -806,7 +806,7 @@ variable "dynatrace_otel_collector_image" {
   })
   default = {
     repository = "public.ecr.aws/dynatrace/dynatrace-otel-collector"
-    tag        = "latest"
+    tag        = "0.48.0"
   }
 }
 
