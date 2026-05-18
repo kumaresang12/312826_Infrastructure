@@ -228,16 +228,16 @@ resource "aws_security_group_rule" "codegen_apps_alb_http_in" {
   description       = "Public HTTP (redirected to HTTPS)"
 }
 
-resource "aws_security_group_rule" "codegen_apps_alb_egress_all" {
+resource "aws_security_group_rule" "codegen_apps_alb_egress_to_tasks" {
   count = var.enable_codegen_apps ? 1 : 0
 
-  type              = "egress"
-  from_port         = 0
-  to_port           = 0
-  protocol          = "-1"
-  cidr_blocks       = ["0.0.0.0/0"]
-  security_group_id = aws_security_group.codegen_apps_alb[0].id
-  description       = "Egress to task ENIs and elsewhere"
+  type                     = "egress"
+  from_port                = 0
+  to_port                  = 65535
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.codegen_apps_tasks[0].id
+  security_group_id        = aws_security_group.codegen_apps_alb[0].id
+  description              = "TCP egress to codegen-apps tasks for health checks and traffic"
 }
 
 # -----------------------------------------------------------------------------
@@ -268,16 +268,16 @@ resource "aws_security_group_rule" "codegen_apps_tasks_from_alb" {
   description              = "All TCP from codegen-apps ALB (per-app port enforced by target group)"
 }
 
-resource "aws_security_group_rule" "codegen_apps_tasks_egress_all" {
+resource "aws_security_group_rule" "codegen_apps_tasks_egress_https" {
   count = var.enable_codegen_apps ? 1 : 0
 
   type              = "egress"
-  from_port         = 0
-  to_port           = 0
-  protocol          = "-1"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
   cidr_blocks       = ["0.0.0.0/0"]
   security_group_id = aws_security_group.codegen_apps_tasks[0].id
-  description       = "Tasks need outbound for ECR pull, CloudWatch, and whatever the user app talks to"
+  description       = "HTTPS egress for ECR pull, CloudWatch logs, and external APIs"
 }
 
 # -----------------------------------------------------------------------------
@@ -298,6 +298,15 @@ resource "aws_lb" "codegen_apps" {
 # HTTP→HTTPS redirect (cheap; keeps every host name on HTTPS).
 resource "aws_lb_listener" "codegen_apps_http_redirect" {
   count = var.enable_codegen_apps ? 1 : 0
+
+  # Security Headers (applied to all responses including redirects)
+  routing_http_response_strict_transport_security_header_value = var.strict_transport_security_header
+  routing_http_response_x_content_type_options_header_value    = var.x_content_type_options_header
+  routing_http_response_x_frame_options_header_value           = var.x_frame_options_header
+  routing_http_response_server_enabled                         = var.server_header_enabled
+
+  # CSP - only set if a value is provided (empty string = skip)
+  routing_http_response_content_security_policy_header_value = var.content_security_policy_header != "" ? var.content_security_policy_header : null
 
   load_balancer_arn = aws_lb.codegen_apps[0].arn
   port              = 80
@@ -327,6 +336,15 @@ resource "aws_lb_listener" "codegen_apps_https" {
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.codegen_apps_acm_certificate_arn
+
+  # Security Headers (applied to all responses including redirects)
+  routing_http_response_strict_transport_security_header_value = var.strict_transport_security_header
+  routing_http_response_x_content_type_options_header_value    = var.x_content_type_options_header
+  routing_http_response_x_frame_options_header_value           = var.x_frame_options_header
+  routing_http_response_server_enabled                         = var.server_header_enabled
+
+  # CSP - only set if a value is provided (empty string = skip)
+  routing_http_response_content_security_policy_header_value = var.content_security_policy_header != "" ? var.content_security_policy_header : null
 
   default_action {
     type = "fixed-response"
