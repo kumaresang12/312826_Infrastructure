@@ -221,3 +221,49 @@ variable "addons_versions" {
   type        = map(string)
   default     = {}
 }
+
+# =============================================================================
+# Milvus Dedicated Node Group Configuration
+# =============================================================================
+
+variable "enable_milvus_node_group" {
+  description = "Enable a dedicated node group for Milvus workloads"
+  type        = bool
+  default     = false
+}
+
+variable "milvus_node_group_name" {
+  description = "Name for the Milvus EKS node group"
+  type        = string
+  default     = null
+}
+
+variable "milvus_instance_types" {
+  description = "Instance types for the Milvus node group"
+  type        = list(string)
+  default     = ["r6i.xlarge"]
+}
+
+variable "milvus_disk_size" {
+  description = "Disk size in GiB for Milvus worker nodes"
+  type        = number
+  default     = 200
+}
+
+variable "milvus_desired_size" {
+  description = "Desired number of nodes in the Milvus node group"
+  type        = number
+  default     = 1
+}
+
+variable "milvus_max_size" {
+  description = "Maximum number of nodes in the Milvus node group"
+  type        = number
+  default     = 2
+}
+
+variable "milvus_min_size" {
+  description = "Minimum number of nodes in the Milvus node group"
+  type        = number
+  default     = 1
+}

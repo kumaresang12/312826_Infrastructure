@@ -302,6 +302,54 @@ resource "aws_eks_node_group" "main" {
   })
 }
 
+# =============================================================================
+# Milvus Dedicated Node Group
+# =============================================================================
+resource "aws_eks_node_group" "milvus" {
+  count = var.enable_milvus_node_group ? 1 : 0
+
+  cluster_name    = aws_eks_cluster.main.name
+  node_group_name = var.milvus_node_group_name != null ? var.milvus_node_group_name : "${var.cluster_name}-milvus"
+  node_role_arn   = aws_iam_role.eks_nodes.arn
+  subnet_ids      = var.node_subnet_ids
+
+  capacity_type  = "ON_DEMAND"
+  instance_types = var.milvus_instance_types
+  ami_type       = var.ami_type
+  disk_size      = var.milvus_disk_size
+
+  labels = {
+    dedicated = "milvus"
+  }
+
+  taint {
+    key    = "dedicated"
+    value  = "milvus"
+    effect = "NO_SCHEDULE"
+  }
+
+  scaling_config {
+    desired_size = var.milvus_desired_size
+    max_size     = var.milvus_max_size
+    min_size     = var.milvus_min_size
+  }
+
+  update_config {
+    max_unavailable = 1
+  }
+
+  depends_on = [
+    aws_iam_role_policy_attachment.eks_worker_node_policy,
+    aws_iam_role_policy_attachment.eks_cni_policy,
+    aws_iam_role_policy_attachment.eks_container_registry_policy,
+  ]
+
+  tags = merge(var.tags, {
+    isto_containers = "aws_eks"
+    dedicated       = "milvus"
+  })
+}
+
 # EKS Cluster IAM Role
 resource "aws_iam_role" "eks_cluster" {
   name = "${var.cluster_name}-cluster-role"

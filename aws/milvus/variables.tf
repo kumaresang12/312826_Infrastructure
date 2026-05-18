@@ -597,6 +597,16 @@ variable "querynode_mmap_enabled" {
 }
 
 # =============================================================================
+# Dedicated Node Group Scheduling
+# =============================================================================
+
+variable "milvus_dedicated_node_group" {
+  description = "Enable nodeSelector and tolerations to schedule Milvus on a dedicated node group"
+  type        = bool
+  default     = false
+}
+
+# =============================================================================
 # ALB Integration (optional)
 # =============================================================================
 

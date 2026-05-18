@@ -224,6 +224,46 @@ variable "eks_addons_versions" {
   default     = {}
 }
 
+# =============================================================================
+# EKS Milvus Dedicated Node Group
+# =============================================================================
+
+variable "eks_enable_milvus_node_group" {
+  description = "Enable a dedicated EKS node group for Milvus workloads"
+  type        = bool
+  default     = false
+}
+
+variable "eks_milvus_instance_types" {
+  description = "Instance types for the Milvus dedicated node group"
+  type        = list(string)
+  default     = ["r6i.xlarge"]
+}
+
+variable "eks_milvus_disk_size" {
+  description = "Disk size in GiB for Milvus node group"
+  type        = number
+  default     = 200
+}
+
+variable "eks_milvus_desired_size" {
+  description = "Desired number of nodes in the Milvus node group"
+  type        = number
+  default     = 1
+}
+
+variable "eks_milvus_max_size" {
+  description = "Maximum number of nodes in the Milvus node group"
+  type        = number
+  default     = 2
+}
+
+variable "eks_milvus_min_size" {
+  description = "Minimum number of nodes in the Milvus node group"
+  type        = number
+  default     = 1
+}
+
 # EFS Configuration
 variable "efs_enable" {
   description = "Enable EFS filesystem"

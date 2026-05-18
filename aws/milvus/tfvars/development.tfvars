@@ -26,49 +26,49 @@ query_coordinator_memory_limit = "256Mi"
 data_coordinator_cpu_limit    = "0.25"
 data_coordinator_memory_limit = "256Mi"
 
-proxy_cpu_limit    = "100m"
-proxy_memory_limit = "320Mi"
+proxy_cpu_limit    = "500m"
+proxy_memory_limit = "1Gi"
 
 # etcd Configuration - Single replica for development
 etcd_replicas     = 1
 etcd_storage_size = "10Gi"
 
-# Pulsar Configuration - Minimal for development
+# Pulsar Configuration
 pulsar_bookie_replicas       = 2
-pulsar_bookie_cpu_request    = "100m"
+pulsar_bookie_cpu_request    = "250m"
 pulsar_bookie_cpu_limit      = "500m"
-pulsar_bookie_memory_request = "1024Mi"
-pulsar_bookie_memory_limit   = "1344Mi"
+pulsar_bookie_memory_request = "1536Mi"
+pulsar_bookie_memory_limit   = "2Gi"
 
 pulsar_broker_replicas       = 1
-pulsar_broker_cpu_request    = "100m"
+pulsar_broker_cpu_request    = "250m"
 pulsar_broker_cpu_limit      = "500m"
-pulsar_broker_memory_request = "2432Mi"
-pulsar_broker_memory_limit   = "2496Mi"
+pulsar_broker_memory_request = "2Gi"
+pulsar_broker_memory_limit   = "4Gi"
 
 pulsar_proxy_replicas       = 1
 pulsar_proxy_cpu_request    = "100m"
 pulsar_proxy_cpu_limit      = "500m"
-pulsar_proxy_memory_request = "1280Mi"
-pulsar_proxy_memory_limit   = "1280Mi"
+pulsar_proxy_memory_request = "1Gi"
+pulsar_proxy_memory_limit   = "2Gi"
 
 pulsar_zookeeper_replicas       = 1
 pulsar_zookeeper_cpu_request    = "100m"
 pulsar_zookeeper_cpu_limit      = "250m"
-pulsar_zookeeper_memory_request = "1408Mi"
-pulsar_zookeeper_memory_limit   = "1408Mi"
+pulsar_zookeeper_memory_request = "1Gi"
+pulsar_zookeeper_memory_limit   = "2Gi"
 
 pulsar_autorecovery_cpu_request    = "100m"
 pulsar_autorecovery_cpu_limit      = "250m"
 pulsar_autorecovery_memory_request = "576Mi"
 pulsar_autorecovery_memory_limit   = "576Mi"
 
-# Streaming Node Configuration - Minimal
+# Streaming Node Configuration
 streaming_node_replicas       = 1
 streaming_node_cpu_request    = "250m"
 streaming_node_cpu_limit      = "500m"
-streaming_node_memory_request = "704Mi"
-streaming_node_memory_limit   = "896Mi"
+streaming_node_memory_request = "1Gi"
+streaming_node_memory_limit   = "2Gi"
 
 # Core Milvus Component Resources
 datanode_cpu_request    = "500m"
@@ -76,22 +76,25 @@ datanode_cpu_limit      = "1"
 datanode_memory_request = "2Gi"
 datanode_memory_limit   = "8Gi"
 
-etcd_cpu_request    = "100m"
+etcd_cpu_request    = "250m"
 etcd_cpu_limit      = "500m"
 etcd_memory_request = "512Mi"
-etcd_memory_limit   = "1Gi"
+etcd_memory_limit   = "2Gi"
 
-mixcoord_cpu_request    = "100m"
+mixcoord_cpu_request    = "250m"
 mixcoord_cpu_limit      = "500m"
-mixcoord_memory_request = "384Mi"
-mixcoord_memory_limit   = "448Mi"
+mixcoord_memory_request = "512Mi"
+mixcoord_memory_limit   = "1Gi"
 
-proxy_cpu_request    = "100m"
-proxy_memory_request = "192Mi"
+proxy_cpu_request    = "250m"
+proxy_memory_request = "512Mi"
 
 querynode_cpu_request    = "1"
 querynode_cpu_limit      = "2"
 querynode_memory_request = "8Gi"
 querynode_memory_limit   = "16Gi"
 querynode_mmap_enabled   = true
-querynode_disk_size      = "10Gi"
+querynode_disk_size      = "50Gi"
+
+# Dedicated Node Group
+milvus_dedicated_node_group = true
