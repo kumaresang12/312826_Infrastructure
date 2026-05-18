@@ -71,10 +71,10 @@ streaming_node_memory_request = "704Mi"
 streaming_node_memory_limit   = "896Mi"
 
 # Core Milvus Component Resources
-datanode_cpu_request    = "100m"
-datanode_cpu_limit      = "250m"
-datanode_memory_request = "384Mi"
-datanode_memory_limit   = "768Mi"
+datanode_cpu_request    = "500m"
+datanode_cpu_limit      = "1"
+datanode_memory_request = "2Gi"
+datanode_memory_limit   = "8Gi"
 
 etcd_cpu_request    = "100m"
 etcd_cpu_limit      = "500m"
