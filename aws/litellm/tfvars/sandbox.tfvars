@@ -148,7 +148,7 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "azure-gpt-5.5"
+    model_name = "gpt-5.5"
     litellm_params = {
       model       = "azure/gpt5_series/gpt-5.5"
       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
