@@ -62,12 +62,31 @@ litellm_model_secrets = {
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry", secret_key = "endpoint" }
+  VERTEX_AI_TYPE = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "type" }
+  VERTEX_AI_PROJECT_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "project_id" }
+  VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "private_key_id" }
+  VERTEX_AI_PRIVATE_KEY = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "private_key" }
+  VERTEX_AI_CLIENT_EMAIL = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "client_email" }
+  VERTEX_AI_CLIENT_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "client_id" }
+  VERTEX_AI_AUTH_URI = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "auth_uri" }
+  VERTEX_AI_TOKEN_URI = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "token_uri" }
+  VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "auth_provider_x509_cert_url" }
+  VERTEX_AI_CLIENT_X509_CERT_URL = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "client_x509_cert_url" }
+  VERTEX_AI_UNIVERSE_DOMAIN = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "universe_domain" }
 }
 
 # =============================================================================
 # Model Configuration - Minimal set for sandbox
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "azure-claude-opus-4-7"
+    litellm_params = {
+      model       = "azure_ai/claude-opus-4-7"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+    }
+  },
   {
     model_name = "azure-claude-opus-4-6"
     litellm_params = {
@@ -129,6 +148,15 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "gpt-5.5"
+    litellm_params = {
+      model       = "azure/gpt5_series/gpt-5.5"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-12-01-preview"
+    }
+  },
+  {
     model_name = "bedrock-claude-haiku-4-5"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0"
@@ -150,6 +178,13 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-opus-4-7"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-7"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-sonnet-4-5-us"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
@@ -160,6 +195,13 @@ litellm_model_list = [
     model_name = "bedrock-claude-sonnet-4-6-us"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-7-us"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-opus-4-7"
       aws_region_name = "us-east-1"
     }
   },
@@ -203,6 +245,27 @@ litellm_model_list = [
     litellm_params = {
       model           = "bedrock_mantle/qwen.qwen3-235b-a22b-2507"
       aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "vertex-gemini-3.1-flash"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3.1-flash"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
     }
   },
   {
