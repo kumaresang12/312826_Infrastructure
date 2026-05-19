@@ -828,6 +828,22 @@ variable "dynatrace_log_monitoring_image" {
   }
 }
 
+variable "dynatrace_injection_excluded_namespaces" {
+  description = "Namespaces to exclude from Dynatrace OneAgent injection (opt-out model)"
+  type        = list(string)
+  default = [
+    "amazon-cloudwatch",
+    "cert-manager",
+    "dynatrace",
+    "external-dns",
+    "knative-serving",
+    "kourier-system",
+    "kube-node-lease",
+    "kube-public",
+    "kube-system",
+  ]
+}
+
 # =============================================================================
 # Dynatrace S3 Log Forwarder Configuration
 # =============================================================================

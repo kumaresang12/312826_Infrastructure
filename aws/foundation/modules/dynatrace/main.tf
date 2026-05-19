@@ -157,3 +157,33 @@ resource "helm_release" "dynakube" {
     kubernetes_secret.dynakube_tokens
   ]
 }
+
+# -----------------------------------------------------------------------------
+# Namespace Labeling for OneAgent Code Injection (Opt-Out Model)
+# -----------------------------------------------------------------------------
+# Discovers all cluster namespaces and labels them for Dynatrace injection,
+# excluding namespaces in the exclusion list.
+# -----------------------------------------------------------------------------
+
+data "kubernetes_all_namespaces" "cluster" {}
+
+locals {
+  namespaces_to_label = [
+    for ns in data.kubernetes_all_namespaces.cluster.namespaces :
+    ns if !contains(var.dynatrace_injection_excluded_namespaces, ns)
+  ]
+}
+
+resource "kubernetes_labels" "dynatrace_injection" {
+  for_each = var.enable_dynakube ? toset(local.namespaces_to_label) : toset([])
+
+  api_version = "v1"
+  kind        = "Namespace"
+  metadata {
+    name = each.value
+  }
+
+  labels = {
+    "dynatrace.com/inject" = "true"
+  }
+}

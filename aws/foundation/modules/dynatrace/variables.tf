@@ -130,3 +130,23 @@ variable "log_monitoring_image" {
     tag        = "1.335.58.20260423-145051"
   }
 }
+
+# -----------------------------------------------------------------------------
+# Namespace Injection (Opt-Out)
+# -----------------------------------------------------------------------------
+
+variable "dynatrace_injection_excluded_namespaces" {
+  description = "Namespaces to exclude from Dynatrace OneAgent injection (opt-out model)"
+  type        = list(string)
+  default = [
+    "amazon-cloudwatch",
+    "cert-manager",
+    "dynatrace",
+    "external-dns",
+    "knative-serving",
+    "kourier-system",
+    "kube-node-lease",
+    "kube-public",
+    "kube-system",
+  ]
+}

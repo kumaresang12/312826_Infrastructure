@@ -455,6 +455,9 @@ module "dynatrace" {
   enable_log_monitoring = var.dynatrace_enable_log_monitoring
   log_monitoring_image  = var.dynatrace_log_monitoring_image
 
+  # Namespace Injection (Opt-Out)
+  dynatrace_injection_excluded_namespaces = var.dynatrace_injection_excluded_namespaces
+
   depends_on = [module.eks]
 }
 
