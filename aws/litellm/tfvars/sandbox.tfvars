@@ -153,7 +153,7 @@ litellm_model_list = [
       model       = "azure/gpt5_series/gpt-5.5"
       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
-      api_version = "2025-01-01-preview"
+      api_version = "2026-04-24"
     }
   },
   {
