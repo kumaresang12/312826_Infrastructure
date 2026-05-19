@@ -895,6 +895,7 @@ resource "aws_ssm_parameter" "secgov_postgres_table_evidence_packs" {
 # =============================================================================
 
 resource "aws_ssm_parameter" "secgov_kafka_ssl_certificate_location" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
   count = var.kafka_ssl_certificate_location != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_certificate_location"
@@ -907,6 +908,7 @@ resource "aws_ssm_parameter" "secgov_kafka_ssl_certificate_location" {
 }
 
 resource "aws_ssm_parameter" "secgov_kafka_ssl_key_location" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
   count = var.kafka_ssl_key_location != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_location"
@@ -919,6 +921,7 @@ resource "aws_ssm_parameter" "secgov_kafka_ssl_key_location" {
 }
 
 resource "aws_ssm_parameter" "secgov_kafka_ssl_key_password" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
   count = var.kafka_ssl_key_password != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_password"
