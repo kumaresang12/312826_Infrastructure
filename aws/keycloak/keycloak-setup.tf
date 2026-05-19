@@ -428,6 +428,39 @@ resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_l
   depends_on = [keycloak_oidc_identity_provider.external_oidc]
 }
 
+resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_oid" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+ 
+  realm                   = keycloak_realm.riai.id
+  name                    = "oid-attribute-importer"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  claim_name              = "oid"
+  user_attribute          = "oid"
+ 
+  extra_config = {
+    syncMode = "FORCE"
+  }
+ 
+  depends_on = [keycloak_oidc_identity_provider.external_oidc]
+}
+
+resource "keycloak_user_template_importer_identity_provider_mapper" "external_oidc_user_oid_template" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+
+  realm                   = keycloak_realm.riai.id
+  name                    = "user-oid-template-importer"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  template                = "$${CLAIM.oid}"
+  target                  = "BROKER_ID"
+
+   extra_config = {
+    syncMode = "FORCE"
+  }
+
+  depends_on = [keycloak_oidc_identity_provider.external_oidc]
+}
+
+
 # =============================================================================
 # Realm Roles
 # =============================================================================
