@@ -453,7 +453,7 @@ resource "keycloak_user_template_importer_identity_provider_mapper" "external_oi
   template                = "$${CLAIM.oid}"
   target                  = "BROKER_ID"
 
-   extra_config = {
+  extra_config = {
     syncMode = "FORCE"
   }
 
