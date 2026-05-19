@@ -114,13 +114,6 @@ processors:
     spike_limit_mib: 100
 
   # ------------------------------------------------------------------
-  # Batch — reduce API calls to CloudWatch
-  # ------------------------------------------------------------------
-  batch:
-    timeout: 30s
-    send_batch_size: 1000
-
-  # ------------------------------------------------------------------
   # Resource detection — enriches telemetry with EKS metadata
   # ------------------------------------------------------------------
   resourcedetection:
@@ -142,20 +135,20 @@ processors:
 
   # ------------------------------------------------------------------
   # Resource processors — inject aws.log.group.names so X-Ray traces
-  # link to the shared CloudWatch Logs group ("View in CloudWatch Logs"
+  # link to the correct CloudWatch Logs group ("View in CloudWatch Logs"
   # in X-Ray). service.name is preserved on every record for in-group
   # filtering without requiring per-service pipelines.
   # ------------------------------------------------------------------
   resource/traces:
     attributes:
       - key: aws.log.group.names
-        value: "${log_group_prefix}/application-logs"
+        value: "/aws/otel/${environment_name}/traces"
         action: upsert
 
   resource/logs:
     attributes:
       - key: aws.log.group.names
-        value: "${log_group_prefix}/application-logs"
+        value: "/aws/otel/${environment_name}/logs"
         action: upsert
 
 exporters:
@@ -253,15 +246,14 @@ exporters:
     #       - "pg_pool_exhaustion_total"
 
   # ------------------------------------------------------------------
-  # CloudWatch Logs — single log group for all services, matching the
-  # POC structure. The service.name resource attribute is preserved on
-  # every log record so CloudWatch Logs Insights can still filter per
-  # service without separate log groups.
+  # CloudWatch Logs — one log group per signal type.
+  # service.name is preserved on every record so CloudWatch Logs
+  # Insights can filter per service within each log group.
   # ------------------------------------------------------------------
   awscloudwatchlogs:
     region: "${aws_region}"
-    log_group_name: "${log_group_prefix}/application-logs"
-    log_stream_name: "otel-logs"
+    log_group_name: "/aws/otel/${environment_name}/logs"
+    log_stream_name: "adot-collector"
 
   # ------------------------------------------------------------------
   # AWS X-Ray — traces from instrumented consumers
@@ -276,23 +268,16 @@ exporters:
       - "consumer_group"
       - "kafka_topic"
 
-  # ------------------------------------------------------------------
-  # Debug (disabled in production — set verbosity to "none" to silence)
-  # ------------------------------------------------------------------
-  debug:
-    verbosity: basic
-
 service:
   extensions:
     - health_check
-  pipelines:
+  pipelines: 
     # Metrics: Prometheus scrape (consumer lag + pod restarts) → CloudWatch EMF
     metrics/consumer_lag:
       receivers:
         - prometheus
       processors:
         - memory_limiter
-        - batch
         - resourcedetection
         - attributes/add_environment
       exporters:
@@ -305,7 +290,6 @@ service:
         - kafka/metrics
       processors:
         - memory_limiter
-        - batch
         - attributes/add_environment
       exporters:
         - awsemf
@@ -320,23 +304,21 @@ service:
         - kafka/traces
       processors:
         - memory_limiter
-        - batch
         - resourcedetection
         - attributes/add_environment
         - resource/traces
       exporters:
         - awsxray
 
-    # Logs: all services → single CloudWatch Logs group.
+    # Logs: all services → CloudWatch Logs (dedicated log group).
     # Use CloudWatch Logs Insights filter on service.name to isolate
-    # per-service logs within the shared group.
+    # per-service logs within the group.
     logs:
       receivers:
         - otlp
         - kafka/logs
       processors:
         - memory_limiter
-        - batch
         - attributes/add_environment
         - resource/logs
       exporters:

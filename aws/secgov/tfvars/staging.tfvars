@@ -31,6 +31,7 @@ kafka_schema_registry_url = "http://localhost:8081"
 kafka_topic_traces  = "otel-traces"
 kafka_topic_logs    = "otel-logs"
 kafka_topic_metrics = "otel-metrics"
+otel_consumer_log_group_prefix	= "/riai/otel-consumer"
 
 kafka_producer_enable_idempotence    = "true"
 kafka_producer_acks                  = "all"
@@ -67,15 +68,16 @@ otel_no_consumption_evaluation_periods = 3
 otel_pg_error_threshold                = 5
 otel_log_retention_days                = 30
 
-# Audit Consumer resource requests/limits for development; adjust as needed for local testing
-audit_consumer_resources = {
+# Consumer resource requests/limits for staging
+consumer_resources = {
   requests_cpu    = "200m"
   requests_memory = "384Mi"
   limits_cpu      = "400m"
   limits_memory   = "768Mi"
 }
-audit_consumer_replicas     = 2
-audit_consumer_log_level    = "DEBUG"
+
+consumer_replicas     = 2
+consumer_log_level    = "DEBUG"
 
 # Security & Governance Control Plane API — default replica count and resources for staging
 control_plane_api_replicas = 2
