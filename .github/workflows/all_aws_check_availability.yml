@@ -2415,6 +2415,15 @@ jobs:
           echo "Running marketplace_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_NAMESPACE=$MARKETPLACE_NAMESPACE"
           python .github/scripts/marketplace/marketplace_k8s_prerequisites.py
           EXIT_CODE=$?
+
+          if [ "$EXIT_CODE" -eq 1 ]; then
+            echo "warning_only=true" >> $GITHUB_OUTPUT
+            echo "Marketplace Kubernetes prerequisites returned WARNING-only (exit code 1)."
+            EXIT_CODE=0
+          else
+            echo "warning_only=false" >> $GITHUB_OUTPUT
+          fi
+
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
@@ -2434,6 +2443,15 @@ jobs:
           echo "Running marketplace_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_BASE_DOMAIN=$MARKETPLACE_BASE_DOMAIN"
           python .github/scripts/marketplace/marketplace_sanity.py
           EXIT_CODE=$?
+
+          if [ "$EXIT_CODE" -eq 1 ]; then
+            echo "warning_only=true" >> $GITHUB_OUTPUT
+            echo "Marketplace sanity returned WARNING-only (exit code 1)."
+            EXIT_CODE=0
+          else
+            echo "warning_only=false" >> $GITHUB_OUTPUT
+          fi
+
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
@@ -2453,6 +2471,11 @@ jobs:
             MARKETPLACE_DURATION="${{ steps.marketplace-prereq.outputs.duration }}"
           fi
           MARKETPLACE_DURATION="${MARKETPLACE_DURATION:-N/A}"
+
+          MARKETPLACE_WARNING_ONLY="false"
+          if [ "${{ steps.marketplace-prereq.outputs.warning_only }}" = "true" ] || [ "${{ steps.marketplace-sanity.outputs.warning_only }}" = "true" ]; then
+            MARKETPLACE_WARNING_ONLY="true"
+          fi
 
           echo "## Marketplace Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
@@ -2482,7 +2505,11 @@ jobs:
 
           case "$MARKETPLACE_STATUS" in
             success)
-              echo "| Overall result | ✅ PASS | ${MARKETPLACE_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              if [ "$MARKETPLACE_WARNING_ONLY" = "true" ]; then
+                echo "| Overall result | ⚠️ WARNING | ${MARKETPLACE_DURATION} | Warning-only checks detected (exit code 1 normalized) |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Overall result | ✅ PASS | ${MARKETPLACE_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              fi
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${MARKETPLACE_DURATION} | Marketplace checks were skipped |" >> $GITHUB_STEP_SUMMARY
@@ -2829,6 +2856,10 @@ jobs:
             MARKETPLACE_STATUS="$(derive_status \
               "${{ steps.marketplace-prereq.outcome }}" \
               "${{ steps.marketplace-sanity.outcome }}")"
+
+            if [ "$MARKETPLACE_STATUS" = "success" ] && { [ "${{ steps.marketplace-prereq.outputs.warning_only }}" = "true" ] || [ "${{ steps.marketplace-sanity.outputs.warning_only }}" = "true" ]; }; then
+              MARKETPLACE_STATUS="warning"
+            fi
           else
             MARKETPLACE_STATUS="skipped"
           fi
@@ -2867,6 +2898,7 @@ jobs:
           outcome_to_status() {
             case "$1" in
               success)   echo "✅ PASS" ;;
+              warning)   echo "⚠️ WARNING" ;;
               failure)   echo "❌ FAILED" ;;
               cancelled) echo "🚫 CANCELLED" ;;
               skipped)   echo "⏭️ SKIPPED" ;;
@@ -2880,6 +2912,8 @@ jobs:
             display=$(outcome_to_status "$status")
             if [ "$status" == "skipped" ]; then
               echo "| ${name} | ⏭️ SKIPPED | ${duration} | Not selected |" >> $GITHUB_STEP_SUMMARY
+            elif [ "$status" == "warning" ]; then
+              echo "| ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected |" >> $GITHUB_STEP_SUMMARY
             else
               echo "| ${name} | ${display} | ${duration} | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
             fi
