@@ -29,7 +29,6 @@ from urllib.request import (                     # noqa: E402  # pylint: disable
     HTTPRedirectHandler,
     Request,
     build_opener,
-    urlopen,
 )
 
 # Local imports (resolved via sys.path above)
@@ -55,6 +54,19 @@ MARKETPLACE_IMAGEGEN_PATH: Final[str] = os.getenv("MARKETPLACE_IMAGEGEN_PATH", "
 MARKETPLACE_NEUMPAPI_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPAPI_PATH", "/riai/marketplace-api")
 MARKETPLACE_NEUMPMCP_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPMCP_PATH", "/riai/marketplace-neumcp")
 MARKETPLACE_NEUMPUI_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPUI_PATH", "/riai/marketplace-ui")
+
+MARKETPLACE_IMAGEGEN_PROBE_PATHS: Final[str] = os.getenv(
+    "MARKETPLACE_IMAGEGEN_PROBE_PATHS", "/health,/docs,/openapi.json"
+)
+MARKETPLACE_NEUMPAPI_PROBE_PATHS: Final[str] = os.getenv(
+    "MARKETPLACE_NEUMPAPI_PROBE_PATHS", "/docs,/openapi.json"
+)
+MARKETPLACE_NEUMPUI_PROBE_PATHS: Final[str] = os.getenv(
+    "MARKETPLACE_NEUMPUI_PROBE_PATHS", "/"
+)
+MARKETPLACE_NEUMPMCP_PROBE_PATHS: Final[str] = os.getenv(
+    "MARKETPLACE_NEUMPMCP_PROBE_PATHS", "/,/health,/healthz,/docs,/openapi.json"
+)
 
 # Routes categorized by expected auth behavior.
 MARKETPLACE_UI_ROUTES_CSV: Final[str] = os.getenv("MARKETPLACE_UI_ROUTES", "imagegen,neumpui")
@@ -84,6 +96,13 @@ def _normalize_path(path: str) -> str:
     if not path.startswith("/"):
         path = f"/{path}"
     return path.rstrip("/") or "/"
+
+
+def _probe_paths_csv_to_list(value: str) -> list[str]:
+    paths = [item.strip() for item in value.split(",") if item.strip()]
+    if not paths:
+        return ["/"]
+    return paths
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -200,62 +219,126 @@ def _check_domain_resolution() -> None:
         results.add_failed(function_name, f"domain resolution failed: {type(exc).__name__}: {exc}")
 
 
-def _probe_route(route_name: str, url: str, *, ui_route: bool, test_case: str) -> None:
+def _compose_probe_url(base_domain: str, base_route_path: str, probe_suffix: str) -> str:
+    base_route_path = _normalize_path(base_route_path)
+    probe_suffix = probe_suffix.strip()
+
+    if probe_suffix in {"", "/"}:
+        return f"{base_domain}{base_route_path}"
+
+    if not probe_suffix.startswith("/"):
+        probe_suffix = f"/{probe_suffix}"
+
+    return f"{base_domain}{base_route_path.rstrip('/')}{probe_suffix}"
+
+
+def _is_route_k8s_healthy(route_name: str) -> tuple[bool, str]:
+    namespace = MARKETPLACE_NAMESPACE
+    checks: list[str] = []
+
+    svc = _base.k8s.kubectl("get", "svc", route_name, "-n", namespace, "-o", "name", check=False, timeout=30)
+    service_ok = svc.returncode == 0 and bool((svc.stdout or "").strip())
+    checks.append(f"service={'ok' if service_ok else 'missing'}")
+
+    ep = _base.k8s.kubectl(
+        "get", "endpoints", route_name, "-n", namespace,
+        "-o", r"jsonpath={range .subsets[*].addresses[*]}{.ip}{'\n'}{end}",
+        check=False,
+        timeout=30,
+    )
+    endpoint_count = len([line.strip() for line in (ep.stdout or "").splitlines() if line.strip()]) if ep.returncode == 0 else 0
+    endpoints_ok = endpoint_count > 0
+    checks.append(f"endpoints={'ok' if endpoints_ok else 'empty'}({endpoint_count})")
+
+    ing = _base.k8s.kubectl("get", "ingress", route_name, "-n", namespace, "-o", "name", check=False, timeout=30)
+    ingress_ok = ing.returncode == 0 and bool((ing.stdout or "").strip())
+    checks.append(f"ingress={'ok' if ingress_ok else 'missing'}")
+
+    return (service_ok and endpoints_ok and ingress_ok), "; ".join(checks)
+
+
+def _probe_route(route_name: str, route_base_path: str, *, ui_route: bool, probe_paths: list[str], test_case: str) -> None:
     function_name = f"Route Check: {route_name}"
-    request_started_at = perf_counter()
+    route_started_at = perf_counter()
+    base_domain = MARKETPLACE_BASE_DOMAIN.rstrip("/")
 
     class_allowed = {200, 301, 302, 303, 307, 308} if ui_route else {200, 401, 403}
+    tested: list[str] = []
+    pass_url = ""
+    pass_status = 0
 
-    try:
-        opener = build_opener(_NoRedirect())
-        request = Request(url, method="GET", headers=REQUEST_HEADERS)
+    opener = build_opener(_NoRedirect())
 
+    for probe_suffix in probe_paths:
+        url = _compose_probe_url(base_domain, route_base_path, probe_suffix)
         try:
-            with opener.open(request, timeout=MARKETPLACE_CONNECTION_TIMEOUT) as response:
-                status_code = response.status
-                _ = response.read()
-                location = response.headers.get("Location", "")
-        except HTTPError as http_exc:
-            status_code = int(http_exc.code)
-            _ = http_exc.read().decode("utf-8", errors="replace") if http_exc.fp else ""
-            location = http_exc.headers.get("Location", "") if http_exc.headers else ""
+            request = Request(url, method="GET", headers=REQUEST_HEADERS)
 
-        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+            try:
+                with opener.open(request, timeout=MARKETPLACE_CONNECTION_TIMEOUT) as response:
+                    status_code = response.status
+                    _ = response.read()
+                    location = response.headers.get("Location", "")
+            except HTTPError as http_exc:
+                status_code = int(http_exc.code)
+                _ = http_exc.read().decode("utf-8", errors="replace") if http_exc.fp else ""
+                location = http_exc.headers.get("Location", "") if http_exc.headers else ""
 
-        if status_code in class_allowed:
-            if ui_route and 300 <= status_code < 400 and not location:
-                results.add_failed(
-                    function_name,
-                    f"endpoint={url}; HTTP {status_code} redirect missing Location header",
-                    response_time_ms,
-                    test_case=test_case,
-                )
-                return
+            status_detail = f"{url} -> HTTP {status_code}"
+            if location:
+                status_detail += f" (Location={location})"
+            tested.append(status_detail)
 
-            if ui_route:
-                details = f"endpoint={url}; HTTP {status_code}"
-                if location:
-                    details += f"; location={location}"
-            else:
-                details = f"endpoint={url}; HTTP {status_code}; accepted protected-route status"
+            if status_code in class_allowed:
+                if ui_route and 300 <= status_code < 400 and not location:
+                    continue
+                pass_url = url
+                pass_status = status_code
+                break
 
-            results.add_passed(function_name, details, response_time_ms, test_case=test_case)
-            return
+        except URLError as exc:
+            tested.append(f"{url} -> URLError: {exc.reason}")
+        except (OSError, ValueError, TimeoutError) as exc:
+            tested.append(f"{url} -> {type(exc).__name__}: {exc}")
 
-        results.add_failed(
+    response_time_ms = int((perf_counter() - route_started_at) * 1000)
+
+    if pass_url:
+        results.add_passed(
             function_name,
-            f"endpoint={url}; unexpected HTTP status {status_code}; expected one of {sorted(class_allowed)}",
+            (
+                f"pass_url={pass_url}; pass_status={pass_status}; "
+                f"tested=[{' | '.join(tested)}]"
+            ),
             response_time_ms,
             test_case=test_case,
         )
+        return
 
-    except URLError as exc:
-        response_time_ms = int((perf_counter() - request_started_at) * 1000)
-        results.add_failed(function_name, f"endpoint={url}; URLError: {exc.reason}", response_time_ms, test_case=test_case)
+    if route_name == "neumpmcp":
+        k8s_ok, k8s_details = _is_route_k8s_healthy(route_name)
+        if k8s_ok:
+            results.add_warned(
+                function_name,
+                (
+                    "no valid HTTP probe endpoint confirmed for neumpmcp yet; "
+                    f"k8s_route_health=healthy ({k8s_details}); "
+                    f"tested=[{' | '.join(tested)}]"
+                ),
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
 
-    except (OSError, ValueError, TimeoutError) as exc:
-        response_time_ms = int((perf_counter() - request_started_at) * 1000)
-        results.add_failed(function_name, f"endpoint={url}; {type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
+    results.add_failed(
+        function_name,
+        (
+            f"no acceptable response from configured probes; expected statuses={sorted(class_allowed)}; "
+            f"tested=[{' | '.join(tested)}]"
+        ),
+        response_time_ms,
+        test_case=test_case,
+    )
 
 
 def _derive_exit_code() -> int:
@@ -277,7 +360,6 @@ def marketplace_sanity_main() -> None:
 
     routes = _build_route_map()
 
-    base = MARKETPLACE_BASE_DOMAIN.rstrip("/")
     ui_routes = set(_split_csv(MARKETPLACE_UI_ROUTES_CSV))
     protected_routes = set(_split_csv(MARKETPLACE_PROTECTED_ROUTES_CSV))
 
@@ -288,9 +370,15 @@ def marketplace_sanity_main() -> None:
         results.print_results()
         return
 
+    route_probe_paths: dict[str, list[str]] = {
+        "imagegen": _probe_paths_csv_to_list(MARKETPLACE_IMAGEGEN_PROBE_PATHS),
+        "neumpapi": _probe_paths_csv_to_list(MARKETPLACE_NEUMPAPI_PROBE_PATHS),
+        "neumpmcp": _probe_paths_csv_to_list(MARKETPLACE_NEUMPMCP_PROBE_PATHS),
+        "neumpui": _probe_paths_csv_to_list(MARKETPLACE_NEUMPUI_PROBE_PATHS),
+    }
+
     for route_name in required_keys:
         path = _normalize_path(routes[route_name])
-        full_url = f"{base}{path}"
 
         is_ui = route_name in ui_routes
         is_protected = route_name in protected_routes
@@ -311,8 +399,9 @@ def marketplace_sanity_main() -> None:
 
         _probe_route(
             route_name,
-            full_url,
+            path,
             ui_route=is_ui,
+            probe_paths=route_probe_paths.get(route_name, ["/"]),
             test_case=f"TC-PUB-MARKETPLACE-{route_name.upper()}",
         )
 

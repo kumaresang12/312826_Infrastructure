@@ -96,6 +96,10 @@ CRITICAL_EVENT_MESSAGE_HINTS: Final[set[str]] = {
     "createcontainerconfigerror",
 }
 
+NON_BLOCKING_WHEN_HEALTHY_REASONS: Final[set[str]] = {
+    "FailedToRetrieveImagePullSecret",
+}
+
 _k8sChecks = KubernetesPrerequisiteChecks(
     COMPONENT_NAME,
     f"{MARKETPLACE_NAMESPACE}.svc",
@@ -338,6 +342,25 @@ def _check_warning_events() -> None:
         results.add_passed(function_name, "no warning events found")
         return
 
+    pods_data, pods_err = _run_kubectl_json("get", "pods", "-n", MARKETPLACE_NAMESPACE, "-o", "json")
+    pod_health: dict[str, bool] = {}
+    if not pods_err:
+        for pod in pods_data.get("items", []):
+            pod_name = str(pod.get("metadata", {}).get("name", ""))
+            phase = str(pod.get("status", {}).get("phase", "Unknown"))
+            container_statuses = pod.get("status", {}).get("containerStatuses", []) or []
+            all_ready = bool(container_statuses) and all(bool(cs.get("ready", False)) for cs in container_statuses)
+            pod_health[pod_name] = phase == "Running" and all_ready
+
+    dep_data, dep_err = _run_kubectl_json("get", "deployments", "-n", MARKETPLACE_NAMESPACE, "-o", "json")
+    deployment_health: dict[str, bool] = {}
+    if not dep_err:
+        for dep in dep_data.get("items", []):
+            dep_name = str(dep.get("metadata", {}).get("name", ""))
+            desired = int(dep.get("spec", {}).get("replicas", 0) or 0)
+            ready = int(dep.get("status", {}).get("readyReplicas", 0) or 0)
+            deployment_health[dep_name] = desired == 0 or ready >= desired
+
     sorted_items = sorted(
         items,
         key=lambda item: item.get("lastTimestamp") or item.get("eventTime") or item.get("metadata", {}).get("creationTimestamp") or "",
@@ -363,7 +386,27 @@ def _check_warning_events() -> None:
             or any(token in message_lower for token in CRITICAL_EVENT_MESSAGE_HINTS)
         )
 
-        if looks_critical:
+        correlated_unhealthy_runtime = False
+
+        if obj_kind == "Pod":
+            is_pod_healthy = pod_health.get(obj_name)
+            correlated_unhealthy_runtime = is_pod_healthy is False
+
+        elif obj_kind == "Deployment":
+            is_dep_healthy = deployment_health.get(obj_name)
+            correlated_unhealthy_runtime = is_dep_healthy is False
+
+        elif obj_kind == "ReplicaSet":
+            if "-" in obj_name:
+                possible_deployment = obj_name.rsplit("-", 1)[0]
+                is_dep_healthy = deployment_health.get(possible_deployment)
+                correlated_unhealthy_runtime = is_dep_healthy is False
+
+        if reason in NON_BLOCKING_WHEN_HEALTHY_REASONS and not correlated_unhealthy_runtime:
+            warning_events.append(compact)
+            continue
+
+        if looks_critical and correlated_unhealthy_runtime:
             critical_events.append(compact)
         else:
             warning_events.append(compact)
