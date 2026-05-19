@@ -563,6 +563,126 @@ variable "control_plane_api_resources" {
   }
 }
 
+# =============================================================================
+# SecGov PostgreSQL Connection Configuration
+# Connection details for the Aurora PostgreSQL cluster used by the
+# control-plane-api and maintenance-jobs services (waivers, evidence_packs tables).
+# POSTGRES_HOST is derived from local.aurora_endpoint when enable_audit = true.
+# Sensitive values (password, dsn) are written as SecureString and only
+# created when non-empty; set ssm-fail-on-missing: false in the pipeline to
+# handle environments where they are not yet provisioned.
+# =============================================================================
+
+# POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD
+# are sourced from the existing audit module SSM params (/{env}/riai/audit/database_*).
+# No Terraform variables are needed here — the pipeline reads them directly.
+
+variable "secgov_postgres_schema" {
+  description = "PostgreSQL schema for secgov services (POSTGRES_SCHEMA)"
+  type        = string
+  default     = "public"
+}
+
+variable "secgov_postgres_pool_min" {
+  description = "Minimum connection pool size for secgov services (POSTGRES_POOL_MIN)"
+  type        = string
+  default     = "1"
+}
+
+variable "secgov_postgres_pool_max" {
+  description = "Maximum connection pool size for secgov services (POSTGRES_POOL_MAX)"
+  type        = string
+  default     = "10"
+}
+
+variable "secgov_postgres_table_waivers" {
+  description = "PostgreSQL table name for waivers (POSTGRES_TABLE_WAIVERS)"
+  type        = string
+  default     = "waivers"
+}
+
+variable "secgov_postgres_table_evidence_packs" {
+  description = "PostgreSQL table name for evidence packs (POSTGRES_TABLE_EVIDENCE_PACKS)"
+  type        = string
+  default     = "evidence_packs"
+}
+
+# =============================================================================
+# Kafka SSL Certificate Configuration (SecGov-specific)
+# Certificate and key material for mutual TLS Kafka connections.
+# Written as SecureString and only created when non-empty.
+# ssl_ca_location is sourced from /{env}/riai/kafka/ssl_ca_location (Kafka pipeline).
+# =============================================================================
+
+variable "kafka_ssl_certificate_location" {
+  description = "Path or PEM content for the client TLS certificate (KAFKA_SSL_CERTIFICATE_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
+  type        = string
+  default     = ""
+}
+
+variable "kafka_ssl_key_location" {
+  description = "Path or PEM content for the client TLS key (KAFKA_SSL_KEY_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
+  type        = string
+  default     = ""
+}
+
+variable "kafka_ssl_key_password" {
+  description = "Password for the client TLS key (KAFKA_SSL_KEY_PASSWORD). Written as SecureString; only created when non-empty."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+# =============================================================================
+# Maintenance Jobs Configuration
+# Controls the waiver expiry CronJob that runs inside the
+# security-maintenance-jobs Kubernetes Deployment (internal Python scheduler).
+# =============================================================================
+
+variable "waiver_expiry_cron_schedule" {
+  description = "Cron expression for the waiver expiry job internal scheduler (WAIVER_EXPIRY_CRON_SCHEDULE). Default: every 6 hours."
+  type        = string
+  default     = "0 */6 * * *"
+}
+
+variable "enable_waiver_expiry_scheduler" {
+  description = "Toggle the waiver expiry scheduler on/off (ENABLE_WAIVER_EXPIRY_SCHEDULER)"
+  type        = string
+  default     = "true"
+
+  validation {
+    condition     = contains(["true", "false"], var.enable_waiver_expiry_scheduler)
+    error_message = "enable_waiver_expiry_scheduler must be \"true\" or \"false\"."
+  }
+}
+
+variable "maintenance_jobs_replicas" {
+  description = "Number of maintenance-jobs pod replicas. Must be 1 — multiple instances would cause duplicate waiver expiry processing (MAINTENANCE_JOBS_REPLICAS)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.maintenance_jobs_replicas == 1
+    error_message = "maintenance_jobs_replicas must be 1 to avoid duplicate waiver expiry processing."
+  }
+}
+
+variable "maintenance_jobs_resources" {
+  description = "CPU/memory requests and limits for the security-maintenance-jobs pod"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "100m"
+    requests_memory = "128Mi"
+    limits_cpu      = "250m"
+    limits_memory   = "256Mi"
+  }
+}
+
 variable "kafka_exporter_port" {
   description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
   type        = number
