@@ -148,9 +148,9 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "azure/gpt5_series/gpt-5.5"
+    model_name = "azure-gpt-5.5"
     litellm_params = {
-      model       = "azure/gpt-5.5"
+      model       = "azure/gpt5_series/gpt-5.5"
       api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
       api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
       api_version = "2026-04-24"
