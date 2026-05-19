@@ -30,12 +30,17 @@ eks_kubernetes_labels = {
 # EKS Milvus Dedicated Node Group
 # =============================================================================
 
+# =============================================================================
+# EKS Milvus Dedicated Node Group
+# Sizing: see docs/milvus-sizing.md
+# =============================================================================
+
 eks_enable_milvus_node_group = true
-eks_milvus_instance_types    = ["r6i.xlarge"]
-eks_milvus_disk_size         = 200
-eks_milvus_desired_size      = 2
-eks_milvus_max_size          = 2
-eks_milvus_min_size          = 2
+eks_milvus_instance_types    = ["r6i.4xlarge"]
+eks_milvus_disk_size         = 500
+eks_milvus_desired_size      = 3
+eks_milvus_max_size          = 3
+eks_milvus_min_size          = 3
 
 # =============================================================================
 # EFS Configuration

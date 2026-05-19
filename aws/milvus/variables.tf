@@ -597,6 +597,52 @@ variable "querynode_mmap_enabled" {
 }
 
 # =============================================================================
+# Worker Node Replicas
+# =============================================================================
+
+variable "querynode_replicas" {
+  description = "Number of query node replicas"
+  type        = number
+  default     = 1
+}
+
+variable "datanode_replicas" {
+  description = "Number of data node replicas"
+  type        = number
+  default     = 1
+}
+
+variable "indexnode_replicas" {
+  description = "Number of index node replicas"
+  type        = number
+  default     = 1
+}
+
+variable "indexnode_cpu_request" {
+  description = "CPU request for index node"
+  type        = string
+  default     = "50m"
+}
+
+variable "indexnode_memory_request" {
+  description = "Memory request for index node"
+  type        = string
+  default     = "128Mi"
+}
+
+variable "indexnode_cpu_limit" {
+  description = "CPU limit for index node"
+  type        = string
+  default     = "100m"
+}
+
+variable "indexnode_memory_limit" {
+  description = "Memory limit for index node"
+  type        = string
+  default     = "256Mi"
+}
+
+# =============================================================================
 # Dedicated Node Group Scheduling
 # =============================================================================
 

@@ -506,6 +506,11 @@ resource "helm_release" "milvus" {
   # =============================================================================
 
   set {
+    name  = "dataNode.replicas"
+    value = var.datanode_replicas
+  }
+
+  set {
     name  = "dataNode.resources.requests.cpu"
     value = var.datanode_cpu_request
   }
@@ -523,6 +528,35 @@ resource "helm_release" "milvus" {
   set {
     name  = "dataNode.resources.limits.memory"
     value = var.datanode_memory_limit
+  }
+
+  # =============================================================================
+  # Index Node Configuration
+  # =============================================================================
+
+  set {
+    name  = "indexNode.replicas"
+    value = var.indexnode_replicas
+  }
+
+  set {
+    name  = "indexNode.resources.requests.cpu"
+    value = var.indexnode_cpu_request
+  }
+
+  set {
+    name  = "indexNode.resources.requests.memory"
+    value = var.indexnode_memory_request
+  }
+
+  set {
+    name  = "indexNode.resources.limits.cpu"
+    value = var.indexnode_cpu_limit
+  }
+
+  set {
+    name  = "indexNode.resources.limits.memory"
+    value = var.indexnode_memory_limit
   }
 
   # =============================================================================
@@ -576,6 +610,11 @@ resource "helm_release" "milvus" {
   # =============================================================================
   # Query Node Configuration
   # =============================================================================
+
+  set {
+    name  = "queryNode.replicas"
+    value = var.querynode_replicas
+  }
 
   set {
     name  = "queryNode.resources.requests.cpu"
