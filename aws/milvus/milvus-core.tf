@@ -704,237 +704,154 @@ resource "helm_release" "milvus" {
   # Dedicated Node Group Scheduling
   # =============================================================================
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "nodeSelector.dedicated"
-      value = "milvus"
-    }
+  set {
+    name  = "nodeSelector.dedicated"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "tolerations[0].key"
-      value = "dedicated"
-    }
+  set {
+    name  = "tolerations[0].key"
+    value = "dedicated"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "tolerations[0].value"
-      value = "milvus"
-    }
+  set {
+    name  = "tolerations[0].value"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "tolerations[0].effect"
-      value = "NoSchedule"
-    }
+  set {
+    name  = "tolerations[0].effect"
+    value = "NoSchedule"
   }
 
   # etcd scheduling
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "etcd.nodeSelector.dedicated"
-      value = "milvus"
-    }
+  set {
+    name  = "etcd.nodeSelector.dedicated"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "etcd.tolerations[0].key"
-      value = "dedicated"
-    }
+  set {
+    name  = "etcd.tolerations[0].key"
+    value = "dedicated"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "etcd.tolerations[0].value"
-      value = "milvus"
-    }
+  set {
+    name  = "etcd.tolerations[0].value"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "etcd.tolerations[0].effect"
-      value = "NoSchedule"
-    }
+  set {
+    name  = "etcd.tolerations[0].effect"
+    value = "NoSchedule"
   }
 
   # Pulsar scheduling
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.bookkeeper.nodeSelector.dedicated"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.bookkeeper.nodeSelector.dedicated"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.bookkeeper.tolerations[0].key"
-      value = "dedicated"
-    }
+  set {
+    name  = "pulsar.bookkeeper.tolerations[0].key"
+    value = "dedicated"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.bookkeeper.tolerations[0].value"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.bookkeeper.tolerations[0].value"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.bookkeeper.tolerations[0].effect"
-      value = "NoSchedule"
-    }
+  set {
+    name  = "pulsar.bookkeeper.tolerations[0].effect"
+    value = "NoSchedule"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.broker.nodeSelector.dedicated"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.broker.nodeSelector.dedicated"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.broker.tolerations[0].key"
-      value = "dedicated"
-    }
+  set {
+    name  = "pulsar.broker.tolerations[0].key"
+    value = "dedicated"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.broker.tolerations[0].value"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.broker.tolerations[0].value"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.broker.tolerations[0].effect"
-      value = "NoSchedule"
-    }
+  set {
+    name  = "pulsar.broker.tolerations[0].effect"
+    value = "NoSchedule"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.proxy.nodeSelector.dedicated"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.proxy.nodeSelector.dedicated"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.proxy.tolerations[0].key"
-      value = "dedicated"
-    }
+  set {
+    name  = "pulsar.proxy.tolerations[0].key"
+    value = "dedicated"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.proxy.tolerations[0].value"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.proxy.tolerations[0].value"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.proxy.tolerations[0].effect"
-      value = "NoSchedule"
-    }
+  set {
+    name  = "pulsar.proxy.tolerations[0].effect"
+    value = "NoSchedule"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.zookeeper.nodeSelector.dedicated"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.zookeeper.nodeSelector.dedicated"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.zookeeper.tolerations[0].key"
-      value = "dedicated"
-    }
+  set {
+    name  = "pulsar.zookeeper.tolerations[0].key"
+    value = "dedicated"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.zookeeper.tolerations[0].value"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.zookeeper.tolerations[0].value"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.zookeeper.tolerations[0].effect"
-      value = "NoSchedule"
-    }
+  set {
+    name  = "pulsar.zookeeper.tolerations[0].effect"
+    value = "NoSchedule"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.autorecovery.nodeSelector.dedicated"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.autorecovery.nodeSelector.dedicated"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.autorecovery.tolerations[0].key"
-      value = "dedicated"
-    }
+  set {
+    name  = "pulsar.autorecovery.tolerations[0].key"
+    value = "dedicated"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.autorecovery.tolerations[0].value"
-      value = "milvus"
-    }
+  set {
+    name  = "pulsar.autorecovery.tolerations[0].value"
+    value = "milvus"
   }
 
-  dynamic "set" {
-    for_each = var.milvus_dedicated_node_group ? [1] : []
-    content {
-      name  = "pulsar.autorecovery.tolerations[0].effect"
-      value = "NoSchedule"
-    }
+  set {
+    name  = "pulsar.autorecovery.tolerations[0].effect"
+    value = "NoSchedule"
   }
 
   depends_on = [
     kubernetes_namespace.milvus,
     kubernetes_service_account.milvus,
     kubernetes_storage_class.ebs_gp3,
-    aws_s3_bucket.milvus
+    aws_s3_bucket.milvus,
+    aws_eks_node_group.milvus,
   ]
 }
 

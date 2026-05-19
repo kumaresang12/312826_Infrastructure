@@ -643,13 +643,37 @@ variable "indexnode_memory_limit" {
 }
 
 # =============================================================================
-# Dedicated Node Group Scheduling
+# Dedicated Node Group Configuration
 # =============================================================================
 
-variable "milvus_dedicated_node_group" {
-  description = "Enable nodeSelector and tolerations to schedule Milvus on a dedicated node group"
-  type        = bool
-  default     = false
+variable "node_group_instance_types" {
+  description = "Instance types for the Milvus dedicated node group"
+  type        = list(string)
+  default     = ["r6i.xlarge"]
+}
+
+variable "node_group_disk_size" {
+  description = "Disk size in GiB for Milvus node group worker nodes"
+  type        = number
+  default     = 200
+}
+
+variable "node_group_desired_size" {
+  description = "Desired number of nodes in the Milvus node group"
+  type        = number
+  default     = 1
+}
+
+variable "node_group_max_size" {
+  description = "Maximum number of nodes in the Milvus node group"
+  type        = number
+  default     = 2
+}
+
+variable "node_group_min_size" {
+  description = "Minimum number of nodes in the Milvus node group"
+  type        = number
+  default     = 1
 }
 
 # =============================================================================

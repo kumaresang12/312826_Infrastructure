@@ -92,14 +92,6 @@ module "eks" {
   enable_cloudwatch_observability = var.eks_enable_cloudwatch_observability
   addons_versions                 = var.eks_addons_versions
 
-  # Milvus dedicated node group
-  enable_milvus_node_group = var.eks_enable_milvus_node_group
-  milvus_instance_types    = var.eks_milvus_instance_types
-  milvus_disk_size         = var.eks_milvus_disk_size
-  milvus_desired_size      = var.eks_milvus_desired_size
-  milvus_max_size          = var.eks_milvus_max_size
-  milvus_min_size          = var.eks_milvus_min_size
-
   tags = local.common_tags
 }
 

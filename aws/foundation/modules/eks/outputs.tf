@@ -122,13 +122,3 @@ output "node_group_autoscaling_group_name" {
   value       = aws_eks_node_group.main.resources[0].autoscaling_groups[0].name
 }
 
-# Milvus Node Group Outputs
-output "milvus_node_group_name" {
-  description = "The name of the Milvus dedicated EKS node group"
-  value       = var.enable_milvus_node_group ? aws_eks_node_group.milvus[0].node_group_name : null
-}
-
-output "milvus_node_group_arn" {
-  description = "ARN of the Milvus dedicated EKS node group"
-  value       = var.enable_milvus_node_group ? aws_eks_node_group.milvus[0].arn : null
-}

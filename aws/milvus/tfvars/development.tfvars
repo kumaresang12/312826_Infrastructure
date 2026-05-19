@@ -97,4 +97,8 @@ querynode_mmap_enabled   = true
 querynode_disk_size      = "100Gi"
 
 # Dedicated Node Group
-milvus_dedicated_node_group = true
+node_group_instance_types = ["r6i.xlarge"]
+node_group_disk_size      = 200
+node_group_desired_size   = 2
+node_group_max_size       = 2
+node_group_min_size       = 2
