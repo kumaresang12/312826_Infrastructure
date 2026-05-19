@@ -26,6 +26,7 @@ LABEL org.opencontainers.image.source="https://github.com/Accenture-NEU/312826_I
 
 # Install system dependencies
 # Note: The base image is Alpine-based
+RUN python3 -m ensurepip --upgrade --default-pip
 RUN apk add --no-cache \
     nodejs \
     npm \
