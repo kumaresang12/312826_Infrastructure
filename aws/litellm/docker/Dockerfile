@@ -25,8 +25,9 @@ LABEL description="LiteLLM with MCP server dependencies pre-installed"
 LABEL org.opencontainers.image.source="https://github.com/Accenture-NEU/312826_Infrastructure"
 
 # Install system dependencies
-# Note: The base image is Alpine-based
-RUN python3 -m ensurepip --upgrade --default-pip
+# Note: The base image is Alpine-based, so bootstrap pip via the same Python
+# interpreter used later in the image.
+RUN python -m ensurepip --upgrade --default-pip
 RUN apk add --no-cache \
     nodejs \
     npm \
@@ -40,12 +41,11 @@ RUN npm install -g \
     && npm cache clean --force
 
 # Install Python MCP packages
-# The base image already has pip installed
 # Note: litellm-proxy-extras must be upgraded to match the litellm package's
 # Prisma schema. The base image may ship an older proxy-extras whose schema
 # is missing columns (e.g., source_url on LiteLLM_MCPServerTable), causing
 # runtime errors when the Prisma client expects them.
-RUN pip install --no-cache-dir \
+RUN python -m pip install --no-cache-dir \
     "litellm-proxy-extras==0.4.72" \
     mcp-server-fetch \
     skillz
