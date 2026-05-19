@@ -317,7 +317,7 @@ variable "kafka_security_protocol" {
 variable "kafka_sasl_mechanism" {
   description = "SASL mechanism for SecGov Kafka authentication"
   type        = string
-  default     = "PLAIN"
+  default     = "SCRAM-SHA-512"
 }
 
 # =============================================================================

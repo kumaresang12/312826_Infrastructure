@@ -178,10 +178,14 @@ resource "kubectl_manifest" "kafka_cluster" {
             port: 9092
             type: internal
             tls: false
+            authentication:
+              type: scram-sha-512
           - name: tls
             port: 9093
             type: internal
             tls: true
+        authorization:
+          type: simple
         
         # Kafka broker configuration
         config:
@@ -235,6 +239,14 @@ resource "kubectl_manifest" "kafka_cluster" {
             limits:
               cpu: ${var.kafka_topic_operator_resources.limits.cpu}
               memory: ${var.kafka_topic_operator_resources.limits.memory}
+        userOperator:
+          resources:
+            requests:
+              cpu: ${var.kafka_user_operator_resources.requests.cpu}
+              memory: ${var.kafka_user_operator_resources.requests.memory}
+            limits:
+              cpu: ${var.kafka_user_operator_resources.limits.cpu}
+              memory: ${var.kafka_user_operator_resources.limits.memory}
 
       # ------------------------------------------------------------------
       # Strimzi built-in Kafka Exporter — exposes consumer group lag

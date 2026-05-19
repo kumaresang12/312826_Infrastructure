@@ -170,14 +170,6 @@ resource "kubernetes_manifest" "secgov_kafka_user" {
     spec = {
       authentication = {
         type = "scram-sha-512"
-        password = {
-          valueFrom = {
-            secretKeyRef = {
-              name = kubernetes_secret_v1.secgov_kafka_user_password[0].metadata[0].name
-              key  = "password"
-            }
-          }
-        }
       }
       authorization = {
         type = "simple"

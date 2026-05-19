@@ -221,9 +221,9 @@ variable "kafka_service_port" {
 # =============================================================================
 
 variable "kafka_security_protocol" {
-  description = "Security protocol for Kafka clients (e.g., PLAINTEXT, SASL_SSL, SSL)"
+  description = "Security protocol for Kafka clients (e.g., SASL_PLAINTEXT, SASL_SSL, SSL)"
   type        = string
-  default     = "PLAINTEXT"
+  default     = "SASL_PLAINTEXT"
 }
 
 variable "kafka_ssl_ca_location" {
@@ -329,6 +329,30 @@ variable "kafka_topic_operator_resources" {
     }
     limits = {
       cpu    = "100m"
+      memory = "1152Mi"
+    }
+  }
+}
+
+variable "kafka_user_operator_resources" {
+  description = "Resource limits and requests for the Kafka User Operator"
+  type = object({
+    requests = object({
+      cpu    = string
+      memory = string
+    })
+    limits = object({
+      cpu    = string
+      memory = string
+    })
+  })
+  default = {
+    requests = {
+      cpu    = "200m"
+      memory = "1152Mi"
+    }
+    limits = {
+      cpu    = "500m"
       memory = "1152Mi"
     }
   }
