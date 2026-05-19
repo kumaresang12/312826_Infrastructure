@@ -96,6 +96,22 @@ variable "environment_base_url" {
 }
 
 # -----------------------------------------------------------------------------
+# IRSA Configuration
+# -----------------------------------------------------------------------------
+
+variable "integration_hub_namespace" {
+  description = "Kubernetes namespace where Integration Hub is deployed"
+  type        = string
+  default     = "integration-hub-v3"
+}
+
+variable "integration_hub_service_account_name" {
+  description = "Kubernetes service account name for Integration Hub"
+  type        = string
+  default     = "integration-hub"
+}
+
+# -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------
 
