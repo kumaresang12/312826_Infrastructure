@@ -22,6 +22,9 @@ enable_audit = true
 kafka_namespace     = "kafka"
 kafka_cluster_name  = "kafka-cluster"
 kafka_sasl_username = "secgov-app"
+enable_kafka_user   = true
+kafka_security_protocol = "SASL_PLAINTEXT"
+kafka_sasl_mechanism = "SCRAM-SHA-512"
 
 kafka_topic_partitions = {
   audit_events          = 3

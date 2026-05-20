@@ -190,7 +190,7 @@ variable "enable_kafka_topics" {
 variable "enable_kafka_user" {
   description = "Enable creation of Kafka user with SASL authentication. Set to false for PLAINTEXT connections."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "kafka_sasl_username" {

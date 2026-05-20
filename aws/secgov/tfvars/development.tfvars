@@ -16,11 +16,6 @@ create_namespace = true
 # Requires secrets: KEYCLOAK_ADMIN_PASSWORD, TENANT_USERS_PASSWORD
 enable_tenant_setup = true
 
-# Kafka Configuration - PLAINTEXT (no authentication)
-enable_kafka_user = false
-kafka_security_protocol = "PLAINTEXT"
-kafka_sasl_mechanism = "NONE"
-
 # Kafka topic defaults for development
 kafka_topic_replication_factor  = 1
 kafka_topic_retention_ms        = 1209600000  # 14 days
