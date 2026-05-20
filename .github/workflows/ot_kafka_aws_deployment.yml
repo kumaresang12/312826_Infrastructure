@@ -394,7 +394,7 @@ jobs:
             echo ""
             echo ""
             echo "⏳ Waiting for broker pods to become Ready (max 180s)..."
-            sleep 10  # Warten bis Strimzi neuen Pod erstellt
+            sleep 10  # Wait for Strimzi to reconcile the deletion and create replacement pods before checking readiness
             kubectl wait pods -n "$NAMESPACE" \
               -l "strimzi.io/name=${CLUSTER}-kafka" \
               --for=condition=Ready \
