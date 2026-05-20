@@ -256,6 +256,12 @@ variable "litellm_pg_resources" {
   }
 }
 
+variable "litellm_pg_image_tag" {
+  description = "PostgreSQL image tag for embedded database (Bitnami PostgreSQL)"
+  type        = string
+  default     = "17.2.0-debian-12-r10"
+}
+
 # =============================================================================
 # LiteLLM Service Configuration
 # =============================================================================
