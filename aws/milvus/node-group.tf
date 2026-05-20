@@ -1,8 +1,8 @@
 # =============================================================================
 # Milvus Dedicated EKS Node Group
 # =============================================================================
-# Creates a dedicated node group with taints/labels so only Milvus workloads
-# are scheduled on these nodes.
+# Creates a dedicated node group with labels so Milvus workloads are scheduled
+# on these nodes via nodeSelector.
 # =============================================================================
 
 resource "aws_eks_node_group" "milvus" {

@@ -703,43 +703,45 @@ resource "helm_release" "milvus" {
   # =============================================================================
   # Dedicated Node Group Scheduling
   # =============================================================================
+  # NOTE: Uncomment after the node group is deployed to migrate pods.
+  # =============================================================================
 
-  set {
-    name  = "nodeSelector.nodeclass"
-    value = "milvus"
-  }
+  # set {
+  #   name  = "nodeSelector.nodeclass"
+  #   value = "milvus"
+  # }
 
-  # etcd scheduling
-  set {
-    name  = "etcd.nodeSelector.nodeclass"
-    value = "milvus"
-  }
+  # # etcd scheduling
+  # set {
+  #   name  = "etcd.nodeSelector.nodeclass"
+  #   value = "milvus"
+  # }
 
-  # Pulsar scheduling
-  set {
-    name  = "pulsar.bookkeeper.nodeSelector.nodeclass"
-    value = "milvus"
-  }
+  # # Pulsar scheduling
+  # set {
+  #   name  = "pulsar.bookkeeper.nodeSelector.nodeclass"
+  #   value = "milvus"
+  # }
 
-  set {
-    name  = "pulsar.broker.nodeSelector.nodeclass"
-    value = "milvus"
-  }
+  # set {
+  #   name  = "pulsar.broker.nodeSelector.nodeclass"
+  #   value = "milvus"
+  # }
 
-  set {
-    name  = "pulsar.proxy.nodeSelector.nodeclass"
-    value = "milvus"
-  }
+  # set {
+  #   name  = "pulsar.proxy.nodeSelector.nodeclass"
+  #   value = "milvus"
+  # }
 
-  set {
-    name  = "pulsar.zookeeper.nodeSelector.nodeclass"
-    value = "milvus"
-  }
+  # set {
+  #   name  = "pulsar.zookeeper.nodeSelector.nodeclass"
+  #   value = "milvus"
+  # }
 
-  set {
-    name  = "pulsar.autorecovery.nodeSelector.nodeclass"
-    value = "milvus"
-  }
+  # set {
+  #   name  = "pulsar.autorecovery.nodeSelector.nodeclass"
+  #   value = "milvus"
+  # }
 
   depends_on = [
     kubernetes_namespace.milvus,
