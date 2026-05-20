@@ -145,6 +145,26 @@ resource "helm_release" "litellm" {
           length(var.litellm_mcp_servers) > 0 ? { mcp_servers = local.mcp_servers_config } : {},
           length(var.litellm_mcp_servers) > 0 ? { mcp_aliases = local.mcp_aliases_config } : {}
         )
+      } : {},
+      # PostgreSQL configuration (embedded mode only)
+      local.use_embedded_postgresql ? {
+        postgresql = {
+          image = {
+            tag = var.litellm_pg_image_tag
+          }
+          primary = {
+            resources = {
+              requests = {
+                cpu    = var.litellm_pg_resources.requests.cpu
+                memory = var.litellm_pg_resources.requests.memory
+              }
+              limits = {
+                cpu    = var.litellm_pg_resources.limits.cpu
+                memory = var.litellm_pg_resources.limits.memory
+              }
+            }
+          }
+        }
       } : {}
     ))),
     var.litellm_config_yaml != "" ? var.litellm_config_yaml : ""
@@ -170,6 +190,39 @@ resource "helm_release" "litellm" {
     value = local.use_embedded_postgresql
   }
 
+
+  # Embedded PostgreSQL resource configuration
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.requests.cpu"
+      value = var.litellm_pg_resources.requests.cpu
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.requests.memory"
+      value = var.litellm_pg_resources.requests.memory
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.limits.cpu"
+      value = var.litellm_pg_resources.limits.cpu
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.primary.resources.limits.memory"
+      value = var.litellm_pg_resources.limits.memory
+    }
+  }
 
   # Embedded PostgreSQL resource configuration
   dynamic "set" {
