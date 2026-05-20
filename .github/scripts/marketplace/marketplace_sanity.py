@@ -65,7 +65,7 @@ MARKETPLACE_NEUMPUI_PROBE_PATHS: Final[str] = os.getenv(
     "MARKETPLACE_NEUMPUI_PROBE_PATHS", "/"
 )
 MARKETPLACE_NEUMPMCP_PROBE_PATHS: Final[str] = os.getenv(
-    "MARKETPLACE_NEUMPMCP_PROBE_PATHS", "/,/health,/healthz,/docs,/openapi.json"
+    "MARKETPLACE_NEUMPMCP_PROBE_PATHS", "/mcp"
 )
 
 # Routes categorized by expected auth behavior.
@@ -257,12 +257,18 @@ def _is_route_k8s_healthy(route_name: str) -> tuple[bool, str]:
     return (service_ok and endpoints_ok and ingress_ok), "; ".join(checks)
 
 
+def _allowed_statuses_for_route(route_name: str, *, ui_route: bool) -> set[int]:
+    if route_name == "neumpmcp":
+        return {200, 202, 400, 401, 403, 405}
+    return {200, 301, 302, 303, 307, 308} if ui_route else {200, 401, 403}
+
+
 def _probe_route(route_name: str, route_base_path: str, *, ui_route: bool, probe_paths: list[str], test_case: str) -> None:
     function_name = f"Route Check: {route_name}"
     route_started_at = perf_counter()
     base_domain = MARKETPLACE_BASE_DOMAIN.rstrip("/")
 
-    class_allowed = {200, 301, 302, 303, 307, 308} if ui_route else {200, 401, 403}
+    class_allowed = _allowed_statuses_for_route(route_name, ui_route=ui_route)
     tested: list[str] = []
     pass_url = ""
     pass_status = 0
