@@ -17,13 +17,7 @@ resource "aws_eks_node_group" "milvus" {
   disk_size      = var.node_group_disk_size
 
   labels = {
-    dedicated = "milvus"
-  }
-
-  taint {
-    key    = "dedicated"
-    value  = "milvus"
-    effect = "NO_SCHEDULE"
+    nodeclass = "milvus"
   }
 
   scaling_config {
@@ -37,6 +31,6 @@ resource "aws_eks_node_group" "milvus" {
   }
 
   tags = merge(local.common_tags, {
-    dedicated = "milvus"
+    nodeclass = "milvus"
   })
 }

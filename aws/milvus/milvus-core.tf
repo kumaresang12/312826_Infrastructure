@@ -705,145 +705,40 @@ resource "helm_release" "milvus" {
   # =============================================================================
 
   set {
-    name  = "nodeSelector.dedicated"
+    name  = "nodeSelector.nodeclass"
     value = "milvus"
-  }
-
-  set {
-    name  = "tolerations[0].key"
-    value = "dedicated"
-  }
-
-  set {
-    name  = "tolerations[0].value"
-    value = "milvus"
-  }
-
-  set {
-    name  = "tolerations[0].effect"
-    value = "NoSchedule"
   }
 
   # etcd scheduling
   set {
-    name  = "etcd.nodeSelector.dedicated"
+    name  = "etcd.nodeSelector.nodeclass"
     value = "milvus"
-  }
-
-  set {
-    name  = "etcd.tolerations[0].key"
-    value = "dedicated"
-  }
-
-  set {
-    name  = "etcd.tolerations[0].value"
-    value = "milvus"
-  }
-
-  set {
-    name  = "etcd.tolerations[0].effect"
-    value = "NoSchedule"
   }
 
   # Pulsar scheduling
   set {
-    name  = "pulsar.bookkeeper.nodeSelector.dedicated"
+    name  = "pulsar.bookkeeper.nodeSelector.nodeclass"
     value = "milvus"
   }
 
   set {
-    name  = "pulsar.bookkeeper.tolerations[0].key"
-    value = "dedicated"
-  }
-
-  set {
-    name  = "pulsar.bookkeeper.tolerations[0].value"
+    name  = "pulsar.broker.nodeSelector.nodeclass"
     value = "milvus"
   }
 
   set {
-    name  = "pulsar.bookkeeper.tolerations[0].effect"
-    value = "NoSchedule"
-  }
-
-  set {
-    name  = "pulsar.broker.nodeSelector.dedicated"
+    name  = "pulsar.proxy.nodeSelector.nodeclass"
     value = "milvus"
   }
 
   set {
-    name  = "pulsar.broker.tolerations[0].key"
-    value = "dedicated"
-  }
-
-  set {
-    name  = "pulsar.broker.tolerations[0].value"
+    name  = "pulsar.zookeeper.nodeSelector.nodeclass"
     value = "milvus"
   }
 
   set {
-    name  = "pulsar.broker.tolerations[0].effect"
-    value = "NoSchedule"
-  }
-
-  set {
-    name  = "pulsar.proxy.nodeSelector.dedicated"
+    name  = "pulsar.autorecovery.nodeSelector.nodeclass"
     value = "milvus"
-  }
-
-  set {
-    name  = "pulsar.proxy.tolerations[0].key"
-    value = "dedicated"
-  }
-
-  set {
-    name  = "pulsar.proxy.tolerations[0].value"
-    value = "milvus"
-  }
-
-  set {
-    name  = "pulsar.proxy.tolerations[0].effect"
-    value = "NoSchedule"
-  }
-
-  set {
-    name  = "pulsar.zookeeper.nodeSelector.dedicated"
-    value = "milvus"
-  }
-
-  set {
-    name  = "pulsar.zookeeper.tolerations[0].key"
-    value = "dedicated"
-  }
-
-  set {
-    name  = "pulsar.zookeeper.tolerations[0].value"
-    value = "milvus"
-  }
-
-  set {
-    name  = "pulsar.zookeeper.tolerations[0].effect"
-    value = "NoSchedule"
-  }
-
-  set {
-    name  = "pulsar.autorecovery.nodeSelector.dedicated"
-    value = "milvus"
-  }
-
-  set {
-    name  = "pulsar.autorecovery.tolerations[0].key"
-    value = "dedicated"
-  }
-
-  set {
-    name  = "pulsar.autorecovery.tolerations[0].value"
-    value = "milvus"
-  }
-
-  set {
-    name  = "pulsar.autorecovery.tolerations[0].effect"
-    value = "NoSchedule"
   }
 
   depends_on = [
