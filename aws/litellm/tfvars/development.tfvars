@@ -79,7 +79,7 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
-    model_name = "vertex-gemini-2.5-pro"
+    model_name = "gemini-2.5-pro"
     litellm_params = {
       model       = "vertex_ai/gemini-2.5-pro"
       vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
@@ -197,7 +197,7 @@ litellm_model_list = [
   {
     model_name = "bedrock-claude-sonnet-4-6"
     litellm_params = {
-      model           = "bedrock/us.anthropic.claude-sonnet-4-6"
+      model           = "bedrock/global.anthropic.claude-sonnet-4-6"
       aws_region_name = "us-east-1"
     }
   },
