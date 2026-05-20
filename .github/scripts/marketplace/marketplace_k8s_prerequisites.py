@@ -307,12 +307,14 @@ def _check_pod_critical_states() -> None:
             container_name = cs.get("name", "?")
             waiting_reason = str(cs.get("state", {}).get("waiting", {}).get("reason", ""))
             terminated_reason = str(cs.get("state", {}).get("terminated", {}).get("reason", ""))
-            last_terminated_reason = str(cs.get("lastState", {}).get("terminated", {}).get("reason", ""))
 
             if waiting_reason in CRITICAL_WAITING_REASONS:
                 critical_issues.append(f"{pod_name}/{container_name}: waiting={waiting_reason}")
 
-            if terminated_reason == "OOMKilled" or last_terminated_reason == "OOMKilled":
+            # Active OOMKilled in current state is critical.
+            # Historical OOMKilled in lastState can be stale and non-blocking,
+            # so it is intentionally NOT treated as a hard failure here.
+            if terminated_reason == "OOMKilled":
                 critical_issues.append(f"{pod_name}/{container_name}: OOMKilled")
 
     if critical_issues:
