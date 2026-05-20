@@ -19,10 +19,6 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
-
-  ignore_tags {
-    keys = ["EnvironmentType"]
-  }
 }
 
 # EKS Cluster Data Source

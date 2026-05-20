@@ -256,6 +256,12 @@ variable "litellm_pg_resources" {
   }
 }
 
+variable "litellm_pg_image_tag" {
+  description = "PostgreSQL image tag for embedded database (Bitnami PostgreSQL). Use '16' for stable version."
+  type        = string
+  default     = "16"
+}
+
 # =============================================================================
 # LiteLLM Service Configuration
 # =============================================================================
