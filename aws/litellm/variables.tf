@@ -262,6 +262,12 @@ variable "litellm_pg_image_tag" {
   default     = "16"
 }
 
+variable "litellm_pg_image_repository" {
+  description = "PostgreSQL image repository for embedded database. Use 'postgres' for official Docker image or ECR mirror."
+  type        = string
+  default     = "postgres"
+}
+
 # =============================================================================
 # LiteLLM Service Configuration
 # =============================================================================

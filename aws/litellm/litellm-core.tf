@@ -204,7 +204,15 @@ resource "helm_release" "litellm" {
     }
   }
 
-  # Embedded PostgreSQL image tag - Override to use a specific version
+  # Embedded PostgreSQL image configuration
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.image.repository"
+      value = var.litellm_pg_image_repository
+    }
+  }
+
   dynamic "set" {
     for_each = local.use_embedded_postgresql ? [1] : []
     content {
