@@ -127,30 +127,8 @@ module "kafka_topic" {
 # =============================================================================
 # Kafka User with SASL/SSL Authentication
 # =============================================================================
-
-resource "random_password" "secgov_kafka_sasl_password" {
-  # Only generate a password when a SASL Kafka user is actually being created.
-  # Gating on enable_kafka_user avoids an unused secret in PLAINTEXT environments.
-  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
-
-  length  = 32
-  special = true
-}
-
-resource "kubernetes_secret_v1" "secgov_kafka_user_password" {
-  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
-
-  metadata {
-    name      = "${var.kafka_sasl_username}-password"
-    namespace = var.kafka_namespace
-  }
-
-  type = "Opaque"
-
-  data = {
-    password = random_password.secgov_kafka_sasl_password[0].result
-  }
-}
+# Note: Strimzi User Operator manages the KafkaUser credentials and stores the
+# generated SCRAM-SHA-512 password in a secret named after the KafkaUser (secgov-app).
 
 resource "kubernetes_manifest" "secgov_kafka_user" {
   count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
@@ -200,9 +178,21 @@ resource "kubernetes_manifest" "secgov_kafka_user" {
   }
 
   depends_on = [
-    module.kafka_topic,
-    kubernetes_secret_v1.secgov_kafka_user_password
+    module.kafka_topic
   ]
+}
+
+# Data source to fetch the Strimzi-generated KafkaUser secret containing the SCRAM password.
+# Strimzi's User Operator creates this secret after the KafkaUser is reconciled.
+data "kubernetes_secret_v1" "secgov_kafka_user_managed" {
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
+
+  metadata {
+    name      = var.kafka_sasl_username
+    namespace = var.kafka_namespace
+  }
+
+  depends_on = [kubernetes_manifest.secgov_kafka_user]
 }
 
 # =============================================================================
@@ -294,7 +284,7 @@ module "otel_monitoring" {
   kafka_security_protocol  = var.kafka_security_protocol
   kafka_sasl_mechanism     = var.kafka_sasl_mechanism
   kafka_sasl_username      = var.enable_kafka_user ? var.kafka_sasl_username : ""
-  kafka_sasl_password      = var.enable_kafka_user ? random_password.secgov_kafka_sasl_password[0].result : ""
+  kafka_sasl_password      = var.enable_kafka_user ? base64decode(data.kubernetes_secret_v1.secgov_kafka_user_managed[0].data["password"]) : ""
   kafka_otel_topic_logs    = coalesce(var.kafka_topic_logs, "otel-logs")
   kafka_otel_topic_traces  = coalesce(var.kafka_topic_traces, "otel-traces")
   kafka_otel_topic_metrics = coalesce(var.kafka_topic_metrics, "otel-metrics")
