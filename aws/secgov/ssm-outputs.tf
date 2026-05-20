@@ -143,7 +143,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_username" {
   name        = "${local.ssm_prefix}/secgov/kafka/sasl_username"
   type        = "String"
   value       = var.kafka_sasl_username
-  description = "Kafka SASL username for SecGov producers/consumers"
+  description = "Kafka SASL username for SecGov producers/consumers."
   overwrite   = true
 
   tags = local.common_tags
