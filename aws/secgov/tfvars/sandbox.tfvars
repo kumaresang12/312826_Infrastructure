@@ -71,12 +71,7 @@ otel_xray_log_correlation   = "true"
 
 # OTel Monitoring — enabled in sandbox for early validation
 enable_otel_monitoring                 = true
-# All sandbox environments share the same otel_consumer_log_group_prefix
-# (/riai/otel-consumer), so the CloudWatch log group already exists once any
-# sandbox environment has applied the otel_monitoring module. Set
-# import_adot_log_group = true so OpenTofu imports the existing group into
-# state instead of failing with ResourceAlreadyExistsException.
-import_adot_log_group                  = true
+
 # otel_alert_email is injected at deploy time from the OTEL_ALERT_EMAIL GitHub
 # environment variable (Settings → Environments → <env> → Variables).
 # When unset the base.tfvars default (empty string) is used — no SNS subscription.
