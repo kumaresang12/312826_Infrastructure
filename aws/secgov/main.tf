@@ -284,7 +284,7 @@ module "otel_monitoring" {
   kafka_security_protocol  = var.kafka_security_protocol
   kafka_sasl_mechanism     = var.kafka_sasl_mechanism
   kafka_sasl_username      = var.enable_kafka_user ? var.kafka_sasl_username : ""
-  kafka_sasl_password      = var.enable_kafka_user ? base64decode(data.kubernetes_secret_v1.secgov_kafka_user_managed[0].data["password"]) : ""
+  kafka_sasl_password      = var.enable_kafka_user ? data.kubernetes_secret_v1.secgov_kafka_user_managed[0].data["password"] : ""
   kafka_otel_topic_logs    = coalesce(var.kafka_topic_logs, "otel-logs")
   kafka_otel_topic_traces  = coalesce(var.kafka_topic_traces, "otel-traces")
   kafka_otel_topic_metrics = coalesce(var.kafka_topic_metrics, "otel-metrics")

@@ -143,7 +143,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_username" {
   name        = "${local.ssm_prefix}/secgov/kafka/sasl_username"
   type        = "String"
   value       = var.kafka_sasl_username
-  description = "Kafka SASL username for SecGov producers/consumers."
+  description = "Kafka SASL username for SecGov producers/consumers"
   overwrite   = true
 
   tags = local.common_tags
@@ -154,7 +154,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
 
   name        = "${local.ssm_prefix}/secgov/kafka/sasl_password"
   type        = "SecureString"
-  value       = var.enable_kafka_user ? base64decode(data.kubernetes_secret_v1.secgov_kafka_user_managed[0].data["password"]) : "plaintext-no-password-needed"
+  value       = var.enable_kafka_user ? data.kubernetes_secret_v1.secgov_kafka_user_managed[0].data["password"] : "plaintext-no-password-needed"
   description = "Kafka SASL password for SecGov producers/consumers (SCRAM-SHA-512) — sourced from Strimzi-managed KafkaUser secret"
   overwrite   = true
 
