@@ -2411,10 +2411,12 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           MARKETPLACE_NAMESPACE: "marketplace"
         run: |
+          set +e
           START_TIME=$(date +%s)
           echo "Running marketplace_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_NAMESPACE=$MARKETPLACE_NAMESPACE"
           python .github/scripts/marketplace/marketplace_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
 
           if [ "$EXIT_CODE" -eq 1 ]; then
             echo "warning_only=true" >> $GITHUB_OUTPUT
@@ -2439,10 +2441,12 @@ jobs:
           MARKETPLACE_BASE_DOMAIN: "https://${{ inputs.environment }}.riai-le.accenture.com"
           MARKETPLACE_NAMESPACE: "marketplace"
         run: |
+          set +e
           START_TIME=$(date +%s)
           echo "Running marketplace_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_BASE_DOMAIN=$MARKETPLACE_BASE_DOMAIN"
           python .github/scripts/marketplace/marketplace_sanity.py
           EXIT_CODE=$?
+          set -e
 
           if [ "$EXIT_CODE" -eq 1 ]; then
             echo "warning_only=true" >> $GITHUB_OUTPUT
