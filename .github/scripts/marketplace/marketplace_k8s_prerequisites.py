@@ -479,6 +479,8 @@ if __name__ == "__main__":
     try:
         marketplace_k8s_prerequisites_main()
         exit_code = _derive_exit_code()
+        if exit_code == 1:
+            logger.info("| Overall sanity check for component '%s': PASSED WITH WARNINGS", COMPONENT_NAME.upper())
         logger.info("'%s' k8s prerequisite script completed with return code %d.", COMPONENT_NAME.upper(), exit_code)
         sys.exit(exit_code)
     except (OSError, ValueError, RuntimeError) as exc:

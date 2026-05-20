@@ -2485,8 +2485,17 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.marketplace-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
-          echo "| Sanity script | $(status_badge "${{ steps.marketplace-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ steps.marketplace-prereq.outputs.warning_only }}" = "true" ]; then
+            echo "| Kubernetes prerequisites | ⚠️ WARNING |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Kubernetes prerequisites | $(status_badge "${{ steps.marketplace-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          if [ "${{ steps.marketplace-sanity.outputs.warning_only }}" = "true" ]; then
+            echo "| Sanity script | ⚠️ WARNING |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Sanity script | $(status_badge "${{ steps.marketplace-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          fi
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
