@@ -67,6 +67,9 @@ MARKETPLACE_NEUMPUI_PROBE_PATHS: Final[str] = os.getenv(
 MARKETPLACE_NEUMPMCP_PROBE_PATHS: Final[str] = os.getenv(
     "MARKETPLACE_NEUMPMCP_PROBE_PATHS", "/mcp"
 )
+MARKETPLACE_NEUMPMCP_ALLOW_K8S_FALLBACK: Final[bool] = os.getenv(
+    "MARKETPLACE_NEUMPMCP_ALLOW_K8S_FALLBACK", "false"
+).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 # Routes categorized by expected auth behavior.
 MARKETPLACE_UI_ROUTES_CSV: Final[str] = os.getenv("MARKETPLACE_UI_ROUTES", "imagegen,neumpui")
@@ -321,7 +324,7 @@ def _probe_route(route_name: str, route_base_path: str, *, ui_route: bool, probe
         )
         return
 
-    if route_name == "neumpmcp":
+    if route_name == "neumpmcp" and MARKETPLACE_NEUMPMCP_ALLOW_K8S_FALLBACK:
         k8s_ok, k8s_details = _is_route_k8s_healthy(route_name)
         if k8s_ok:
             results.add_warned(
