@@ -119,7 +119,7 @@ kafka_ssl_key_location         = ""
 # =============================================================================
 # Maintenance Jobs Configuration
 # =============================================================================
-waiver_expiry_cron_schedule    = "0 */6 * * *"
+waiver_expiry_cron_schedule    = "* * * * *"   # every minute — for testing only; revert to "0 */6 * * *" after validation
 enable_waiver_expiry_scheduler = "true"
 maintenance_jobs_replicas      = 1
 
