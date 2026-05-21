@@ -275,6 +275,18 @@ resource "aws_ssm_parameter" "audit_database_password" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "audit_database_schema" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_schema"
+  type        = "String"
+  value       = var.audit_database_schema
+  description = "PostgreSQL schema where audit tables (including waivers) reside (POSTGRES_SCHEMA)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 # -----------------------------------------------------------------------------
 # OTel Monitoring Outputs
 # Published when enable_otel_monitoring = true so other modules or apps can
@@ -836,16 +848,6 @@ resource "aws_ssm_parameter" "otel_xray_log_correlation" {
 #   /{env}/riai/audit/database_user     (aws_ssm_parameter.audit_database_user)
 #   /{env}/riai/audit/database_password (aws_ssm_parameter.audit_database_password)
 # These are not duplicated here — the maintenance-jobs pipeline reads them directly.
-
-resource "aws_ssm_parameter" "secgov_postgres_schema" {
-  name        = "${local.ssm_prefix}/secgov/postgres/schema"
-  type        = "String"
-  value       = var.secgov_postgres_schema
-  description = "PostgreSQL schema for secgov services (POSTGRES_SCHEMA)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
 
 resource "aws_ssm_parameter" "secgov_postgres_pool_min" {
   name        = "${local.ssm_prefix}/secgov/postgres/pool_min"

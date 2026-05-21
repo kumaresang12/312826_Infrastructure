@@ -577,12 +577,6 @@ variable "control_plane_api_resources" {
 # are sourced from the existing audit module SSM params (/{env}/riai/audit/database_*).
 # No Terraform variables are needed here — the pipeline reads them directly.
 
-variable "secgov_postgres_schema" {
-  description = "PostgreSQL schema for secgov services (POSTGRES_SCHEMA)"
-  type        = string
-  default     = "public"
-}
-
 variable "secgov_postgres_pool_min" {
   description = "Minimum connection pool size for secgov services (POSTGRES_POOL_MIN)"
   type        = string

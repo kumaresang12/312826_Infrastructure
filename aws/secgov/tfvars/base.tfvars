@@ -48,9 +48,10 @@ control_plane_api_resources = {
 }
 
 # Audit Configuration
-audit_namespace     = "audit"
-audit_database_name = "audit"
-audit_db_user       = "audit_user"
+audit_namespace       = "audit"
+audit_database_name   = "audit"
+audit_database_schema = "secgov_audit"
+audit_db_user         = "audit_user"
 
 # Use SSM for Aurora endpoint (set to false to use explicit aurora_endpoint)
 use_aurora_ssm = true
@@ -180,7 +181,6 @@ consumer_log_level    = "DEBUG"
 # SSM params (/{env}/riai/audit/database_*) — no duplicate values needed here.
 # POSTGRES_DSN is not used — Aurora infrastructure does not write a DSN param;
 # the individual audit params cover all required connection details.
-secgov_postgres_schema   = "public"
 secgov_postgres_pool_min = "1"
 secgov_postgres_pool_max = "10"
 secgov_postgres_table_waivers        = "waivers"

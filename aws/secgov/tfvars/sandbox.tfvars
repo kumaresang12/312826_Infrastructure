@@ -59,18 +59,18 @@ kafka_decision_audit_service         = "decision-service"
 kafka_decision_audit_event_version   = "1.0"
 kafka_decision_audit_event_type_base = "policy.decision.made"
 
-otel_enabled                         = "true"
+otel_enabled                         = "false"
 control_plane_api_otel_service_name  = "control-plane-api"
 otel_consumer_otel_service_name      = "otel-consumer"
-otel_traces_exporter                 = "kafka" # Original value was "kafka"
-otel_metrics_exporter                = "kafka" # Original value was "kafka"
-otel_logs_exporter                   = "kafka" # Original value was "kafka"
+otel_traces_exporter                 = "none" # Original value was "kafka"
+otel_metrics_exporter                = "none" # Original value was "kafka"
+otel_logs_exporter                   = "none" # Original value was "kafka"
 otel_exporter_otlp_endpoint = "http://adot-collector-opentelemetry-collector.adot.svc.cluster.local:4317"
 otel_exporter_otlp_protocol = "grpc"
 otel_xray_log_correlation   = "true"
 
 # OTel Monitoring — enabled in sandbox for early validation
-enable_otel_monitoring                 = true
+enable_otel_monitoring                 = false
 # otel_alert_email is injected at deploy time from the OTEL_ALERT_EMAIL GitHub
 # environment variable (Settings → Environments → <env> → Variables).
 # When unset the base.tfvars default (empty string) is used — no SNS subscription.
@@ -104,7 +104,6 @@ control_plane_api_resources = {
 # SecGov PostgreSQL Connection Configuration
 # =============================================================================
 # host/port/db/user/password sourced from /{env}/riai/audit/database_* (audit module)
-secgov_postgres_schema   = "public"
 secgov_postgres_pool_min = "1"
 secgov_postgres_pool_max = "10"
 secgov_postgres_table_waivers        = "waivers"
