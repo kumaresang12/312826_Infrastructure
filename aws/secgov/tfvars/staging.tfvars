@@ -92,7 +92,6 @@ control_plane_api_resources = {
 # SecGov PostgreSQL Connection Configuration
 # =============================================================================
 # host/port/db/user/password sourced from /{env}/riai/audit/database_* (audit module)
-secgov_postgres_schema   = "public"
 secgov_postgres_pool_min = "1"
 secgov_postgres_pool_max = "10"
 secgov_postgres_table_waivers        = "waivers"
