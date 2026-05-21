@@ -275,6 +275,18 @@ resource "aws_ssm_parameter" "audit_database_password" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "audit_database_schema" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_schema"
+  type        = "String"
+  value       = var.audit_database_schema
+  description = "PostgreSQL schema where audit tables (including waivers) reside (POSTGRES_SCHEMA)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 # -----------------------------------------------------------------------------
 # OTel Monitoring Outputs
 # Published when enable_otel_monitoring = true so other modules or apps can

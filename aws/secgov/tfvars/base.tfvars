@@ -48,9 +48,10 @@ control_plane_api_resources = {
 }
 
 # Audit Configuration
-audit_namespace     = "audit"
-audit_database_name = "audit"
-audit_db_user       = "audit_user"
+audit_namespace       = "audit"
+audit_database_name   = "audit"
+audit_database_schema = "secgov_audit"
+audit_db_user         = "audit_user"
 
 # Use SSM for Aurora endpoint (set to false to use explicit aurora_endpoint)
 use_aurora_ssm = true
