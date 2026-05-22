@@ -316,6 +316,10 @@ resource "helm_release" "temporal" {
 
   # Elasticsearch persistent storage - prevents data loss on node restarts
   set {
+    name  = "elasticsearch.persistence.enabled"
+    value = "true"
+  }
+  set {
     name  = "elasticsearch.volumeClaimTemplate.accessModes[0]"
     value = "ReadWriteOnce"
   }
