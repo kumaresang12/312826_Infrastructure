@@ -331,7 +331,7 @@ litellm_mcp_servers = {
   }
   umapfetch = {
     transport = "stdio"
-    command   = "/usr/bin/python"
+    command   = "/app/.venv/bin/python"
     args      = ["-m", "mcp_server_fetch"]
     env = {
       PYTHONIOENCODING = "utf-8"
@@ -340,7 +340,7 @@ litellm_mcp_servers = {
   }
   umapskills = {
     transport = "stdio"
-    command   = "/usr/bin/skillz"
+    command   = "/app/.venv/bin/skillz"
     args      = ["/app/.skillz"]
     env       = {}
     description = "Skillz MCP server"
