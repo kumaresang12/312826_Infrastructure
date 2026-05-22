@@ -314,6 +314,16 @@ resource "helm_release" "temporal" {
     value = var.elasticsearch_memory_limit
   }
 
+  # Elasticsearch persistent storage - prevents data loss on node restarts
+  set {
+    name  = "elasticsearch.volumeClaimTemplate.accessModes[0]"
+    value = "ReadWriteOnce"
+  }
+  set {
+    name  = "elasticsearch.volumeClaimTemplate.resources.requests.storage"
+    value = var.elasticsearch_storage_size
+  }
+
   # --- Temporal History ---
   set {
     name  = "server.history.resources.requests.cpu"
