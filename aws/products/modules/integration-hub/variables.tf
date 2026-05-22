@@ -112,6 +112,52 @@ variable "integration_hub_service_account_name" {
 }
 
 # -----------------------------------------------------------------------------
+# IH-Agents ECS Fargate Substrate
+# -----------------------------------------------------------------------------
+
+variable "enable_ih_agents" {
+  description = "Enable the ECS Fargate substrate that hosts IH-Agents. Defaults to false; set to true to deploy the agents infrastructure."
+  type        = bool
+  default     = true
+}
+
+variable "ih_agents_base_domain" {
+  description = "Base domain for ih-agent host names. If empty, defaults to '$${environment_name}.agents.$${domain_name}'."
+  type        = string
+  default     = ""
+}
+
+variable "ih_agents_acm_certificate_arn" {
+  description = "ACM certificate ARN for the ih-agents ALB HTTPS listener. Required when enable_ih_agents is true."
+  type        = string
+  default     = ""
+}
+
+variable "ih_agents_alb_ingress_cidr_blocks" {
+  description = "CIDR blocks allowed to reach the ih-agents ALB on 80/443."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "ih_agents_log_retention_days" {
+  description = "CloudWatch retention (days) for the shared ih-agents log group."
+  type        = number
+  default     = 30
+}
+
+variable "ih_agents_enable_fargate_spot" {
+  description = "Add FARGATE_SPOT to the cluster's capacity providers (cheaper, can be reclaimed). Default true; suitable for non-prod."
+  type        = bool
+  default     = true
+}
+
+variable "ih_agents_container_insights" {
+  description = "Enable Container Insights on the ih-agents ECS cluster."
+  type        = bool
+  default     = true
+}
+
+# -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------
 

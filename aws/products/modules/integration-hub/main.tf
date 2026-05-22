@@ -366,11 +366,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "integration_hub_regi
   client_id = keycloak_openid_client.integration_hub.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -383,11 +383,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "integration_hub_back
   client_id = keycloak_openid_client.integration_hub_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

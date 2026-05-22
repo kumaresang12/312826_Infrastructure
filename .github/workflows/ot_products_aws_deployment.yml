@@ -435,7 +435,12 @@ jobs:
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
-          
+
+          # Optional ALB certificate ARN for ih agents
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV

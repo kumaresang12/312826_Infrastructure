@@ -70,3 +70,57 @@ output "vscode_uploads_bucket" {
   description = "S3 bucket name for VSCode uploads (created by canvas-ide module)"
   value       = local.vscode_uploads_bucket
 }
+
+# =============================================================================
+# IH-Agents ECS Fargate Substrate Outputs
+# =============================================================================
+
+output "ih_agents_cluster_arn" {
+  description = "ARN of the ih-agents ECS cluster"
+  value       = var.enable_ih_agents ? aws_ecs_cluster.ih_agents[0].arn : null
+}
+
+output "ih_agents_cluster_name" {
+  description = "Name of the ih-agents ECS cluster"
+  value       = var.enable_ih_agents ? aws_ecs_cluster.ih_agents[0].name : null
+}
+
+output "ih_agents_task_execution_role_arn" {
+  description = "ARN of the ih-agents task execution role"
+  value       = var.enable_ih_agents ? aws_iam_role.ih_agents_task_execution[0].arn : null
+}
+
+output "ih_agents_task_role_arn" {
+  description = "ARN of the shared ih-agents task role (Bedrock, Lambda, ECR, S3, IAM permissions)"
+  value       = var.enable_ih_agents ? aws_iam_role.ih_agents_task[0].arn : null
+}
+
+output "ih_agents_alb_arn" {
+  description = "ARN of the ih-agents ALB"
+  value       = var.enable_ih_agents ? aws_lb.ih_agents[0].arn : null
+}
+
+output "ih_agents_alb_dns_name" {
+  description = "DNS name of the ih-agents ALB"
+  value       = var.enable_ih_agents ? aws_lb.ih_agents[0].dns_name : null
+}
+
+output "ih_agents_alb_https_listener_arn" {
+  description = "ARN of the HTTPS listener on the ih-agents ALB"
+  value       = var.enable_ih_agents ? aws_lb_listener.ih_agents_https[0].arn : null
+}
+
+output "ih_agents_task_security_group_id" {
+  description = "Security group ID for ih-agent tasks"
+  value       = var.enable_ih_agents ? aws_security_group.ih_agents_tasks[0].id : null
+}
+
+output "ih_agents_log_group_name" {
+  description = "CloudWatch log group name for ih-agents"
+  value       = var.enable_ih_agents ? aws_cloudwatch_log_group.ih_agents[0].name : null
+}
+
+output "ih_agents_artifacts_bucket" {
+  description = "S3 bucket name for ih-agents artifacts"
+  value       = var.enable_ih_agents ? aws_s3_bucket.ih_agents_artifacts[0].bucket : null
+}
