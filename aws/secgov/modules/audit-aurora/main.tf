@@ -132,34 +132,97 @@ resource "null_resource" "wait_for_db_init" {
     interpreter = ["bash", "-c"]
     command     = <<-EOT
       echo "Waiting for audit database initialization job to complete..."
-      
+
       MAX_RETRIES=60
       RETRY_INTERVAL=5
       RETRY_COUNT=0
-      
+      LAST_POD=""
+
+      capture_logs() {
+        # With restartPolicy: Never, each failure is a separate pod that stays
+        # in Failed state. Collect logs from every failed pod for the job.
+        echo ""
+        echo "=== All pods for job audit-db-init ==="
+        kubectl get pods -n ${var.audit_namespace} -l job-name=audit-db-init \
+          -o wide 2>&1 || true
+
+        FAILED_PODS=$(kubectl get pods -n ${var.audit_namespace} \
+          -l job-name=audit-db-init \
+          --field-selector=status.phase=Failed \
+          -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+
+        if [ -z "$FAILED_PODS" ]; then
+          echo "(no failed pods found — they may have been cleaned up already)"
+          # Fall back to the last known pod name tracked during polling
+          if [ -n "$LAST_POD" ]; then
+            echo "Attempting logs from last tracked pod: $LAST_POD"
+            kubectl logs -n ${var.audit_namespace} "$LAST_POD" -c db-setup --tail=100 2>&1 || true
+            kubectl logs -n ${var.audit_namespace} "$LAST_POD" -c flyway-migrate --tail=100 2>&1 || true
+          fi
+          return
+        fi
+
+        for pod in $FAILED_PODS; do
+          echo ""
+          echo "=== Pod: $pod ==="
+          echo "--- db-setup logs ---"
+          kubectl logs -n ${var.audit_namespace} "$pod" -c db-setup --tail=100 2>&1 || true
+          echo ""
+          echo "--- flyway-migrate logs ---"
+          kubectl logs -n ${var.audit_namespace} "$pod" -c flyway-migrate --tail=100 2>&1 || true
+          echo ""
+          echo "--- Pod description ---"
+          kubectl describe pod -n ${var.audit_namespace} "$pod" 2>&1 || true
+        done
+      }
+
       while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
+        # Track the most recent pod name on every iteration so we have it
+        # available even after Kubernetes deletes the pod on backoffLimit exceeded.
+        CURRENT_POD=$(kubectl get pods -n ${var.audit_namespace} \
+          -l job-name=audit-db-init \
+          -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
+        if [ -n "$CURRENT_POD" ]; then
+          LAST_POD="$CURRENT_POD"
+        fi
+
         # Check job status
-        JOB_STATUS=$(kubectl get job audit-db-init -n ${var.audit_namespace} -o jsonpath='{.status.succeeded}' 2>/dev/null || echo "")
-        
+        JOB_STATUS=$(kubectl get job audit-db-init -n ${var.audit_namespace} \
+          -o jsonpath='{.status.succeeded}' 2>/dev/null || echo "")
+
         if [ "$JOB_STATUS" = "1" ]; then
           echo "Database initialization job completed successfully!"
           exit 0
         fi
-        
+
         # Check for failures
-        JOB_FAILED=$(kubectl get job audit-db-init -n ${var.audit_namespace} -o jsonpath='{.status.failed}' 2>/dev/null || echo "")
+        JOB_FAILED=$(kubectl get job audit-db-init -n ${var.audit_namespace} \
+          -o jsonpath='{.status.failed}' 2>/dev/null || echo "")
         if [ "$JOB_FAILED" != "" ] && [ "$JOB_FAILED" != "0" ]; then
-          echo "ERROR: Database initialization job failed!"
-          kubectl logs -n ${var.audit_namespace} -l job-name=audit-db-init --tail=50
+          echo "ERROR: Database initialization job failed (failed pod count: $JOB_FAILED)"
+          echo ""
+          echo "=== Kubernetes Job status ==="
+          kubectl describe job audit-db-init -n ${var.audit_namespace} 2>&1 || true
+          echo ""
+          echo "=== Container logs ==="
+          capture_logs
+          echo ""
+          echo "=== Recent Warning events in namespace ==="
+          kubectl get events -n ${var.audit_namespace} \
+            --sort-by='.lastTimestamp' --field-selector type=Warning 2>&1 || true
           exit 1
         fi
-        
+
         echo "Job not complete yet, attempt $((RETRY_COUNT + 1))/$MAX_RETRIES"
         RETRY_COUNT=$((RETRY_COUNT + 1))
         sleep $RETRY_INTERVAL
       done
-      
+
       echo "ERROR: Database initialization job did not complete within $((MAX_RETRIES * RETRY_INTERVAL)) seconds"
+      echo ""
+      echo "=== Final diagnostics ==="
+      kubectl describe job audit-db-init -n ${var.audit_namespace} 2>&1 || true
+      capture_logs
       exit 1
     EOT
   }

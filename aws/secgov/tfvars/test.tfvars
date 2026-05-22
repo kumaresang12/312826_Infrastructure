@@ -85,3 +85,33 @@ control_plane_api_resources = {
   limits_cpu      = "500m"
   limits_memory   = "512Mi"
 }
+
+# =============================================================================
+# SecGov PostgreSQL Connection Configuration
+# =============================================================================
+# host/port/db/user/password sourced from /{env}/riai/audit/database_* (audit module)
+secgov_postgres_pool_min = "1"
+secgov_postgres_pool_max = "10"
+secgov_postgres_table_waivers        = "waivers"
+secgov_postgres_table_evidence_packs = "evidence_packs"
+
+# =============================================================================
+# Kafka SSL Certificate Configuration (SecGov-specific)
+# =============================================================================
+kafka_ssl_certificate_location = ""
+kafka_ssl_key_location         = ""
+# kafka_ssl_key_password — set via TF_VAR_kafka_ssl_key_password (sensitive)
+
+# =============================================================================
+# Maintenance Jobs Configuration
+# =============================================================================
+waiver_expiry_cron_schedule    = "0 */6 * * *"
+enable_waiver_expiry_scheduler = "true"
+maintenance_jobs_replicas      = 1
+
+maintenance_jobs_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "128Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "256Mi"
+}
