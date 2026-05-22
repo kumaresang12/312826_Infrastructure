@@ -58,6 +58,8 @@ litellm_pdb_enabled = false
 litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-openai", secret_key = "endpoint" }
+  AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "api_key" }
+  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "endpoint" }
   AZURE_CLAUDEOPUS46_API_KEY = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "api_key" }
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
@@ -79,6 +81,14 @@ litellm_model_secrets = {
 # Model Configuration - Minimal set for sandbox
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+    }
+  },
   {
     model_name = "azure-claude-opus-4-7"
     litellm_params = {
