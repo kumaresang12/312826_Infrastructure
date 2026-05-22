@@ -135,20 +135,20 @@ processors:
 
   # ------------------------------------------------------------------
   # Resource processors — inject aws.log.group.names so X-Ray traces
-  # link to the correct CloudWatch Logs group ("View in CloudWatch Logs"
+  # link to the shared CloudWatch Logs group ("View in CloudWatch Logs"
   # in X-Ray). service.name is preserved on every record for in-group
   # filtering without requiring per-service pipelines.
   # ------------------------------------------------------------------
   resource/traces:
     attributes:
       - key: aws.log.group.names
-        value: "/aws/otel/${environment_name}/traces"
+        value: "${log_group_prefix}/application-logs"
         action: upsert
 
   resource/logs:
     attributes:
       - key: aws.log.group.names
-        value: "/aws/otel/${environment_name}/logs"
+        value: "${log_group_prefix}/application-logs"
         action: upsert
 
 exporters:
@@ -246,14 +246,15 @@ exporters:
     #       - "pg_pool_exhaustion_total"
 
   # ------------------------------------------------------------------
-  # CloudWatch Logs — one log group per signal type.
-  # service.name is preserved on every record so CloudWatch Logs
-  # Insights can filter per service within each log group.
+  # CloudWatch Logs — single log group for all services, matching the
+  # POC structure. The service.name resource attribute is preserved on
+  # every log record so CloudWatch Logs Insights can still filter per
+  # service without separate log groups.
   # ------------------------------------------------------------------
   awscloudwatchlogs:
     region: "${aws_region}"
-    log_group_name: "/aws/otel/${environment_name}/logs"
-    log_stream_name: "adot-collector"
+    log_group_name: "${log_group_prefix}/application-logs"
+    log_stream_name: "otel-logs"
 
   # ------------------------------------------------------------------
   # AWS X-Ray — traces from instrumented consumers
@@ -268,10 +269,16 @@ exporters:
       - "consumer_group"
       - "kafka_topic"
 
+  # ------------------------------------------------------------------
+  # Debug (disabled in production — set verbosity to "none" to silence)
+  # ------------------------------------------------------------------
+  debug:
+    verbosity: basic
+
 service:
   extensions:
     - health_check
-  pipelines: 
+  pipelines:
     # Metrics: Prometheus scrape (consumer lag + pod restarts) → CloudWatch EMF
     metrics/consumer_lag:
       receivers:
@@ -310,9 +317,9 @@ service:
       exporters:
         - awsxray
 
-    # Logs: all services → CloudWatch Logs (dedicated log group).
+    # Logs: all services → single CloudWatch Logs group.
     # Use CloudWatch Logs Insights filter on service.name to isolate
-    # per-service logs within the group.
+    # per-service logs within the shared group.
     logs:
       receivers:
         - otlp

@@ -100,6 +100,35 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "vertex-gemini-3.1-flash-lite"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3.1-flash-lite"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
+    }
+  },
+  {
+    model_name = "azure-claude-opus-4-7"
+    litellm_params = {
+      model       = "azure_ai/claude-opus-4-7"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+    }
+  },
+  {
     model_name = "azure-claude-sonnet-4-5"
     litellm_params = {
       model       = "azure_ai/claude-sonnet-4-5"
@@ -168,7 +197,28 @@ litellm_model_list = [
   {
     model_name = "bedrock-claude-sonnet-4-6"
     litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-4-6-us"
+    litellm_params = {
       model           = "bedrock/us.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-7"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-7"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-7-us"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-opus-4-7"
       aws_region_name = "us-east-1"
     }
   },

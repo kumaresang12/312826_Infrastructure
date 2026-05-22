@@ -12,7 +12,7 @@ environment_type = "sandbox"
 # Aurora Configuration - Minimal for sandbox
 # =============================================================================
 
-engine_version  = "16.6"
+engine_version  = "16.11"
 instance_class  = "db.t4g.medium"
 
 # Security and snapshot settings - relaxed for sandbox
