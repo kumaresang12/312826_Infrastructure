@@ -33,7 +33,7 @@ from time import perf_counter                 # noqa: E402  # pylint: disable=wr
 from typing import Final                      # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError  # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.parse import urlparse             # noqa: E402  # pylint: disable=wrong-import-position
-from urllib.request import Request, urlopen   # noqa: E402  # pylint: disable=wrong-import-position
+from urllib.request import HTTPRedirectHandler, Request, build_opener  # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
 from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
@@ -171,8 +171,15 @@ def check_required_route(test_case: str = "TC-PUB-INT-HUB-002") -> None:
     )
 
     try:
+        class _NoRedirect(HTTPRedirectHandler):
+            """Disable automatic redirect following so 3xx responses remain observable."""
+
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
         request = Request(route_url, method="GET", headers=REQUEST_HEADERS)
-        with urlopen(request, timeout=INTEGRATION_HUB_CONNECTION_TIMEOUT) as response:
+        route_opener = build_opener(_NoRedirect())
+        with route_opener.open(request, timeout=INTEGRATION_HUB_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             _ = response.read()
 

@@ -2303,7 +2303,7 @@ jobs:
           echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "${{ steps.integration-hub-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
-          echo "| Sanity script | $(status_badge "${{ steps.integration-hub-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$IH_STATUS") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
