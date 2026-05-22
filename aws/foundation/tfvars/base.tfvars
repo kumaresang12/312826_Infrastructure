@@ -147,7 +147,7 @@ github_oidc_create_provider = true
 # =============================================================================
 
 nginx_ingress_enable            = true
-nginx_ingress_chart_version     = "4.15.1"
+nginx_ingress_chart_version     = "4.11.8"
 nginx_ingress_namespace         = "ingress-nginx"
 nginx_ingress_class_name        = "nginx"
 nginx_ingress_node_port_http    = 30080
