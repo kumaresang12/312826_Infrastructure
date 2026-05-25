@@ -200,6 +200,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_jaas_config" {
   depends_on = [
     data.kubernetes_secret_v1.secgov_kafka_user_managed
   ]
+  
 }
 
 # -------------------------------------------------------------------------
