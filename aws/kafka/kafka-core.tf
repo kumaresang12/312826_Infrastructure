@@ -190,13 +190,12 @@ resource "kubectl_manifest" "kafka_cluster" {
           type: simple
         
         # Kafka broker configuration
+        # NOTE: Security-related properties (sasl.*, security.*, listener.*, listeners,
+        # inter.broker.listener.name, authorizer.*) are FORBIDDEN in spec.kafka.config
+        # per Strimzi docs. Strimzi manages all of these automatically from:
+        #   - spec.kafka.listeners (authentication.type: scram-sha-512)
+        #   - spec.kafka.authorization (type: simple)
         config:
-          # SASL/SCRAM authentication 
-          sasl.enabled.mechanisms: SCRAM-SHA-512
-          sasl.mechanism.inter.broker.protocol: SCRAM-SHA-512
-          inter.broker.listener.name: plain
-          security.inter.broker.listener.name: plain
-          authorizer.class.name: kafka.security.auth.AclAuthorizer
           
           # Log retention
           log.retention.hours: ${var.kafka_log_retention_hours}
