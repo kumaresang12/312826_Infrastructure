@@ -502,7 +502,7 @@ jobs:
   # --------------------------------------------------------------------------
   # Products: Keycloak clients and product-specific configurations
   # Depends on: All infrastructure modules must be ready
-  # Runs after SecGov as the final deployment phase
+  # Runs after TimescaleDB as the final deployment phase
   # --------------------------------------------------------------------------
   products:
     name: Products
@@ -785,15 +785,15 @@ jobs:
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "Phase 0:              Phase 1 (Parallel):           Approval:              Phase 2:                Phase 3:" >> $GITHUB_STEP_SUMMARY
           echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak            └── Products">> $GITHUB_STEP_SUMMARY
-          echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │     │ (Manual Step)   │    ├── OPA" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │     └─────────────────┘    ├── MinIO" >> $GITHUB_STEP_SUMMARY
+          echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Temporal" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     │ (Manual Step)   │    ├── Milvus" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     └─────────────────┘    ├── OPA" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── Minio" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Redis" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── LiteLLM" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Kafka" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── SecGov" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            ├── TimescaleDB" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            └── Temporal" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            └── TimescaleDB" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
