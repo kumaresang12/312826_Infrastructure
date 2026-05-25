@@ -59,12 +59,23 @@ litellm_pdb_min_available = 1
 litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+  AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/test/azure-foundry-openai-eastus2", secret_key = "api_key" }
+  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/test/azure-foundry-openai-eastus2", secret_key = "endpoint" }
 }
 
 # =============================================================================
 # Model Configuration - Mirrors dev models for realistic testing
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
   {
     model_name = "gpt-4o"
     litellm_params = {
