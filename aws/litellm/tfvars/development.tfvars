@@ -59,6 +59,8 @@ litellm_pdb_enabled = false
 litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+  AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/dev/azure-foundry-openai-eastus2", secret_key = "api_key" }
+  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-foundry-openai-eastus2", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/dev/azure-foundry", secret_key = "api_key" }
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/dev/azure-foundry", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/dev/gcp-vertex", secret_key = "type" }
@@ -78,6 +80,15 @@ litellm_model_secrets = {
 # Model Configuration - Development set
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
   {
     model_name = "gemini-2.5-pro"
     litellm_params = {
