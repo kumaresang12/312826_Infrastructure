@@ -150,3 +150,8 @@ variable "dynatrace_injection_excluded_namespaces" {
     "kube-system",
   ]
 }
+
+variable "environment_name" {
+  description = "Environment name for Dynatrace host group tagging (e.g., dev01, prod01)"
+  type        = string
+}

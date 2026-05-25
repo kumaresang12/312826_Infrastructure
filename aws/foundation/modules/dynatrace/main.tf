@@ -81,6 +81,11 @@ resource "helm_release" "dynakube" {
     value = var.dynatrace_api_url
   }
 
+  set {
+    name  = "hostGroup"
+    value = var.environment_name
+  }
+
   # ActiveGate
   set {
     name  = "activeGate.requestsCpu"

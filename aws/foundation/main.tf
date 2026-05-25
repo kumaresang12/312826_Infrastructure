@@ -458,6 +458,9 @@ module "dynatrace" {
   # Namespace Injection (Opt-Out)
   dynatrace_injection_excluded_namespaces = var.dynatrace_injection_excluded_namespaces
 
+  # Environment tagging
+  environment_name = var.environment_name
+
   depends_on = [module.eks]
 }
 
