@@ -67,8 +67,7 @@ alb_enable_access_logs = false
 # =============================================================================
 
 enable_prisma_defender = true
-enable_dynatrace       = false
-enable_dynakube        = false
+enable_dynatrace       = true
 
 # =============================================================================
 # CloudWatch Observability

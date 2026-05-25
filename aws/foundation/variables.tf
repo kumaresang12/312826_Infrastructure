@@ -701,7 +701,8 @@ variable "prisma_defender_install_bundle" {
 # =============================================================================
 # Dynatrace Configuration
 # =============================================================================
-# Deploys Dynatrace Operator and DynKube CR for full-stack EKS observability.
+# Deploys Dynatrace Operator and DynKube resources for application
+# monitoring on EKS.
 # Requires API and data ingest tokens from Dynatrace tenant.
 # =============================================================================
 
@@ -758,20 +759,8 @@ variable "dynatrace_operator_chart_version" {
   default     = "1.8.1"
 }
 
-variable "dynatrace_skip_cert_check" {
-  description = "Skip TLS certificate validation for Dynatrace"
-  type        = bool
-  default     = false
-}
-
-variable "dynatrace_activegate_capabilities" {
-  description = "ActiveGate capabilities to enable"
-  type        = list(string)
-  default     = ["routing", "kubernetes-monitoring", "dynatrace-api"]
-}
-
 variable "dynatrace_activegate_resources" {
-  description = "Resource requests/limits for ActiveGate"
+  description = "Resource requests/limits for ActiveGate (routing, debugging)"
   type = object({
     requests_cpu    = string
     requests_memory = string
@@ -780,9 +769,45 @@ variable "dynatrace_activegate_resources" {
   })
   default = {
     requests_cpu    = "500m"
-    requests_memory = "6Gi"
-    limits_cpu      = "1000m"
-    limits_memory   = "6Gi"
+    requests_memory = "4Gi"
+    limits_cpu      = "2000m"
+    limits_memory   = "4Gi"
+  }
+}
+
+variable "dynatrace_activegate_replicas" {
+  description = "Number of ActiveGate replicas"
+  type        = number
+  default     = 3
+}
+
+variable "dynatrace_enable_telemetry_ingest" {
+  description = "Enable telemetry ingest (OTLP, Jaeger, StatsD, Zipkin)"
+  type        = bool
+  default     = true
+}
+
+variable "dynatrace_telemetry_ingest_protocols" {
+  description = "Protocols to enable for telemetry ingest"
+  type        = list(string)
+  default     = ["jaeger", "otlp", "statsd", "zipkin"]
+}
+
+variable "dynatrace_enable_otel_collector" {
+  description = "Enable Dynatrace OTel collector"
+  type        = bool
+  default     = true
+}
+
+variable "dynatrace_otel_collector_image" {
+  description = "Dynatrace OTel collector image"
+  type = object({
+    repository = string
+    tag        = string
+  })
+  default = {
+    repository = "public.ecr.aws/dynatrace/dynatrace-otel-collector"
+    tag        = "0.48.0"
   }
 }
 
@@ -792,10 +817,32 @@ variable "dynatrace_enable_log_monitoring" {
   default     = true
 }
 
-variable "dynatrace_enable_metadata_enrichment" {
-  description = "Enable Dynatrace metadata enrichment"
-  type        = bool
-  default     = true
+variable "dynatrace_log_monitoring_image" {
+  description = "Dynatrace log monitoring image"
+  type = object({
+    repository = string
+    tag        = string
+  })
+  default = {
+    repository = "public.ecr.aws/dynatrace/dynatrace-logmodule"
+    tag        = "1.335.58.20260423-145051"
+  }
+}
+
+variable "dynatrace_injection_excluded_namespaces" {
+  description = "Namespaces to exclude from Dynatrace OneAgent injection (opt-out model)"
+  type        = list(string)
+  default = [
+    "amazon-cloudwatch",
+    "cert-manager",
+    "dynatrace",
+    "external-dns",
+    "knative-serving",
+    "kourier-system",
+    "kube-node-lease",
+    "kube-public",
+    "kube-system",
+  ]
 }
 
 # =============================================================================

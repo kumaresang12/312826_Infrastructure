@@ -49,3 +49,24 @@ output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Integration Hub Keycloak URL"
   value       = aws_ssm_parameter.integration_hub_keycloak_url.name
 }
+
+# IRSA outputs
+output "irsa_role_arn" {
+  description = "IAM role ARN for Integration Hub IRSA"
+  value       = aws_iam_role.integration_hub.arn
+}
+
+output "irsa_role_name" {
+  description = "IAM role name for Integration Hub IRSA"
+  value       = aws_iam_role.integration_hub.name
+}
+
+output "ssm_irsa_role_arn_path" {
+  description = "SSM parameter path for Integration Hub IRSA role ARN"
+  value       = aws_ssm_parameter.irsa_role_arn.name
+}
+
+output "vscode_uploads_bucket" {
+  description = "S3 bucket name for VSCode uploads (created by canvas-ide module)"
+  value       = local.vscode_uploads_bucket
+}
