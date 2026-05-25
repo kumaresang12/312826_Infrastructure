@@ -40,7 +40,7 @@ mixcoord_memory_limit   = "8Gi"
 
 # etcd Configuration - Zilliz: 1 Core / 4 GB × 3
 etcd_replicas     = 3
-etcd_storage_size = "20Gi"
+etcd_storage_size = "10Gi"  # TODO: bump to 20Gi after StatefulSet PVC resize
 etcd_cpu_request    = "500m"
 etcd_cpu_limit      = "1"
 etcd_memory_request = "2Gi"
