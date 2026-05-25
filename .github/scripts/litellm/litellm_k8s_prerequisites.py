@@ -55,8 +55,8 @@ LITELLM_SERVICE_NAME: Final[str] = os.getenv("LITELLM_SERVICE_NAME", "litellm")
 LITELLM_SERVICE_PORT: Final[str] = os.getenv("LITELLM_SERVICE_PORT", "4000")
 
 # Supports deployment (default) and statefulset workloads.
-LITELLM_WORKLOAD_KIND: Final[str] = os.getenv("LITELLM_WORKLOAD_KIND", "deployment").strip().lower()
-LITELLM_DEPLOYMENT_NAME: Final[str] = os.getenv("LITELLM_DEPLOYMENT_NAME", "litellm")
+LITELLM_WORKLOAD_KIND: Final[str] = os.getenv("LITELLM_WORKLOAD_KIND", "auto").strip().lower()
+LITELLM_DEPLOYMENT_NAME: Final[str] = os.getenv("LITELLM_DEPLOYMENT_NAME", "").strip()
 
 LITELLM_RESTART_WARN_THRESHOLD: Final[int] = int(
     os.getenv("LITELLM_RESTART_WARN_THRESHOLD", "5")
@@ -97,67 +97,149 @@ def _parse_k8s_timestamp(ts_value: str) -> datetime | None:
         return None
 
 
-def _check_workload_available(namespace: str, workload_kind: str, workload_name: str) -> bool:
-    """Check that the configured workload exists and is available."""
-    if workload_kind == "deployment":
-        return _k8s_checks.check_deployment(namespace, workload_name)
+def _list_workload_names(namespace: str, resource_kind: str, label_selector: str | None) -> list[str]:
+    """List workload names (deployment/statefulset) optionally filtered by selector."""
+    cmd: list[str] = [
+        "get",
+        resource_kind,
+        "-n",
+        namespace,
+        "-o",
+        "json",
+    ]
+    if label_selector:
+        cmd.extend(["-l", label_selector])
 
+    response = _k8s_checks.k8s.kubectl(*cmd, timeout=_k8s_checks.timeout_seconds, check=False)
+    if response.returncode != 0:
+        return []
+
+    payload = json.loads(response.stdout or "{}")
+    items = payload.get("items", [])
+    return [item.get("metadata", {}).get("name", "") for item in items if item.get("metadata", {}).get("name")]
+
+
+def _evaluate_workload(namespace: str, resource_kind: str, workload_name: str) -> tuple[bool, str, bool]:
+    """Evaluate one workload candidate and return (ok, detail, warned)."""
+    response = _k8s_checks.k8s.kubectl(
+        "get",
+        resource_kind,
+        workload_name,
+        "-n",
+        namespace,
+        "-o",
+        "json",
+        timeout=_k8s_checks.timeout_seconds,
+        check=False,
+    )
+
+    if response.returncode != 0:
+        detail = (response.stderr or response.stdout or f"{resource_kind}/{workload_name} not found").strip()
+        return False, detail, False
+
+    payload = json.loads(response.stdout or "{}")
+    spec_replicas = payload.get("spec", {}).get("replicas", 0) or 0
+    status = payload.get("status", {})
+    ready_replicas = status.get("readyReplicas", 0) or 0
+    available_replicas = status.get("availableReplicas", 0) or 0
+
+    if spec_replicas == 0:
+        return True, f"{resource_kind}/{workload_name} has 0 desired replicas", True
+
+    if ready_replicas >= spec_replicas:
+        return (
+            True,
+            f"{resource_kind}/{workload_name}: replicas {ready_replicas}/{spec_replicas} ready, {available_replicas} available",
+            False,
+        )
+
+    return (
+        False,
+        f"{resource_kind}/{workload_name}: replicas {ready_replicas}/{spec_replicas} ready (expected {spec_replicas})",
+        False,
+    )
+
+
+def _check_workload_available(
+    namespace: str,
+    workload_kind: str,
+    workload_name: str,
+    service_selector: str | None,
+) -> bool:
+    """Check that LiteLLM workload exists and is available.
+
+    Supports:
+      - configured explicit workload name (LITELLM_DEPLOYMENT_NAME)
+      - selector-based discovery from LiteLLM service selector
+      - workload kind: deployment, statefulset, auto
+    """
     function_name = "Workload Check"
-    supported_kinds: set[str] = {"statefulset", "sts"}
-    if workload_kind not in supported_kinds:
+
+    if workload_kind not in {"deployment", "statefulset", "sts", "auto"}:
         results.add_failed(
             function_name,
             (
                 f"unsupported LITELLM_WORKLOAD_KIND='{workload_kind}'; "
-                "supported values: deployment, statefulset"
+                "supported values: auto, deployment, statefulset"
             ),
         )
         return False
 
-    logger.info(
-        "===> Checking statefulset '%s' in namespace '%s' <===",
-        workload_name,
-        namespace,
-    )
-    try:
-        response = _k8s_checks.k8s.kubectl(
-            "get",
-            "statefulset",
-            workload_name,
-            "-n",
-            namespace,
-            "-o",
-            "json",
-            timeout=_k8s_checks.timeout_seconds,
-            check=False,
-        )
+    kind_sequence: list[str]
+    if workload_kind == "deployment":
+        kind_sequence = ["deployment"]
+    elif workload_kind in {"statefulset", "sts"}:
+        kind_sequence = ["statefulset"]
+    else:
+        kind_sequence = ["deployment", "statefulset"]
 
-        if response.returncode != 0:
-            note = (response.stderr or response.stdout or "statefulset not found").strip()
-            results.add_failed(function_name, note)
+    candidates: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    if workload_name:
+        configured_kind = "statefulset" if workload_kind in {"statefulset", "sts"} else "deployment"
+        entry = (configured_kind, workload_name)
+        candidates.append(entry)
+        seen.add(entry)
+
+    if service_selector:
+        for kind in kind_sequence:
+            resource_kind = "deployments" if kind == "deployment" else "statefulsets"
+            for discovered_name in _list_workload_names(namespace, resource_kind, service_selector):
+                entry = (kind, discovered_name)
+                if entry not in seen:
+                    candidates.append(entry)
+                    seen.add(entry)
+
+    if not candidates:
+        if workload_name:
+            candidates = [("deployment", workload_name)]
+        else:
+            details = (
+                "no workload candidates found"
+                if not service_selector
+                else f"no workloads found for selector '{service_selector}'"
+            )
+            results.add_failed(function_name, details)
             return False
 
-        data = json.loads(response.stdout or "{}")
-        spec_replicas = data.get("spec", {}).get("replicas", 0) or 0
-        ready_replicas = data.get("status", {}).get("readyReplicas", 0) or 0
+    failures: list[str] = []
+    for kind, name in candidates:
+        resource_kind = "deployment" if kind == "deployment" else "statefulset"
+        try:
+            is_ok, details, is_warn = _evaluate_workload(namespace, resource_kind, name)
+            if is_ok:
+                if is_warn:
+                    results.add_warned(function_name, details)
+                else:
+                    results.add_passed(function_name, details)
+                return True
+            failures.append(details)
+        except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError, ValueError) as exc:
+            failures.append(f"{resource_kind}/{name}: {type(exc).__name__}: {exc}")
 
-        if spec_replicas == 0:
-            results.add_warned(function_name, f"statefulset '{workload_name}' has 0 desired replicas")
-            return True
-
-        if ready_replicas >= spec_replicas:
-            results.add_passed(function_name, f"replicas: {ready_replicas}/{spec_replicas} ready")
-            return True
-
-        results.add_failed(
-            function_name,
-            f"replicas: {ready_replicas}/{spec_replicas} ready (expected {spec_replicas})",
-        )
-        return False
-
-    except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError, ValueError) as exc:
-        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
-        return False
+    results.add_failed(function_name, "; ".join(failures[:5]))
+    return False
 
 
 def _check_critical_pod_states(namespace: str, label_selector: str | None) -> bool:
@@ -311,7 +393,6 @@ def litellm_k8s_prerequisites_main() -> None:
         "LITELLM_NAMESPACE": LITELLM_NAMESPACE,
         "LITELLM_SERVICE_NAME": LITELLM_SERVICE_NAME,
         "LITELLM_SERVICE_PORT": LITELLM_SERVICE_PORT,
-        "LITELLM_DEPLOYMENT_NAME": LITELLM_DEPLOYMENT_NAME,
     }
 
     if not _k8s_checks.check_required_env_vars(required_env):
@@ -338,11 +419,16 @@ def litellm_k8s_prerequisites_main() -> None:
         results.print_results()
         return
 
-    if not _check_workload_available(LITELLM_NAMESPACE, LITELLM_WORKLOAD_KIND, LITELLM_DEPLOYMENT_NAME):
+    service_selector = _k8s_checks.get_service_selector(LITELLM_NAMESPACE, LITELLM_SERVICE_NAME)
+
+    if not _check_workload_available(
+        LITELLM_NAMESPACE,
+        LITELLM_WORKLOAD_KIND,
+        LITELLM_DEPLOYMENT_NAME,
+        service_selector,
+    ):
         results.print_results()
         return
-
-    service_selector = _k8s_checks.get_service_selector(LITELLM_NAMESPACE, LITELLM_SERVICE_NAME)
 
     if not _k8s_checks.check_pod_health(
         LITELLM_NAMESPACE,
