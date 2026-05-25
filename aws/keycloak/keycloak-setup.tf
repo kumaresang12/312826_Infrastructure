@@ -451,10 +451,10 @@ resource "keycloak_user_template_importer_identity_provider_mapper" "external_oi
   name                    = "user-oid-template-importer"
   identity_provider_alias = var.oidc_identity_provider_alias
   template                = "$${CLAIM.oid}"
-  target                  = "BROKER_ID"
 
   extra_config = {
     syncMode = "FORCE"
+    target   = "BROKER_ID"
   }
 
   depends_on = [keycloak_oidc_identity_provider.external_oidc]
