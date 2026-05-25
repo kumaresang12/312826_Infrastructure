@@ -1173,16 +1173,13 @@ jobs:
 
           if [ "$EXIT_CODE" -eq 0 ]; then
             echo "prereq_status=passed" >> $GITHUB_OUTPUT
-            echo "prereq_warning=false" >> $GITHUB_OUTPUT
             exit 0
           elif [ "$EXIT_CODE" -eq 1 ]; then
             echo "prereq_status=warning" >> $GITHUB_OUTPUT
-            echo "prereq_warning=true" >> $GITHUB_OUTPUT
             echo "::warning::LiteLLM Kubernetes prerequisites completed with warnings"
             exit 0
           else
             echo "prereq_status=failed" >> $GITHUB_OUTPUT
-            echo "prereq_warning=false" >> $GITHUB_OUTPUT
             exit 1
           fi
 

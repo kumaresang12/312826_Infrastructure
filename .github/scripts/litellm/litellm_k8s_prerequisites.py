@@ -59,12 +59,8 @@ LITELLM_WORKLOAD_KIND: Final[str] = os.getenv("LITELLM_WORKLOAD_KIND", "auto").s
 LITELLM_DEPLOYMENT_NAME: Final[str] = os.getenv("LITELLM_DEPLOYMENT_NAME", "").strip()
 LITELLM_POD_LABEL_SELECTOR: Final[str] = os.getenv("LITELLM_POD_LABEL_SELECTOR", "").strip()
 
-LITELLM_RESTART_WARN_THRESHOLD: Final[int] = int(
-    os.getenv("LITELLM_RESTART_WARN_THRESHOLD", "5")
-)
-LITELLM_PENDING_TOO_LONG_MINUTES: Final[int] = int(
-    os.getenv("LITELLM_PENDING_TOO_LONG_MINUTES", "15")
-)
+LITELLM_RESTART_WARN_THRESHOLD_RAW: Final[str] = os.getenv("LITELLM_RESTART_WARN_THRESHOLD", "5")
+LITELLM_PENDING_TOO_LONG_MINUTES_RAW: Final[str] = os.getenv("LITELLM_PENDING_TOO_LONG_MINUTES", "15")
 
 COMPONENT_NAME: Final[str] = "litellm"
 
@@ -115,9 +111,38 @@ def _list_workload_names(namespace: str, resource_kind: str, label_selector: str
     if response.returncode != 0:
         return []
 
-    payload = json.loads(response.stdout or "{}")
+    try:
+        payload = json.loads(response.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        results.add_failed(
+            "Workload Discovery Check",
+            f"failed to parse kubectl {resource_kind} JSON: {type(exc).__name__}: {exc}",
+        )
+        return []
+
     items = payload.get("items", [])
     return [item.get("metadata", {}).get("name", "") for item in items if item.get("metadata", {}).get("name")]
+
+
+def _parse_int_setting(name: str, raw_value: str, *, minimum: int = 0) -> int | None:
+    """Parse integer setting safely and record FAILED result on invalid values."""
+    try:
+        parsed = int(raw_value)
+    except ValueError:
+        results.add_failed(
+            "Prerequisites",
+            f"invalid integer value for {name}: '{raw_value}'",
+        )
+        return None
+
+    if parsed < minimum:
+        results.add_failed(
+            "Prerequisites",
+            f"invalid value for {name}: {parsed} (must be >= {minimum})",
+        )
+        return None
+
+    return parsed
 
 
 def _get_effective_selector(namespace: str, service_name: str) -> str | None:
@@ -216,10 +241,18 @@ def _check_workload_available(
     seen: set[tuple[str, str]] = set()
 
     if workload_name:
-        configured_kind = "statefulset" if workload_kind in {"statefulset", "sts"} else "deployment"
-        entry = (configured_kind, workload_name)
-        candidates.append(entry)
-        seen.add(entry)
+        if workload_kind == "auto":
+            explicit_kinds = ["deployment", "statefulset"]
+        elif workload_kind in {"statefulset", "sts"}:
+            explicit_kinds = ["statefulset"]
+        else:
+            explicit_kinds = ["deployment"]
+
+        for explicit_kind in explicit_kinds:
+            entry = (explicit_kind, workload_name)
+            if entry not in seen:
+                candidates.append(entry)
+                seen.add(entry)
 
     if service_selector:
         for kind in kind_sequence:
@@ -272,7 +305,7 @@ def _check_workload_available(
     return False
 
 
-def _check_critical_pod_states(namespace: str, label_selector: str | None) -> bool:
+def _check_critical_pod_states(namespace: str, label_selector: str | None, pending_too_long_minutes: int) -> bool:
     """Fail when critical pod states or long-pending pods are detected."""
     function_name = "Pod Critical State Check"
     cmd: list[str] = ["get", "pods", "-n", namespace, "-o", "json"]
@@ -325,10 +358,10 @@ def _check_critical_pod_states(namespace: str, label_selector: str | None) -> bo
                 created_at = _parse_k8s_timestamp(created_at_raw)
                 if created_at is not None:
                     pending_minutes = (now - created_at).total_seconds() / 60.0
-                    if pending_minutes >= LITELLM_PENDING_TOO_LONG_MINUTES:
+                    if pending_minutes >= pending_too_long_minutes:
                         failures.append(
                             f"{pod_name}: Pending for {int(pending_minutes)}m "
-                            f"(threshold {LITELLM_PENDING_TOO_LONG_MINUTES}m)"
+                            f"(threshold {pending_too_long_minutes}m)"
                         )
 
         if failures:
@@ -429,6 +462,20 @@ def litellm_k8s_prerequisites_main() -> None:
         results.print_results()
         return
 
+    restart_warn_threshold = _parse_int_setting(
+        "LITELLM_RESTART_WARN_THRESHOLD",
+        LITELLM_RESTART_WARN_THRESHOLD_RAW,
+        minimum=0,
+    )
+    pending_too_long_minutes = _parse_int_setting(
+        "LITELLM_PENDING_TOO_LONG_MINUTES",
+        LITELLM_PENDING_TOO_LONG_MINUTES_RAW,
+        minimum=1,
+    )
+    if restart_warn_threshold is None or pending_too_long_minutes is None:
+        results.print_results()
+        return
+
     if not _k8s_checks.check_namespace_exists(LITELLM_NAMESPACE):
         results.print_results()
         return
@@ -463,12 +510,16 @@ def litellm_k8s_prerequisites_main() -> None:
     if not _k8s_checks.check_pod_health(
         LITELLM_NAMESPACE,
         label_selector=service_selector,
-        restart_warn_threshold=LITELLM_RESTART_WARN_THRESHOLD,
+        restart_warn_threshold=restart_warn_threshold,
     ):
         results.print_results()
         return
 
-    if not _check_critical_pod_states(LITELLM_NAMESPACE, service_selector):
+    if not _check_critical_pod_states(
+        LITELLM_NAMESPACE,
+        service_selector,
+        pending_too_long_minutes,
+    ):
         results.print_results()
         return
 
@@ -477,7 +528,13 @@ def litellm_k8s_prerequisites_main() -> None:
 
 
 if __name__ == "__main__":
-    litellm_k8s_prerequisites_main()
-    exit_code = _derive_exit_code_from_results()
+    try:
+        litellm_k8s_prerequisites_main()
+        exit_code = _derive_exit_code_from_results()
+    except Exception as exc:  # pylint: disable=broad-except
+        results.add_failed("Unhandled Exception", f"{type(exc).__name__}: {exc}")
+        results.print_results()
+        exit_code = 2
+
     logger.info("'%s' Kubernetes prerequisite script completed with return code %d.", "LITELLM", exit_code)
     sys.exit(exit_code)
