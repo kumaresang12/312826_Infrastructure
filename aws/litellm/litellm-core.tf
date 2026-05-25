@@ -203,6 +203,24 @@ resource "helm_release" "litellm" {
       value = var.litellm_pg_resources.limits.memory
     }
   }
+
+  # Embedded PostgreSQL image configuration
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.image.repository"
+      value = var.litellm_pg_image_repository
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.image.tag"
+      value = var.litellm_pg_image_tag
+    }
+  }
+
   # Root path for reverse proxy deployments (e.g., /litellm)
   # This allows LiteLLM UI and API to work correctly under a sub-path
   dynamic "set" {
