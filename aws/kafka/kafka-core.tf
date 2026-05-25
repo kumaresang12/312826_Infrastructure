@@ -184,6 +184,8 @@ resource "kubectl_manifest" "kafka_cluster" {
             port: 9093
             type: internal
             tls: true
+            authentication:
+              type: scram-sha-512
         authorization:
           type: simple
         
@@ -192,8 +194,8 @@ resource "kubectl_manifest" "kafka_cluster" {
           # SASL/SCRAM authentication 
           sasl.enabled.mechanisms: SCRAM-SHA-512
           sasl.mechanism.inter.broker.protocol: SCRAM-SHA-512
-          inter.broker.listener.name: SASL_PLAINTEXT
-          security.inter.broker.listener.name: SASL_PLAINTEXT
+          inter.broker.listener.name: plain
+          security.inter.broker.listener.name: plain
           authorizer.class.name: kafka.security.auth.AclAuthorizer
           
           # Log retention
