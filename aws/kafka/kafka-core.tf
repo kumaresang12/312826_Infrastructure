@@ -189,6 +189,13 @@ resource "kubectl_manifest" "kafka_cluster" {
         
         # Kafka broker configuration
         config:
+          # SASL/SCRAM authentication
+          sasl.enabled.mechanisms: SCRAM-SHA-512
+          sasl.mechanism.inter.broker.protocol: SCRAM-SHA-512
+          inter.broker.listener.name: SASL_PLAINTEXT
+          security.inter.broker.listener.name: SASL_PLAINTEXT
+          authorizer.class.name: kafka.security.auth.AclAuthorizer
+          
           # Log retention
           log.retention.hours: ${var.kafka_log_retention_hours}
           log.segment.bytes: 1073741824
