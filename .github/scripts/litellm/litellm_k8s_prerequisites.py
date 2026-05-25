@@ -1,0 +1,367 @@
+"""Kubernetes prerequisite checks for LiteLLM.
+
+This script validates Kubernetes runtime prerequisites before running
+`litellm_sanity.py` in the All AWS Check Availability workflow.
+
+Validates:
+  - Namespace exists
+  - Expected LiteLLM service exists
+  - Expected LiteLLM service port exists
+  - Service endpoints are populated
+  - Expected LiteLLM workload exists and is available
+  - LiteLLM pods are Running and Ready
+  - No critical pod states are present (CrashLoopBackOff, ImagePullBackOff,
+    ErrImagePull, CreateContainerConfigError, OOMKilled)
+  - Pending pods are not stuck beyond a configurable threshold
+  - Kubernetes warning events are surfaced as warnings (non-blocking)
+
+All checks are read-only.
+
+Exit code convention:
+  0 = PASS
+  1 = WARNING / PASS WITH WARNINGS
+  2 = FAIL
+"""
+
+# ---------------------------------------------------------------------------
+# sys.path setup — must happen before importing local packages (utilities.*)
+# ---------------------------------------------------------------------------
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# Standard-library imports
+import json                                       # noqa: E402  # pylint: disable=wrong-import-position
+import os                                         # noqa: E402  # pylint: disable=wrong-import-position
+import subprocess                                 # noqa: E402  # pylint: disable=wrong-import-position
+from datetime import datetime, timezone           # noqa: E402  # pylint: disable=wrong-import-position
+from typing import Final                          # noqa: E402  # pylint: disable=wrong-import-position
+
+# Local imports
+from utilities.k8s_prerequisite_checks import (   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+    KubernetesPrerequisiteChecks,
+)
+
+
+# ---------------------------------------------------------------------------
+# Configuration — all values are overridable via environment variables
+# ---------------------------------------------------------------------------
+ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "")
+REGION_NAME: Final[str] = os.getenv("REGION_NAME", "")
+
+LITELLM_NAMESPACE: Final[str] = os.getenv("LITELLM_NAMESPACE", "litellm")
+LITELLM_SERVICE_NAME: Final[str] = os.getenv("LITELLM_SERVICE_NAME", "litellm")
+LITELLM_SERVICE_PORT: Final[str] = os.getenv("LITELLM_SERVICE_PORT", "4000")
+
+# Supports deployment (default) and statefulset workloads.
+LITELLM_WORKLOAD_KIND: Final[str] = os.getenv("LITELLM_WORKLOAD_KIND", "deployment").strip().lower()
+LITELLM_DEPLOYMENT_NAME: Final[str] = os.getenv("LITELLM_DEPLOYMENT_NAME", "litellm")
+
+LITELLM_RESTART_WARN_THRESHOLD: Final[int] = int(
+    os.getenv("LITELLM_RESTART_WARN_THRESHOLD", "5")
+)
+LITELLM_PENDING_TOO_LONG_MINUTES: Final[int] = int(
+    os.getenv("LITELLM_PENDING_TOO_LONG_MINUTES", "15")
+)
+
+COMPONENT_NAME: Final[str] = "litellm"
+
+_k8s_checks = KubernetesPrerequisiteChecks(
+    COMPONENT_NAME,
+    f"{LITELLM_SERVICE_NAME}.{LITELLM_NAMESPACE}.svc:{LITELLM_SERVICE_PORT}",
+)
+logger = _k8s_checks.logger
+results = _k8s_checks.results
+
+CRITICAL_WAITING_REASONS: Final[set[str]] = {
+    "CrashLoopBackOff",
+    "ImagePullBackOff",
+    "ErrImagePull",
+    "CreateContainerConfigError",
+}
+
+
+def _parse_k8s_timestamp(ts_value: str) -> datetime | None:
+    """Parse Kubernetes RFC3339 timestamps safely."""
+    if not ts_value:
+        return None
+
+    normalized = ts_value
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1] + "+00:00"
+
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+
+
+def _check_workload_available(namespace: str, workload_kind: str, workload_name: str) -> bool:
+    """Check that the configured workload exists and is available."""
+    if workload_kind == "deployment":
+        return _k8s_checks.check_deployment(namespace, workload_name)
+
+    function_name = "Workload Check"
+    supported_kinds: set[str] = {"statefulset", "sts"}
+    if workload_kind not in supported_kinds:
+        results.add_failed(
+            function_name,
+            (
+                f"unsupported LITELLM_WORKLOAD_KIND='{workload_kind}'; "
+                "supported values: deployment, statefulset"
+            ),
+        )
+        return False
+
+    logger.info(
+        "===> Checking statefulset '%s' in namespace '%s' <===",
+        workload_name,
+        namespace,
+    )
+    try:
+        response = _k8s_checks.k8s.kubectl(
+            "get",
+            "statefulset",
+            workload_name,
+            "-n",
+            namespace,
+            "-o",
+            "json",
+            timeout=_k8s_checks.timeout_seconds,
+            check=False,
+        )
+
+        if response.returncode != 0:
+            note = (response.stderr or response.stdout or "statefulset not found").strip()
+            results.add_failed(function_name, note)
+            return False
+
+        data = json.loads(response.stdout or "{}")
+        spec_replicas = data.get("spec", {}).get("replicas", 0) or 0
+        ready_replicas = data.get("status", {}).get("readyReplicas", 0) or 0
+
+        if spec_replicas == 0:
+            results.add_warned(function_name, f"statefulset '{workload_name}' has 0 desired replicas")
+            return True
+
+        if ready_replicas >= spec_replicas:
+            results.add_passed(function_name, f"replicas: {ready_replicas}/{spec_replicas} ready")
+            return True
+
+        results.add_failed(
+            function_name,
+            f"replicas: {ready_replicas}/{spec_replicas} ready (expected {spec_replicas})",
+        )
+        return False
+
+    except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError, ValueError) as exc:
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def _check_critical_pod_states(namespace: str, label_selector: str | None) -> bool:
+    """Fail when critical pod states or long-pending pods are detected."""
+    function_name = "Pod Critical State Check"
+    cmd: list[str] = ["get", "pods", "-n", namespace, "-o", "json"]
+    if label_selector:
+        cmd.extend(["-l", label_selector])
+
+    try:
+        response = _k8s_checks.k8s.kubectl(*cmd, timeout=_k8s_checks.timeout_seconds, check=False)
+        if response.returncode != 0:
+            results.add_failed(
+                function_name,
+                (response.stderr or response.stdout or "failed to list pods").strip(),
+            )
+            return False
+
+        data = json.loads(response.stdout or "{}")
+        pods = data.get("items", [])
+        if not pods:
+            selector_info = f" (selector: {label_selector})" if label_selector else ""
+            results.add_failed(function_name, f"no pods found{selector_info}")
+            return False
+
+        now = datetime.now(timezone.utc)
+        failures: list[str] = []
+
+        for pod in pods:
+            pod_name = pod.get("metadata", {}).get("name", "unknown")
+            pod_phase = pod.get("status", {}).get("phase", "Unknown")
+
+            status_groups = [
+                pod.get("status", {}).get("initContainerStatuses", []),
+                pod.get("status", {}).get("containerStatuses", []),
+            ]
+            for status_list in status_groups:
+                for container_status in status_list:
+                    container_name = container_status.get("name", "?")
+
+                    waiting = container_status.get("state", {}).get("waiting", {})
+                    waiting_reason = waiting.get("reason", "")
+                    if waiting_reason in CRITICAL_WAITING_REASONS:
+                        failures.append(f"{pod_name}/{container_name}: waiting={waiting_reason}")
+
+                    terminated = container_status.get("state", {}).get("terminated", {})
+                    terminated_reason = terminated.get("reason", "")
+                    if terminated_reason == "OOMKilled":
+                        failures.append(f"{pod_name}/{container_name}: terminated=OOMKilled")
+
+            if pod_phase == "Pending":
+                created_at_raw = pod.get("metadata", {}).get("creationTimestamp", "")
+                created_at = _parse_k8s_timestamp(created_at_raw)
+                if created_at is not None:
+                    pending_minutes = (now - created_at).total_seconds() / 60.0
+                    if pending_minutes >= LITELLM_PENDING_TOO_LONG_MINUTES:
+                        failures.append(
+                            f"{pod_name}: Pending for {int(pending_minutes)}m "
+                            f"(threshold {LITELLM_PENDING_TOO_LONG_MINUTES}m)"
+                        )
+
+        if failures:
+            details = "; ".join(failures[:8])
+            if len(failures) > 8:
+                details += f" (+{len(failures) - 8} more)"
+            results.add_failed(function_name, details)
+            return False
+
+        results.add_passed(function_name, "no critical pod states detected")
+        return True
+
+    except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError) as exc:
+        results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
+        return False
+
+
+def _check_warning_events(namespace: str) -> bool:
+    """Surface warning events as warnings without hard-failing prerequisites."""
+    function_name = "Warning Events Check"
+
+    try:
+        response = _k8s_checks.k8s.kubectl(
+            "get",
+            "events",
+            "-n",
+            namespace,
+            "--field-selector",
+            "type=Warning",
+            "-o",
+            "json",
+            timeout=_k8s_checks.timeout_seconds,
+            check=False,
+        )
+
+        if response.returncode != 0:
+            details = (response.stderr or response.stdout or "failed to list warning events").strip()
+            results.add_warned(function_name, details)
+            return True
+
+        payload = json.loads(response.stdout or "{}")
+        items = payload.get("items", [])
+
+        if not items:
+            results.add_passed(function_name, "no warning events found")
+            return True
+
+        reason_counts: dict[str, int] = {}
+        for event in items:
+            reason = str(event.get("reason") or "Unknown")
+            reason_counts[reason] = reason_counts.get(reason, 0) + 1
+
+        top_reasons = sorted(reason_counts.items(), key=lambda entry: entry[1], reverse=True)[:5]
+        summary = ", ".join(f"{reason}={count}" for reason, count in top_reasons)
+
+        results.add_warned(
+            function_name,
+            f"warning events={len(items)}; top reasons: {summary}",
+        )
+        return True
+
+    except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError) as exc:
+        results.add_warned(function_name, f"{type(exc).__name__}: {exc}")
+        return True
+
+
+def _derive_exit_code_from_results() -> int:
+    """Return 0=PASS, 1=WARNING, 2=FAIL based on recorded check statuses."""
+    results_dict = results.to_dict()
+    checks = results_dict.get("checks", [])
+
+    statuses = {
+        str(item.get("status", ""))
+        for item in checks
+        if isinstance(item, dict)
+    }
+
+    if "FAILED" in statuses:
+        return 2
+    if "WARNED" in statuses:
+        return 1
+    return 0
+
+
+def litellm_k8s_prerequisites_main() -> None:
+    """Run full LiteLLM Kubernetes prerequisite checks."""
+    _k8s_checks.context_info()
+
+    required_env: dict[str, str] = {
+        "ENVIRONMENT_NAME": ENVIRONMENT_NAME,
+        "REGION_NAME": REGION_NAME,
+        "LITELLM_NAMESPACE": LITELLM_NAMESPACE,
+        "LITELLM_SERVICE_NAME": LITELLM_SERVICE_NAME,
+        "LITELLM_SERVICE_PORT": LITELLM_SERVICE_PORT,
+        "LITELLM_DEPLOYMENT_NAME": LITELLM_DEPLOYMENT_NAME,
+    }
+
+    if not _k8s_checks.check_required_env_vars(required_env):
+        results.print_results()
+        return
+
+    if not _k8s_checks.check_namespace_exists(LITELLM_NAMESPACE):
+        results.print_results()
+        return
+
+    if not _k8s_checks.check_service_exists(LITELLM_NAMESPACE, LITELLM_SERVICE_NAME):
+        results.print_results()
+        return
+
+    if not _k8s_checks.check_service_port(
+        LITELLM_NAMESPACE,
+        LITELLM_SERVICE_NAME,
+        LITELLM_SERVICE_PORT,
+    ):
+        results.print_results()
+        return
+
+    if not _k8s_checks.check_service_endpoints(LITELLM_NAMESPACE, LITELLM_SERVICE_NAME):
+        results.print_results()
+        return
+
+    if not _check_workload_available(LITELLM_NAMESPACE, LITELLM_WORKLOAD_KIND, LITELLM_DEPLOYMENT_NAME):
+        results.print_results()
+        return
+
+    service_selector = _k8s_checks.get_service_selector(LITELLM_NAMESPACE, LITELLM_SERVICE_NAME)
+
+    if not _k8s_checks.check_pod_health(
+        LITELLM_NAMESPACE,
+        label_selector=service_selector,
+        restart_warn_threshold=LITELLM_RESTART_WARN_THRESHOLD,
+    ):
+        results.print_results()
+        return
+
+    if not _check_critical_pod_states(LITELLM_NAMESPACE, service_selector):
+        results.print_results()
+        return
+
+    _check_warning_events(LITELLM_NAMESPACE)
+    results.print_results()
+
+
+if __name__ == "__main__":
+    litellm_k8s_prerequisites_main()
+    exit_code = _derive_exit_code_from_results()
+    logger.info("'%s' Kubernetes prerequisite script completed with return code %d.", "LITELLM", exit_code)
+    sys.exit(exit_code)
