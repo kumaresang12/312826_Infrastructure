@@ -1181,7 +1181,7 @@ jobs:
 
       - name: Fetch LiteLLM master key from SSM
         id: litellm-api-key
-        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outputs.prereq_status != 'failure'
+        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outcome != 'failure' && steps.litellm-prereq.outputs.prereq_status != 'failure'
         run: |
           set -euo pipefail
           ENVIRONMENT="${{ inputs.environment }}"
@@ -1204,7 +1204,7 @@ jobs:
 
       - name: Port-forward LiteLLM service
         id: litellm-port-forward
-        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outputs.prereq_status != 'failure'
+        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outcome != 'failure' && steps.litellm-prereq.outputs.prereq_status != 'failure'
         run: |
           echo "Starting kubectl port-forwards for LiteLLM services..."
 
@@ -1237,7 +1237,7 @@ jobs:
 
       - name: Run LiteLLM Sanity Script
         id: litellm-sanity
-        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outputs.prereq_status != 'failure' && steps.litellm-port-forward.outcome == 'success'
+        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outcome != 'failure' && steps.litellm-prereq.outputs.prereq_status != 'failure' && steps.litellm-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}

@@ -57,6 +57,7 @@ LITELLM_SERVICE_PORT: Final[str] = os.getenv("LITELLM_SERVICE_PORT", "4000")
 # Supports deployment (default) and statefulset workloads.
 LITELLM_WORKLOAD_KIND: Final[str] = os.getenv("LITELLM_WORKLOAD_KIND", "auto").strip().lower()
 LITELLM_DEPLOYMENT_NAME: Final[str] = os.getenv("LITELLM_DEPLOYMENT_NAME", "").strip()
+LITELLM_POD_LABEL_SELECTOR: Final[str] = os.getenv("LITELLM_POD_LABEL_SELECTOR", "").strip()
 
 LITELLM_RESTART_WARN_THRESHOLD: Final[int] = int(
     os.getenv("LITELLM_RESTART_WARN_THRESHOLD", "5")
@@ -117,6 +118,24 @@ def _list_workload_names(namespace: str, resource_kind: str, label_selector: str
     payload = json.loads(response.stdout or "{}")
     items = payload.get("items", [])
     return [item.get("metadata", {}).get("name", "") for item in items if item.get("metadata", {}).get("name")]
+
+
+def _get_effective_selector(namespace: str, service_name: str) -> str | None:
+    """Resolve the best selector for LiteLLM pods.
+
+    Priority:
+      1. Explicit env selector (LITELLM_POD_LABEL_SELECTOR)
+      2. Service selector from Kubernetes service object
+      3. Helm common label fallback by instance name
+    """
+    if LITELLM_POD_LABEL_SELECTOR:
+        return LITELLM_POD_LABEL_SELECTOR
+
+    service_selector = _k8s_checks.get_service_selector(namespace, service_name)
+    if service_selector:
+        return service_selector
+
+    return f"app.kubernetes.io/instance={service_name}"
 
 
 def _evaluate_workload(namespace: str, resource_kind: str, workload_name: str) -> tuple[bool, str, bool]:
@@ -210,6 +229,17 @@ def _check_workload_available(
                 if entry not in seen:
                     candidates.append(entry)
                     seen.add(entry)
+
+    if not candidates and not workload_name:
+        # Fallback by name pattern if selector-based discovery finds nothing.
+        for kind in kind_sequence:
+            resource_kind = "deployments" if kind == "deployment" else "statefulsets"
+            for discovered_name in _list_workload_names(namespace, resource_kind, None):
+                if LITELLM_SERVICE_NAME in discovered_name:
+                    entry = (kind, discovered_name)
+                    if entry not in seen:
+                        candidates.append(entry)
+                        seen.add(entry)
 
     if not candidates:
         if workload_name:
@@ -419,7 +449,7 @@ def litellm_k8s_prerequisites_main() -> None:
         results.print_results()
         return
 
-    service_selector = _k8s_checks.get_service_selector(LITELLM_NAMESPACE, LITELLM_SERVICE_NAME)
+    service_selector = _get_effective_selector(LITELLM_NAMESPACE, LITELLM_SERVICE_NAME)
 
     if not _check_workload_available(
         LITELLM_NAMESPACE,
