@@ -1242,8 +1242,16 @@ def write_summary(rpt: ValidationReport,
     L.append(f"| Milvus Namespace | {args.milvus_namespace} |")
     L.append(f"| Kafka Namespace | {args.kafka_namespace} |")
     L.append(f"| **Overall Status** | **{rpt.overall_status}** |\n")
-    L.append("> **Safety**: READ-ONLY validation. "
-             "No resources were modified.\n")
+    if getattr(args, "run_write_flow", False):
+        L.append(
+            "> **Safety**: WRITE-FLOW validation was enabled. "
+            "Kafka produce and potential downstream writes may have occurred.\n"
+        )
+    else:
+        L.append(
+            "> **Safety**: READ-ONLY validation. "
+            "No resources were modified.\n"
+        )
 
     L.append("## Section Status Summary\n")
     L.append("| Section | Status |")
@@ -1357,9 +1365,6 @@ def parse_args() -> argparse.Namespace:
 
     p.add_argument("--tail", type=int, default=DEFAULT_LOG_TAIL)
     p.add_argument("--since", default=None)
-
-    p.add_argument("--read-only", action="store_true", default=True,
-                   help="Run read-only checks (default)")
     p.add_argument("--skip-aws", action="store_true")
     p.add_argument("--skip-pulsar", action="store_true")
 

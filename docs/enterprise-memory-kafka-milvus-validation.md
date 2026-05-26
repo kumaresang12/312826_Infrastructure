@@ -124,8 +124,10 @@ The following legacy/duplicate scripts have been removed from the repository:
 
 | Removed Script | Reason |
 |----------------|--------|
-| `.github/scripts/diagnostics/em_kafka_milvus_pipeline_diagnostics.py` | Superseded by the standalone validation script |
+| `.github/scripts/diagnostics/em_kafka_milvus_pipeline_diagnostics.py` | Superseded by `.github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py` (the supported standalone validation script) |
 | `.github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py` | Deprecated write test, superseded by the controlled write flow |
+
+Use `.github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py` for current runbook and workflow references.
 
 ---
 

@@ -438,8 +438,18 @@ def search_log_lines(text: str, patterns: list[str], *,
 
 
 def write_artifact(output_dir, filename: str, content: str) -> None:
-    """Write *content* to *output_dir*/*filename*, creating parents."""
+    """Write *content* to *output_dir*/*filename*, creating parents.
+
+    Content is masked before persistence to avoid clear-text storage of
+    potentially sensitive values in generated artifacts.
+    """
     from pathlib import Path
+    try:
+        from utilities.utility import mask_sensitive_data  # type: ignore[import-untyped]
+    except ImportError:
+        def mask_sensitive_data(t: str) -> str:  # type: ignore[misc]
+            return t
+
     p = Path(output_dir) / filename
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content, encoding="utf-8")
+    p.write_text(mask_sensitive_data(content), encoding="utf-8")

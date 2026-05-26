@@ -6,11 +6,11 @@ The EM/Kafka/Milvus Pipeline Diagnostics tooling provides cross-component diagno
 
 ### Components
 
-| Script | Mode | Status | Writes Data? |
-|--------|------|--------|--------------|
-| `em_kafka_milvus_pipeline_diagnostics.py` | **Read-only** | ✅ Ready, safe for any environment | No |
-| `em_kafka_consumer_milvus_smoke_test.py` | **Write (experimental)** | ⚠️ NOT valid for E2E — removed from workflow | Yes (Kafka + Milvus) |
-| _(Not implemented)_ | **API-based E2E** | 🔲 Design below, requires developer input | Yes (API + MinIO + Kafka + Milvus) |
+| Script / Outputs | Mode | Status | Writes Data? |
+|------------------|------|--------|--------------|
+| `enterprise_memory_kafka_milvus_validation.py` → writes diagnostics under `reports/em_kafka_milvus_validation/<env>/<timestamp>/` | **Read-only + optional controlled write flow** | ✅ Ready, safe by default | No (default) / Yes (when write flow enabled) |
+| `simulated_kafka_milvus_smoke_test.py` → writes smoke-test outputs under its simulated output directory | **Write (simulated / partial)** | ⚠️ NOT valid for full E2E — direct Kafka simulation only | Yes (Kafka + Milvus) |
+| _(No API-based E2E script implemented yet)_ | **API-based E2E** | 🔲 Design below, requires developer input | Yes (API + MinIO + Kafka + Milvus) |
 
 ### Test Scope Clarification
 
@@ -85,17 +85,17 @@ Investigation of the Enterprise Memory application code (2026-05-07) revealed:
 
 ```bash
 # Basic run for demo01
-python .github/scripts/diagnostics/em_kafka_milvus_pipeline_diagnostics.py \
+python .github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py \
     --env demo01 --region us-east-1
 
 # With collection check and time filter
-python .github/scripts/diagnostics/em_kafka_milvus_pipeline_diagnostics.py \
+python .github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py \
     --env demo01 --region us-east-1 \
     --collection _emtenant1_sop_en_embeddings \
     --since 2026-05-04T16:00:00Z
 
 # With custom recent window (only recent restarts = CRITICAL)
-python .github/scripts/diagnostics/em_kafka_milvus_pipeline_diagnostics.py \
+python .github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py \
     --env demo01 --region us-east-1 \
     --recent-window-minutes 60
 ```
@@ -120,9 +120,9 @@ a valid event with a real MinIO path.
 > It remains as a local experimental file only.
 
 ```bash
-# The script still exists for experimental/development use:
-# .github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py
-# But it should NOT be used for environment validation.
+# Use the simulated script for controlled partial infrastructure smoke tests only:
+# .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py
+# It should NOT be used as a full end-to-end environment validation.
 ```
 
 ---
@@ -242,7 +242,7 @@ A fabricated Kafka message cannot pass step 1.
 ### Script Location (experimental only)
 
 ```
-.github/scripts/diagnostics/em_kafka_consumer_milvus_smoke_test.py
+.github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py
 ```
 
 Not in CI/CD. Not recommended for use.
