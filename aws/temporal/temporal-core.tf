@@ -436,6 +436,22 @@ resource "helm_release" "temporal" {
     value = var.temporal_admintools_memory_limit
   }
 
+  # Prevent recreation of StatefulSets due to immutable field changes
+  # StatefulSets have immutable fields that cannot be changed after creation
+  # (e.g., volumeClaimTemplate, serviceName, selector)
+  # This lifecycle block prevents Terraform from trying to modify these fields
+
+  lifecycle {
+    ignore_changes = [
+      # Ignore storage size changes - these must be handled manually via kubectl
+      set_list,
+      set_sensitive,
+      # Ignore version changes that might affect StatefulSet structure
+      # Uncomment if you want to prevent automatic chart version updates
+      # version,
+    ]
+  }
+
   depends_on = [
     kubernetes_namespace.temporal
   ]

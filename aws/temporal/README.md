@@ -264,6 +264,16 @@ aws route53 list-resource-record-sets \
 nslookup eks-alb-application-dev-1451278397.us-east-1.elb.amazonaws.com
 ```
 
+### StatefulSet Immutable Field Errors
+
+If you encounter errors like:
+```
+Error: cannot patch "elasticsearch-master" with kind StatefulSet: 
+StatefulSet.apps "elasticsearch-master" is invalid: spec: Forbidden
+```
+
+**⚠️ Important:** Never change `elasticsearch_storage_size` via Terraform after initial deployment. 
+
 ## Cleanup
 
 To destroy all resources:

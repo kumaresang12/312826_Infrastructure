@@ -125,7 +125,18 @@ variable "elasticsearch_memory_limit" {
 }
 
 variable "elasticsearch_storage_size" {
-  description = "Persistent volume size for Elasticsearch data (prevents data loss on restarts)"
+  description = <<-EOT
+    Persistent volume size for Elasticsearch data (prevents data loss on restarts)
+    
+    ⚠️ WARNING: DO NOT CHANGE THIS VALUE AFTER INITIAL DEPLOYMENT!
+    Changing storage size via Terraform will cause StatefulSet immutable field errors.
+    
+    To expand storage:
+    1. Use kubectl patch pvc: kubectl patch pvc data-elasticsearch-master-0 -n temporal -p '{"spec":{"resources":{"requests":{"storage":"50Gi"}}}}'
+    2. See MAINTENANCE-BEST-PRACTICES.md for detailed instructions
+    3. StorageClass must have allowVolumeExpansion: true
+    
+  EOT
   type        = string
   default     = "30Gi"
 }
