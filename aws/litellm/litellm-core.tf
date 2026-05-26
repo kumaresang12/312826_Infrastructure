@@ -203,6 +203,18 @@ resource "helm_release" "litellm" {
       value = var.litellm_pg_resources.limits.memory
     }
   }
+
+  # PostgreSQL image override - Bitnami's default image may be outdated/removed from Docker Hub
+  # Bitnami no longer publishes version tags like "16.x.x-debian-*", only SHA tags and "latest"
+  # See: https://hub.docker.com/r/bitnami/postgresql/tags
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.image.tag"
+      value = "latest"
+    }
+  }
+
   # Root path for reverse proxy deployments (e.g., /litellm)
   # This allows LiteLLM UI and API to work correctly under a sub-path
   dynamic "set" {
