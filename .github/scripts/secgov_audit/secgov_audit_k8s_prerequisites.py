@@ -234,6 +234,31 @@ def _get_deployment_selector(namespace: str, deployment_name: str) -> str | None
         return None
 
 
+def _dump_workload_diagnostics(namespace: str, deployment_name: str) -> None:
+    """Log namespace diagnostics and deployment describe output."""
+    _k8s_checks.dump_diagnostics(namespace)
+
+    try:
+        deployment_desc = _k8s_checks.k8s.kubectl(
+            "describe",
+            "deployment",
+            deployment_name,
+            "-n",
+            namespace,
+            timeout=_k8s_checks.timeout_seconds,
+            check=False,
+        )
+
+        if deployment_desc.stdout:
+            logger.info("=== DEPLOYMENT DESCRIPTION ===")
+            logger.info("%s", deployment_desc.stdout.strip())
+
+        if deployment_desc.stderr:
+            logger.info("deployment describe stderr: %s", deployment_desc.stderr.strip())
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        logger.info("deployment describe failed: %s: %s", type(exc).__name__, exc)
+
+
 def _check_workload_readiness(namespace_label: str, namespace: str, deployment_name: str) -> bool:
     """Require matched consumer deployment to be ready."""
     function_name = f"[{namespace_label}] Workload Readiness Check"
@@ -254,7 +279,7 @@ def _check_workload_readiness(namespace_label: str, namespace: str, deployment_n
         if result.returncode != 0:
             note = (result.stderr or result.stdout or "deployment not found").strip()
             results.add_failed(function_name, note)
-            _k8s_checks.dump_diagnostics(namespace, deployment_name)
+            _dump_workload_diagnostics(namespace, deployment_name)
             return False
 
         payload = json.loads(result.stdout or "{}")
@@ -268,7 +293,7 @@ def _check_workload_readiness(namespace_label: str, namespace: str, deployment_n
                 function_name,
                 f"deployment '{deployment_name}' has 0 desired replicas",
             )
-            _k8s_checks.dump_diagnostics(namespace, deployment_name)
+            _dump_workload_diagnostics(namespace, deployment_name)
             return False
 
         if ready_replicas >= spec_replicas and available_replicas >= spec_replicas:
@@ -290,12 +315,12 @@ def _check_workload_readiness(namespace_label: str, namespace: str, deployment_n
                 f"available={available_replicas}/{spec_replicas}"
             ),
         )
-        _k8s_checks.dump_diagnostics(namespace, deployment_name)
+        _dump_workload_diagnostics(namespace, deployment_name)
         return False
 
     except (subprocess.TimeoutExpired, OSError, json.JSONDecodeError, ValueError) as exc:
         results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
-        _k8s_checks.dump_diagnostics(namespace, deployment_name)
+        _dump_workload_diagnostics(namespace, deployment_name)
         return False
 
 
@@ -328,7 +353,16 @@ def _collect_warning_events(namespace_label: str, namespace: str) -> None:
             results.add_passed(function_name, "no Warning events")
             return
 
-        latest = items[-1]
+        sorted_items = sorted(
+            items,
+            key=lambda event: str(
+                event.get("eventTime")
+                or event.get("lastTimestamp")
+                or event.get("metadata", {}).get("creationTimestamp")
+                or ""
+            ),
+        )
+        latest = sorted_items[-1]
         latest_reason = latest.get("reason", "unknown")
         latest_message = str(latest.get("message", "")).strip()
         if len(latest_message) > 160:
@@ -376,7 +410,7 @@ def _run_consumer_namespace_validation(config: ConsumerWorkloadConfig) -> None:
             f"[{namespace_label}] Pod Selector Check",
             f"deployment/{selected_workload} has no selector.matchLabels",
         )
-        _k8s_checks.dump_diagnostics(config.namespace, selected_workload)
+        _dump_workload_diagnostics(config.namespace, selected_workload)
         _collect_warning_events(namespace_label, config.namespace)
         return
 
