@@ -18,7 +18,7 @@ enable_tenant_setup = true
 # Enable SecGov Keycloak realm setup: adds sec-gov-control-plane-backend-core client,
 # three client roles, and four groups to the existing riai_sec realm. See RIAI-2794.
 # Requires: Keycloak pipeline applied + KEYCLOAK_ADMIN_PASSWORD secret set.
-enable_secgov_realm = true
+enable_secgov_realm = false
 
 # Kafka Configuration - PLAINTEXT (no authentication)
 enable_kafka_user = false
