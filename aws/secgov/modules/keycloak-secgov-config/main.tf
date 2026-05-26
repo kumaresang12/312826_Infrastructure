@@ -34,8 +34,9 @@ data "keycloak_realm" "secgov" {
 /**
  * SecGov Control Plane backend OIDC client.
  * CONFIDENTIAL access type with service accounts — no interactive login flows.
- * Authorization services (ENFORCING / UNANIMOUS) restrict token issuance to
- * policy-covered service accounts only, preventing credential misuse.
+ * Authorization is enforced by OPA (not Keycloak-side policies), so the
+ * authorization services block is intentionally omitted to avoid the
+ * auto-generated uma_protection role and unnecessary UMA overhead.
  */
 resource "keycloak_openid_client" "secgov_backend_core" {
   realm_id    = data.keycloak_realm.secgov.id
@@ -51,11 +52,6 @@ resource "keycloak_openid_client" "secgov_backend_core" {
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
-
-  authorization {
-    policy_enforcement_mode = "ENFORCING"
-    decision_strategy       = "UNANIMOUS"
-  }
 
   # Restrict token claims to explicitly mapped scopes only.
   full_scope_allowed = false

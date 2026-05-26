@@ -40,7 +40,7 @@ The `sec-gov-control-plane-backend-core` client is configured as a **CONFIDENTIA
 
 - All interactive flows disabled (`standard_flow`, `implicit_flow`, `direct_access_grants`)
 - `service_accounts_enabled = true` — supports Client Credentials Grant (M2M)
-- `authorization.policy_enforcement_mode = "ENFORCING"` with `decision_strategy = "UNANIMOUS"`
+- `authorization` block intentionally **omitted** — authorization is enforced by OPA, not Keycloak-side policies. Omitting it prevents Keycloak from auto-generating the `uma_protection` role and the UMA Protection API overhead.
 - `full_scope_allowed = false` — token claims are limited to explicitly mapped scopes
 
 The client secret is written to SSM Parameter Store as a `SecureString` at:
@@ -124,5 +124,5 @@ The issuer URL follows the pattern:
 
 - The `Admin` group grants the broadest access (`tenant-admin` + `security-admin`). Keep membership in this group strictly controlled.
 - `client_secret` is marked `sensitive = true` and is never printed in plan/apply output. It is stored only in SSM `SecureString`.
-- The `ENFORCING / UNANIMOUS` authorization policy on the client prevents token issuance to any service account not covered by an explicit Keycloak authorization policy.
+- Authorization enforcement is delegated to OPA — Keycloak issues the token and stamps the roles; OPA decides whether the request is allowed.
 - For devops/sandbox environments, test users per group can be created manually in the Keycloak UI for integration validation — they are not provisioned by this module.
