@@ -53,6 +53,10 @@ resource "helm_release" "temporal" {
   namespace  = kubernetes_namespace.temporal.metadata[0].name
   timeout    = 1200 # 20 minutes - Elasticsearch needs time to initialize before Temporal can start
 
+  # Workaround: Disable wait to prevent Helm from getting stuck in pending-install
+  # when all resources are already running. The verification step will check readiness.
+  wait = false
+
   values = [file("${path.module}/values.postgresql.yaml")]
 
   set {
