@@ -57,8 +57,8 @@ litellm_pdb_enabled = false
 # Model Secrets from AWS Secrets Manager
 # =============================================================================
 litellm_model_secrets = {
-  AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
-  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+  AZURE_OPENAI_API_KEY = { secret_name = "riai/perf/azure-openai", secret_key = "api_key" }
+  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-openai", secret_key = "endpoint" }
   AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/perf/azure-foundry-openai-eastus2", secret_key = "api_key" }
   AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-foundry-openai-eastus2", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/perf/gcp-vertex", secret_key = "type" }
