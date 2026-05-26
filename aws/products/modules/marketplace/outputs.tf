@@ -17,6 +17,11 @@ output "keycloak_client_uuid" {
   value       = keycloak_openid_client.marketplace.id
 }
 
+output "keycloak_backend_client_uuid" {
+  description = "Keycloak client internal UUID for Marketplace backend client"
+  value       = keycloak_openid_client.marketplace_backend.id
+}
+
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = var.keycloak_realm_name
@@ -32,6 +37,11 @@ output "keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL for Marketplace"
   value       = "${var.keycloak_external_url}/realms/${var.keycloak_realm_name}"
   sensitive   = true
+}
+
+output "backend_admin_role" {
+  description = "Name of the Marketplace Backend admin role created in Keycloak"
+  value       = keycloak_role.marketplace_backend_admin.name
 }
 
 # SSM Parameter paths

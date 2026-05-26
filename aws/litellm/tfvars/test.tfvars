@@ -122,13 +122,6 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "bedrock-claude-sonnet-3-7"
-    litellm_params = {
-      model           = "bedrock/us.anthropic.claude-3-7-sonnet-20250219-v1:0"
-      aws_region_name = "us-east-1"
-    }
-  },
-  {
     model_name = "qwen.qwen3-next-80b-a3b"
     litellm_params = {
       model           = "bedrock/qwen.qwen3-next-80b-a3b"
@@ -148,7 +141,7 @@ litellm_model_list = [
       model = "auto_router/complexity_router"
       complexity_router_config = {
         tiers = {
-          SIMPLE    = "bedrock-claude-sonnet-3-7"
+          SIMPLE    = "bedrock-claude-haiku-4-5"
           MEDIUM    = "bedrock-claude-haiku-4-5"
           COMPLEX   = "bedrock-claude-sonnet-4-5"
           REASONING = "bedrock-claude-sonnet-4-5"
@@ -220,6 +213,15 @@ litellm_teams = [
     team_id    = "tools-tenant2"
     team_alias = "tools-tenant2"
   },
+  # UMP
+  {
+    team_id    = "ump-tenant1"
+    team_alias = "ump-tenant1"
+  },
+  {
+    team_id    = "ump-tenant2"
+    team_alias = "ump-tenant2"
+  },
 ]
 
 litellm_keys = [
@@ -259,6 +261,15 @@ litellm_keys = [
     key_alias = "key-tools-tenant2"
     team_id   = "tools-tenant2"
   },
+  # UMP
+  {
+    key_alias = "key-ump-tenant1"
+    team_id   = "ump-tenant1"
+  },
+  {
+    key_alias = "key-ump-tenant2"
+    team_id   = "ump-tenant2"
+  },
 ]
 
 # =============================================================================
@@ -294,7 +305,7 @@ litellm_mcp_servers = {
   }
   umapfetch = {
     transport = "stdio"
-    command   = "/usr/bin/python"
+    command   = "/app/.venv/bin/python"
     args      = ["-m", "mcp_server_fetch"]
     env = {
       PYTHONIOENCODING = "utf-8"
@@ -303,7 +314,7 @@ litellm_mcp_servers = {
   }
   umapskills = {
     transport = "stdio"
-    command   = "/usr/bin/skillz"
+    command   = "/app/.venv/bin/skillz"
     args      = ["/app/.skillz"]
     env       = {}
     description = "Skillz MCP server"

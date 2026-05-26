@@ -26,6 +26,9 @@ resource "kubectl_manifest" "keycloak_config" {
 }
 
 # Deploy keycloak-secret Secret
+# NOTE: Admin credentials support rotation. After initial deployment, update
+# credentials via Keycloak console + kubectl/SSM directly. The lifecycle block
+# prevents Terraform from reverting manually rotated credentials.
 resource "kubectl_manifest" "keycloak_secret" {
   yaml_body = templatefile("${path.module}/keycloak-config/keycloak-secret.yaml", {
     namespace         = kubernetes_namespace.keycloak.metadata[0].name
@@ -37,6 +40,10 @@ resource "kubectl_manifest" "keycloak_secret" {
   })
 
   depends_on = [kubernetes_namespace.keycloak]
+
+  lifecycle {
+    ignore_changes = [yaml_body]
+  }
 }
 
 # Deploy keycloak-deployment-aurora (full deployment with realm config)

@@ -15,6 +15,13 @@ resource "kubernetes_namespace" "milvus" {
       environment_type = var.environment_type
     }
   }
+
+  lifecycle {
+    ignore_changes = [
+      # Dynatrace OneAgent Operator adds this label dynamically
+      metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+    ]
+  }
 }
 
 # Create service account with IAM role annotation (for IRSA)
@@ -588,6 +595,24 @@ resource "helm_release" "milvus" {
   set {
     name  = "queryNode.resources.limits.memory"
     value = var.querynode_memory_limit
+  }
+
+  # =============================================================================
+  # Query Node MMap Configuration
+  # =============================================================================
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "extraConfigFiles.user\\.yaml"
+      value = yamlencode({
+        queryNode = {
+          mmap = {
+            mmapEnabled = true
+          }
+        }
+      })
+    }
   }
 
   depends_on = [

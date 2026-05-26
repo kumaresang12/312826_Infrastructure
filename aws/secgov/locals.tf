@@ -28,7 +28,6 @@ locals {
   # Common tags for all resources
   common_tags = merge(var.tags, {
     EnvironmentName = var.environment_name
-    EnvironmentType = var.environment_type
     ClientId        = var.client_id
     Product         = var.product
     Owner           = var.owner
@@ -45,12 +44,34 @@ locals {
       topic_name = "secgov.decision.audit.events"
       partitions = var.kafka_topic_partitions.decision_audit_events
     }
+    "secgov-otel-logs" = {
+      # Must match var.kafka_topic_logs default ("otel-logs") and ADOT receiver topic.
+      topic_name = var.kafka_topic_logs
+      partitions = var.kafka_topic_partitions.otel_logs
+    }
+    "secgov-otel-metrics" = {
+      # Must match var.kafka_topic_metrics default ("otel-metrics") and ADOT receiver topic.
+      topic_name = var.kafka_topic_metrics
+      partitions = var.kafka_topic_partitions.otel_metrics
+    }
+    "secgov-otel-traces" = {
+      # Must match var.kafka_topic_traces default ("otel-traces") and ADOT receiver topic.
+      topic_name = var.kafka_topic_traces
+      partitions = var.kafka_topic_partitions.otel_traces
+    }
   }
 
   # Consumer groups for ACL configuration
   secgov_consumer_groups = [
     "domain-event-router-group",
     "audit-events-consumer-group",
-    "decision-audit-consumer-group"
+    "decision-audit-consumer-group",
+    "otel-logs-consumer-group",
+    "otel-metrics-consumer-group",
+    "otel-traces-consumer-group",
+    # ADOT Kafka receiver group_ids — must be in ACL list when SASL/ACLs are enabled.
+    "adot-otel-logs",
+    "adot-otel-metrics",
+    "adot-otel-traces"
   ]
 }

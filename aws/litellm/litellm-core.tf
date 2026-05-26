@@ -41,6 +41,13 @@ resource "kubernetes_namespace" "litellm" {
       "app.kubernetes.io/managed-by" = "terraform"
     }
   }
+
+  lifecycle {
+    ignore_changes = [
+      # Dynatrace OneAgent Operator adds this label dynamically
+      metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+    ]
+  }
 }
 
 # LiteLLM Helm Release
@@ -108,10 +115,11 @@ resource "helm_release" "litellm" {
         masterKey = local.litellm_master_key
         envVars = merge(
           {
-            LITELLM_MASTER_KEY          = local.litellm_master_key
-            UI_USERNAME                  = local.litellm_ui_username
-            UI_PASSWORD                  = local.litellm_ui_password
-            MCP_TOOL_PREFIX_SEPARATOR    = "_-_"
+            LITELLM_MASTER_KEY                 = local.litellm_master_key
+            UI_USERNAME                        = local.litellm_ui_username
+            UI_PASSWORD                        = local.litellm_ui_password
+            MCP_TOOL_PREFIX_SEPARATOR          = "_-_"
+            LITELLM_MCP_STDIO_EXTRA_COMMANDS   = "skillz"
           },
           local.effective_database_mode == "external" && local.database_url != "" ? {
             DATABASE_URL = local.database_url
@@ -195,6 +203,24 @@ resource "helm_release" "litellm" {
       value = var.litellm_pg_resources.limits.memory
     }
   }
+
+  # Embedded PostgreSQL image configuration
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.image.repository"
+      value = var.litellm_pg_image_repository
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.use_embedded_postgresql ? [1] : []
+    content {
+      name  = "postgresql.image.tag"
+      value = var.litellm_pg_image_tag
+    }
+  }
+
   # Root path for reverse proxy deployments (e.g., /litellm)
   # This allows LiteLLM UI and API to work correctly under a sub-path
   dynamic "set" {

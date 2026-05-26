@@ -77,19 +77,20 @@ datanode_memory_request = "384Mi"
 datanode_memory_limit   = "768Mi"
 
 etcd_cpu_request    = "100m"
-etcd_cpu_limit      = "100m"
-etcd_memory_request = "192Mi"
-etcd_memory_limit   = "256Mi"
+etcd_cpu_limit      = "500m"
+etcd_memory_request = "512Mi"
+etcd_memory_limit   = "1Gi"
 
 mixcoord_cpu_request    = "100m"
-mixcoord_cpu_limit      = "100m"
+mixcoord_cpu_limit      = "500m"
 mixcoord_memory_request = "384Mi"
 mixcoord_memory_limit   = "448Mi"
 
 proxy_cpu_request    = "100m"
 proxy_memory_request = "192Mi"
 
-querynode_cpu_request    = "100m"
-querynode_cpu_limit      = "100m"
-querynode_memory_request = "448Mi"
-querynode_memory_limit   = "512Mi"
+querynode_cpu_request    = "1"
+querynode_cpu_limit      = "2"
+querynode_memory_request = "8Gi"
+querynode_memory_limit   = "16Gi"
+querynode_mmap_enabled   = true

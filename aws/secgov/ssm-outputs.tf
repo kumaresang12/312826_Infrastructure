@@ -154,7 +154,7 @@ resource "aws_ssm_parameter" "secgov_kafka_sasl_password" {
 
   name        = "${local.ssm_prefix}/secgov/kafka/sasl_password"
   type        = "SecureString"
-  value       = random_password.secgov_kafka_sasl_password[0].result
+  value       = var.enable_kafka_user ? random_password.secgov_kafka_sasl_password[0].result : "plaintext-no-password-needed"
   description = "Kafka SASL password for SecGov producers/consumers (SCRAM-SHA-512)"
   overwrite   = true
 
@@ -270,6 +270,730 @@ resource "aws_ssm_parameter" "audit_database_password" {
   type        = "SecureString"
   value       = module.audit_aurora[0].audit_database_password
   description = "Audit database password"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "audit_database_schema" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_schema"
+  type        = "String"
+  value       = var.audit_database_schema
+  description = "PostgreSQL schema where audit tables (including waivers) reside (POSTGRES_SCHEMA)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# -----------------------------------------------------------------------------
+# OTel Monitoring Outputs
+# Published when enable_otel_monitoring = true so other modules or apps can
+# consume the OTLP endpoint, SNS ARN, and metric namespace.
+# -----------------------------------------------------------------------------
+resource "aws_ssm_parameter" "otel_otlp_endpoint" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/otlp_endpoint"
+  type        = "String"
+  value       = module.otel_monitoring[0].adot_otlp_endpoint
+  description = "OTLP gRPC endpoint of the ADOT Collector for audit consumer applications"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_adot_namespace" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/adot_namespace"
+  type        = "String"
+  value       = module.otel_monitoring[0].adot_namespace
+  description = "Kubernetes namespace where the ADOT Collector is deployed"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_sns_topic_arn" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/sns_topic_arn"
+  type        = "String"
+  value       = module.otel_monitoring[0].sns_topic_arn
+  description = "SNS topic ARN for OTel monitoring alarm notifications"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_cloudwatch_metric_namespace" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/cloudwatch_metric_namespace"
+  type        = "String"
+  value       = module.otel_monitoring[0].cloudwatch_metric_namespace
+  description = "CloudWatch custom metric namespace for audit consumer pipeline"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_irsa_role_arn" {
+  count = var.enable_otel_monitoring ? 1 : 0
+
+  name        = "${local.ssm_prefix}/otel/irsa_role_arn"
+  type        = "String"
+  value       = module.otel_monitoring[0].adot_irsa_role_arn
+  description = "IAM Role ARN for the ADOT Collector IRSA"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Shared Application Variables — control-plane-api and otel-consumer
+# Single SSM parameter per env var at /riai/secgov/<var_name>.
+# Both services read from these unified paths. Override per-environment
+# via the unified variables in the corresponding tfvars file.
+# =============================================================================
+
+# ── General ──────────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "pythonunbuffered" {
+  name        = "${local.ssm_prefix}/secgov/pythonunbuffered"
+  type        = "String"
+  value       = var.pythonunbuffered
+  description = "Disable Python output buffering (PYTHONUNBUFFERED)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "log_level" {
+  name        = "${local.ssm_prefix}/secgov/log_level"
+  type        = "String"
+  value       = var.log_level
+  description = "Application log level for all SecGov services (LOG_LEVEL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_authz_policy" {
+  name        = "${local.ssm_prefix}/secgov/opa_authz_policy"
+  type        = "String"
+  value       = var.opa_authz_policy
+  description = "OPA policy path used for authorisation decisions (OPA_AUTHZ_POLICY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_policy_version" {
+  name        = "${local.ssm_prefix}/secgov/opa_policy_version"
+  type        = "String"
+  value       = var.opa_policy_version
+  description = "OPA policy schema version (OPA_POLICY_VERSION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "cors_origins" {
+  name        = "${local.ssm_prefix}/secgov/cors_origins"
+  type        = "String"
+  value       = var.cors_origins
+  description = "JSON array of allowed CORS origins (CORS_ORIGINS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ─ Consumer Resources ───────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "consumer_resources_requests_cpu" {
+  name        = "${local.ssm_prefix}/secgov/consumer/requests_cpu"
+  type        = "String"
+  value       = var.consumer_resources.requests_cpu
+  description = "CPU request for consumer pods (CONSUMER_REQUESTS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "consumer_resources_requests_memory" {
+  name        = "${local.ssm_prefix}/secgov/consumer/requests_memory"
+  type        = "String"
+  value       = var.consumer_resources.requests_memory
+  description = "Memory request for consumer pods (CONSUMER_REQUESTS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "consumer_resources_limits_cpu" {
+  name        = "${local.ssm_prefix}/secgov/consumer/limits_cpu"
+  type        = "String"
+  value       = var.consumer_resources.limits_cpu
+  description = "CPU limit for consumer pods (CONSUMER_LIMITS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "consumer_resources_limits_memory" {
+  name        = "${local.ssm_prefix}/secgov/consumer/limits_memory"
+  type        = "String"
+  value       = var.consumer_resources.limits_memory
+  description = "Memory limit for consumer pods (CONSUMER_LIMITS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "consumer_replicas" {
+  name        = "${local.ssm_prefix}/secgov/consumer/replicas"
+  type        = "String"
+  value       = tostring(var.consumer_replicas)
+  description = "Number of consumer pod replicas (CONSUMER_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "consumer_log_level" {
+  name        = "${local.ssm_prefix}/secgov/consumer/log_level"
+  type        = "String"
+  value       = var.consumer_log_level
+  description = "Log level for consumer applications (CONSUMER_LOG_LEVEL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ─ Control Plane API Resources & Replicas ────────────────────────────────────
+
+resource "aws_ssm_parameter" "control_plane_api_replicas" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/replicas"
+  type        = "String"
+  value       = tostring(var.control_plane_api_replicas)
+  description = "Number of control plane API pod replicas (SECURITY_API_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_resources_requests_cpu" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/requests_cpu"
+  type        = "String"
+  value       = var.control_plane_api_resources.requests_cpu
+  description = "CPU request for the control plane API pod (SECURITY_API_REQUESTS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_resources_requests_memory" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/requests_memory"
+  type        = "String"
+  value       = var.control_plane_api_resources.requests_memory
+  description = "Memory request for the control plane API pod (SECURITY_API_REQUESTS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_resources_limits_cpu" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/limits_cpu"
+  type        = "String"
+  value       = var.control_plane_api_resources.limits_cpu
+  description = "CPU limit for the control plane API pod (SECURITY_API_LIMITS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_resources_limits_memory" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/limits_memory"
+  type        = "String"
+  value       = var.control_plane_api_resources.limits_memory
+  description = "Memory limit for the control plane API pod (SECURITY_API_LIMITS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "enable_security_headers" {
+  name        = "${local.ssm_prefix}/secgov/enable_security_headers"
+  type        = "String"
+  value       = var.enable_security_headers
+  description = "Toggle security response headers (ENABLE_SECURITY_HEADERS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Kafka ─────────────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "kafka_serialization" {
+  name        = "${local.ssm_prefix}/secgov/kafka_serialization"
+  type        = "String"
+  value       = var.kafka_serialization
+  description = "Kafka message serialization format (KAFKA_SERIALIZATION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_schema_registry_url" {
+  name        = "${local.ssm_prefix}/secgov/kafka_schema_registry_url"
+  type        = "String"
+  value       = var.kafka_schema_registry_url
+  description = "Schema Registry URL (KAFKA_SCHEMA_REGISTRY_URL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Kafka OTel Topics ─────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "kafka_topic_traces" {
+  name        = "${local.ssm_prefix}/secgov/kafka_topic_traces"
+  type        = "String"
+  value       = var.kafka_topic_traces
+  description = "Kafka topic for OTel trace events (KAFKA_TOPIC_TRACES)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_topic_logs" {
+  name        = "${local.ssm_prefix}/secgov/kafka_topic_logs"
+  type        = "String"
+  value       = var.kafka_topic_logs
+  description = "Kafka topic for OTel log events (KAFKA_TOPIC_LOGS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_topic_metrics" {
+  name        = "${local.ssm_prefix}/secgov/kafka_topic_metrics"
+  type        = "String"
+  value       = var.kafka_topic_metrics
+  description = "Kafka topic for OTel metric events (KAFKA_TOPIC_METRICS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Kafka Producer ────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "kafka_producer_enable_idempotence" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_enable_idempotence"
+  type        = "String"
+  value       = var.kafka_producer_enable_idempotence
+  description = "Enable idempotent Kafka producer (KAFKA_PRODUCER_ENABLE_IDEMPOTENCE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_producer_acks" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_acks"
+  type        = "String"
+  value       = var.kafka_producer_acks
+  description = "Producer acknowledgement mode (KAFKA_PRODUCER_ACKS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_producer_retries" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_retries"
+  type        = "String"
+  value       = var.kafka_producer_retries
+  description = "Producer retries on transient failures (KAFKA_PRODUCER_RETRIES)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_producer_retry_backoff_ms" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_retry_backoff_ms"
+  type        = "String"
+  value       = var.kafka_producer_retry_backoff_ms
+  description = "Backoff in ms between producer retries (KAFKA_PRODUCER_RETRY_BACKOFF_MS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_producer_linger_ms" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_linger_ms"
+  type        = "String"
+  value       = var.kafka_producer_linger_ms
+  description = "Linger time in ms before the producer sends a batch (KAFKA_PRODUCER_LINGER_MS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_producer_batch_size" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_batch_size"
+  type        = "String"
+  value       = var.kafka_producer_batch_size
+  description = "Maximum bytes per producer batch (KAFKA_PRODUCER_BATCH_SIZE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_producer_compression_type" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_compression_type"
+  type        = "String"
+  value       = var.kafka_producer_compression_type
+  description = "Compression algorithm used by the Kafka producer (KAFKA_PRODUCER_COMPRESSION_TYPE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_producer_flush_timeout_seconds" {
+  name        = "${local.ssm_prefix}/secgov/kafka_producer_flush_timeout_seconds"
+  type        = "String"
+  value       = var.kafka_producer_flush_timeout_seconds
+  description = "Seconds to wait when flushing the producer buffer on shutdown (KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Kafka Audit Topics ────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "kafka_audit_topic" {
+  count = var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka_audit_topic"
+  type        = "String"
+  value       = local.kafka_topic_definitions["secgov-audit-events"].topic_name
+  description = "Kafka topic name for SecGov audit events (KAFKA_AUDIT_TOPIC)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Kafka Decision Audit ──────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "kafka_decision_audit_service" {
+  name        = "${local.ssm_prefix}/secgov/kafka_decision_audit_service"
+  type        = "String"
+  value       = var.kafka_decision_audit_service
+  description = "Logical service name stamped on decision audit events (KAFKA_DECISION_AUDIT_SERVICE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_decision_audit_event_version" {
+  name        = "${local.ssm_prefix}/secgov/kafka_decision_audit_event_version"
+  type        = "String"
+  value       = var.kafka_decision_audit_event_version
+  description = "Schema version for decision audit events (KAFKA_DECISION_AUDIT_EVENT_VERSION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_decision_audit_event_type_base" {
+  name        = "${local.ssm_prefix}/secgov/kafka_decision_audit_event_type_base"
+  type        = "String"
+  value       = var.kafka_decision_audit_event_type_base
+  description = "Base event type string for decision audit events (KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── OpenTelemetry ─────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "otel_enabled" {
+  name        = "${local.ssm_prefix}/secgov/otel_enabled"
+  type        = "String"
+  value       = var.otel_enabled
+  description = "Master switch for the OTel SDK (OTEL_ENABLED)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "control_plane_api_otel_service_name" {
+  name        = "${local.ssm_prefix}/secgov/control_plane_api/otel_service_name"
+  type        = "String"
+  value       = var.control_plane_api_otel_service_name
+  description = "OTel service name for the control-plane-api (OTEL_SERVICE_NAME)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_consumer_otel_service_name" {
+  name        = "${local.ssm_prefix}/secgov/otel_consumer/otel_service_name"
+  type        = "String"
+  value       = var.otel_consumer_otel_service_name
+  description = "OTel service name for the otel-consumer (OTEL_SERVICE_NAME)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_environment" {
+  name        = "${local.ssm_prefix}/secgov/otel_environment"
+  type        = "String"
+  value       = var.environment_name
+  description = "Deployment environment tag sent with all OTel telemetry (OTEL_ENVIRONMENT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_traces_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_traces_exporter"
+  type        = "String"
+  value       = var.otel_traces_exporter
+  description = "OTel traces exporter protocol (OTEL_TRACES_EXPORTER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_metrics_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_metrics_exporter"
+  type        = "String"
+  value       = var.otel_metrics_exporter
+  description = "OTel metrics exporter protocol (OTEL_METRICS_EXPORTER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_logs_exporter" {
+  name        = "${local.ssm_prefix}/secgov/otel_logs_exporter"
+  type        = "String"
+  value       = var.otel_logs_exporter
+  description = "OTel logs exporter protocol (OTEL_LOGS_EXPORTER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_exporter_otlp_endpoint" {
+  name        = "${local.ssm_prefix}/secgov/otel_exporter_otlp_endpoint"
+  type        = "String"
+  value       = var.otel_exporter_otlp_endpoint
+  description = "OTLP gRPC endpoint for all SecGov services (OTEL_EXPORTER_OTLP_ENDPOINT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_exporter_otlp_protocol" {
+  name        = "${local.ssm_prefix}/secgov/otel_exporter_otlp_protocol"
+  type        = "String"
+  value       = var.otel_exporter_otlp_protocol
+  description = "OTLP transport protocol (OTEL_EXPORTER_OTLP_PROTOCOL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "otel_xray_log_correlation" {
+  name        = "${local.ssm_prefix}/secgov/otel_xray_log_correlation"
+  type        = "String"
+  value       = var.otel_xray_log_correlation
+  description = "Enable X-Ray trace ID injection into logs (OTEL_XRAY_LOG_CORRELATION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# SecGov PostgreSQL Connection Configuration
+# Written for the control-plane-api and maintenance-jobs services.
+# POSTGRES_HOST is derived from local.aurora_endpoint (set when enable_audit = true)
+# or overridden via var.secgov_postgres_host.
+# Sensitive params (password, dsn) use SecureString and are only created when
+# the variable is non-empty — set ssm-fail-on-missing: false in the pipeline.
+# =============================================================================
+
+# Note: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, and
+# POSTGRES_PASSWORD are sourced from the existing audit module SSM params:
+#   /{env}/riai/audit/database_host     (aws_ssm_parameter.audit_database_host)
+#   /{env}/riai/audit/database_port     (aws_ssm_parameter.audit_database_port)
+#   /{env}/riai/audit/database_name     (aws_ssm_parameter.audit_database_name)
+#   /{env}/riai/audit/database_user     (aws_ssm_parameter.audit_database_user)
+#   /{env}/riai/audit/database_password (aws_ssm_parameter.audit_database_password)
+# These are not duplicated here — the maintenance-jobs pipeline reads them directly.
+
+resource "aws_ssm_parameter" "secgov_postgres_pool_min" {
+  name        = "${local.ssm_prefix}/secgov/postgres/pool_min"
+  type        = "String"
+  value       = var.secgov_postgres_pool_min
+  description = "Minimum connection pool size for secgov services (POSTGRES_POOL_MIN)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_postgres_pool_max" {
+  name        = "${local.ssm_prefix}/secgov/postgres/pool_max"
+  type        = "String"
+  value       = var.secgov_postgres_pool_max
+  description = "Maximum connection pool size for secgov services (POSTGRES_POOL_MAX)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_postgres_table_waivers" {
+  name        = "${local.ssm_prefix}/secgov/postgres/table_waivers"
+  type        = "String"
+  value       = var.secgov_postgres_table_waivers
+  description = "PostgreSQL table name for waivers (POSTGRES_TABLE_WAIVERS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_postgres_table_evidence_packs" {
+  name        = "${local.ssm_prefix}/secgov/postgres/table_evidence_packs"
+  type        = "String"
+  value       = var.secgov_postgres_table_evidence_packs
+  description = "PostgreSQL table name for evidence packs (POSTGRES_TABLE_EVIDENCE_PACKS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Kafka SSL Certificate Configuration (SecGov-specific)
+# Complement to /kafka/ssl_ca_location written by the Kafka pipeline.
+# Only created when non-empty — PLAINTEXT/SASL_PLAINTEXT environments leave
+# these blank and rely on ssm-fail-on-missing: false in the pipeline.
+# =============================================================================
+
+resource "aws_ssm_parameter" "secgov_kafka_ssl_certificate_location" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
+  count = var.kafka_ssl_certificate_location != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/ssl_certificate_location"
+  type        = "SecureString"
+  value       = var.kafka_ssl_certificate_location
+  description = "Client TLS certificate path/PEM for Kafka mTLS (KAFKA_SSL_CERTIFICATE_LOCATION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_ssl_key_location" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
+  count = var.kafka_ssl_key_location != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_location"
+  type        = "SecureString"
+  value       = var.kafka_ssl_key_location
+  description = "Client TLS private key path/PEM for Kafka mTLS (KAFKA_SSL_KEY_LOCATION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_ssl_key_password" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
+  count = var.kafka_ssl_key_password != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_password"
+  type        = "SecureString"
+  value       = var.kafka_ssl_key_password
+  description = "Password for the Kafka client TLS private key (KAFKA_SSL_KEY_PASSWORD)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Maintenance Jobs Configuration
+# Parameters consumed by the security-maintenance-jobs Kubernetes Deployment.
+# The cron schedule is read by the internal Python APScheduler at pod startup.
+# =============================================================================
+
+resource "aws_ssm_parameter" "waiver_expiry_cron_schedule" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/waiver_expiry_cron_schedule"
+  type        = "String"
+  value       = var.waiver_expiry_cron_schedule
+  description = "Cron expression for the internal waiver expiry scheduler (WAIVER_EXPIRY_CRON_SCHEDULE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "enable_waiver_expiry_scheduler" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/enable_waiver_expiry_scheduler"
+  type        = "String"
+  value       = var.enable_waiver_expiry_scheduler
+  description = "Toggle the waiver expiry scheduler on/off (ENABLE_WAIVER_EXPIRY_SCHEDULER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_replicas" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/replicas"
+  type        = "String"
+  value       = tostring(var.maintenance_jobs_replicas)
+  description = "Number of maintenance-jobs pod replicas — must be 1 (MAINTENANCE_JOBS_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_resources_requests_cpu" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/requests_cpu"
+  type        = "String"
+  value       = var.maintenance_jobs_resources.requests_cpu
+  description = "CPU request for the maintenance-jobs pod (MAINTENANCE_JOBS_REQUESTS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_resources_requests_memory" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/requests_memory"
+  type        = "String"
+  value       = var.maintenance_jobs_resources.requests_memory
+  description = "Memory request for the maintenance-jobs pod (MAINTENANCE_JOBS_REQUESTS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_resources_limits_cpu" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/limits_cpu"
+  type        = "String"
+  value       = var.maintenance_jobs_resources.limits_cpu
+  description = "CPU limit for the maintenance-jobs pod (MAINTENANCE_JOBS_LIMITS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_resources_limits_memory" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/limits_memory"
+  type        = "String"
+  value       = var.maintenance_jobs_resources.limits_memory
+  description = "Memory limit for the maintenance-jobs pod (MAINTENANCE_JOBS_LIMITS_MEMORY)"
   overwrite   = true
 
   tags = local.common_tags

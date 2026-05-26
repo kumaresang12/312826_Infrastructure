@@ -118,6 +118,45 @@ The Keycloak pipeline stores credentials in SSM for downstream services to use w
 | `/{environment}/riai/keycloak/external_url` | Keycloak external URL |
 | `/{environment}/riai/keycloak/realm_name` | Realm name |
 
+## Admin Credential Rotation
+
+The initial admin credentials (`keycloak_admin_user`/`keycloak_admin_password`) are used only for the first Keycloak deployment. After initial setup, credentials can be rotated without modifying Terraform state.
+
+### Rotation Procedure
+
+1. **Create new admin user in Keycloak console:**
+   - Login to Keycloak admin console with current credentials
+   - Navigate to Users → Add user
+   - Create new admin user with desired username
+   - Assign the `admin` realm role to the new user
+   - Set a secure password
+
+2. **Update SSM Parameters:**
+   ```bash
+   aws ssm put-parameter --name "/{environment}/riai/keycloak/admin_user" \
+       --value "new-admin-username" --type SecureString --overwrite
+   ```
+
+3. **Update GitHub Environment Secrets:**
+   - Update the `KEYCLOAK_ADMIN_PASSWORD` secret (the workflows export this to `TF_VAR_keycloak_admin_password` for Terraform/Keycloak provider authentication)
+
+4. **Optional: Disable old admin user** in Keycloak console
+
+### Why This Works
+
+The Terraform resources for admin credentials use `lifecycle { ignore_changes }`:
+
+- `aws_ssm_parameter.keycloak_admin_user` — ignores value changes
+- `kubectl_manifest.keycloak_secret` — ignores yaml_body changes
+
+This prevents Terraform from detecting drift and trying to revert manually rotated credentials. The Keycloak provider authenticates using the credentials from GitHub secrets (which should match the new credentials), not from Terraform state.
+
+### Important Notes
+
+- **Always update GitHub secrets BEFORE running the pipeline** after rotation
+- The Keycloak Kubernetes secret (`keycloak-secret`) will not be auto-updated by Terraform; update it directly with kubectl if needed
+- Downstream pipelines that use the Keycloak provider will automatically use credentials from SSM
+
 ## File Structure
 
 ```

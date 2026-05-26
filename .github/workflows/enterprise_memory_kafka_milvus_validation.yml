@@ -1,0 +1,357 @@
+name: Enterprise Memory / Kafka / Milvus Validation
+run-name: "EM/Kafka/Milvus Validation —> [${{ inputs.environment }}] ${{ inputs.run_write_flow && '(WRITE)' || '(READ-ONLY)' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops18, devops01, devops15)'
+        required: true
+        type: string
+        default: 'devops18'
+      read_only:
+        description: 'Read-only mode (no mutations)'
+        required: false
+        type: boolean
+        default: true
+
+      # --- Namespace overrides ---
+      enterprise_memory_namespace:
+        description: 'EM namespace'
+        required: false
+        type: string
+        default: 'enterprise-memory'
+      milvus_namespace:
+        description: 'Milvus namespace'
+        required: false
+        type: string
+        default: 'milvus'
+      kafka_namespace:
+        description: 'Kafka namespace'
+        required: false
+        type: string
+        default: 'kafka'
+
+      # --- Kafka overrides ---
+      kafka_topic:
+        description: 'Kafka ingestion topic'
+        required: false
+        type: string
+        default: 'document.ingestion.events'
+      kafka_dlq_topic:
+        description: 'Kafka DLQ topic'
+        required: false
+        type: string
+        default: 'document.ingestion.dlq'
+      kafka_consumer_group:
+        description: 'Kafka consumer group'
+        required: false
+        type: string
+        default: 'enterprise-memory-ingestion-group'
+
+      # --- Optional toggles ---
+      skip_aws:
+        description: 'Skip AWS checks (S3, EBS, Backup)'
+        required: false
+        type: boolean
+        default: false
+      skip_pulsar:
+        description: 'Skip Milvus Pulsar checks'
+        required: false
+        type: boolean
+        default: false
+      log_tail_lines:
+        description: 'Number of log tail lines to collect'
+        required: false
+        type: number
+        default: 200
+      fail_on_critical:
+        description: 'Fail workflow if validation returns CRITICAL'
+        required: false
+        type: boolean
+        default: false
+
+      # --- Write / E2E flow (disabled by default) ---
+      run_write_flow:
+        description: 'Enable write/E2E flow (sandbox only, requires confirmation)'
+        required: false
+        type: boolean
+        default: false
+      write_confirm:
+        description: 'Confirmation phrase for write flow'
+        required: false
+        type: string
+        default: ''
+      test_tenant:
+        description: 'Tenant ID for write flow'
+        required: false
+        type: string
+        default: ''
+      test_context:
+        description: 'Classification context for write flow'
+        required: false
+        type: string
+        default: ''
+      test_language:
+        description: 'Language for write flow'
+        required: false
+        type: string
+        default: 'en'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  # ============================================
+  # JOB: Validate Environment
+  # ============================================
+  validate-environment:
+    name: Validate target environment
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'enterprise-memory-kafka-milvus-validation'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/vpc/id
+
+  # ============================================
+  # JOB: EM / Kafka / Milvus Validation
+  # ============================================
+  validation:
+    name: EM/Kafka/Milvus Validation
+    runs-on: ubuntu-latest
+    needs: [validate-environment]
+    if: github.event_name == 'workflow_dispatch' && needs.validate-environment.result == 'success'
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      validation_status: ${{ steps.run-validation.outputs.validation_status }}
+      validation_duration: ${{ steps.run-validation.outputs.duration }}
+      exit_code: ${{ steps.run-validation.outputs.exit_code }}
+
+    steps:
+      # ------------------------------------------
+      # SETUP: AWS & EKS Access
+      # ------------------------------------------
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify cluster access
+        run: |
+          echo "EKS cluster: ${{ steps.eks-access.outputs.eks-cluster-name }}"
+          kubectl cluster-info
+          kubectl get ns | head -20
+
+      # ------------------------------------------
+      # RUN VALIDATION
+      # ------------------------------------------
+      - name: Run EM/Kafka/Milvus Validation
+        id: run-validation
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+        run: |
+          START_TIME=$(date +%s)
+
+          # Build command
+          CMD="python .github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py"
+          CMD="${CMD} --env ${ENVIRONMENT}"
+          CMD="${CMD} --region ${AWS_REGION}"
+          CMD="${CMD} --cluster-name ${{ steps.eks-access.outputs.eks-cluster-name }}"
+          CMD="${CMD} --enterprise-memory-namespace ${{ inputs.enterprise_memory_namespace }}"
+          CMD="${CMD} --milvus-namespace ${{ inputs.milvus_namespace }}"
+          CMD="${CMD} --kafka-namespace ${{ inputs.kafka_namespace }}"
+          CMD="${CMD} --kafka-topic ${{ inputs.kafka_topic }}"
+          CMD="${CMD} --kafka-dlq-topic ${{ inputs.kafka_dlq_topic }}"
+          CMD="${CMD} --kafka-consumer-group ${{ inputs.kafka_consumer_group }}"
+          CMD="${CMD} --tail ${{ inputs.log_tail_lines }}"
+
+          if [ "${{ inputs.skip_aws }}" == "true" ]; then
+            CMD="${CMD} --skip-aws"
+          fi
+
+          if [ "${{ inputs.skip_pulsar }}" == "true" ]; then
+            CMD="${CMD} --skip-pulsar"
+          fi
+
+          # Write flow
+          if [ "${{ inputs.run_write_flow }}" == "true" ]; then
+            CMD="${CMD} --run-write-flow"
+            CONFIRM="${{ inputs.write_confirm }}"
+            if [ -n "${CONFIRM}" ]; then
+              CMD="${CMD} --confirm \"${CONFIRM}\""
+            fi
+            TENANT="${{ inputs.test_tenant }}"
+            if [ -n "${TENANT}" ]; then
+              CMD="${CMD} --test-tenant ${TENANT}"
+            fi
+            CONTEXT="${{ inputs.test_context }}"
+            if [ -n "${CONTEXT}" ]; then
+              CMD="${CMD} --test-context ${CONTEXT}"
+            fi
+            CMD="${CMD} --test-language ${{ inputs.test_language }}"
+            CMD="${CMD} --allowed-write-envs devops18,sandbox"
+          fi
+
+          echo "Running: ${CMD}"
+          eval ${CMD}
+          EXIT_CODE=$?
+
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+
+          echo "exit_code=${EXIT_CODE}" >> $GITHUB_OUTPUT
+          echo "duration=${DURATION}" >> $GITHUB_OUTPUT
+
+          # Map exit code to status
+          case ${EXIT_CODE} in
+            0) echo "validation_status=OK" >> $GITHUB_OUTPUT ;;
+            1) echo "validation_status=WARNING" >> $GITHUB_OUTPUT ;;
+            2) echo "validation_status=CRITICAL" >> $GITHUB_OUTPUT ;;
+            *) echo "validation_status=UNKNOWN" >> $GITHUB_OUTPUT ;;
+          esac
+
+          # Exit 0 so summary/artifacts steps always run
+          exit 0
+
+      # ------------------------------------------
+      # STEP SUMMARY
+      # ------------------------------------------
+      - name: Generate Step Summary
+        if: always()
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          echo "## EM / Kafka / Milvus Validation" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
+          DURATION="${{ steps.run-validation.outputs.duration }}"
+          STATUS="${{ steps.run-validation.outputs.validation_status }}"
+          MODE="${{ inputs.run_write_flow == true && 'WRITE' || 'READ-ONLY' }}"
+
+          echo "| Field | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | \`${ENVIRONMENT}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Region | \`${{ vars.AWS_REGION }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Cluster | \`${{ steps.eks-access.outputs.eks-cluster-name }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Mode | ${MODE} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Status | **${STATUS:-N/A}** |" >> $GITHUB_STEP_SUMMARY
+          echo "| Exit code | ${EXIT_CODE:-N/A} (0=OK, 1=WARNING, 2=CRITICAL) |" >> $GITHUB_STEP_SUMMARY
+          echo "| Duration | ${DURATION:-N/A}s |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Embed the generated markdown report
+          latest_summary=$(find reports/em_kafka_milvus_validation/${ENVIRONMENT} -name summary.md -type f 2>/dev/null | sort | tail -n 1)
+
+          if [ -n "${latest_summary}" ] && [ -f "${latest_summary}" ]; then
+            echo "<details>" >> $GITHUB_STEP_SUMMARY
+            echo "<summary>Click to expand full validation report</summary>" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            cat "${latest_summary}" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "</details>" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "⚠️ No validation report generated (script may have failed before producing output)." >> $GITHUB_STEP_SUMMARY
+          fi
+
+      # ------------------------------------------
+      # UPLOAD ARTIFACTS
+      # ------------------------------------------
+      - name: Upload Validation Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: em-kafka-milvus-validation-${{ inputs.environment }}-${{ github.run_number }}
+          path: reports/em_kafka_milvus_validation/${{ inputs.environment }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # ------------------------------------------
+      # FAIL ON CRITICAL (optional)
+      # ------------------------------------------
+      - name: Evaluate Validation Result
+        if: always()
+        run: |
+          EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
+          STATUS="${{ steps.run-validation.outputs.validation_status }}"
+          echo "Validation status: ${STATUS} (exit code: ${EXIT_CODE})"
+
+          if [ "${{ inputs.fail_on_critical }}" == "true" ] && [ "${EXIT_CODE}" == "2" ]; then
+            echo "::error::EM/Kafka/Milvus validation returned CRITICAL (exit code 2) and fail_on_critical is enabled."
+            exit 2
+          fi
+
+          # Report as annotations without failing workflow
+          if [ "${EXIT_CODE}" == "2" ]; then
+            echo "::warning::EM/Kafka/Milvus validation returned CRITICAL. Review the uploaded artifact."
+          elif [ "${EXIT_CODE}" == "1" ]; then
+            echo "::warning::EM/Kafka/Milvus validation returned WARNING."
+          fi
+
+      # ------------------------------------------
+      # CLEANUP: IP Whitelist
+      # ------------------------------------------
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}

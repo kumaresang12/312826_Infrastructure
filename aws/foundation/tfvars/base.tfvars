@@ -60,8 +60,12 @@ eks_enable_ebs_csi_driver = true
 eks_enable_efs_csi_driver = true
 
 # EKS Add-ons versions (DO NOT leave empty - latest versions may break app pods)
-# The CloudWatch Observability addon auto-injects OTel into pods, and newer
-# versions can cause IMDS 403 errors that crash Python apps on startup.
+# The CloudWatch Observability addon auto-injects OTel into pods. Versions
+# v5+ can trigger IMDS 403 errors that crash Python apps on startup, so this
+# is pinned to the v4.x series. If upgrading, see
+# aws/secgov/modules/otel-monitoring/README.md and, where needed, opt out of
+# Python auto-injection with:
+# instrumentation.opentelemetry.io/inject-python: "false"
 eks_addons_versions = {
   "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
   "coredns"                         = "v1.12.3-eksbuild.1"
@@ -143,7 +147,7 @@ github_oidc_create_provider = true
 # =============================================================================
 
 nginx_ingress_enable            = true
-nginx_ingress_chart_version     = "4.10.0"
+nginx_ingress_chart_version     = "4.11.8"
 nginx_ingress_namespace         = "ingress-nginx"
 nginx_ingress_class_name        = "nginx"
 nginx_ingress_node_port_http    = 30080

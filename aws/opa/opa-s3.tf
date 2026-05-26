@@ -9,6 +9,13 @@ resource "kubernetes_namespace" "opa" {
       managed-by  = "terraform"
     }
   }
+
+  lifecycle {
+    ignore_changes = [
+      # Dynatrace OneAgent Operator adds this label dynamically
+      metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+    ]
+  }
 }
 
 

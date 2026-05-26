@@ -17,6 +17,11 @@ output "keycloak_client_uuid" {
   value       = keycloak_openid_client.canvas.id
 }
 
+output "keycloak_backend_service_account_user_id" {
+  description = "Keycloak service account user ID for Canvas Backend client"
+  value       = keycloak_openid_client.canvas_backend.service_account_user_id
+}
+
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = var.keycloak_realm_name
@@ -59,4 +64,15 @@ output "irsa_role_arn" {
 output "ssm_irsa_role_arn_path" {
   description = "SSM parameter path for the Canvas backend IRSA role ARN. Null when IRSA is disabled."
   value       = var.enable_irsa ? aws_ssm_parameter.canvas_irsa_role_arn[0].name : null
+}
+
+# Builder agent artefacts bucket outputs
+output "builder_agent_artifacts_bucket" {
+  description = "S3 bucket name for Canvas builder agent artefacts"
+  value       = aws_s3_bucket.builder_agent_artefacts.bucket
+}
+
+output "ssm_builder_agent_artifacts_bucket_path" {
+  description = "SSM parameter path for the Canvas builder agent artefacts bucket name"
+  value       = aws_ssm_parameter.canvas_builder_agent_artifacts_bucket.name
 }

@@ -20,6 +20,10 @@ data "aws_eks_cluster_auth" "cluster" {
 
 provider "aws" {
   region = var.aws_region
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 provider "kubernetes" {
@@ -33,6 +37,14 @@ provider "kubectl" {
   cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
   token                  = data.aws_eks_cluster_auth.cluster.token
   load_config_file       = false
+}
+
+provider "helm" {
+  kubernetes {
+    host                   = data.aws_eks_cluster.cluster.endpoint
+    cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
+    token                  = data.aws_eks_cluster_auth.cluster.token
+  }
 }
 
 # Keycloak provider — connects to the existing Keycloak instance in the cluster.
@@ -117,14 +129,16 @@ module "kafka_topic" {
 # =============================================================================
 
 resource "random_password" "secgov_kafka_sasl_password" {
-  count = var.enable_kafka_topics ? 1 : 0
+  # Only generate a password when a SASL Kafka user is actually being created.
+  # Gating on enable_kafka_user avoids an unused secret in PLAINTEXT environments.
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   length  = 32
   special = true
 }
 
 resource "kubernetes_secret_v1" "secgov_kafka_user_password" {
-  count = var.enable_kafka_topics ? 1 : 0
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   metadata {
     name      = "${var.kafka_sasl_username}-password"
@@ -139,7 +153,7 @@ resource "kubernetes_secret_v1" "secgov_kafka_user_password" {
 }
 
 resource "kubernetes_manifest" "secgov_kafka_user" {
-  count = var.enable_kafka_topics ? 1 : 0
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   manifest = {
     apiVersion = "kafka.strimzi.io/v1beta2"
@@ -216,7 +230,7 @@ module "audit_aurora" {
   audit_db_password   = var.audit_db_password
 
   # Schema Configuration
-  audit_db_schema     = var.audit_database_schema
+  audit_db_schema = var.audit_database_schema
 
   # Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
@@ -230,6 +244,89 @@ module "audit_aurora" {
   flyway_image            = var.flyway_image
   db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
   flyway_baseline_version = var.flyway_baseline_version
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Config-driven import: adopt an existing CloudWatch log group that ADOT
+# created before Terraform began managing it (ResourceAlreadyExistsException
+# guard). Set import_adot_log_group = true in the environment tfvars, run
+# `tofu apply`, then revert to false. The for_each makes this a no-op for
+# fresh environments where the log group does not yet exist.
+# Requires OpenTofu >= 1.7.0 (for_each support in import blocks).
+# =============================================================================
+
+import {
+  for_each = var.enable_otel_monitoring && var.import_adot_log_group ? toset(["this"]) : toset([])
+  to       = module.otel_monitoring[0].aws_cloudwatch_log_group.application_logs
+  id       = "${coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")}/application-logs"
+}
+
+# =============================================================================
+# Sub-Module: OTel Monitoring
+# Deploys the ADOT Collector on EKS and provisions CloudWatch alarms,
+# dashboards, log groups, and metric filters for the three audit consumer
+# applications (domain-event-router, audit-events-consumer,
+# decision-audit-consumer). Enabled when enable_otel_monitoring = true.
+# =============================================================================
+
+module "otel_monitoring" {
+  count  = var.enable_otel_monitoring ? 1 : 0
+  source = "./modules/otel-monitoring"
+
+  # AWS / Environment
+  aws_region       = var.aws_region
+  environment_name = var.environment_name
+  client_id        = var.client_id
+
+  # EKS / OIDC — sourced from SSM via secgov locals
+  eks_cluster_name      = local.eks_cluster_name
+  eks_oidc_provider_arn = local.eks_oidc_provider_arn
+  eks_oidc_provider_url = local.eks_oidc_provider_url
+
+  # ADOT Collector
+  adot_namespace            = var.adot_namespace
+  adot_service_account_name = var.adot_service_account_name
+  adot_release_name         = var.adot_release_name
+  adot_chart_version        = var.adot_chart_version
+  adot_image_tag            = var.adot_image_tag
+  adot_deployment_mode      = var.adot_deployment_mode
+  adot_resources            = var.adot_resources
+
+  # Kafka — Prometheus scrape config + OTel Kafka receivers
+  kafka_namespace          = var.kafka_namespace
+  kafka_cluster_name       = var.kafka_cluster_name
+  kafka_exporter_port      = var.kafka_exporter_port
+  kafka_bootstrap_servers  = var.enable_kafka_topics ? data.aws_ssm_parameter.kafka_bootstrap_servers[0].value : "${var.kafka_cluster_name}-kafka-bootstrap.${var.kafka_namespace}.svc.cluster.local:9092"
+  kafka_security_protocol  = var.kafka_security_protocol
+  kafka_sasl_mechanism     = var.kafka_sasl_mechanism
+  kafka_sasl_username      = var.enable_kafka_user ? var.kafka_sasl_username : ""
+  kafka_sasl_password      = var.enable_kafka_user ? random_password.secgov_kafka_sasl_password[0].result : ""
+  kafka_otel_topic_logs    = coalesce(var.kafka_topic_logs, "otel-logs")
+  kafka_otel_topic_traces  = coalesce(var.kafka_topic_traces, "otel-traces")
+  kafka_otel_topic_metrics = coalesce(var.kafka_topic_metrics, "otel-metrics")
+
+  # Consumer Applications — each consumer runs in its own namespace
+  consumer_namespaces = {
+    domain_event_router   = var.audit_consumer_namespace_domain_event_router
+    audit_events          = var.audit_consumer_namespace_audit_events
+    decision_audit_events = var.audit_consumer_namespace_decision_audit_events
+  }
+  security_api_namespace    = var.security_api_namespace
+  consumer_log_group_prefix = coalesce(var.otel_consumer_log_group_prefix, "/riai/${var.environment_name}/audit-consumers")
+  log_retention_days        = var.otel_log_retention_days
+
+  # CloudWatch
+  cloudwatch_metric_namespace = coalesce(var.otel_cloudwatch_metric_namespace, "RIAI/${var.environment_name}/AuditConsumers")
+
+  # Alarm Thresholds
+  consumer_lag_threshold            = var.otel_consumer_lag_threshold
+  lag_alarm_evaluation_periods      = var.otel_lag_alarm_evaluation_periods
+  pod_restart_threshold             = var.otel_pod_restart_threshold
+  no_consumption_evaluation_periods = var.otel_no_consumption_evaluation_periods
+  pg_error_threshold                = var.otel_pg_error_threshold
+  alert_email                       = var.otel_alert_email
 
   tags = local.common_tags
 }

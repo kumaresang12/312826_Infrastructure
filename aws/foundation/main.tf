@@ -2,6 +2,10 @@
 provider "aws" {
   region = var.aws_region
   #profile = "coe_test"
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 # Configure Helm Provider
@@ -183,6 +187,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
     id     = "delete-old-logs"
     status = "Enabled"
 
+    # Empty filter applies to all objects in the bucket
+    filter {}
+
     expiration {
       days = 90
     }
@@ -214,6 +221,23 @@ resource "aws_s3_bucket_policy" "alb_logs" {
         }
         Action   = "s3:GetBucketAcl"
         Resource = aws_s3_bucket.alb_logs[0].arn
+      },
+      {
+        Sid    = "ForceSSLOnlyAccess"
+        Effect = "Deny"
+        Principal = {
+          AWS = "*"
+        }
+        Action = "s3:*"
+        Resource = [
+          aws_s3_bucket.alb_logs[0].arn,
+          "${aws_s3_bucket.alb_logs[0].arn}/*"
+        ]
+        Condition = {
+          Bool = {
+            "aws:SecureTransport" = "false"
+          }
+        }
       }
     ]
   })
@@ -414,11 +438,25 @@ module "dynatrace" {
   dynatrace_api_token         = var.dynatrace_api_token
   dynatrace_data_ingest_token = var.dynatrace_data_ingest_token
   operator_chart_version      = var.dynatrace_operator_chart_version
-  skip_cert_check             = var.dynatrace_skip_cert_check
-  activegate_capabilities     = var.dynatrace_activegate_capabilities
-  activegate_resources        = var.dynatrace_activegate_resources
-  enable_log_monitoring       = var.dynatrace_enable_log_monitoring
-  enable_metadata_enrichment  = var.dynatrace_enable_metadata_enrichment
+
+  # ActiveGate
+  activegate_resources = var.dynatrace_activegate_resources
+  activegate_replicas  = var.dynatrace_activegate_replicas
+
+  # Telemetry Ingest
+  enable_telemetry_ingest    = var.dynatrace_enable_telemetry_ingest
+  telemetry_ingest_protocols = var.dynatrace_telemetry_ingest_protocols
+
+  # OTel Collector
+  enable_otel_collector = var.dynatrace_enable_otel_collector
+  otel_collector_image  = var.dynatrace_otel_collector_image
+
+  # Log Monitoring
+  enable_log_monitoring = var.dynatrace_enable_log_monitoring
+  log_monitoring_image  = var.dynatrace_log_monitoring_image
+
+  # Namespace Injection (Opt-Out)
+  dynatrace_injection_excluded_namespaces = var.dynatrace_injection_excluded_namespaces
 
   depends_on = [module.eks]
 }
@@ -490,4 +528,37 @@ resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
   tags = merge(local.common_tags, {
     Name = "${local.name_prefix}-dt-rum-canvas"
   })
+}
+
+# =============================================================================
+# Dynatrace S3 Log Forwarder
+# =============================================================================
+# Forwards ALB access logs from S3 to Dynatrace for analysis.
+# Requires: ALB access logs enabled + forwarder container image in ECR.
+# =============================================================================
+
+# Enable EventBridge notifications on the ALB logs bucket
+resource "aws_s3_bucket_notification" "alb_logs_eventbridge" {
+  count  = var.alb_enable && var.alb_enable_access_logs && var.enable_dynatrace_s3_log_forwarder ? 1 : 0
+  bucket = aws_s3_bucket.alb_logs[0].id
+
+  eventbridge = true
+}
+
+module "dynatrace_s3_log_forwarder" {
+  count  = var.alb_enable && var.alb_enable_access_logs && var.enable_dynatrace_s3_log_forwarder ? 1 : 0
+  source = "./modules/dynatrace/s3-log-forwarder"
+
+  environment_name           = var.environment_name
+  client_id                  = var.client_id
+  alb_logs_bucket_name       = aws_s3_bucket.alb_logs[0].id
+  alb_logs_bucket_arn        = aws_s3_bucket.alb_logs[0].arn
+  dynatrace_api_url          = var.dynatrace_api_url
+  dynatrace_log_ingest_token = var.dynatrace_data_ingest_token
+  forwarder_image_tag        = var.dynatrace_s3_forwarder_image_tag
+  memory_size                = var.dynatrace_s3_forwarder_memory_size
+  max_concurrency            = var.dynatrace_s3_forwarder_max_concurrency
+  tags                       = local.common_tags
+
+  depends_on = [aws_s3_bucket.alb_logs, aws_s3_bucket_notification.alb_logs_eventbridge]
 }

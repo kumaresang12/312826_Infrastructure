@@ -21,9 +21,11 @@ output "enabled_products" {
   value = compact([
     var.enable_marketplace ? "marketplace" : "",
     var.enable_canvas ? "canvas" : "",
+    var.enable_canvas_ide ? "canvas-ide" : "",
     var.enable_control_tower ? "control-tower" : "",
     var.enable_enterprise_memory ? "enterprise-memory" : "",
     var.enable_integration_hub ? "integration-hub" : "",
+    var.enable_ump ? "ump" : "",
   ])
 }
 
@@ -70,6 +72,25 @@ output "canvas_keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL for Canvas"
   value       = var.enable_canvas ? module.canvas[0].keycloak_issuer_url : null
   sensitive   = true
+}
+
+# =============================================================================
+# Canvas IDE Outputs (conditional)
+# =============================================================================
+
+output "canvas_ide_enabled" {
+  description = "Whether Canvas IDE is enabled"
+  value       = var.enable_canvas_ide
+}
+
+output "canvas_ide_vscode_uploads_bucket" {
+  description = "S3 bucket name for Canvas IDE VSCode uploads"
+  value       = var.enable_canvas_ide ? module.canvas_ide[0].vscode_uploads_bucket : null
+}
+
+output "canvas_ide_irsa_role_arn" {
+  description = "IAM role ARN for Canvas IDE IRSA"
+  value       = var.enable_canvas_ide ? module.canvas_ide[0].irsa_role_arn : null
 }
 
 # =============================================================================
@@ -129,6 +150,26 @@ output "integration_hub_url" {
 output "integration_hub_keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL for Integration Hub"
   value       = var.enable_integration_hub ? module.integration_hub[0].keycloak_issuer_url : null
+  sensitive   = true
+}
+
+# =============================================================================
+# UMP Outputs (conditional)
+# =============================================================================
+
+output "ump_enabled" {
+  description = "Whether UMP is enabled"
+  value       = var.enable_ump
+}
+
+output "ump_url" {
+  description = "UMP application URL"
+  value       = var.enable_ump ? module.ump[0].ump_url : null
+}
+
+output "ump_keycloak_issuer_url" {
+  description = "Keycloak OIDC issuer URL for UMP"
+  value       = var.enable_ump ? module.ump[0].keycloak_issuer_url : null
   sensitive   = true
 }
 

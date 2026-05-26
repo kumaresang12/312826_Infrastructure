@@ -9,6 +9,13 @@ resource "kubernetes_namespace" "temporal" {
       managed-by  = "terraform"
     }
   }
+
+  lifecycle {
+    ignore_changes = [
+      # Dynatrace OneAgent Operator adds this label dynamically
+      metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+    ]
+  }
 }
 
 # =============================================================================
@@ -305,6 +312,20 @@ resource "helm_release" "temporal" {
   set {
     name  = "elasticsearch.resources.limits.memory"
     value = var.elasticsearch_memory_limit
+  }
+
+  # Elasticsearch persistent storage - prevents data loss on node restarts
+  set {
+    name  = "elasticsearch.persistence.enabled"
+    value = "true"
+  }
+  set {
+    name  = "elasticsearch.volumeClaimTemplate.accessModes[0]"
+    value = "ReadWriteOnce"
+  }
+  set {
+    name  = "elasticsearch.volumeClaimTemplate.resources.requests.storage"
+    value = var.elasticsearch_storage_size
   }
 
   # --- Temporal History ---

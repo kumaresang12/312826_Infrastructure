@@ -43,6 +43,11 @@
       "description": "AI Canvas application for visual workflow design",
       "modules": ["foundation","aurora","keycloak","minio"]
     },
+    "canvas_ide": {
+      "displayName": "Canvas IDE",
+      "description": "Canvas IDE VSCode extension backend",
+      "modules": ["foundation"]
+    },
     "ent_memory": {
       "displayName": "Ent. Memory",
       "description": "Ent. Memory",
@@ -52,6 +57,11 @@
       "displayName": "Marketplace",
       "description": "Service Marketplace",
       "modules": ["foundation", "aurora", "keycloak"]
+    },
+    "ump": {
+      "displayName": "UMP",
+      "description": "Unified Marketing Platform",
+      "modules": ["foundation", "aurora", "keycloak", "litellm", "temporal", "milvus", "redis", "minio"]
     },
     "full_platform": {
       "displayName": "Full Platform",

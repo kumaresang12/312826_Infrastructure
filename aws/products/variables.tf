@@ -44,6 +44,24 @@ variable "enable_canvas" {
   default     = false
 }
 
+variable "enable_canvas_ide" {
+  description = "Enable Canvas IDE (VSCode extension) product deployment"
+  type        = bool
+  default     = false
+}
+
+variable "canvas_ide_namespace" {
+  description = "Kubernetes namespace where the Canvas IDE backend runs (used to scope the IRSA trust policy)"
+  type        = string
+  default     = "canvas"
+}
+
+variable "canvas_ide_service_account_name" {
+  description = "Kubernetes service account name for the Canvas IDE backend (used in the IRSA trust policy)"
+  type        = string
+  default     = "canvas-asl"
+}
+
 variable "enable_control_tower" {
   description = "Enable Control Tower product deployment"
   type        = bool
@@ -58,6 +76,12 @@ variable "enable_enterprise_memory" {
 
 variable "enable_integration_hub" {
   description = "Enable Integration Hub product deployment"
+  type        = bool
+  default     = false
+}
+
+variable "enable_ump" {
+  description = "Enable UMP (Unified Marketing Platform) product deployment"
   type        = bool
   default     = false
 }
@@ -196,6 +220,16 @@ variable "integration_hub_path" {
   description = "URL path for Integration Hub (e.g., /integration-hub)"
   type        = string
   default     = "/riai/integration-hub"
+}
+
+# -----------------------------------------------------------------------------
+# UMP Configuration
+# -----------------------------------------------------------------------------
+
+variable "ump_path" {
+  description = "URL path for UMP (e.g., /riai/ump)"
+  type        = string
+  default     = "/riai/ump"
 }
 
 # -----------------------------------------------------------------------------

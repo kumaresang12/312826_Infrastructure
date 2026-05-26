@@ -52,6 +52,27 @@ locals {
   module_tags = merge(var.tags, {
     Application = "integration_hub"
   })
+
+  # S3 bucket name (created by canvas-ide module)
+  vscode_uploads_bucket = "riai-${var.environment_name}-vscode-uploads"
+}
+
+# =============================================================================
+# Data Sources - EKS OIDC Provider
+# =============================================================================
+
+data "aws_ssm_parameter" "eks_oidc_provider_arn" {
+  name = "${local.ssm_prefix}/eks/oidc_provider_arn"
+}
+
+data "aws_ssm_parameter" "eks_oidc_provider_url" {
+  name = "${local.ssm_prefix}/eks/oidc_provider_url"
+}
+
+locals {
+  eks_oidc_provider_arn = data.aws_ssm_parameter.eks_oidc_provider_arn.value
+  eks_oidc_provider_url = data.aws_ssm_parameter.eks_oidc_provider_url.value
+  oidc_issuer_id        = replace(local.eks_oidc_provider_url, "https://", "")
 }
 
 resource "keycloak_role" "integration_hub_admin" {
@@ -430,6 +451,95 @@ resource "aws_ssm_parameter" "integration_hub_external_url" {
   type        = "String"
   value       = local.integration_hub_external_url
   description = "integration_hub external URL"
+
+  tags = local.module_tags
+}
+
+# =============================================================================
+# IRSA: IAM Role for Integration Hub Service Account
+# =============================================================================
+
+resource "aws_iam_role" "integration_hub" {
+  name = "${var.environment_name}-integration-hub-irsa"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = local.eks_oidc_provider_arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${local.oidc_issuer_id}:sub" = "system:serviceaccount:${var.integration_hub_namespace}:${var.integration_hub_service_account_name}"
+            "${local.oidc_issuer_id}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-integration-hub-irsa"
+  })
+}
+
+# =============================================================================
+# IAM Policy: S3 Access for VSCode Uploads
+# =============================================================================
+
+data "aws_iam_policy_document" "vscode_uploads" {
+  statement {
+    sid    = "VSCodeUploadsReadWrite"
+    effect = "Allow"
+    actions = [
+      "s3:PutObject",
+      "s3:GetObject",
+      "s3:DeleteObject"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.vscode_uploads_bucket}/*"
+    ]
+  }
+
+  statement {
+    sid    = "VSCodeUploadsListBucket"
+    effect = "Allow"
+    actions = [
+      "s3:ListBucket"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.vscode_uploads_bucket}"
+    ]
+  }
+}
+
+resource "aws_iam_policy" "vscode_uploads" {
+  name        = "${var.environment_name}-integration-hub-vscode-uploads"
+  description = "Allow Integration Hub pods to read/write to the VSCode uploads bucket"
+  policy      = data.aws_iam_policy_document.vscode_uploads.json
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-integration-hub-vscode-uploads"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "vscode_uploads" {
+  role       = aws_iam_role.integration_hub.name
+  policy_arn = aws_iam_policy.vscode_uploads.arn
+}
+
+# =============================================================================
+# SSM Parameter: IRSA Role ARN
+# =============================================================================
+
+resource "aws_ssm_parameter" "irsa_role_arn" {
+  name        = "${local.ssm_prefix}/integration_hub/irsa/role_arn"
+  type        = "String"
+  value       = aws_iam_role.integration_hub.arn
+  description = "IAM role ARN for Integration Hub IRSA"
 
   tags = local.module_tags
 }

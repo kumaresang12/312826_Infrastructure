@@ -14,9 +14,9 @@ environment_type = "performance"
 
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
-eks_desired_size   = 10
-eks_max_size       = 10
-eks_min_size       = 10
+eks_desired_size   = 11
+eks_max_size       = 11
+eks_min_size       = 11
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
 ami_type           = "AL2023_x86_64_STANDARD"
@@ -88,6 +88,16 @@ alb_access_logs_prefix = "alb-logs"
 enable_prisma_defender = true
 enable_dynatrace       = true
 enable_dynakube        = true
+enable_dynatrace_s3_log_forwarder = true
+
+# Dynatrace ActiveGate (routing + debugging)
+dynatrace_activegate_resources = {
+  requests_cpu    = "500m"
+  requests_memory = "4Gi"
+  limits_cpu      = "2000m"
+  limits_memory   = "4Gi"
+}
+dynatrace_activegate_replicas = 3
 
 # =============================================================================
 # WAF Configuration
