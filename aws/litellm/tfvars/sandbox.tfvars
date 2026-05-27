@@ -373,46 +373,56 @@ litellm_keys = [
   {
     key_alias = "key-em-tenant1"
     team_id   = "em-tenant1"
+    user_id   = "proxy_user"
   },
   {
     key_alias = "key-em-tenant2"
     team_id   = "em-tenant2"
+    user_id   = "proxy_user"
   },
   # Intelligent Hub
   {
     key_alias = "key-ih-tenant1"
     team_id   = "ih-tenant1"
+    user_id   = "proxy_user"
   },
   {
     key_alias = "key-ih-tenant2"
     team_id   = "ih-tenant2"
+    user_id   = "proxy_user"
   },
   # Canvas
   {
     key_alias = "key-canvas-tenant1"
     team_id   = "canvas-tenant1"
+    user_id   = "proxy_user"
   },
   {
     key_alias = "key-canvas-tenant2"
     team_id   = "canvas-tenant2"
+    user_id   = "proxy_user"
   },
   # Tools
   {
     key_alias = "key-tools-tenant1"
     team_id   = "tools-tenant1"
+    user_id   = "proxy_user"
   },
   {
     key_alias = "key-tools-tenant2"
     team_id   = "tools-tenant2"
+    user_id   = "proxy_user"
   },
   # UMP
   {
     key_alias = "key-ump-tenant1"
     team_id   = "ump-tenant1"
+    user_id   = "proxy_user"
   },
   {
     key_alias = "key-ump-tenant2"
     team_id   = "ump-tenant2"
+    user_id   = "proxy_user"
   },
 ]
 

@@ -83,6 +83,7 @@ locals {
           key_alias = key.key_alias
         },
         key.team_id != "" ? { team_id = key.team_id } : {},
+        key.user_id != "" ? { user_id = key.user_id } : {},
         length(key.models) > 0 ? { models = key.models } : {},
         key.budget != null ? { max_budget = key.budget } : {}
       )), "' ",
