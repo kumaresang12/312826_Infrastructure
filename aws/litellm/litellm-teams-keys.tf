@@ -84,15 +84,17 @@ locals {
     ])
   ]
 
-  # Build the JSON payload for each key WITHOUT user_id (will be injected dynamically)
-  _key_payloads_base = {
-    for key in var.litellm_keys : key.key_alias => {
-      key       = nonsensitive(local.litellm_api_keys[key.key_alias])
-      key_alias = key.key_alias
-      team_id   = key.team_id
-      models    = key.models
-      budget    = key.budget
-    }
+  # Build the JSON payload for each key WITHOUT the closing brace - user_id will be appended at runtime
+  _key_payloads_without_close = {
+    for key in var.litellm_keys : key.key_alias => replace(jsonencode(merge(
+      {
+        key       = nonsensitive(local.litellm_api_keys[key.key_alias])
+        key_alias = key.key_alias
+      },
+      key.team_id != "" ? { team_id = key.team_id } : {},
+      length(key.models) > 0 ? { models = key.models } : {},
+      key.budget != null ? { max_budget = key.budget } : {}
+    )), "}", "")
   }
 
   # Update-or-create pattern with dynamic user_id injection
@@ -100,15 +102,7 @@ locals {
   _key_curl_cmds = [
     for key in var.litellm_keys : join("", [
       "echo 'Upserting key: ${key.key_alias}...'; ",
-      "KEY_PAYLOAD=$(echo '", jsonencode(merge(
-        {
-          key       = nonsensitive(local.litellm_api_keys[key.key_alias])
-          key_alias = key.key_alias
-        },
-        key.team_id != "" ? { team_id = key.team_id } : {},
-        length(key.models) > 0 ? { models = key.models } : {},
-        key.budget != null ? { max_budget = key.budget } : {}
-      )), "' | sed \"s/}$/,\\\"user_id\\\":\\\"$PROXY_ADMIN_USER_ID\\\"}/\"); ",
+      "KEY_PAYLOAD='", local._key_payloads_without_close[key.key_alias], ",\"user_id\":\"'\"$PROXY_ADMIN_USER_ID\"'\"}'; ",
       "if curl -sf -X POST \"$API_URL/key/update\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
@@ -130,7 +124,9 @@ locals {
       "for i in $(seq 1 60); do curl -sf \"$API_URL/health/liveliness\" >/dev/null 2>&1 && break; [ \"$i\" -eq 60 ] && echo 'ERROR: LiteLLM not ready after 5 min' && exit 1; echo \"  Waiting for LiteLLM ($i/60)...\"; sleep 5; done",
       "echo 'LiteLLM API is ready.'",
       "echo 'Fetching proxy admin user_id...'",
-      "PROXY_ADMIN_USER_ID=$(curl -sf -X POST \"$API_URL/key/info\" -H \"Authorization: Bearer $MASTER_KEY\" -H \"Content-Type: application/json\" -d '{\"key\":\"'\"$MASTER_KEY\"'\"}' | sed -n 's/.*\"user_id\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p')",
+      "KEY_INFO=$(curl -sf -X POST \"$API_URL/key/info\" -H \"Authorization: Bearer $MASTER_KEY\" -H \"Content-Type: application/json\" -d '{\"key\":\"'\"$MASTER_KEY\"'\"}')",
+      "USER_ID_PART=\"$${KEY_INFO#*\\\"user_id\\\":\\\"}\"",
+      "PROXY_ADMIN_USER_ID=\"$${USER_ID_PART%%\\\"*}\"",
       "if [ -z \"$PROXY_ADMIN_USER_ID\" ]; then echo 'ERROR: Could not retrieve proxy admin user_id'; exit 1; fi",
       "echo \"  Proxy admin user_id: $PROXY_ADMIN_USER_ID\"",
     ],
