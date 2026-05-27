@@ -84,35 +84,34 @@ locals {
     ])
   ]
 
-  # Build the JSON payload for each key WITHOUT the closing brace - user_id will be appended at runtime
-  _key_payloads_without_close = {
-    for key in var.litellm_keys : key.key_alias => replace(jsonencode(merge(
+  # Build the JSON payload for each key (used by both update and create)
+  _key_payloads = {
+    for key in var.litellm_keys : key.key_alias => jsonencode(merge(
       {
         key       = nonsensitive(local.litellm_api_keys[key.key_alias])
         key_alias = key.key_alias
       },
       key.team_id != "" ? { team_id = key.team_id } : {},
+      key.user_id != "" ? { user_id = key.user_id } : {},
       length(key.models) > 0 ? { models = key.models } : {},
       key.budget != null ? { max_budget = key.budget } : {}
-    )), "}", "")
+    ))
   }
 
-  # Update-or-create pattern with dynamic user_id injection
-  # The $PROXY_ADMIN_USER_ID variable is set at runtime by querying /key/info
+  # Update-or-create pattern: try update first, if fails (key doesn't exist) then create
   _key_curl_cmds = [
     for key in var.litellm_keys : join("", [
       "echo 'Upserting key: ${key.key_alias}...'; ",
-      "KEY_PAYLOAD='", local._key_payloads_without_close[key.key_alias], ",\"user_id\":\"'\"$PROXY_ADMIN_USER_ID\"'\"}'; ",
       "if curl -sf -X POST \"$API_URL/key/update\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
-      "-d \"$KEY_PAYLOAD\" >/dev/null 2>&1; then ",
+      "-d '", local._key_payloads[key.key_alias], "' >/dev/null 2>&1; then ",
       "echo '  UPDATED'; ",
       "else ",
       "curl -sf -X POST \"$API_URL/key/generate\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
-      "-d \"$KEY_PAYLOAD\" ",
+      "-d '", local._key_payloads[key.key_alias], "' ",
       "&& echo '  CREATED' || echo '  FAILED'; ",
       "fi; ",
     ])
@@ -123,11 +122,6 @@ locals {
       "echo '=== LiteLLM Teams & Keys Provisioner ==='",
       "for i in $(seq 1 60); do curl -sf \"$API_URL/health/liveliness\" >/dev/null 2>&1 && break; [ \"$i\" -eq 60 ] && echo 'ERROR: LiteLLM not ready after 5 min' && exit 1; echo \"  Waiting for LiteLLM ($i/60)...\"; sleep 5; done",
       "echo 'LiteLLM API is ready.'",
-      "echo 'Fetching proxy admin user_id...'",
-      "USER_INFO=$(curl -s -X GET \"$API_URL/user/info\" -H \"Authorization: Bearer $MASTER_KEY\" -H \"Content-Type: application/json\")",
-      "PROXY_ADMIN_USER_ID=$(echo \"$USER_INFO\" | jq -r '.user_id // empty')",
-      "if [ -z \"$PROXY_ADMIN_USER_ID\" ]; then echo 'ERROR: Could not retrieve proxy admin user_id. Response:'; echo \"$USER_INFO\"; exit 1; fi",
-      "echo \"  Proxy admin user_id: $PROXY_ADMIN_USER_ID\"",
     ],
     local._team_curl_cmds,
     local._key_curl_cmds,
@@ -153,7 +147,7 @@ resource "terraform_data" "litellm_teams_keys_hash" {
 # -----------------------------------------------------------------------------
 # Provisioning Job
 # -----------------------------------------------------------------------------
-# Runs inside the cluster using dwdraju/alpine-curl-jq (has curl + jq).
+# Runs inside the cluster using curlimages/curl (minimal, no shell exploits).
 # Calls the LiteLLM Admin API to register teams and generate keys.
 # The Job is re-created whenever the teams/keys config changes.
 resource "kubernetes_job" "litellm_provision" {
@@ -178,7 +172,7 @@ resource "kubernetes_job" "litellm_provision" {
       spec {
         container {
           name    = "provisioner"
-          image   = "dwdraju/alpine-curl-jq:latest"
+          image   = "curlimages/curl:8.7.1"
           command = ["/bin/sh", "-c", local._provision_script]
 
           env {
