@@ -125,9 +125,8 @@ locals {
       "echo 'LiteLLM API is ready.'",
       "echo 'Fetching proxy admin user_id...'",
       "KEY_INFO=$(curl -sf -X POST \"$API_URL/key/info\" -H \"Authorization: Bearer $MASTER_KEY\" -H \"Content-Type: application/json\" -d '{\"key\":\"'\"$MASTER_KEY\"'\"}')",
-      "USER_ID_PART=\"$${KEY_INFO#*\\\"user_id\\\":\\\"}\"",
-      "PROXY_ADMIN_USER_ID=\"$${USER_ID_PART%%\\\"*}\"",
-      "if [ -z \"$PROXY_ADMIN_USER_ID\" ]; then echo 'ERROR: Could not retrieve proxy admin user_id'; exit 1; fi",
+      "PROXY_ADMIN_USER_ID=$(echo \"$KEY_INFO\" | jq -r '.user_id // empty')",
+      "if [ -z \"$PROXY_ADMIN_USER_ID\" ]; then echo 'ERROR: Could not retrieve proxy admin user_id. Response:'; echo \"$KEY_INFO\"; exit 1; fi",
       "echo \"  Proxy admin user_id: $PROXY_ADMIN_USER_ID\"",
     ],
     local._team_curl_cmds,
@@ -154,7 +153,7 @@ resource "terraform_data" "litellm_teams_keys_hash" {
 # -----------------------------------------------------------------------------
 # Provisioning Job
 # -----------------------------------------------------------------------------
-# Runs inside the cluster using curlimages/curl (minimal, no shell exploits).
+# Runs inside the cluster using dwdraju/alpine-curl-jq (has curl + jq).
 # Calls the LiteLLM Admin API to register teams and generate keys.
 # The Job is re-created whenever the teams/keys config changes.
 resource "kubernetes_job" "litellm_provision" {
@@ -179,7 +178,7 @@ resource "kubernetes_job" "litellm_provision" {
       spec {
         container {
           name    = "provisioner"
-          image   = "curlimages/curl:8.7.1"
+          image   = "dwdraju/alpine-curl-jq:latest"
           command = ["/bin/sh", "-c", local._provision_script]
 
           env {
