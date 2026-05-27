@@ -7,7 +7,7 @@ server:
       datastores:
         default:
           sql:
-            createDatabase: false
+            createDatabase: true
             manageSchema: true
             pluginName: postgres12
             driverName: postgres12
@@ -21,7 +21,7 @@ server:
             maxConnLifetime: "1h"
         visibility:
           sql:
-            createDatabase: false
+            createDatabase: true
             manageSchema: true
             pluginName: postgres12
             driverName: postgres12
