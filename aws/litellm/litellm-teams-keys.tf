@@ -55,38 +55,65 @@ locals {
   # sensitive marking, and the values are random alphanumeric strings that
   # also exist in Terraform state and SSM (SecureString).
 
+  # Build the JSON payload for each team (used by both update and create)
+  _team_payloads = {
+    for team in var.litellm_teams : team.team_id => jsonencode(merge(
+      { team_id = team.team_id },
+      team.team_alias != "" ? { team_alias = team.team_alias } : {},
+      length(team.models) > 0 ? { models = team.models } : {},
+      team.budget != null ? { max_budget = team.budget } : {}
+    ))
+  }
+
+  # Update-or-create pattern: try update first, if fails (team doesn't exist) then create
   _team_curl_cmds = [
     for team in var.litellm_teams : join("", [
-      "echo 'Creating team: ${team.team_id}...'; ",
+      "echo 'Upserting team: ${team.team_id}...'; ",
+      "if curl -sf -X POST \"$API_URL/team/update\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" ",
+      "-H \"Content-Type: application/json\" ",
+      "-d '", local._team_payloads[team.team_id], "' >/dev/null 2>&1; then ",
+      "echo '  UPDATED'; ",
+      "else ",
       "curl -sf -X POST \"$API_URL/team/new\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
-      "-d '", jsonencode(merge(
-        { team_id = team.team_id },
-        team.team_alias != "" ? { team_alias = team.team_alias } : {},
-        length(team.models) > 0 ? { models = team.models } : {},
-        team.budget != null ? { max_budget = team.budget } : {}
-      )), "' ",
-      "&& echo '  OK' || echo '  SKIP (may already exist)'; ",
+      "-d '", local._team_payloads[team.team_id], "' ",
+      "&& echo '  CREATED' || echo '  FAILED'; ",
+      "fi; ",
     ])
   ]
 
+  # Build the JSON payload for each key (used by both update and create)
+  _key_payloads = {
+    for key in var.litellm_keys : key.key_alias => jsonencode(merge(
+      {
+        key       = nonsensitive(local.litellm_api_keys[key.key_alias])
+        key_alias = key.key_alias
+      },
+      key.team_id != "" ? { team_id = key.team_id } : {},
+      key.user_id != "" ? { user_id = key.user_id } : {},
+      length(key.models) > 0 ? { models = key.models } : {},
+      key.budget != null ? { max_budget = key.budget } : {}
+    ))
+  }
+
+  # Update-or-create pattern: try update first, if fails (key doesn't exist) then create
   _key_curl_cmds = [
     for key in var.litellm_keys : join("", [
-      "echo 'Creating key: ${key.key_alias}...'; ",
+      "echo 'Upserting key: ${key.key_alias}...'; ",
+      "if curl -sf -X POST \"$API_URL/key/update\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" ",
+      "-H \"Content-Type: application/json\" ",
+      "-d '", local._key_payloads[key.key_alias], "' >/dev/null 2>&1; then ",
+      "echo '  UPDATED'; ",
+      "else ",
       "curl -sf -X POST \"$API_URL/key/generate\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
-      "-d '", jsonencode(merge(
-        {
-          key       = nonsensitive(local.litellm_api_keys[key.key_alias])
-          key_alias = key.key_alias
-        },
-        key.team_id != "" ? { team_id = key.team_id } : {},
-        length(key.models) > 0 ? { models = key.models } : {},
-        key.budget != null ? { max_budget = key.budget } : {}
-      )), "' ",
-      "&& echo '  OK' || echo '  SKIP (may already exist)'; ",
+      "-d '", local._key_payloads[key.key_alias], "' ",
+      "&& echo '  CREATED' || echo '  FAILED'; ",
+      "fi; ",
     ])
   ]
 

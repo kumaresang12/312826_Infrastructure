@@ -57,8 +57,10 @@ litellm_pdb_enabled = false
 # Model Secrets from AWS Secrets Manager
 # =============================================================================
 litellm_model_secrets = {
-  AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
-  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+  AZURE_OPENAI_API_KEY = { secret_name = "riai/perf/azure-openai", secret_key = "api_key" }
+  AZURE_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-openai", secret_key = "endpoint" }
+  AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/perf/azure-foundry-openai-eastus2", secret_key = "api_key" }
+  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-foundry-openai-eastus2", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/perf/gcp-vertex", secret_key = "type" }
   VERTEX_AI_PROJECT_ID = { secret_name = "riai/perf/gcp-vertex", secret_key = "project_id" }
   VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/perf/gcp-vertex", secret_key = "private_key_id" }
@@ -76,6 +78,15 @@ litellm_model_secrets = {
 # Model Configuration - Performance set
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
   {
     model_name = "gemini-2.5-pro"
     litellm_params = {
@@ -255,46 +266,56 @@ litellm_keys = [
   {
     key_alias = "key-em-tenant1"
     team_id   = "em-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-em-tenant2"
     team_id   = "em-tenant2"
+    user_id   = "default_user_id"
   },
   # Intelligent Hub
   {
     key_alias = "key-ih-tenant1"
     team_id   = "ih-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-ih-tenant2"
     team_id   = "ih-tenant2"
+    user_id   = "default_user_id"
   },
   # Canvas
   {
     key_alias = "key-canvas-tenant1"
     team_id   = "canvas-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-canvas-tenant2"
     team_id   = "canvas-tenant2"
+    user_id   = "default_user_id"
   },
   # Tools
   {
     key_alias = "key-tools-tenant1"
     team_id   = "tools-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-tools-tenant2"
     team_id   = "tools-tenant2"
+    user_id   = "default_user_id"
   },
   # UMP
   {
     key_alias = "key-ump-tenant1"
     team_id   = "ump-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-ump-tenant2"
     team_id   = "ump-tenant2"
+    user_id   = "default_user_id"
   },
 ]
 
