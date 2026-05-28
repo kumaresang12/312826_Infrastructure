@@ -18,7 +18,7 @@ litellm_service_port = 4000
 # Security
 store_credentials_in_ssm = true
 
-# Database - Embedded by default (overridden to external for production/performance)
+# Database - Embedded by default (overridden to external for all environment types, kept for compatibility)
 litellm_database_mode = "embedded"
 
 # Database Name - Used when creating database in Aurora (external mode only)

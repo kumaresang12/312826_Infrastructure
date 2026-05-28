@@ -183,62 +183,14 @@ resource "kubernetes_job" "litellm_db_init" {
     }
   }
 
-  wait_for_completion = false
+  wait_for_completion = true
+
+  timeouts {
+    create = "5m"
+  }
 
   depends_on = [
     kubernetes_namespace.litellm,
     kubernetes_secret.litellm_db_admin_secret
   ]
-}
-
-# =============================================================================
-# Wait for Job Completion
-# =============================================================================
-# Waits for the database init job to complete before proceeding with Helm deployment.
-# This ensures the database exists before LiteLLM tries to connect.
-# =============================================================================
-resource "null_resource" "wait_for_litellm_db_init" {
-  count = local.needs_db_init ? 1 : 0
-
-  triggers = {
-    job_uid = kubernetes_job.litellm_db_init[0].metadata[0].uid
-  }
-
-  provisioner "local-exec" {
-    interpreter = ["bash", "-c"]
-    command     = <<-EOT
-      echo "Waiting for LiteLLM database initialization job to complete..."
-      
-      MAX_RETRIES=60
-      RETRY_INTERVAL=5
-      RETRY_COUNT=0
-      
-      while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-        # Check job status
-        JOB_STATUS=$(kubectl get job litellm-db-init -n ${var.litellm_namespace} -o jsonpath='{.status.succeeded}' 2>/dev/null || echo "")
-        
-        if [ "$JOB_STATUS" = "1" ]; then
-          echo "Database initialization job completed successfully!"
-          exit 0
-        fi
-        
-        # Check for failures
-        JOB_FAILED=$(kubectl get job litellm-db-init -n ${var.litellm_namespace} -o jsonpath='{.status.failed}' 2>/dev/null || echo "")
-        if [ "$JOB_FAILED" != "" ] && [ "$JOB_FAILED" != "0" ]; then
-          echo "ERROR: Database initialization job failed!"
-          kubectl logs -n ${var.litellm_namespace} -l job-name=litellm-db-init --tail=50
-          exit 1
-        fi
-        
-        echo "Job not complete yet, attempt $((RETRY_COUNT + 1))/$MAX_RETRIES"
-        RETRY_COUNT=$((RETRY_COUNT + 1))
-        sleep $RETRY_INTERVAL
-      done
-      
-      echo "ERROR: Database initialization job did not complete within $((MAX_RETRIES * RETRY_INTERVAL)) seconds"
-      exit 1
-    EOT
-  }
-
-  depends_on = [kubernetes_job.litellm_db_init]
 }

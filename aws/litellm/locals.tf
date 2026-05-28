@@ -40,13 +40,15 @@ locals {
   # Database URL - only relevant for "external" mode (Aurora)
   # Assembled from individual Aurora SSM parameters to avoid coupling the Aurora
   # module to LiteLLM-specific naming.
+  # Username, password, and database name are URL-encoded to handle reserved
+  # characters (@, :, /, #, etc.) that would otherwise break the URL.
   _aurora_url_from_ssm = local.needs_aurora ? format(
     "postgresql://%s:%s@%s:%s/%s",
-    data.aws_ssm_parameter.aurora_master_username[0].value,
-    data.aws_ssm_parameter.aurora_master_password[0].value,
+    urlencode(data.aws_ssm_parameter.aurora_master_username[0].value),
+    urlencode(data.aws_ssm_parameter.aurora_master_password[0].value),
     data.aws_ssm_parameter.aurora_endpoint[0].value,
     data.aws_ssm_parameter.aurora_port[0].value,
-    var.litellm_database_name
+    urlencode(var.litellm_database_name)
   ) : ""
 
   database_url = local.effective_database_mode == "external" ? (
