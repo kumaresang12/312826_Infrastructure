@@ -165,12 +165,14 @@ resource "helm_release" "litellm" {
   # Explicit disable/enable via set blocks with string values
   set {
     name  = "postgresql.enabled"
-    value = local.use_embedded_postgresql ? "true" : "false"
+    #value = local.use_embedded_postgresql ? "true" : "false"
+    value = "false"
   }
 
   set {
     name  = "postgresql.install"
-    value = local.use_embedded_postgresql ? "true" : "false"
+    #value = local.use_embedded_postgresql ? "true" : "false"
+    value = "false"
   }
 
   # PostgreSQL resources (only when embedded mode is enabled)
