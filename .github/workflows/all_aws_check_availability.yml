@@ -84,6 +84,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_marketplace:
+        description: 'Check Marketplace availability'
+        required: false
+        type: boolean
+        default: true
       run_eks_diagnostics:
         description: 'Run EKS Runtime Diagnostics (read-only cluster health scan)'
         required: false
@@ -179,6 +184,8 @@ jobs:
       integration_hub_duration: ${{ steps.results.outputs.integration_hub_duration }}
       enterprise_memory_status: ${{ steps.results.outputs.enterprise_memory_status }}
       enterprise_memory_duration: ${{ steps.results.outputs.enterprise_memory_duration }}
+      marketplace_status: ${{ steps.results.outputs.marketplace_status }}
+      marketplace_duration: ${{ steps.results.outputs.marketplace_duration }}
       eks_diagnostics_status: ${{ steps.results.outputs.eks_diagnostics_status }}
       eks_diagnostics_duration: ${{ steps.results.outputs.eks_diagnostics_duration }}
 
@@ -2393,6 +2400,142 @@ jobs:
           esac
 
       # ------------------------------------------
+      # MARKETPLACE SANITY CHECK
+      # ------------------------------------------
+      - name: Check Marketplace Kubernetes prerequisites
+        id: marketplace-prereq
+        if: always() && inputs.check_marketplace == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MARKETPLACE_NAMESPACE: "marketplace"
+        run: |
+          set +e
+          START_TIME=$(date +%s)
+          echo "Running marketplace_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_NAMESPACE=$MARKETPLACE_NAMESPACE"
+          python .github/scripts/marketplace/marketplace_k8s_prerequisites.py
+          EXIT_CODE=$?
+          set -e
+
+          if [ "$EXIT_CODE" -eq 1 ]; then
+            echo "warning_only=true" >> $GITHUB_OUTPUT
+            echo "Marketplace Kubernetes prerequisites returned WARNING-only (exit code 1)."
+            EXIT_CODE=0
+          else
+            echo "warning_only=false" >> $GITHUB_OUTPUT
+          fi
+
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Run Marketplace Sanity Script
+        id: marketplace-sanity
+        if: always() && inputs.check_marketplace == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MARKETPLACE_BASE_DOMAIN: "https://${{ inputs.environment }}.riai-le.accenture.com"
+          MARKETPLACE_NAMESPACE: "marketplace"
+        run: |
+          set +e
+          START_TIME=$(date +%s)
+          echo "Running marketplace_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_BASE_DOMAIN=$MARKETPLACE_BASE_DOMAIN"
+          python .github/scripts/marketplace/marketplace_sanity.py
+          EXIT_CODE=$?
+          set -e
+
+          if [ "$EXIT_CODE" -eq 1 ]; then
+            echo "warning_only=true" >> $GITHUB_OUTPUT
+            echo "Marketplace sanity returned WARNING-only (exit code 1)."
+            EXIT_CODE=0
+          else
+            echo "warning_only=false" >> $GITHUB_OUTPUT
+          fi
+
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Marketplace Sanity Step Summary
+        if: always() && inputs.check_marketplace == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          MARKETPLACE_STATUS="$(derive_status \
+            "${{ steps.marketplace-prereq.outcome }}" \
+            "${{ steps.marketplace-sanity.outcome }}")"
+
+          MARKETPLACE_DURATION="${{ steps.marketplace-sanity.outputs.duration }}"
+          if [ -z "$MARKETPLACE_DURATION" ] || [ "$MARKETPLACE_DURATION" = "null" ]; then
+            MARKETPLACE_DURATION="${{ steps.marketplace-prereq.outputs.duration }}"
+          fi
+          MARKETPLACE_DURATION="${MARKETPLACE_DURATION:-N/A}"
+
+          MARKETPLACE_WARNING_ONLY="false"
+          if [ "${{ steps.marketplace-prereq.outputs.warning_only }}" = "true" ] || [ "${{ steps.marketplace-sanity.outputs.warning_only }}" = "true" ]; then
+            MARKETPLACE_WARNING_ONLY="true"
+          fi
+
+          echo "## Marketplace Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ steps.marketplace-prereq.outputs.warning_only }}" = "true" ]; then
+            echo "| Kubernetes prerequisites | ⚠️ WARNING |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Kubernetes prerequisites | $(status_badge "${{ steps.marketplace-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          if [ "${{ steps.marketplace-sanity.outputs.warning_only }}" = "true" ]; then
+            echo "| Sanity script | ⚠️ WARNING |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Sanity script | $(status_badge "${{ steps.marketplace-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/marketplace_summary.log ]; then
+            cat .github/scripts/__logs__/marketplace_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$MARKETPLACE_STATUS" in
+            success)
+              if [ "$MARKETPLACE_WARNING_ONLY" = "true" ]; then
+                echo "| Overall result | ⚠️ WARNING | ${MARKETPLACE_DURATION} | Warning-only checks detected (exit code 1 normalized) |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Overall result | ✅ PASS | ${MARKETPLACE_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${MARKETPLACE_DURATION} | Marketplace checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${MARKETPLACE_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${MARKETPLACE_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
       # EKS RUNTIME DIAGNOSTICS (opt-in)
       # ------------------------------------------
       - name: Run EKS Runtime Diagnostics
@@ -2721,6 +2864,27 @@ jobs:
           echo "integration_hub_status=${IH_STATUS}" >> $GITHUB_OUTPUT
           echo "integration_hub_duration=$(format_duration "${IH_STATUS}" "${{ steps.integration-hub-prereq.outputs.duration }}")" >> $GITHUB_OUTPUT
 
+          # --- Marketplace (steps: marketplace-prereq, marketplace-sanity) ---
+          if [ "${{ inputs.check_marketplace }}" == "true" ]; then
+            MARKETPLACE_STATUS="$(derive_status \
+              "${{ steps.marketplace-prereq.outcome }}" \
+              "${{ steps.marketplace-sanity.outcome }}")"
+
+            if [ "$MARKETPLACE_STATUS" = "success" ] && { [ "${{ steps.marketplace-prereq.outputs.warning_only }}" = "true" ] || [ "${{ steps.marketplace-sanity.outputs.warning_only }}" = "true" ]; }; then
+              MARKETPLACE_STATUS="warning"
+            fi
+          else
+            MARKETPLACE_STATUS="skipped"
+          fi
+
+          MARKETPLACE_DURATION_RAW="${{ steps.marketplace-sanity.outputs.duration }}"
+          if [ -z "$MARKETPLACE_DURATION_RAW" ] || [ "$MARKETPLACE_DURATION_RAW" = "null" ]; then
+            MARKETPLACE_DURATION_RAW="${{ steps.marketplace-prereq.outputs.duration }}"
+          fi
+
+          echo "marketplace_status=${MARKETPLACE_STATUS}" >> $GITHUB_OUTPUT
+          echo "marketplace_duration=$(format_duration "${MARKETPLACE_STATUS}" "${MARKETPLACE_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
           # --- EKS Runtime Diagnostics (steps: eks-diagnostics) ---
           if [ "${{ inputs.run_eks_diagnostics }}" == "true" ]; then
             DIAG_STATUS="${{ steps.eks-diagnostics.outcome }}"
@@ -2747,6 +2911,7 @@ jobs:
           outcome_to_status() {
             case "$1" in
               success)   echo "✅ PASS" ;;
+              warning)   echo "⚠️ WARNING" ;;
               failure)   echo "❌ FAILED" ;;
               cancelled) echo "🚫 CANCELLED" ;;
               skipped)   echo "⏭️ SKIPPED" ;;
@@ -2760,6 +2925,8 @@ jobs:
             display=$(outcome_to_status "$status")
             if [ "$status" == "skipped" ]; then
               echo "| ${name} | ⏭️ SKIPPED | ${duration} | Not selected |" >> $GITHUB_STEP_SUMMARY
+            elif [ "$status" == "warning" ]; then
+              echo "| ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected |" >> $GITHUB_STEP_SUMMARY
             else
               echo "| ${name} | ${display} | ${duration} | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
             fi
@@ -2780,6 +2947,7 @@ jobs:
           emit_row "Tools API" "${{ steps.results.outputs.tools_api_status }}" "${{ steps.results.outputs.tools_api_duration }}"
           emit_row "Integration Hub" "${{ steps.results.outputs.integration_hub_status }}" "${{ steps.results.outputs.integration_hub_duration }}"
           emit_row "Enterprise Memory" "${{ steps.results.outputs.enterprise_memory_status }}" "${{ steps.results.outputs.enterprise_memory_duration }}"
+          emit_row "Marketplace" "${{ steps.results.outputs.marketplace_status }}" "${{ steps.results.outputs.marketplace_duration }}"
           emit_row "EKS Diagnostics" "${{ steps.results.outputs.eks_diagnostics_status }}" "${{ steps.results.outputs.eks_diagnostics_duration }}"
 
       # ------------------------------------------
@@ -2798,7 +2966,7 @@ jobs:
         run: |
           mkdir -p sanity-logs-artifact
 
-          for component in opa security-api temporal keycloak dynatrace kafka milvus litellm redis minio aurora timescaledb tools-api integration-hub enterprise-memory; do
+          for component in opa security-api temporal keycloak dynatrace kafka milvus litellm redis minio aurora timescaledb tools-api integration-hub enterprise-memory marketplace; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then
@@ -2850,6 +3018,8 @@ jobs:
             --arg ih_duration "${{ steps.results.outputs.integration_hub_duration }}" \
             --arg em_status "${{ steps.results.outputs.enterprise_memory_status }}" \
             --arg em_duration "${{ steps.results.outputs.enterprise_memory_duration }}" \
+            --arg marketplace_status "${{ steps.results.outputs.marketplace_status }}" \
+            --arg marketplace_duration "${{ steps.results.outputs.marketplace_duration }}" \
             '{
               environment: $environment,
               region: $region,
@@ -2914,6 +3084,10 @@ jobs:
                 enterprise_memory: {
                   status: $em_status,
                   duration: $em_duration
+                },
+                marketplace: {
+                  status: $marketplace_status,
+                  duration: $marketplace_duration
                 }
               }
             }' > sanity-logs-artifact/summary.json
