@@ -23,10 +23,10 @@ on:
         type: string
         default: 'ENGINEERING'
       secondary_account_aliases:
-        description: 'Comma-separated secondary account aliases (e.g., STAGING,PRODUCTION)'
+        description: 'Comma-separated secondary account aliases (e.g., STAGING,PRODUCTION,ADOBE)'
         required: true
         type: string
-        default: 'SANDBOX,STAGING'
+        default: 'SANDBOX,STAGING,ADOBE'
       project_name:
         description: 'Project name for resource naming'
         required: false
