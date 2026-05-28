@@ -109,7 +109,7 @@ module "keycloak_tenant" {
 # Sub-Module: SecGov Keycloak Realm Configuration
 # Adds the sec-gov-control-plane-backend-core OIDC client, three client roles
 # (tenant-admin, audit-viewer, security-admin), and four realm groups to the
-# existing riai_sec realm. Enabled for sandbox and development after the
+# existing riai-sec realm. Enabled for sandbox and development after the
 # Keycloak pipeline has been applied. See RIAI-2794.
 # =============================================================================
 

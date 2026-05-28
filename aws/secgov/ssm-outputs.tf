@@ -1013,7 +1013,7 @@ resource "aws_ssm_parameter" "secgov_keycloak_realm_name" {
   name        = "${local.ssm_prefix}/secgov/keycloak_secgov_realm_name"
   type        = "String"
   value       = module.keycloak_realm[0].realm_name
-  description = "Keycloak realm name for SecGov Control Plane (riai_sec)"
+  description = "Keycloak realm name for SecGov Control Plane (riai-sec)"
   overwrite   = true
 
   tags = local.common_tags

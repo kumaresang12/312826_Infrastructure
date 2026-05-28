@@ -16,7 +16,7 @@ locals {
 
   # Keycloak external URL — always sourced from SSM; used for outputs and SSM writes
   # so downstream consumers receive the stable ingress URL, not a CI tunnel address.
-  # Condition covers both tenant setup (tenant_a realm) and secgov realm (riai_sec).
+  # Condition covers both tenant setup (tenant_a realm) and secgov realm (riai-sec).
   _keycloak_enabled     = var.enable_tenant_setup || var.enable_secgov_realm
   keycloak_external_url = local._keycloak_enabled ? data.aws_ssm_parameter.keycloak_external_url[0].value : ""
   keycloak_admin_user   = local._keycloak_enabled ? data.aws_ssm_parameter.keycloak_admin_user[0].value : ""

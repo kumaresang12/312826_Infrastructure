@@ -80,7 +80,7 @@ variable "enable_tenant_setup" {
 }
 
 variable "enable_secgov_realm" {
-  description = "Enable provisioning of the sec-gov-control-plane-backend-core OIDC client, three client roles (tenant-admin, audit-viewer, security-admin), and four realm groups within the existing riai_sec Keycloak realm. Requires the Keycloak pipeline to have been applied first so the external URL is in SSM. Set true for sandbox and development. See RIAI-2794."
+  description = "Enable provisioning of the sec-gov-control-plane-backend-core OIDC client, three client roles (tenant-admin, audit-viewer, security-admin), and four realm groups within the existing riai-sec Keycloak realm. Requires the Keycloak pipeline to have been applied first so the external URL is in SSM. Set true for sandbox and development. See RIAI-2794."
   type        = bool
   default     = false
 }
@@ -110,6 +110,11 @@ variable "keycloak_admin_password" {
   validation {
     condition     = !var.enable_tenant_setup || trimspace(var.keycloak_admin_password) != ""
     error_message = "keycloak_admin_password must be set to a non-empty value when enable_tenant_setup is true."
+  }
+
+  validation {
+    condition     = !var.enable_secgov_realm || trimspace(var.keycloak_admin_password) != ""
+    error_message = "keycloak_admin_password must be provided when enable_secgov_realm is true."
   }
 }
 

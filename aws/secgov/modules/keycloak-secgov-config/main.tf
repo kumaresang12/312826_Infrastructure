@@ -27,7 +27,7 @@ data "keycloak_realm" "secgov" {
 
 # =============================================================================
 # OIDC Client: sec-gov-control-plane-backend-core
-# Confidential service-account client with authorization services enabled.
+# Confidential service-account client without Keycloak authorization services.
 # Used by the Evidence API and Control Plane backend for M2M token exchange.
 # =============================================================================
 
