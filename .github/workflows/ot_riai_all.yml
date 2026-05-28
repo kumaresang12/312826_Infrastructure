@@ -103,6 +103,11 @@ on:
         required: false
         type: boolean
         default: true
+      deploy_timescaledb:
+        description: 'TimescaleDB'
+        required: false
+        type: boolean
+        default: true
       deploy_products:
         description: 'Products'
         required: false
@@ -164,6 +169,7 @@ jobs:
           echo "  LiteLLM: ${{ inputs.deploy_litellm }}"
           echo "  Kafka: ${{ inputs.deploy_kafka }}"
           echo "  SecGov: ${{ inputs.deploy_secgov }}"
+          echo "  TimescaleDB: ${{ inputs.deploy_timescaledb }}"
           echo "  Products: ${{ inputs.deploy_products }}"
 
   # ==========================================================================
@@ -464,6 +470,31 @@ jobs:
       stage: ${{ inputs.stage }}
     secrets: inherit
 
+  # --------------------------------------------------------------------------
+  # TimescaleDB: Time-series Database
+  # Depends on: Foundation (EKS) + DNS approval
+  # Runs after SecGov to avoid parallel execution
+  # --------------------------------------------------------------------------
+  timescaledb:
+    name: TimescaleDB
+    needs: [foundation, dns-approval, secgov]
+    if: |
+      always() &&
+      inputs.deploy_timescaledb &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (
+        inputs.stage == 'destroy' ||
+        !inputs.deploy_secgov ||
+        needs.secgov.result == 'success' ||
+        needs.secgov.result == 'skipped'
+      )
+    uses: ./.github/workflows/ot_timescaledb_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
   # ==========================================================================
   # PHASE 3: PRODUCTS DEPLOYMENT
   # ==========================================================================
@@ -471,11 +502,11 @@ jobs:
   # --------------------------------------------------------------------------
   # Products: Keycloak clients and product-specific configurations
   # Depends on: All infrastructure modules must be ready
-  # Runs after SecGov as the final deployment phase
+  # Runs after TimescaleDB as the final deployment phase
   # --------------------------------------------------------------------------
   products:
     name: Products
-    needs: [foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov]
+    needs: [foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov, timescaledb]
     if: |
       always() &&
       inputs.deploy_products &&
@@ -490,7 +521,8 @@ jobs:
       (needs.redis.result == 'success' || needs.redis.result == 'skipped') &&
       (needs.litellm.result == 'success' || needs.litellm.result == 'skipped') &&
       (needs.kafka.result == 'success' || needs.kafka.result == 'skipped') &&
-      (needs.secgov.result == 'success' || needs.secgov.result == 'skipped')
+      (needs.secgov.result == 'success' || needs.secgov.result == 'skipped') &&
+      (needs.timescaledb.result == 'success' || needs.timescaledb.result == 'skipped')
     uses: ./.github/workflows/ot_products_aws_deployment.yml
     with:
       environment: ${{ inputs.environment }}
@@ -505,7 +537,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov, products]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov, timescaledb, products]
     if: always()
     steps:
       - name: Calculate Duration
@@ -716,6 +748,18 @@ jobs:
             cancelled) echo "| SecGov | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| SecGov | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
+
+          # TimescaleDB status
+          TIMESCALEDB_STATUS="${{ needs.timescaledb.result }}"
+          TIMESCALEDB_PLAN="${{ needs.timescaledb.outputs.plan_summary }}"
+          [ -z "$TIMESCALEDB_PLAN" ] && TIMESCALEDB_PLAN="-"
+          case "$TIMESCALEDB_STATUS" in
+            success) echo "| TimescaleDB | ✅ Success | $TIMESCALEDB_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| TimescaleDB | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| TimescaleDB | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| TimescaleDB | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| TimescaleDB | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
           
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Phase 3: Products" >> $GITHUB_STEP_SUMMARY
@@ -741,14 +785,15 @@ jobs:
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "Phase 0:              Phase 1 (Parallel):           Approval:              Phase 2:                Phase 3:" >> $GITHUB_STEP_SUMMARY
           echo "├── Network ────────► ├── Foundation ─────────┐     ┌─────────────────┐    ├── Keycloak            └── Products">> $GITHUB_STEP_SUMMARY
-          echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Milvus" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │     │ (Manual Step)   │    ├── OPA" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │     └─────────────────┘    ├── MinIO" >> $GITHUB_STEP_SUMMARY
+          echo "                      └── Aurora ─────────────┼───► │ DNS Approval    │───►├── Temporal" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     │ (Manual Step)   │    ├── Milvus" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │     └─────────────────┘    ├── OPA" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            ├── Minio" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Redis" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── LiteLLM" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── Kafka" >> $GITHUB_STEP_SUMMARY
           echo "                                              │                            ├── SecGov" >> $GITHUB_STEP_SUMMARY
-          echo "                                              │                            └── Temporal" >> $GITHUB_STEP_SUMMARY
+          echo "                                              │                            └── TimescaleDB" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
 
@@ -792,6 +837,9 @@ jobs:
           fi
           if [ "${{ needs.secgov.result }}" == "failure" ]; then
             FAILURES="${FAILURES}SecGov, "
+          fi
+          if [ "${{ needs.timescaledb.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}TimescaleDB, "
           fi
           if [ "${{ needs.products.result }}" == "failure" ]; then
             FAILURES="${FAILURES}Products, "

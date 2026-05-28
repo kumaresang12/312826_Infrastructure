@@ -98,6 +98,12 @@ variable "enable_connectors" {
   default     = false
 }
 
+variable "enable_construct" {
+  description = "Enable Construct component Keycloak role/group/client deployment"
+  type        = bool
+  default     = false
+}
+
 # -----------------------------------------------------------------------------
 # URL Configuration
 # -----------------------------------------------------------------------------
@@ -230,6 +236,16 @@ variable "ump_path" {
   description = "URL path for UMP (e.g., /riai/ump)"
   type        = string
   default     = "/riai/ump"
+}
+
+# -----------------------------------------------------------------------------
+# Construct Configuration
+# -----------------------------------------------------------------------------
+
+variable "construct_path" {
+  description = "URL path for Construct (e.g., /riai/construct)"
+  type        = string
+  default     = "/riai/construct"
 }
 
 # -----------------------------------------------------------------------------
