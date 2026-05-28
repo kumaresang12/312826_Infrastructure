@@ -8,7 +8,7 @@
 # Format: Comma-separated list of product keys (e.g., "marketplace,canvas,control_tower")
 #
 # Available products: marketplace, canvas, control_tower, ent_memory,
-#                     integration_hub, tools, connectors, ump
+#                     integration_hub, tools, connectors, ump, construct
 #
 # This workflow does NOT deploy to EKS - it only configures Keycloak clients
 # and related resources via external APIs.
@@ -41,7 +41,7 @@ on:
       # Configure in: Settings → Environments → [env] → Variables
       # Format: Comma-separated list (e.g., "marketplace,canvas,control_tower")
       # Available products: marketplace, canvas, control_tower, ent_memory,
-      #                     integration_hub, tools, connectors, ump
+      #                     integration_hub, tools, connectors, ump, construct
       # -------------------------------------------------------------------------
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
@@ -99,6 +99,7 @@ jobs:
       enable_tools: ${{ steps.resolve.outputs.enable_tools }}
       enable_connectors: ${{ steps.resolve.outputs.enable_connectors }}
       enable_ump: ${{ steps.resolve.outputs.enable_ump }}
+      enable_construct: ${{ steps.resolve.outputs.enable_construct }}
       enabled_products: ${{ steps.resolve.outputs.enabled_products }}
     steps:
       - name: Resolve Products from PRODUCTS_INSTALLED
@@ -137,6 +138,7 @@ jobs:
           TOOLS=false
           CONNECTORS=false
           UMP=false
+          CONSTRUCT=false
           
           ENABLED_PRODUCTS=""
           
@@ -192,6 +194,11 @@ jobs:
                   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}UMP, "
                   echo "  ✅ UMP: ENABLED"
                   ;;
+                construct)
+                  CONSTRUCT=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Construct, "
+                  echo "  ✅ Construct: ENABLED"
+                  ;;
                 full_platform)
                   # Enable all products
                   MARKETPLACE=true
@@ -203,7 +210,8 @@ jobs:
                   TOOLS=true
                   CONNECTORS=true
                   UMP=true
-                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP"
+                  CONSTRUCT=true
+                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP, Construct"
                   echo "  ✅ Full Platform: ALL PRODUCTS ENABLED"
                   ;;
                 *)
@@ -233,6 +241,7 @@ jobs:
           echo "enable_tools=$TOOLS" >> $GITHUB_OUTPUT
           echo "enable_connectors=$CONNECTORS" >> $GITHUB_OUTPUT
           echo "enable_ump=$UMP" >> $GITHUB_OUTPUT
+          echo "enable_construct=$CONSTRUCT" >> $GITHUB_OUTPUT
           echo "enabled_products=$ENABLED_PRODUCTS" >> $GITHUB_OUTPUT
           
           # Validate at least one product was selected
@@ -328,6 +337,12 @@ jobs:
           else
             echo "  ❌ UMP: DISABLED"
           fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_construct }}" == "true" ]; then
+            echo "  ✅ Construct: ENABLED"
+          else
+            echo "  ❌ Construct: DISABLED"
+          fi
 
   # ============================================
   # JOB 2: OPENTOFU PLAN
@@ -408,6 +423,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -524,6 +540,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -669,6 +686,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then

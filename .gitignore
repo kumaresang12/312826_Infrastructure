@@ -103,3 +103,6 @@ __pycache__/
 .Python
 venv/
 .venv/
+
+# Generated validation artifacts
+reports/validation/
