@@ -42,3 +42,36 @@ resource "aws_ssm_parameter" "opa_endpoint" {
   tags = local.common_tags
 }
 
+# -----------------------------------------------------------------------------
+# OPA Bearer Token - Credentials
+# -----------------------------------------------------------------------------
+resource "random_password" "opa_bearer_token" {
+  length  = 64
+  special = false
+}
+
+resource "aws_ssm_parameter" "opa_bearer_token" {
+  name        = "${local.ssm_prefix}/opa/bearer_token"
+  type        = "SecureString"
+  value       = random_password.opa_bearer_token.result
+  description = "OPA bearer token for API authentication - loaded at deploy time"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "kubernetes_secret" "opa_credentials" {
+  metadata {
+    name      = "opa-credentials"
+    namespace = kubernetes_namespace.opa.metadata[0].name
+  }
+
+  data = {
+    bearer_token = random_password.opa_bearer_token.result
+  }
+
+  type = "Opaque"
+
+  depends_on = [kubernetes_namespace.opa]
+}
+

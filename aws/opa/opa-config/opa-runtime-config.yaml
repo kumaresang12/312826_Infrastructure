@@ -17,6 +17,13 @@ data:
           min_delay_seconds: 60
           max_delay_seconds: 120
 
+    authentication:
+      token:
+
+    authorization:
+      basic:
+        default_decision: data.system.authz.allow
+
     decision_logs:
       console: true
 

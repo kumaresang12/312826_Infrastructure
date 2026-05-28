@@ -70,6 +70,12 @@ spec:
             - "--server"
             - "--addr=0.0.0.0:8181"
             - "--config-file=/config/opa.yaml"
+          env:
+            - name: OPA_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: opa-credentials
+                  key: bearer_token
           ports:
             - containerPort: 8181
               name: http
