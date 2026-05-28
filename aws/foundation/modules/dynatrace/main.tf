@@ -174,21 +174,47 @@ locals {
   ] : []
 }
 
-# Use null_resource with kubectl to avoid for_each dependency issues
+# Dynatrace namespace injection labels
+# Note: This resource may show as needing apply on first run due to unknown namespace list.
+# The kubectl command will label all eligible namespaces dynamically.
 resource "null_resource" "dynatrace_injection_labels" {
-  count = var.enable_dynakube && length(local.namespaces_to_label) > 0 ? 1 : 0
+  count = var.enable_dynakube ? 1 : 0
 
   triggers = {
-    namespaces = join(",", local.namespaces_to_label)
+    # Trigger re-label when exclusion list changes
+    excluded_namespaces = join(",", var.dynatrace_injection_excluded_namespaces)
+    # Force re-label on helm release change
+    helm_release_version = var.enable_dynakube ? helm_release.dynakube[0].version : ""
   }
 
   provisioner "local-exec" {
+    when    = create
     command = <<-EOT
-      for ns in ${join(" ", local.namespaces_to_label)}; do
-        kubectl label namespace "$ns" dynatrace.com/inject=true --overwrite || true
+      #!/bin/bash
+      set -e
+      
+      # Get all namespaces
+      EXCLUDED="${join(",", var.dynatrace_injection_excluded_namespaces)}"
+      
+      # Get current namespaces from cluster
+      NAMESPACES=$(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}')
+      
+      for ns in $NAMESPACES; do
+        # Check if namespace is in exclusion list
+        if [[ ",$EXCLUDED," != *",$ns,"* ]]; then
+          echo "Labeling namespace: $ns"
+          kubectl label namespace "$ns" dynatrace.com/inject=true --overwrite || echo "Warning: Failed to label $ns"
+        else
+          echo "Skipping excluded namespace: $ns"
+        fi
       done
+      
+      echo "Dynatrace injection labels applied successfully"
     EOT
   }
 
-  depends_on = [data.kubernetes_all_namespaces.cluster]
+  depends_on = [
+    helm_release.dynakube,
+    data.kubernetes_all_namespaces.cluster
+  ]
 }
