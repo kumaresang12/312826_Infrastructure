@@ -84,7 +84,7 @@ $script:Components = @{
 }
 
 $script:EnvironmentTiers = [ordered]@{
-    'Sandbox' = @('devops11', 'devops14', 'devops15', 'devops16', 'devops17', 'devops18', 'devops19', 'umpsbx01', 'sbeng01', 'sbeng01', 'sbeng20', 'sbeng30')
+    'Sandbox' = @('devops11', 'devops14', 'devops15', 'devops16', 'devops17', 'devops18', 'devops19', 'umpsbx01', 'sbeng01', 'sbeng10', 'sbeng20', 'sbeng30')
     'Development' = @('dev01', 'test01', 'umpdev01')
     'Staging' = @('demo01', 'demo02', 'demo03', 'sec01', 'perf01', 'uat01', 'train')
 }
@@ -103,11 +103,7 @@ foreach ($tier in $script:EnvironmentTiers.Keys) {
 
 function Write-Header {
     param([string]$Text)
-    Write-Host ""
-    Write-Host ("=" * 60) -ForegroundColor Cyan
-    Write-Host " $Text" -ForegroundColor Cyan
-    Write-Host ("=" * 60) -ForegroundColor Cyan
-    Write-Host ""
+    Write-Host "=== $Text ===" -ForegroundColor Cyan
 }
 
 function Write-MenuOption {
@@ -205,7 +201,6 @@ function Select-MultipleFromMenu {
                     'Development' { '[DEV]' }
                     'Staging'     { '[STG]' }
                 }
-                Write-Host ""
                 Write-Host "  $tierIcon $($item.Tier)" -ForegroundColor Magenta
                 $lastTier = $item.Tier
             }
@@ -232,9 +227,7 @@ function Select-MultipleFromMenu {
         Write-Host ""
         Write-Host "  Selected ($selectedCount): " -NoNewline -ForegroundColor $(if ($selectedCount -gt 0) { "Green" } else { "Yellow" })
         Write-Host $selectedNames
-        Write-Host ""
-        Write-Host "  [Up/Down] Navigate  [Space] Toggle  [Enter] Confirm" -ForegroundColor DarkGray
-        Write-Host "  [A]ll  [N]one  [S]andbox  [D]ev  S[T]aging" -ForegroundColor DarkGray
+        Write-Host "  [Up/Dn]Navigate [Space]Toggle [Enter]Confirm | [A]ll [N]one [S]bx [D]ev S[T]g" -ForegroundColor DarkGray
         
         $key = $host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
         
