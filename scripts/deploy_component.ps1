@@ -55,20 +55,32 @@ param(
 # Configuration
 # =============================================================================
 
+# Define extra input groups that can be reused across components
+$script:ExtraInputGroups = @{
+    'EKSSizing' = @{
+        Title = 'EKS Node Sizing (press Enter to skip/use defaults)'
+        Fields = @(
+            @{ Name = 'eks_desired_size'; Prompt = 'EKS desired node count'; Param = 'EksDesiredSize' }
+            @{ Name = 'eks_min_size';     Prompt = 'EKS minimum node count'; Param = 'EksMinSize' }
+            @{ Name = 'eks_max_size';     Prompt = 'EKS maximum node count'; Param = 'EksMaxSize' }
+        )
+    }
+}
+
 $script:Components = @{
-    'Aurora'      = @{ Workflow = 'ot_aurora_aws_deployment.yml';      Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'Foundation'  = @{ Workflow = 'ot_foundation_aws_deployment.yml';  Stages = @('plan', 'apply'); HasEksSizing = $true }
-    'Kafka'       = @{ Workflow = 'ot_kafka_aws_deployment.yml';       Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'Keycloak'    = @{ Workflow = 'ot_keycloak_aws_deployment.yml';    Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'LiteLLM'     = @{ Workflow = 'ot_litellm_aws_deployment.yml';     Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'Milvus'      = @{ Workflow = 'ot_milvus_aws_deployment.yml';      Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'MinIO'       = @{ Workflow = 'ot_minio_aws_deployment.yml';       Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'OPA'         = @{ Workflow = 'ot_opa_aws_deployment.yml';         Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'Products'    = @{ Workflow = 'ot_products_aws_deployment.yml';    Stages = @('info', 'plan', 'apply'); HasEksSizing = $false }
-    'Redis'       = @{ Workflow = 'ot_redis_aws_deployment.yml';       Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'SecGov'      = @{ Workflow = 'ot_secgov_aws_deployment.yml';      Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'Temporal'    = @{ Workflow = 'ot_temporal_aws_deployment.yml';    Stages = @('plan', 'apply'); HasEksSizing = $false }
-    'TimescaleDB' = @{ Workflow = 'ot_timescaledb_aws_deployment.yml'; Stages = @('plan', 'apply'); HasEksSizing = $false }
+    'Aurora'      = @{ Workflow = 'ot_aurora_aws_deployment.yml';      Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'Foundation'  = @{ Workflow = 'ot_foundation_aws_deployment.yml';  Stages = @('plan', 'apply'); ExtraInputs = 'EKSSizing' }
+    'Kafka'       = @{ Workflow = 'ot_kafka_aws_deployment.yml';       Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'Keycloak'    = @{ Workflow = 'ot_keycloak_aws_deployment.yml';    Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'LiteLLM'     = @{ Workflow = 'ot_litellm_aws_deployment.yml';     Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'Milvus'      = @{ Workflow = 'ot_milvus_aws_deployment.yml';      Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'MinIO'       = @{ Workflow = 'ot_minio_aws_deployment.yml';       Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'OPA'         = @{ Workflow = 'ot_opa_aws_deployment.yml';         Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'Products'    = @{ Workflow = 'ot_products_aws_deployment.yml';    Stages = @('info', 'plan', 'apply'); ExtraInputs = $null }
+    'Redis'       = @{ Workflow = 'ot_redis_aws_deployment.yml';       Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'SecGov'      = @{ Workflow = 'ot_secgov_aws_deployment.yml';      Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'Temporal'    = @{ Workflow = 'ot_temporal_aws_deployment.yml';    Stages = @('plan', 'apply'); ExtraInputs = $null }
+    'TimescaleDB' = @{ Workflow = 'ot_timescaledb_aws_deployment.yml'; Stages = @('plan', 'apply'); ExtraInputs = $null }
 }
 
 $script:EnvironmentTiers = [ordered]@{
@@ -383,25 +395,25 @@ if ($Stage -notin $componentConfig.Stages) {
     exit 1
 }
 
-# Foundation-specific: EKS sizing inputs
-$eksInputs = @{}
-if ($componentConfig.HasEksSizing) {
-    Write-Host ""
-    Write-Host "Foundation EKS Sizing (press Enter to skip/use defaults):" -ForegroundColor Magenta
-    
-    if (-not $EksDesiredSize) {
-        $EksDesiredSize = Read-Host "  EKS desired node count"
+# Collect extra inputs if component requires them
+$extraInputValues = @{}
+if ($componentConfig.ExtraInputs) {
+    $inputGroup = $script:ExtraInputGroups[$componentConfig.ExtraInputs]
+    if ($inputGroup) {
+        Write-Host ""
+        Write-Host "$($inputGroup.Title):" -ForegroundColor Magenta
+        
+        foreach ($field in $inputGroup.Fields) {
+            # Check if value was provided via script parameter
+            $paramValue = Get-Variable -Name $field.Param -ValueOnly -ErrorAction SilentlyContinue
+            if (-not $paramValue) {
+                $paramValue = Read-Host "  $($field.Prompt)"
+            }
+            if ($paramValue) {
+                $extraInputValues[$field.Name] = $paramValue
+            }
+        }
     }
-    if (-not $EksMinSize) {
-        $EksMinSize = Read-Host "  EKS minimum node count"
-    }
-    if (-not $EksMaxSize) {
-        $EksMaxSize = Read-Host "  EKS maximum node count"
-    }
-    
-    if ($EksDesiredSize) { $eksInputs['eks_desired_size'] = $EksDesiredSize }
-    if ($EksMinSize)     { $eksInputs['eks_min_size'] = $EksMinSize }
-    if ($EksMaxSize)     { $eksInputs['eks_max_size'] = $EksMaxSize }
 }
 
 # Confirmation
@@ -424,10 +436,10 @@ Write-Host $Stage -ForegroundColor $stageColor
 Write-Host "  Environments: " -NoNewline
 Write-Host ($Environments -join ', ') -ForegroundColor Cyan
 
-if ($eksInputs.Count -gt 0) {
-    Write-Host "  EKS Sizing:   " -NoNewline
-    $eksSummary = ($eksInputs.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', '
-    Write-Host $eksSummary -ForegroundColor Cyan
+if ($extraInputValues.Count -gt 0) {
+    Write-Host "  Extra Inputs: " -NoNewline
+    $inputSummary = ($extraInputValues.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', '
+    Write-Host $inputSummary -ForegroundColor Cyan
 }
 
 Write-Host ""
@@ -448,7 +460,7 @@ foreach ($env in $Environments) {
         -Workflow $componentConfig.Workflow `
         -Stage $Stage `
         -Environment $env `
-        -ExtraInputs $eksInputs
+        -ExtraInputs $extraInputValues
     
     if ($result) {
         $successCount++
