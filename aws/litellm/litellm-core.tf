@@ -160,14 +160,16 @@ resource "helm_release" "litellm" {
   # ==========================================================================
 
   # Helm's embedded PostgreSQL - enabled only for "embedded" mode
+  # IMPORTANT: Must use tostring() to ensure Helm receives "true"/"false" strings,
+  # not boolean values which Helm may misinterpret
   set {
     name  = "postgresql.enabled"
-    value = local.use_embedded_postgresql
+    value = tostring(local.use_embedded_postgresql)
   }
 
   set {
     name  = "postgresql.install"
-    value = local.use_embedded_postgresql
+    value = tostring(local.use_embedded_postgresql)
   }
 
 
