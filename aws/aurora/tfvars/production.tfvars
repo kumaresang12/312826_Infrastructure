@@ -11,7 +11,7 @@ environment_type = "production"
 # Aurora Configuration - Production sizing for performance testing
 # =============================================================================
 
-engine_version  = "16.6"
+engine_version  = "16.11"
 instance_class  = "db.r6g.2xlarge"
 
 # Security and snapshot settings - for production

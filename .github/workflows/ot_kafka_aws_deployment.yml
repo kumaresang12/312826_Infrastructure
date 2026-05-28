@@ -392,8 +392,11 @@ jobs:
             kubectl delete pods -n "$NAMESPACE" --ignore-not-found=true $BROKER_PODS
 
             echo ""
+            echo ""
             echo "⏳ Waiting for broker pods to become Ready (max 180s)..."
-            kubectl wait pods -n "$NAMESPACE" $BROKER_PODS \
+            sleep 10  # Wait for Strimzi to reconcile the deletion and create replacement pods before checking readiness
+            kubectl wait pods -n "$NAMESPACE" \
+              -l "strimzi.io/name=${CLUSTER}-kafka" \
               --for=condition=Ready \
               --timeout=180s
             WAIT_EXIT_CODE=$?

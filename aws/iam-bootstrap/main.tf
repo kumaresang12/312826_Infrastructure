@@ -44,7 +44,7 @@ locals {
 
   environment_patterns = {
     production  = ["prod01"]
-    staging     = ["uat01", "demo01", "demo02", "perf01", "sec01"]
+    staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo"]
     engineering = ["dev01", "test01", "umpdev*"]
     sandbox     = ["devops*", "umpsbx*"]
   }
@@ -421,7 +421,10 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:PutLifecyclePolicy",
       "ecr:ListImages",
       "ecr:DescribeImages",
-      "ecr:TagResource"
+      "ecr:TagResource",
+      "ecr:SetRepositoryPolicy",
+      "ecr:GetRepositoryPolicy",
+      "ecr:DeleteRepositoryPolicy"
     ]
     resources = ["*"]
   }
@@ -490,12 +493,22 @@ data "aws_iam_policy_document" "s3_access" {
       "s3:PutLifecycleConfiguration",
       "s3:PutReplicationConfiguration",
       "s3:DeleteBucketTagging",
-      "s3:ListAllMyBuckets"
+      "s3:GetBucketNotification",
+      "s3:PutBucketNotification"
     ]
     resources = length(var.s3_bucket_arns) > 0 ? concat(
       var.s3_bucket_arns,
       [for arn in var.s3_bucket_arns : "${arn}/*"]
     ) : ["*"]
+  }
+
+  statement {
+    sid    = "S3ListBuckets"
+    effect = "Allow"
+    actions = [
+      "s3:ListAllMyBuckets"
+    ]
+    resources = ["*"]
   }
 }
 
@@ -603,6 +616,31 @@ data "aws_iam_policy_document" "iam_access" {
     resources = [
       "arn:aws:iam::${local.aws_account_id}:role/*"
     ]
+  }
+
+  # Service-Linked Role creation (merged here to reduce managed policy count).
+  # NOTE: This statement requires enable_iam_access = true. Since IRSA (and all
+  # services) depend on IAM access, this is always enabled in practice.
+  statement {
+    sid    = "ServiceLinkedRoleCreation"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values = [
+        "rds.amazonaws.com",
+        "elasticloadbalancing.amazonaws.com",
+        "autoscaling.amazonaws.com",
+        "eks.amazonaws.com",
+        "eks-nodegroup.amazonaws.com",
+        "elasticfilesystem.amazonaws.com",
+        "wafv2.amazonaws.com",
+      ]
+    }
   }
 }
 
@@ -1424,49 +1462,92 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 }
 
 # =============================================================================
-# Service-Linked Role Creation Policy
+# Serverless Services Access Policy (SQS, EventBridge, Lambda)
 # =============================================================================
-# Created as Managed Policy (not inline) to avoid inline policy size limits
-# Required for AWS services to create their service-linked roles (RDS, ELB, etc.)
+# Combined into a single managed policy to stay within the PoliciesPerRole
+# quota (default 10 managed policies per role).
+#
+# Use cases:
+# - SQS: Dynatrace S3 log forwarder DLQ
+# - EventBridge: S3 event routing rules
+# - Lambda: Dynatrace S3 log forwarder function
+#
+# STATE MIGRATION: If upgrading from the previous per-service inline policies
+# (sqs_access, eventbridge_access, lambda_access), run:
+#   tofu state rm 'aws_iam_role_policy.sqs_access[0]'
+#   tofu state rm 'aws_iam_role_policy.eventbridge_access[0]'
+#   tofu state rm 'aws_iam_role_policy.lambda_access[0]'
+# before apply to avoid a brief permission gap during destroy/create.
+#
+# Resource patterns use *-riai-* to cover all environments served by this
+# account-level role (e.g., demo01-riai-*, demo02-riai-*, prod01-riai-*).
 
-data "aws_iam_policy_document" "service_linked_role" {
+data "aws_iam_policy_document" "serverless_access" {
   statement {
-    sid    = "ServiceLinkedRoleCreation"
+    sid    = "SQSManagement"
     effect = "Allow"
     actions = [
-      "iam:CreateServiceLinkedRole"
+      "sqs:CreateQueue",
+      "sqs:DeleteQueue",
+      "sqs:GetQueueAttributes",
+      "sqs:SetQueueAttributes",
+      "sqs:GetQueueUrl",
+      "sqs:ListQueueTags",
+      "sqs:TagQueue",
+      "sqs:UntagQueue"
     ]
-    # iam:CreateServiceLinkedRole does not support resource-level permissions.
-    # AWS requires Resource = "*" for this action; scoping is done via the
-    # iam:AWSServiceName condition below instead.
+    resources = ["arn:aws:sqs:*:${local.aws_account_id}:*-riai-*"]
+  }
+
+  statement {
+    sid    = "EventBridgeManagement"
+    effect = "Allow"
+    actions = [
+      "events:PutRule",
+      "events:DeleteRule",
+      "events:DescribeRule",
+      "events:PutTargets",
+      "events:RemoveTargets",
+      "events:ListTargetsByRule",
+      "events:ListTagsForResource",
+      "events:TagResource",
+      "events:UntagResource"
+    ]
+    resources = ["arn:aws:events:*:${local.aws_account_id}:rule/*-riai-*"]
+  }
+
+  statement {
+    sid    = "LambdaManagement"
+    effect = "Allow"
+    actions = [
+      "lambda:*"
+    ]
+    resources = ["arn:aws:lambda:*:${local.aws_account_id}:function:*-riai-*"]
+  }
+
+  statement {
+    sid    = "LambdaEventSourceMapping"
+    effect = "Allow"
+    # Event source mappings use UUID-based ARNs that cannot be predicted at
+    # policy creation time, so Resource "*" is required by AWS.
+    actions = [
+      "lambda:*"
+    ]
     resources = ["*"]
-    condition {
-      test     = "StringLike"
-      variable = "iam:AWSServiceName"
-      values = [
-        "rds.amazonaws.com",
-        "elasticloadbalancing.amazonaws.com",
-        "autoscaling.amazonaws.com",
-        "eks.amazonaws.com",
-        "eks-nodegroup.amazonaws.com",
-        "elasticfilesystem.amazonaws.com",
-        "wafv2.amazonaws.com",
-      ]
-    }
   }
 }
 
-resource "aws_iam_policy" "service_linked_role" {
-  name        = "${var.role_name}-service-linked-role-creation"
-  description = "Allow creation of service-linked roles for AWS services (RDS, ELB, Autoscaling, EKS)"
-  policy      = data.aws_iam_policy_document.service_linked_role.json
+resource "aws_iam_policy" "serverless_access" {
+  name        = "${var.role_name}-serverless-access"
+  description = "SQS, EventBridge, and Lambda management permissions"
+  policy      = data.aws_iam_policy_document.serverless_access.json
 
   tags = merge(local.common_tags, {
-    Name = "${var.role_name}-service-linked-role-creation"
+    Name = "${var.role_name}-serverless-access"
   })
 }
 
-resource "aws_iam_role_policy_attachment" "service_linked_role" {
+resource "aws_iam_role_policy_attachment" "serverless_access" {
   role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.service_linked_role.arn
+  policy_arn = aws_iam_policy.serverless_access.arn
 }

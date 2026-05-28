@@ -28,10 +28,8 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           view   = "timeSeries"
           region = var.aws_region
           period = 60
-          stat   = "Maximum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "kafka_consumergroup_lag_sum",
-             "consumergroup", "domain-event-router-group"]
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'domain-event-router-group'", id = "lag", label = "domain-event-router-group" }]
           ]
           annotations = {
             horizontal = [
@@ -52,10 +50,8 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           view   = "timeSeries"
           region = var.aws_region
           period = 60
-          stat   = "Maximum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "kafka_consumergroup_lag_sum",
-             "consumergroup", "audit-events-consumer-group"]
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'audit-events-consumer-group'", id = "lag", label = "audit-events-consumer-group" }]
           ]
           annotations = {
             horizontal = [
@@ -76,10 +72,8 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           view   = "timeSeries"
           region = var.aws_region
           period = 60
-          stat   = "Maximum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "kafka_consumergroup_lag_sum",
-             "consumergroup", "decision-audit-consumer-group"]
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" WHERE consumergroup = 'decision-audit-consumer-group'", id = "lag", label = "decision-audit-consumer-group" }]
           ]
           annotations = {
             horizontal = [
@@ -100,24 +94,16 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         width  = 12
         height = 6
         properties = {
-          title  = "Messages Processed / Min"
+          title  = "Consumer Lag Trend (all groups)"
           view   = "timeSeries"
           region = var.aws_region
           period = 60
-          stat   = "Sum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "messages_consumed_per_minute",
-             "consumer_group", "domain-event-router-group",
-             "consumer_app", "domain-event-router",
-             { label = "domain-event-router", color = "#1f77b4" }],
-            [var.cloudwatch_metric_namespace, "messages_consumed_per_minute",
-             "consumer_group", "audit-events-consumer-group",
-             "consumer_app", "audit-events-consumer",
-             { label = "audit-events-consumer", color = "#ff7f0e" }],
-            [var.cloudwatch_metric_namespace, "messages_consumed_per_minute",
-             "consumer_group", "decision-audit-consumer-group",
-             "consumer_app", "decision-audit-consumer",
-             { label = "decision-audit-consumer", color = "#2ca02c" }]
+            # CloudWatch does not support multiple SELECT expressions per widget.
+            # GROUP BY on the full namespace returns one series per consumer group.
+            # ADOT-internal groups (adot-otel-logs/traces/metrics) will also appear
+            # but will have low lag compared to the audit consumer groups.
+            [{ expression = "SELECT MAX(kafka_consumergroup_lag_sum) FROM \"${var.cloudwatch_metric_namespace}\" GROUP BY consumergroup ORDER BY MAX() DESC", id = "q1" }]
           ]
           yAxis = { left = { min = 0 } }
         }
@@ -136,15 +122,16 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         width  = 12
         height = 6
         properties = {
-          title   = "Application Logs"
-          region  = var.aws_region
-          view    = "table"
-          query   = "SOURCE '${var.consumer_log_group_prefix}/application-logs' | fields @timestamp, @message | sort @timestamp desc | limit 50"
+          title  = "Application Logs"
+          region = var.aws_region
+          view   = "table"
+          query  = "SOURCE '${var.consumer_log_group_prefix}/application-logs' | fields @timestamp, @message | sort @timestamp desc | limit 50"
         }
       },
 
       # -----------------------------------------------------------------------
       # Row 3: Pod Restart Count (10-minute window, stacked bar)
+      # Each consumer runs in its own namespace — dimensions are per-consumer.
       # -----------------------------------------------------------------------
       {
         type   = "metric"
@@ -160,17 +147,21 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           stat   = "Sum"
           metrics = [
             [var.cloudwatch_metric_namespace, "kube_pod_container_status_restarts_total",
-             "pod", "domain-event-router",
-             "namespace", var.consumer_namespace,
-             { label = "domain-event-router" }],
+              "pod", "domain-event-router",
+              "namespace", var.consumer_namespaces.domain_event_router,
+            { label = "domain-event-router" }],
             [var.cloudwatch_metric_namespace, "kube_pod_container_status_restarts_total",
-             "pod", "audit-events-consumer",
-             "namespace", var.consumer_namespace,
-             { label = "audit-events-consumer" }],
+              "pod", "audit-events-consumer",
+              "namespace", var.consumer_namespaces.audit_events,
+            { label = "audit-events-consumer" }],
             [var.cloudwatch_metric_namespace, "kube_pod_container_status_restarts_total",
-             "pod", "decision-audit-consumer",
-             "namespace", var.consumer_namespace,
-             { label = "decision-audit-consumer" }]
+              "pod", "decision-audit-consumer",
+              "namespace", var.consumer_namespaces.decision_audit_events,
+            { label = "decision-audit-consumer" }],
+            [var.cloudwatch_metric_namespace, "kube_pod_container_status_restarts_total",
+              "pod", "security-api",
+              "namespace", var.security_api_namespace,
+            { label = "security-api" }]
           ]
           annotations = {
             horizontal = [
@@ -183,6 +174,8 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
 
       # -----------------------------------------------------------------------
       # Row 3 (right): PostgreSQL Connection Errors
+      # Source: CloudWatch log metric filter on the shared application log group
+      # (not OTLP — these consumers have no OTel SDK).
       # -----------------------------------------------------------------------
       {
         type   = "metric"
@@ -191,20 +184,18 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
         width  = 12
         height = 6
         properties = {
-          title  = "PostgreSQL Connection Errors"
+          title  = "PostgreSQL Connection Errors (log-derived)"
           view   = "timeSeries"
           region = var.aws_region
           period = 120
           stat   = "Sum"
           metrics = [
-            [var.cloudwatch_metric_namespace, "pg_connection_errors_total",
-             "consumer_app", "audit-events-consumer",
-             "k8s.namespace.name", var.consumer_namespace,
-             { label = "audit-events-consumer" }],
-            [var.cloudwatch_metric_namespace, "pg_connection_errors_total",
-             "consumer_app", "decision-audit-consumer",
-             "k8s.namespace.name", var.consumer_namespace,
-             { label = "decision-audit-consumer" }]
+            [var.cloudwatch_metric_namespace, "PgConnectionErrors_audit_events_consumer",
+            { label = "audit-events-consumer" }],
+            [var.cloudwatch_metric_namespace, "PgConnectionErrors_decision_audit_consumer",
+            { label = "decision-audit-consumer" }],
+            [var.cloudwatch_metric_namespace, "PgConnectionErrors_security_api",
+            { label = "security-api" }]
           ]
           annotations = {
             horizontal = [
@@ -229,6 +220,7 @@ resource "aws_cloudwatch_dashboard" "audit_consumers" {
           alarms = concat(
             [for k, v in aws_cloudwatch_metric_alarm.consumer_lag_high : v.arn],
             [for k, v in aws_cloudwatch_metric_alarm.consumer_pod_restarts : v.arn],
+            [aws_cloudwatch_metric_alarm.security_api_pod_restarts.arn],
             [for k, v in aws_cloudwatch_metric_alarm.kafka_no_consumption : v.arn],
             [for k, v in aws_cloudwatch_metric_alarm.pg_connection_errors : v.arn]
           )

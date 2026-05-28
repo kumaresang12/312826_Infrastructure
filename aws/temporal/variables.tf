@@ -124,6 +124,12 @@ variable "elasticsearch_memory_limit" {
   default     = "2368Mi"
 }
 
+variable "elasticsearch_storage_size" {
+  description = "Persistent volume size for Elasticsearch data (prevents data loss on restarts)"
+  type        = string
+  default     = "30Gi"
+}
+
 # --- Temporal History ---
 
 variable "temporal_history_cpu_request" {

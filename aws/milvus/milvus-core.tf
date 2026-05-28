@@ -597,6 +597,24 @@ resource "helm_release" "milvus" {
     value = var.querynode_memory_limit
   }
 
+  # =============================================================================
+  # Query Node MMap Configuration
+  # =============================================================================
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "extraConfigFiles.user\\.yaml"
+      value = yamlencode({
+        queryNode = {
+          mmap = {
+            mmapEnabled = true
+          }
+        }
+      })
+    }
+  }
+
   depends_on = [
     kubernetes_namespace.milvus,
     kubernetes_service_account.milvus,

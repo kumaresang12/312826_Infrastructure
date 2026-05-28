@@ -8,7 +8,7 @@
 # Format: Comma-separated list of product keys (e.g., "marketplace,canvas,control_tower")
 #
 # Available products: marketplace, canvas, control_tower, ent_memory,
-#                     integration_hub, tools, connectors, ump
+#                     integration_hub, tools, connectors, ump, construct
 #
 # This workflow does NOT deploy to EKS - it only configures Keycloak clients
 # and related resources via external APIs.
@@ -41,7 +41,7 @@ on:
       # Configure in: Settings → Environments → [env] → Variables
       # Format: Comma-separated list (e.g., "marketplace,canvas,control_tower")
       # Available products: marketplace, canvas, control_tower, ent_memory,
-      #                     integration_hub, tools, connectors, ump
+      #                     integration_hub, tools, connectors, ump, construct
       # -------------------------------------------------------------------------
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
@@ -92,12 +92,14 @@ jobs:
     outputs:
       enable_marketplace: ${{ steps.resolve.outputs.enable_marketplace }}
       enable_canvas: ${{ steps.resolve.outputs.enable_canvas }}
+      enable_canvas_ide: ${{ steps.resolve.outputs.enable_canvas_ide }}
       enable_control_tower: ${{ steps.resolve.outputs.enable_control_tower }}
       enable_enterprise_memory: ${{ steps.resolve.outputs.enable_enterprise_memory }}
       enable_integration_hub: ${{ steps.resolve.outputs.enable_integration_hub }}
       enable_tools: ${{ steps.resolve.outputs.enable_tools }}
       enable_connectors: ${{ steps.resolve.outputs.enable_connectors }}
       enable_ump: ${{ steps.resolve.outputs.enable_ump }}
+      enable_construct: ${{ steps.resolve.outputs.enable_construct }}
       enabled_products: ${{ steps.resolve.outputs.enabled_products }}
     steps:
       - name: Resolve Products from PRODUCTS_INSTALLED
@@ -129,12 +131,14 @@ jobs:
           # Initialize product flags
           MARKETPLACE=false
           CANVAS=false
+          CANVAS_IDE=false
           CONTROL_TOWER=false
           ENTERPRISE_MEMORY=false
           INTEGRATION_HUB=false
           TOOLS=false
           CONNECTORS=false
           UMP=false
+          CONSTRUCT=false
           
           ENABLED_PRODUCTS=""
           
@@ -154,6 +158,11 @@ jobs:
                   CANVAS=true
                   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Canvas, "
                   echo "  ✅ Canvas: ENABLED"
+                  ;;
+                canvas_ide)
+                  CANVAS_IDE=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Canvas IDE, "
+                  echo "  ✅ Canvas IDE: ENABLED"
                   ;;
                 control_tower)
                   CONTROL_TOWER=true
@@ -185,17 +194,24 @@ jobs:
                   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}UMP, "
                   echo "  ✅ UMP: ENABLED"
                   ;;
+                construct)
+                  CONSTRUCT=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Construct, "
+                  echo "  ✅ Construct: ENABLED"
+                  ;;
                 full_platform)
                   # Enable all products
                   MARKETPLACE=true
                   CANVAS=true
+                  CANVAS_IDE=true
                   CONTROL_TOWER=true
                   ENTERPRISE_MEMORY=true
                   INTEGRATION_HUB=true
                   TOOLS=true
                   CONNECTORS=true
                   UMP=true
-                  ENABLED_PRODUCTS="Marketplace, Canvas, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP"
+                  CONSTRUCT=true
+                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP, Construct"
                   echo "  ✅ Full Platform: ALL PRODUCTS ENABLED"
                   ;;
                 *)
@@ -218,12 +234,14 @@ jobs:
           # Set outputs
           echo "enable_marketplace=$MARKETPLACE" >> $GITHUB_OUTPUT
           echo "enable_canvas=$CANVAS" >> $GITHUB_OUTPUT
+          echo "enable_canvas_ide=$CANVAS_IDE" >> $GITHUB_OUTPUT
           echo "enable_control_tower=$CONTROL_TOWER" >> $GITHUB_OUTPUT
           echo "enable_enterprise_memory=$ENTERPRISE_MEMORY" >> $GITHUB_OUTPUT
           echo "enable_integration_hub=$INTEGRATION_HUB" >> $GITHUB_OUTPUT
           echo "enable_tools=$TOOLS" >> $GITHUB_OUTPUT
           echo "enable_connectors=$CONNECTORS" >> $GITHUB_OUTPUT
           echo "enable_ump=$UMP" >> $GITHUB_OUTPUT
+          echo "enable_construct=$CONSTRUCT" >> $GITHUB_OUTPUT
           echo "enabled_products=$ENABLED_PRODUCTS" >> $GITHUB_OUTPUT
           
           # Validate at least one product was selected
@@ -278,6 +296,12 @@ jobs:
             echo "  ❌ Canvas: DISABLED"
           fi
           
+          if [ "${{ needs.resolve-products.outputs.enable_canvas_ide }}" == "true" ]; then
+            echo "  ✅ Canvas IDE: ENABLED"
+          else
+            echo "  ❌ Canvas IDE: DISABLED"
+          fi
+          
           if [ "${{ needs.resolve-products.outputs.enable_control_tower }}" == "true" ]; then
             echo "  ✅ Control Tower: ENABLED"
           else
@@ -312,6 +336,12 @@ jobs:
             echo "  ✅ UMP: ENABLED"
           else
             echo "  ❌ UMP: DISABLED"
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_construct }}" == "true" ]; then
+            echo "  ✅ Construct: ENABLED"
+          else
+            echo "  ❌ Construct: DISABLED"
           fi
 
   # ============================================
@@ -386,12 +416,14 @@ jobs:
           # Product flags from resolved outputs
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas_ide=${{ needs.resolve-products.outputs.enable_canvas_ide }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ needs.resolve-products.outputs.enable_control_tower }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ needs.resolve-products.outputs.enable_enterprise_memory }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ needs.resolve-products.outputs.enable_integration_hub }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -501,12 +533,14 @@ jobs:
           # Product flags from resolved outputs
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas_ide=${{ needs.resolve-products.outputs.enable_canvas_ide }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ needs.resolve-products.outputs.enable_control_tower }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ needs.resolve-products.outputs.enable_enterprise_memory }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ needs.resolve-products.outputs.enable_integration_hub }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -645,12 +679,14 @@ jobs:
           # Product flags from resolved outputs
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas_ide=${{ needs.resolve-products.outputs.enable_canvas_ide }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_tower=${{ needs.resolve-products.outputs.enable_control_tower }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_enterprise_memory=${{ needs.resolve-products.outputs.enable_enterprise_memory }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_integration_hub=${{ needs.resolve-products.outputs.enable_integration_hub }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=${{ needs.resolve-products.outputs.enable_tools }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -746,6 +782,12 @@ jobs:
             echo "| Canvas | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
           else
             echo "| Canvas | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_canvas_ide }}" == "true" ]; then
+            echo "| Canvas IDE | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Canvas IDE | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
           fi
           
           if [ "${{ needs.resolve-products.outputs.enable_control_tower }}" == "true" ]; then
