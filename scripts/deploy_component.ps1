@@ -9,15 +9,15 @@
     Foundation component supports optional EKS node sizing parameters.
 
 .EXAMPLE
-    .\Trigger-Pipeline.ps1
+    .\deploy_components.ps1
     # Interactive mode - prompts for all selections
 
 .EXAMPLE
-    .\Trigger-Pipeline.ps1 -Component Aurora -Environments dev01,demo01 -Stage plan
+    .\deploy_components.ps1 -Component Aurora -Environments dev01,demo01 -Stage plan
     # Non-interactive mode with all parameters specified
 
 .EXAMPLE
-    .\Trigger-Pipeline.ps1 -Component Foundation -Environments dev01 -Stage apply -EksDesiredSize 3 -EksMinSize 2 -EksMaxSize 5
+    .\deploy_components.ps1 -Component Foundation -Environments dev01 -Stage apply -EksDesiredSize 3 -EksMinSize 2 -EksMaxSize 5
     # Foundation with EKS sizing overrides
 
 .NOTES
