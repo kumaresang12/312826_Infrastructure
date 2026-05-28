@@ -17,6 +17,7 @@ managed_by = "SRE IAC DevOps"
 enable_s3 = true
 enable_kafka_topics = true
 enable_audit = true
+enable_secgov_realm = false
 
 # Kafka defaults
 kafka_namespace     = "kafka"
