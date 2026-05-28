@@ -2251,18 +2251,57 @@ jobs:
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
           exit $EXIT_CODE
 
-      - name: Integration Hub K8s Prerequisites Step Summary
+      - name: Run Integration Hub Sanity Script
+        id: integration-hub-sanity
+        if: always() && inputs.check_integration_hub == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          INTEGRATION_HUB_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/integration-hub"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running integration_hub_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
+
+          set +e
+          python .github/scripts/integration_hub/integration_hub_sanity.py
+          EXIT_CODE=$?
+          set -e
+
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+
+          if [ "$EXIT_CODE" = "1" ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            echo "Integration Hub sanity completed with PASS WITH WARNINGS (exit code 1). Normalizing step outcome to success."
+            exit 0
+          fi
+
+          echo "warning=false" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: Integration Hub Sanity Step Summary
         if: always() && inputs.check_integration_hub == true
         run: |
           source .github/scripts/utilities/workflow_summary_helpers.sh
 
           IH_STATUS="$(derive_status \
-            "${{ steps.integration-hub-prereq.outcome }}")"
+            "${{ steps.integration-hub-prereq.outcome }}" \
+            "${{ steps.integration-hub-sanity.outcome }}")"
 
-          IH_DURATION="${{ steps.integration-hub-prereq.outputs.duration }}"
+          IH_WARNED="${{ steps.integration-hub-sanity.outputs.warning }}"
+          if [ "$IH_WARNED" = "true" ] && [ "$IH_STATUS" = "success" ]; then
+            IH_STATUS="warning"
+          fi
+
+          IH_DURATION="${{ steps.integration-hub-sanity.outputs.duration }}"
+          if [ -z "$IH_DURATION" ] || [ "$IH_DURATION" = "null" ]; then
+            IH_DURATION="${{ steps.integration-hub-prereq.outputs.duration }}"
+          fi
           IH_DURATION="${IH_DURATION:-N/A}"
 
-          echo "## Integration Hub Kubernetes Validation" >> $GITHUB_STEP_SUMMARY
+          echo "## Integration Hub Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
@@ -2271,9 +2310,10 @@ jobs:
           echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "${{ steps.integration-hub-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$IH_STATUS") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
-          echo "### K8s prerequisites Output" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/integration-hub_summary.log ]; then
@@ -2290,6 +2330,9 @@ jobs:
           case "$IH_STATUS" in
             success)
               echo "| Overall result | ✅ PASS | ${IH_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${IH_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${IH_DURATION} | Integration Hub checks were skipped |" >> $GITHUB_STEP_SUMMARY
@@ -2854,15 +2897,26 @@ jobs:
           echo "enterprise_memory_status=${EM_STATUS}" >> $GITHUB_OUTPUT
           echo "enterprise_memory_duration=$(format_duration "${EM_STATUS}" "${EM_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
-          # --- Integration Hub (steps: integration-hub-prereq) ---
+          # --- Integration Hub (steps: integration-hub-prereq, integration-hub-sanity) ---
           if [ "${{ inputs.check_integration_hub }}" == "true" ]; then
             IH_STATUS="$(derive_status \
-              "${{ steps.integration-hub-prereq.outcome }}")"
+              "${{ steps.integration-hub-prereq.outcome }}" \
+              "${{ steps.integration-hub-sanity.outcome }}")"
+
+            if [ "${{ steps.integration-hub-sanity.outputs.warning }}" == "true" ] && [ "$IH_STATUS" == "success" ]; then
+              IH_STATUS="warning"
+            fi
           else
             IH_STATUS="skipped"
           fi
+
+          IH_DURATION_RAW="${{ steps.integration-hub-sanity.outputs.duration }}"
+          if [ -z "$IH_DURATION_RAW" ] || [ "$IH_DURATION_RAW" = "null" ]; then
+            IH_DURATION_RAW="${{ steps.integration-hub-prereq.outputs.duration }}"
+          fi
+
           echo "integration_hub_status=${IH_STATUS}" >> $GITHUB_OUTPUT
-          echo "integration_hub_duration=$(format_duration "${IH_STATUS}" "${{ steps.integration-hub-prereq.outputs.duration }}")" >> $GITHUB_OUTPUT
+          echo "integration_hub_duration=$(format_duration "${IH_STATUS}" "${IH_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
           # --- Marketplace (steps: marketplace-prereq, marketplace-sanity) ---
           if [ "${{ inputs.check_marketplace }}" == "true" ]; then
@@ -2911,6 +2965,7 @@ jobs:
           outcome_to_status() {
             case "$1" in
               success)   echo "✅ PASS" ;;
+              warning)   echo "⚠️ PASS WITH WARNINGS" ;;
               warning)   echo "⚠️ WARNING" ;;
               failure)   echo "❌ FAILED" ;;
               cancelled) echo "🚫 CANCELLED" ;;
