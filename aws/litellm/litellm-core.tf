@@ -115,15 +115,12 @@ resource "helm_release" "litellm" {
         masterKey = local.litellm_master_key
         # PostgreSQL configuration - MUST be in values block, not set blocks
         # Helm Charts don't reliably handle boolean set parameters
-        postgresql = local.use_embedded_postgresql ? {
-          enabled = true
-          install = true
-          primary = {
+        postgresql = {
+          enabled = local.use_embedded_postgresql
+          install = local.use_embedded_postgresql
+          primary = local.use_embedded_postgresql ? {
             resources = var.litellm_pg_resources
-          }
-        } : {
-          enabled = false
-          install = false
+          } : {}
         }
         envVars = merge(
           {
