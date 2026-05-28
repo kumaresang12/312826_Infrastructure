@@ -271,6 +271,13 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
+      - name: Restart OPA Deployment
+        run: |
+          echo "=> Restarting OPA deployment to apply latest ConfigMap..."
+          kubectl rollout restart deployment/opa -n opa
+          kubectl rollout status deployment/opa -n opa --timeout=300s
+          echo "✅ OPA deployment restarted successfully"
+
       - name: Verify OPA Deployment
         run: |
           NAMESPACE="opa"

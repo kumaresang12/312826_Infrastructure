@@ -18,11 +18,11 @@ data:
           max_delay_seconds: 120
 
     authentication:
-      token:
+      token: {}
 
     authorization:
       basic:
-        default_decision: data.system.authz.allow
+        default_decision: /system/authz/allow
 
     decision_logs:
       console: true
