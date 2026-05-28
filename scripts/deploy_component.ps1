@@ -84,9 +84,9 @@ $script:Components = @{
 }
 
 $script:EnvironmentTiers = [ordered]@{
-    'Sandbox' = @('devops14', 'devops15', 'devops17', 'devops18', 'devops19', 'devops11', 'umpsbx01')
-    'Development' = @('dev01', 'umpdev01')
-    'Staging' = @('demo01', 'demo02', 'perf01', 'uat01')
+    'Sandbox' = @('devops11', 'devops14', 'devops15', 'devops16', 'devops17', 'devops18', 'devops19', 'umpsbx01', 'sbeng01', 'sbeng01', 'sbeng20', 'sbeng30')
+    'Development' = @('dev01', 'test01', 'umpdev01')
+    'Staging' = @('demo01', 'demo02', 'demo03', 'sec01', 'perf01', 'uat01', 'train')
 }
 
 # Flatten all environments for lookup
