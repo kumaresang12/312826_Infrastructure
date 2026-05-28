@@ -256,18 +256,6 @@ variable "litellm_pg_resources" {
   }
 }
 
-variable "litellm_pg_image_tag" {
-  description = "PostgreSQL image tag for embedded database (official postgres image). Use '16' for stable version."
-  type        = string
-  default     = "16"
-}
-
-variable "litellm_pg_image_repository" {
-  description = "PostgreSQL image repository for embedded database. Use 'postgres' for official Docker image or ECR mirror."
-  type        = string
-  default     = "postgres"
-}
-
 # =============================================================================
 # LiteLLM Service Configuration
 # =============================================================================
@@ -651,6 +639,7 @@ variable "litellm_keys" {
   type = list(object({
     key_alias = string
     team_id   = optional(string, "")
+    user_id   = optional(string, "")
     models    = optional(list(string), [])
     budget    = optional(number, null)
   }))
