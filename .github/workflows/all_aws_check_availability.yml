@@ -2352,8 +2352,14 @@ jobs:
           echo "Running integration_hub_sanity.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
 
           set +e
-          python .github/scripts/integration_hub/integration_hub_sanity.py
-          EXIT_CODE=$?
+          if [ ! -f .github/scripts/integration_hub/integration_hub_sanity.py ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            echo "Integration Hub sanity script not found. Marking as warning-only and continuing."
+            EXIT_CODE=1
+          else
+            python .github/scripts/integration_hub/integration_hub_sanity.py
+            EXIT_CODE=$?
+          fi
           set -e
 
           END_TIME=$(date +%s)
@@ -2536,11 +2542,6 @@ jobs:
       - name: Check SecGov Audit Consumers Kubernetes prerequisites
         id: secgov-audit-prereq
         if: always() && inputs.check_secgov_audit_consumers == true
-      # MARKETPLACE SANITY CHECK
-      # ------------------------------------------
-      - name: Check Marketplace Kubernetes prerequisites
-        id: marketplace-prereq
-        if: always() && inputs.check_marketplace == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
@@ -2560,6 +2561,72 @@ jobs:
           echo "Running secgov_audit_k8s_prerequisites.py with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECGOV_AUDIT_NAMESPACE=$SECGOV_AUDIT_NAMESPACE, SECGOV_AUDIT_EVENTS_NAMESPACE=$SECGOV_AUDIT_EVENTS_NAMESPACE, SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE=$SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE, SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE=$SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE"
           python .github/scripts/secgov_audit/secgov_audit_k8s_prerequisites.py
           EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: SecGov Audit Consumers K8s Prerequisites Step Summary
+        if: always() && inputs.check_secgov_audit_consumers == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          SECGOV_AUDIT_STATUS="$(derive_status \
+            "${{ steps.secgov-audit-prereq.outcome }}")"
+
+          SECGOV_AUDIT_DURATION="${{ steps.secgov-audit-prereq.outputs.duration }}"
+          SECGOV_AUDIT_DURATION="${SECGOV_AUDIT_DURATION:-N/A}"
+
+          echo "## SecGov Audit Consumers Kubernetes Validation" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.secgov-audit-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### K8s prerequisites Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/secgov-audit_summary.log ]; then
+            cat .github/scripts/__logs__/secgov-audit_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$SECGOV_AUDIT_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${SECGOV_AUDIT_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${SECGOV_AUDIT_DURATION} | SecGov Audit Consumers checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${SECGOV_AUDIT_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${SECGOV_AUDIT_DURATION} | Please check prerequisite logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
+      # MARKETPLACE SANITY CHECK
+      # ------------------------------------------
+      - name: Check Marketplace Kubernetes prerequisites
+        id: marketplace-prereq
+        if: always() && inputs.check_marketplace == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
           MARKETPLACE_NAMESPACE: "marketplace"
         run: |
           set +e
@@ -2612,18 +2679,6 @@ jobs:
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
           exit $EXIT_CODE
 
-      - name: SecGov Audit Consumers K8s Prerequisites Step Summary
-        if: always() && inputs.check_secgov_audit_consumers == true
-        run: |
-          source .github/scripts/utilities/workflow_summary_helpers.sh
-
-          SECGOV_AUDIT_STATUS="$(derive_status \
-            "${{ steps.secgov-audit-prereq.outcome }}")"
-
-          SECGOV_AUDIT_DURATION="${{ steps.secgov-audit-prereq.outputs.duration }}"
-          SECGOV_AUDIT_DURATION="${SECGOV_AUDIT_DURATION:-N/A}"
-
-          echo "## SecGov Audit Consumers Kubernetes Validation" >> $GITHUB_STEP_SUMMARY
       - name: Marketplace Sanity Step Summary
         if: always() && inputs.check_marketplace == true
         run: |
@@ -2652,14 +2707,6 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.secgov-audit-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          echo "### K8s prerequisites Output" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          if [ -f .github/scripts/__logs__/secgov-audit_summary.log ]; then
-            cat .github/scripts/__logs__/secgov-audit_summary.log >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.marketplace-prereq.outputs.warning_only }}" = "true" ]; then
             echo "| Kubernetes prerequisites | ⚠️ WARNING |" >> $GITHUB_STEP_SUMMARY
           else
@@ -2686,19 +2733,6 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
-
-          case "$SECGOV_AUDIT_STATUS" in
-            success)
-              echo "| Overall result | ✅ PASS | ${SECGOV_AUDIT_DURATION} | |" >> $GITHUB_STEP_SUMMARY
-              ;;
-            skipped)
-              echo "| Overall result | ⏭️ SKIPPED | ${SECGOV_AUDIT_DURATION} | SecGov Audit Consumers checks were skipped |" >> $GITHUB_STEP_SUMMARY
-              ;;
-            cancelled)
-              echo "| Overall result | ⚪ CANCELLED | ${SECGOV_AUDIT_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
-              ;;
-            *)
-              echo "| Overall result | ❌ FAILED | ${SECGOV_AUDIT_DURATION} | Please check prerequisite logs for details |" >> $GITHUB_STEP_SUMMARY
           case "$MARKETPLACE_STATUS" in
             success)
               if [ "$MARKETPLACE_WARNING_ONLY" = "true" ]; then
