@@ -168,22 +168,27 @@ resource "helm_release" "dynakube" {
 data "kubernetes_all_namespaces" "cluster" {}
 
 locals {
-  namespaces_to_label = [
+  namespaces_to_label = var.enable_dynakube ? [
     for ns in data.kubernetes_all_namespaces.cluster.namespaces :
     ns if !contains(var.dynatrace_injection_excluded_namespaces, ns)
-  ]
+  ] : []
 }
 
-resource "kubernetes_labels" "dynatrace_injection" {
-  for_each = var.enable_dynakube ? toset(local.namespaces_to_label) : toset([])
+# Use null_resource with kubectl to avoid for_each dependency issues
+resource "null_resource" "dynatrace_injection_labels" {
+  count = var.enable_dynakube && length(local.namespaces_to_label) > 0 ? 1 : 0
 
-  api_version = "v1"
-  kind        = "Namespace"
-  metadata {
-    name = each.value
+  triggers = {
+    namespaces = join(",", local.namespaces_to_label)
   }
 
-  labels = {
-    "dynatrace.com/inject" = "true"
+  provisioner "local-exec" {
+    command = <<-EOT
+      for ns in ${join(" ", local.namespaces_to_label)}; do
+        kubectl label namespace "$ns" dynatrace.com/inject=true --overwrite || true
+      done
+    EOT
   }
+
+  depends_on = [data.kubernetes_all_namespaces.cluster]
 }
