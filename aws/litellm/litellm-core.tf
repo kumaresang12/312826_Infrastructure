@@ -113,6 +113,18 @@ resource "helm_release" "litellm" {
     sensitive(yamlencode(merge(
       {
         masterKey = local.litellm_master_key
+        # PostgreSQL configuration - MUST be in values block, not set blocks
+        # Helm Charts don't reliably handle boolean set parameters
+        postgresql = local.use_embedded_postgresql ? {
+          enabled = true
+          install = true
+          primary = {
+            resources = var.litellm_pg_resources
+          }
+        } : {
+          enabled = false
+          install = false
+        }
         envVars = merge(
           {
             LITELLM_MASTER_KEY                 = local.litellm_master_key
@@ -159,52 +171,7 @@ resource "helm_release" "litellm" {
   # - "external" : External PostgreSQL (Aurora)
   # ==========================================================================
 
-  # Helm's embedded PostgreSQL - enabled only for "embedded" mode
-  # IMPORTANT: Must use tostring() to ensure Helm receives "true"/"false" strings,
-  # not boolean values which Helm may misinterpret
-  set {
-    name  = "postgresql.enabled"
-    value = tostring(local.use_embedded_postgresql)
-  }
 
-  set {
-    name  = "postgresql.install"
-    value = tostring(local.use_embedded_postgresql)
-  }
-
-
-  # Embedded PostgreSQL resource configuration
-  dynamic "set" {
-    for_each = local.use_embedded_postgresql ? [1] : []
-    content {
-      name  = "postgresql.primary.resources.requests.cpu"
-      value = var.litellm_pg_resources.requests.cpu
-    }
-  }
-
-  dynamic "set" {
-    for_each = local.use_embedded_postgresql ? [1] : []
-    content {
-      name  = "postgresql.primary.resources.requests.memory"
-      value = var.litellm_pg_resources.requests.memory
-    }
-  }
-
-  dynamic "set" {
-    for_each = local.use_embedded_postgresql ? [1] : []
-    content {
-      name  = "postgresql.primary.resources.limits.cpu"
-      value = var.litellm_pg_resources.limits.cpu
-    }
-  }
-
-  dynamic "set" {
-    for_each = local.use_embedded_postgresql ? [1] : []
-    content {
-      name  = "postgresql.primary.resources.limits.memory"
-      value = var.litellm_pg_resources.limits.memory
-    }
-  }
   # Root path for reverse proxy deployments (e.g., /litellm)
   # This allows LiteLLM UI and API to work correctly under a sub-path
   dynamic "set" {
