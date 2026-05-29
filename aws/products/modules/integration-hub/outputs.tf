@@ -119,8 +119,3 @@ output "ih_agents_log_group_name" {
   description = "CloudWatch log group name for ih-agents"
   value       = var.enable_ih_agents ? aws_cloudwatch_log_group.ih_agents[0].name : null
 }
-
-output "ih_agents_artifacts_bucket" {
-  description = "S3 bucket name for ih-agents artifacts"
-  value       = var.enable_ih_agents ? aws_s3_bucket.ih_agents_artifacts[0].bucket : null
-}
