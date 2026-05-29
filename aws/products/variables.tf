@@ -277,6 +277,12 @@ variable "integration_hub_path" {
   default     = "/riai/integration-hub"
 }
 
+variable "ih_agents_acm_certificate_arn" {
+  description = "ACM certificate ARN for the ih agents ALB HTTPS listener. Same mechanism as foundation — pass via -var from a GitHub Environment variable. Required when enable_ih_agents is true."
+  type        = string
+  default     = ""
+}
+
 # -----------------------------------------------------------------------------
 # UMP Configuration
 # -----------------------------------------------------------------------------

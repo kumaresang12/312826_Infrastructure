@@ -229,6 +229,7 @@ module "integration_hub" {
   integration_hub_path = var.integration_hub_path
   environment_base_url = local.environment_base_url
 
+  ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
   # Tags
   tags = local.common_tags
 }
