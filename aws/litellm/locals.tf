@@ -37,6 +37,10 @@ locals {
     var.litellm_use_database ? "external" : "none"
   )
 
+  # Determine if we need to read Aurora SSM parameters
+  # True when: external database mode AND no custom database_url provided
+  needs_aurora = (var.litellm_database_mode == "external" || var.litellm_use_database) && var.litellm_database_url == ""
+
   # Database URL - only relevant for "external" mode (Aurora)
   # Assembled from individual Aurora SSM parameters to avoid coupling the Aurora
   # module to LiteLLM-specific naming.
