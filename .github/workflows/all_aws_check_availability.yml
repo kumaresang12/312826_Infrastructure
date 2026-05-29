@@ -12,91 +12,91 @@ on:
 
       # DevOps components (alphabetical)
       check_aurora:
-        description: '[DevOps] Check Aurora availability'
+        description: 'DevOps — Aurora availability'
         required: false
         type: boolean
         default: true
       check_dynatrace:
-        description: '[DevOps] Check Dynatrace availability'
+        description: 'DevOps — Dynatrace availability'
         required: false
         type: boolean
         default: true
       run_eks_diagnostics:
-        description: '[DevOps] Run EKS Runtime Diagnostics (read-only cluster health scan)'
+        description: 'DevOps — EKS Runtime Diagnostics'
         required: false
         type: boolean
         default: false
       check_kafka:
-        description: '[DevOps] Check Kafka availability'
+        description: 'DevOps — Kafka availability'
         required: false
         type: boolean
         default: true
       check_keycloak:
-        description: '[DevOps] Check Keycloak availability'
+        description: 'DevOps — Keycloak availability'
         required: false
         type: boolean
         default: true
       check_litellm:
-        description: '[DevOps] Check LiteLLM availability'
+        description: 'DevOps — LiteLLM availability'
         required: false
         type: boolean
         default: true
       check_milvus:
-        description: '[DevOps] Check Milvus availability'
+        description: 'DevOps — Milvus availability'
         required: false
         type: boolean
         default: true
       check_minio:
-        description: '[DevOps] Check MinIO availability'
+        description: 'DevOps — MinIO availability'
         required: false
         type: boolean
         default: true
       check_opa:
-        description: '[DevOps] Check OPA availability'
+        description: 'DevOps — OPA availability'
         required: false
         type: boolean
         default: true
       check_redis:
-        description: '[DevOps] Check Redis availability'
+        description: 'DevOps — Redis availability'
         required: false
         type: boolean
         default: true
       check_temporal:
-        description: '[DevOps] Check Temporal availability'
+        description: 'DevOps — Temporal availability'
         required: false
         type: boolean
         default: true
       check_timescaledb:
-        description: '[DevOps] Check TimescaleDB availability'
+        description: 'DevOps — TimescaleDB availability'
         required: false
         type: boolean
         default: true
 
       # Application components (alphabetical)
       check_enterprise_memory:
-        description: '[Application] Check Enterprise Memory availability'
+        description: 'Application — Enterprise Memory availability'
         required: false
         type: boolean
         default: true
       check_integration_hub:
-        description: '[Application] Check Integration Hub availability'
+        description: 'Application — Integration Hub availability'
         required: false
         type: boolean
         default: true
       check_security_api:
-        description: '[Application] Check Security API availability'
+        description: 'Application — Security API availability'
         required: false
         type: boolean
         default: true
       check_tools_api:
-        description: '[Application] Check Tools API availability'
+        description: 'Application — Tools API availability'
         required: false
         type: boolean
         default: true
 
       # Application extension (legacy)
       check_marketplace:
-        description: '[Application] Check Marketplace availability'
+        description: 'Application — Marketplace availability'
         required: false
         type: boolean
         default: true
@@ -3080,8 +3080,8 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Final Summary Table" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Area | Component | Status | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
-          echo "|------|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|---:|---|" >> $GITHUB_STEP_SUMMARY
 
           outcome_to_status() {
             case "$1" in
@@ -3175,7 +3175,6 @@ jobs:
 
           emit_row() {
             local key="$1"
-            local area="${COMPONENT_AREA[$key]}"
             local name="${COMPONENT_DISPLAY[$key]}"
             local status="${STATUS_BY_KEY[$key]}"
             local duration="${DURATION_BY_KEY[$key]}"
@@ -3184,23 +3183,24 @@ jobs:
             display=$(outcome_to_status "$status")
 
             if [ "$status" == "skipped" ]; then
-              echo "| ${area} | ${name} | ⏭️ SKIPPED | ${duration} | Not selected |" >> $GITHUB_STEP_SUMMARY
+              echo "| ${name} | ⏭️ SKIPPED | ${duration} | Not selected |" >> $GITHUB_STEP_SUMMARY
             elif [ "$status" == "warning" ]; then
               if [ -n "$base_note" ]; then
-                echo "| ${area} | ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected; ${base_note} |" >> $GITHUB_STEP_SUMMARY
+                echo "| ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected; ${base_note} |" >> $GITHUB_STEP_SUMMARY
               else
-                echo "| ${area} | ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected |" >> $GITHUB_STEP_SUMMARY
+                echo "| ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected |" >> $GITHUB_STEP_SUMMARY
               fi
             else
               if [ -n "$base_note" ]; then
-                echo "| ${area} | ${name} | ${display} | ${duration} | Check component details for logs; ${base_note} |" >> $GITHUB_STEP_SUMMARY
+                echo "| ${name} | ${display} | ${duration} | Check component details for logs; ${base_note} |" >> $GITHUB_STEP_SUMMARY
               else
-                echo "| ${area} | ${name} | ${display} | ${duration} | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+                echo "| ${name} | ${display} | ${duration} | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
               fi
             fi
           }
 
           # DevOps group (alphabetical)
+          echo "| **DevOps components** |  |  |  |" >> $GITHUB_STEP_SUMMARY
           emit_row aurora
           emit_row dynatrace
           emit_row eks_diagnostics
@@ -3215,6 +3215,7 @@ jobs:
           emit_row timescaledb
 
           # Application group (alphabetical)
+          echo "| **Application components** |  |  |  |" >> $GITHUB_STEP_SUMMARY
           emit_row enterprise_memory
           emit_row integration_hub
           emit_row security_api
