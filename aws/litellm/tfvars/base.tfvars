@@ -26,7 +26,9 @@ litellm_database_name = "litellm"
 
 # Database Init Job Configuration
 litellm_db_init_image           = "postgres:15-alpine"
-litellm_db_init_job_ttl_seconds = 300
+# TTL 0 = Job wird nicht automatisch gelöscht (bleibt als "Completed")
+# Job ist idempotent - mehrfache Ausführung ist sicher
+litellm_db_init_job_ttl_seconds = 0
 
 # Redis - Disabled by default (enable per environment if needed)
 litellm_use_redis = false
