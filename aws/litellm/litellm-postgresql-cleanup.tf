@@ -25,7 +25,7 @@ resource "kubernetes_manifest" "postgresql_cleanup_job" {
       }
       annotations = {
         # Trigger cleanup only when Helm release is actually updated
-        "terraform-recreate-trigger" = helm_release.litellm.metadata[0].revision
+        "terraform-recreate-trigger" = tostring(helm_release.litellm.metadata[0].revision)
       }
     }
     spec = {
