@@ -82,6 +82,14 @@ resource "kubernetes_manifest" "postgresql_cleanup_job" {
     }
   }
 
+  # Ignore fields that Kubernetes automatically adds to Jobs
+  computed_fields = [
+    "object.metadata.labels",
+    "object.metadata.annotations",
+    "object.spec.selector",
+    "object.spec.template.metadata.labels"
+  ]
+
   # Run cleanup AFTER Helm release completes
   # CRITICAL: Wait for Jobs to complete before cleanup
   # This ensures migrations and provisioning run against Aurora, not PostgreSQL
