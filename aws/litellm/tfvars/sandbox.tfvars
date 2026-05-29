@@ -238,6 +238,13 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "cohere.embed-v4-0"
+    litellm_params = {
+      model           = "bedrock/cohere.embed-v4:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-mantle-openai.gpt-oss-120b"
     litellm_params = {
       model           = "bedrock_mantle/openai.gpt-oss-120b"
