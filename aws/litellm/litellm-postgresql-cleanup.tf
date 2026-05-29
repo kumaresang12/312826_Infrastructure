@@ -24,8 +24,8 @@ resource "kubernetes_manifest" "postgresql_cleanup_job" {
         "app.kubernetes.io/managed-by" = "terraform"
       }
       annotations = {
-        # Force recreation on every Terraform apply
-        "terraform-recreate-trigger" = timestamp()
+        # Trigger cleanup only when Helm release is actually updated
+        "terraform-recreate-trigger" = helm_release.litellm.metadata[0].revision
       }
     }
     spec = {
@@ -86,14 +86,6 @@ resource "kubernetes_manifest" "postgresql_cleanup_job" {
   # CRITICAL: Wait for Jobs to complete before cleanup
   # This ensures migrations and provisioning run against Aurora, not PostgreSQL
   depends_on = [helm_release.litellm]
-  
-  # Additional wait to ensure Jobs have started
-  # Jobs created by Helm need time to initialize before we delete PostgreSQL
-  lifecycle {
-    ignore_changes = [
-      manifest["metadata"]["annotations"]["terraform-recreate-trigger"]
-    ]
-  }
 }
 
 # ServiceAccount for cleanup Job (needs permissions to delete StatefulSets/PVCs)
