@@ -131,7 +131,7 @@ resource "helm_release" "litellm" {
             local.needs_aurora ? {
               DATABASE_HOST = data.aws_ssm_parameter.aurora_endpoint[0].value
               DATABASE_PORT = data.aws_ssm_parameter.aurora_port[0].value
-              DATABASE_NAME = data.aws_ssm_parameter.aurora_database_name[0].value
+              DATABASE_NAME = var.litellm_database_name
               DATABASE_USER = data.aws_ssm_parameter.aurora_master_username[0].value
             } : {}
           ) : {},
