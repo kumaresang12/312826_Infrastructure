@@ -20,3 +20,25 @@ resource "keycloak_openid_client_service_account_role" "canvas_has_marketplace_a
   client_id               = module.marketplace[0].keycloak_backend_client_uuid
   role                    = module.marketplace[0].backend_admin_role
 }
+
+# -----------------------------------------------------------------------------
+# Integration Hub <-> Enterprise Memory Integration
+# -----------------------------------------------------------------------------
+# Assigns the enterprise-memory-backend-core dedicated audience scope to the
+# integration-hub-backend-core client, so tokens it receives include
+# enterprise-memory-backend-core in the aud claim.
+
+resource "keycloak_openid_client_default_scopes" "integration_hub_backend_enterprise_memory_audience" {
+  count     = var.enable_integration_hub && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+
+  default_scopes = [
+    "acr",
+    "email",
+    "profile",
+    "roles",
+    "web-origins",
+    module.enterprise_memory[0].keycloak_backend_audience_scope_name,
+  ]
+}

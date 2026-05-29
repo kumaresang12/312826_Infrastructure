@@ -409,5 +409,25 @@ resource "aws_ssm_parameter" "enterprise_memory_external_url" {
   tags = local.module_tags
 }
 
+# =============================================================================
+# Dedicated Client Scope - Enterprise Memory Backend Audience
+# =============================================================================
+# This scope and its audience mapper allow other backend clients (e.g. Integration
+# Hub) to include enterprise-memory-backend-core in their aud claim by assigning
+# this scope as a default scope on the calling client.
 
+resource "keycloak_openid_client_scope" "enterprise_memory_backend_audience" {
+  realm_id    = var.keycloak_realm_name
+  name        = keycloak_openid_client.enterprise_memory_backend.client_id
+  description = "Dedicated audience scope for ${keycloak_openid_client.enterprise_memory_backend.client_id}"
+}
 
+resource "keycloak_openid_audience_protocol_mapper" "enterprise_memory_backend_audience" {
+  realm_id        = var.keycloak_realm_name
+  client_scope_id = keycloak_openid_client_scope.enterprise_memory_backend_audience.id
+  name            = "${keycloak_openid_client.enterprise_memory_backend.client_id}-audience"
+
+  included_client_audience = keycloak_openid_client.enterprise_memory_backend.client_id
+  add_to_access_token      = true
+  add_to_id_token          = false
+}

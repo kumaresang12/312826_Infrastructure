@@ -50,3 +50,13 @@ output "ssm_keycloak_url_path" {
   value       = aws_ssm_parameter.enterprise_memory_keycloak_url.name
 }
 
+output "keycloak_backend_client_id" {
+  description = "Keycloak client ID (string) for the Enterprise Memory Backend client"
+  value       = keycloak_openid_client.enterprise_memory_backend.client_id
+}
+
+output "keycloak_backend_audience_scope_name" {
+  description = "Name of the dedicated client scope that adds enterprise-memory-backend-core as audience"
+  value       = keycloak_openid_client_scope.enterprise_memory_backend_audience.name
+}
+
