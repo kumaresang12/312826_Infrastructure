@@ -15,6 +15,11 @@ create_namespace = true
 # Requires secrets: KEYCLOAK_ADMIN_PASSWORD, TENANT_USERS_PASSWORD
 enable_tenant_setup = true
 
+# Enable SecGov Keycloak realm setup: adds sec-gov-control-plane-backend-core client,
+# three client roles, and four groups to the existing riai-sec realm. See RIAI-2794.
+# Requires: Keycloak pipeline applied + KEYCLOAK_ADMIN_PASSWORD secret set.
+enable_secgov_realm = true
+
 # Kafka Configuration - PLAINTEXT (no authentication)
 enable_kafka_user = false
 kafka_security_protocol = "PLAINTEXT"
@@ -44,7 +49,6 @@ kafka_schema_registry_url = "http://localhost:8081"
 kafka_topic_traces  = "otel-traces"
 kafka_topic_logs    = "otel-logs"
 kafka_topic_metrics = "otel-metrics"
-otel_consumer_log_group_prefix	= "/riai/otel-consumer"
 
 kafka_producer_enable_idempotence    = "true"
 kafka_producer_acks                  = "all"
@@ -59,18 +63,18 @@ kafka_decision_audit_service         = "decision-service"
 kafka_decision_audit_event_version   = "1.0"
 kafka_decision_audit_event_type_base = "policy.decision.made"
 
-otel_enabled                         = "true"
+otel_enabled                         = "false"
 control_plane_api_otel_service_name  = "control-plane-api"
 otel_consumer_otel_service_name      = "otel-consumer"
-otel_traces_exporter                 = "kafka" # Original value was "kafka"
-otel_metrics_exporter                = "kafka" # Original value was "kafka"
-otel_logs_exporter                   = "kafka" # Original value was "kafka"
+otel_traces_exporter                 = "none" # Original value was "kafka"
+otel_metrics_exporter                = "none" # Original value was "kafka"
+otel_logs_exporter                   = "none" # Original value was "kafka"
 otel_exporter_otlp_endpoint = "http://adot-collector-opentelemetry-collector.adot.svc.cluster.local:4317"
 otel_exporter_otlp_protocol = "grpc"
 otel_xray_log_correlation   = "true"
 
 # OTel Monitoring — enabled in sandbox for early validation
-enable_otel_monitoring                 = true
+enable_otel_monitoring                 = false
 # otel_alert_email is injected at deploy time from the OTEL_ALERT_EMAIL GitHub
 # environment variable (Settings → Environments → <env> → Variables).
 # When unset the base.tfvars default (empty string) is used — no SNS subscription.
@@ -98,4 +102,34 @@ control_plane_api_resources = {
   requests_memory = "256Mi"
   limits_cpu      = "500m"
   limits_memory   = "512Mi"
+}
+
+# =============================================================================
+# SecGov PostgreSQL Connection Configuration
+# =============================================================================
+# host/port/db/user/password sourced from /{env}/riai/audit/database_* (audit module)
+secgov_postgres_pool_min = "1"
+secgov_postgres_pool_max = "10"
+secgov_postgres_table_waivers        = "waivers"
+secgov_postgres_table_evidence_packs = "evidence_packs"
+
+# =============================================================================
+# Kafka SSL Certificate Configuration (SecGov-specific)
+# =============================================================================
+kafka_ssl_certificate_location = ""
+kafka_ssl_key_location         = ""
+# kafka_ssl_key_password — set via TF_VAR_kafka_ssl_key_password (sensitive)
+
+# =============================================================================
+# Maintenance Jobs Configuration
+# =============================================================================
+waiver_expiry_cron_schedule    = "0 */6 * * *"
+enable_waiver_expiry_scheduler = "true"
+maintenance_jobs_replicas      = 1
+
+maintenance_jobs_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "128Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "256Mi"
 }

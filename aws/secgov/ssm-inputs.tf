@@ -23,13 +23,15 @@ data "aws_ssm_parameter" "eks_oidc_provider_url" {
 # connect to the existing Keycloak instance in the cluster.
 # Written by ot_keycloak_aws_deployment after deployment.
 # -----------------------------------------------------------------------------
+# Read Keycloak SSM params when either the tenant setup or the secgov realm
+# sub-module is enabled. A count of 0 avoids remote calls when neither is active.
 data "aws_ssm_parameter" "keycloak_external_url" {
-  count = var.enable_tenant_setup ? 1 : 0
+  count = (var.enable_tenant_setup || var.enable_secgov_realm) ? 1 : 0
   name  = "${local.ssm_prefix}/keycloak/external_url"
 }
 
 data "aws_ssm_parameter" "keycloak_admin_user" {
-  count           = var.enable_tenant_setup ? 1 : 0
+  count           = (var.enable_tenant_setup || var.enable_secgov_realm) ? 1 : 0
   name            = "${local.ssm_prefix}/keycloak/admin_user"
   with_decryption = true
 }

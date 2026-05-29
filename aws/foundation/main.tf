@@ -438,11 +438,25 @@ module "dynatrace" {
   dynatrace_api_token         = var.dynatrace_api_token
   dynatrace_data_ingest_token = var.dynatrace_data_ingest_token
   operator_chart_version      = var.dynatrace_operator_chart_version
-  skip_cert_check             = var.dynatrace_skip_cert_check
-  activegate_capabilities     = var.dynatrace_activegate_capabilities
-  activegate_resources        = var.dynatrace_activegate_resources
-  enable_log_monitoring       = var.dynatrace_enable_log_monitoring
-  enable_metadata_enrichment  = var.dynatrace_enable_metadata_enrichment
+
+  # ActiveGate
+  activegate_resources = var.dynatrace_activegate_resources
+  activegate_replicas  = var.dynatrace_activegate_replicas
+
+  # Telemetry Ingest
+  enable_telemetry_ingest    = var.dynatrace_enable_telemetry_ingest
+  telemetry_ingest_protocols = var.dynatrace_telemetry_ingest_protocols
+
+  # OTel Collector
+  enable_otel_collector = var.dynatrace_enable_otel_collector
+  otel_collector_image  = var.dynatrace_otel_collector_image
+
+  # Log Monitoring
+  enable_log_monitoring = var.dynatrace_enable_log_monitoring
+  log_monitoring_image  = var.dynatrace_log_monitoring_image
+
+  # Namespace Injection (Opt-Out)
+  dynatrace_injection_excluded_namespaces = var.dynatrace_injection_excluded_namespaces
 
   depends_on = [module.eks]
 }
