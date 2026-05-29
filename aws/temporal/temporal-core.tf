@@ -51,33 +51,13 @@ resource "helm_release" "temporal" {
   chart      = "temporal"
   version    = var.temporal_chart_version
   namespace  = kubernetes_namespace.temporal.metadata[0].name
-  timeout    = 1200 # 20 minutes - Elasticsearch needs time to initialize before Temporal can start
+  timeout    = 600 # 10 minutes
 
   values = [file("${path.module}/values.postgresql.yaml")]
 
   set {
     name  = "server.replicaCount"
     value = var.temporal_server_replicas
-  }
-
-  set {
-    name  = "elasticsearch.enabled"
-    value = var.elasticsearch_enabled
-  }
-
-  set {
-    name  = "elasticsearch.replicas"
-    value = var.elasticsearch_replicas
-  }
-
-  set {
-    name  = "prometheus.enabled"
-    value = var.prometheus_enabled
-  }
-
-  set {
-    name  = "grafana.enabled"
-    value = var.grafana_enabled
   }
 
   set {
@@ -152,33 +132,33 @@ resource "helm_release" "temporal" {
   }
 
   set {
-    name  = "server.config.persistence.default.sql.user"
+    name  = "server.config.persistence.datastores.default.sql.user"
     value = var.postgresql_user
   }
 
   set {
-    name  = "server.config.persistence.default.sql.password"
+    name  = "server.config.persistence.datastores.default.sql.password"
     value = var.postgresql_password
   }
 
   set {
-    name  = "server.config.persistence.visibility.sql.user"
+    name  = "server.config.persistence.datastores.visibility.sql.user"
     value = var.postgresql_user
   }
 
   set {
-    name  = "server.config.persistence.visibility.sql.password"
+    name  = "server.config.persistence.datastores.visibility.sql.password"
     value = var.postgresql_password
   }
 
   set {
-    name  = "server.config.persistence.default.sql.host"
-    value = local.aurora_endpoint
+    name  = "server.config.persistence.datastores.default.sql.connectAddr"
+    value = "${local.aurora_endpoint}:5432"
   }
 
   set {
-    name  = "server.config.persistence.visibility.sql.host"
-    value = local.aurora_endpoint
+    name  = "server.config.persistence.datastores.visibility.sql.connectAddr"
+    value = "${local.aurora_endpoint}:5432"
   }
 
   # =============================================================================
@@ -230,7 +210,7 @@ resource "helm_release" "temporal" {
   dynamic "set" {
     for_each = var.postgresql_ssl_enabled ? [1] : []
     content {
-      name  = "server.config.persistence.default.sql.tls.enabled"
+      name  = "server.config.persistence.datastores.default.sql.tls.enabled"
       value = "true"
     }
   }
@@ -238,7 +218,7 @@ resource "helm_release" "temporal" {
   dynamic "set" {
     for_each = var.postgresql_ssl_enabled ? [1] : []
     content {
-      name  = "server.config.persistence.default.sql.tls.enableHostVerification"
+      name  = "server.config.persistence.datastores.default.sql.tls.enableHostVerification"
       value = var.postgresql_ssl_mode == "verify-full" ? "true" : "false"
     }
   }
@@ -246,7 +226,7 @@ resource "helm_release" "temporal" {
   dynamic "set" {
     for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
-      name  = "server.config.persistence.default.sql.tls.serverName"
+      name  = "server.config.persistence.datastores.default.sql.tls.serverName"
       value = local.aurora_endpoint
     }
   }
@@ -254,7 +234,7 @@ resource "helm_release" "temporal" {
   dynamic "set" {
     for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
-      name  = "server.config.persistence.default.sql.tls.caFile"
+      name  = "server.config.persistence.datastores.default.sql.tls.caFile"
       value = "/etc/ssl/certs/rds/rds-ca-bundle.pem"
     }
   }
@@ -263,7 +243,7 @@ resource "helm_release" "temporal" {
   dynamic "set" {
     for_each = var.postgresql_ssl_enabled ? [1] : []
     content {
-      name  = "server.config.persistence.visibility.sql.tls.enabled"
+      name  = "server.config.persistence.datastores.visibility.sql.tls.enabled"
       value = "true"
     }
   }
@@ -271,7 +251,7 @@ resource "helm_release" "temporal" {
   dynamic "set" {
     for_each = var.postgresql_ssl_enabled ? [1] : []
     content {
-      name  = "server.config.persistence.visibility.sql.tls.enableHostVerification"
+      name  = "server.config.persistence.datastores.visibility.sql.tls.enableHostVerification"
       value = var.postgresql_ssl_mode == "verify-full" ? "true" : "false"
     }
   }
@@ -279,7 +259,7 @@ resource "helm_release" "temporal" {
   dynamic "set" {
     for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
-      name  = "server.config.persistence.visibility.sql.tls.serverName"
+      name  = "server.config.persistence.datastores.visibility.sql.tls.serverName"
       value = local.aurora_endpoint
     }
   }
@@ -287,7 +267,7 @@ resource "helm_release" "temporal" {
   dynamic "set" {
     for_each = var.postgresql_ssl_enabled && var.postgresql_ssl_mode == "verify-full" ? [1] : []
     content {
-      name  = "server.config.persistence.visibility.sql.tls.caFile"
+      name  = "server.config.persistence.datastores.visibility.sql.tls.caFile"
       value = "/etc/ssl/certs/rds/rds-ca-bundle.pem"
     }
   }
@@ -295,38 +275,6 @@ resource "helm_release" "temporal" {
   # =============================================================================
   # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
   # =============================================================================
-
-  # --- Elasticsearch ---
-  set {
-    name  = "elasticsearch.resources.requests.cpu"
-    value = var.elasticsearch_cpu_request
-  }
-  set {
-    name  = "elasticsearch.resources.requests.memory"
-    value = var.elasticsearch_memory_request
-  }
-  set {
-    name  = "elasticsearch.resources.limits.cpu"
-    value = var.elasticsearch_cpu_limit
-  }
-  set {
-    name  = "elasticsearch.resources.limits.memory"
-    value = var.elasticsearch_memory_limit
-  }
-
-  # Elasticsearch persistent storage - prevents data loss on node restarts
-  set {
-    name  = "elasticsearch.persistence.enabled"
-    value = "true"
-  }
-  set {
-    name  = "elasticsearch.volumeClaimTemplate.accessModes[0]"
-    value = "ReadWriteOnce"
-  }
-  set {
-    name  = "elasticsearch.volumeClaimTemplate.resources.requests.storage"
-    value = var.elasticsearch_storage_size
-  }
 
   # --- Temporal History ---
   set {

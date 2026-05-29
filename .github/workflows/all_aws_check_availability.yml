@@ -61,6 +61,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_secgov_audit_consumers:
+        description: 'DevOps — SecGov Audit availability'
+        required: false
+        type: boolean
+        default: true
       check_temporal:
         description: 'DevOps — Temporal availability'
         required: false
@@ -180,6 +185,8 @@ jobs:
       opa_duration: ${{ steps.results.outputs.opa_duration }}
       redis_status: ${{ steps.results.outputs.redis_status }}
       redis_duration: ${{ steps.results.outputs.redis_duration }}
+      secgov_audit_status: ${{ steps.results.outputs.secgov_audit_status }}
+      secgov_audit_duration: ${{ steps.results.outputs.secgov_audit_duration }}
       temporal_status: ${{ steps.results.outputs.temporal_status }}
       temporal_duration: ${{ steps.results.outputs.temporal_duration }}
       timescaledb_status: ${{ steps.results.outputs.timescaledb_status }}
@@ -1817,6 +1824,87 @@ jobs:
           esac
 
       # ------------------------------------------
+      # SECGOV AUDIT CONSUMERS K8S PREREQUISITES CHECK
+      # ------------------------------------------
+      - name: Check SecGov Audit Consumers Kubernetes prerequisites
+        id: secgov-audit-prereq
+        if: always() && inputs.check_secgov_audit_consumers == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          SECGOV_AUDIT_NAMESPACE: "audit"
+          SECGOV_AUDIT_EVENTS_NAMESPACE: "audit-events"
+          SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE: "audit-domain-event-router"
+          SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE: "decision-audit-events"
+          SECGOV_AUDIT_EVENTS_WORKLOAD_PREFERRED: "audit-consumer-to-audit-events"
+          SECGOV_AUDIT_EVENTS_WORKLOAD_ALIAS: "audit-events-consumer"
+          SECGOV_DOMAIN_EVENT_ROUTER_WORKLOAD_PREFERRED: "audit-consumer-domain-event-router"
+          SECGOV_DOMAIN_EVENT_ROUTER_WORKLOAD_ALIAS: "domain-event-router"
+          SECGOV_DECISION_AUDIT_WORKLOAD_PREFERRED: "audit-consumer-to-decision-audit-events"
+          SECGOV_DECISION_AUDIT_WORKLOAD_ALIAS: "decision-audit-consumer"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running secgov_audit_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECGOV_AUDIT_NAMESPACE=$SECGOV_AUDIT_NAMESPACE, SECGOV_AUDIT_EVENTS_NAMESPACE=$SECGOV_AUDIT_EVENTS_NAMESPACE, SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE=$SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE, SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE=$SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE"
+          python .github/scripts/secgov_audit/secgov_audit_k8s_prerequisites.py
+          EXIT_CODE=$?
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          exit $EXIT_CODE
+
+      - name: SecGov Audit Consumers K8s Prerequisites Step Summary
+        if: always() && inputs.check_secgov_audit_consumers == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          SECGOV_AUDIT_STATUS="$(derive_status \
+            "${{ steps.secgov-audit-prereq.outcome }}")"
+
+          SECGOV_AUDIT_DURATION="${{ steps.secgov-audit-prereq.outputs.duration }}"
+          SECGOV_AUDIT_DURATION="${SECGOV_AUDIT_DURATION:-N/A}"
+
+          echo "## SecGov Audit Consumers Kubernetes Validation" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "${{ steps.secgov-audit-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### K8s prerequisites Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/secgov-audit_summary.log ]; then
+            cat .github/scripts/__logs__/secgov-audit_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$SECGOV_AUDIT_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${SECGOV_AUDIT_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${SECGOV_AUDIT_DURATION} | SecGov Audit Consumers checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${SECGOV_AUDIT_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${SECGOV_AUDIT_DURATION} | Please check prerequisite logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
       # TEMPORAL SANITY CHECK
       # ------------------------------------------
       - name: Check Temporal Kubernetes prerequisites
@@ -2287,8 +2375,14 @@ jobs:
           echo "Running integration_hub_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
 
           set +e
-          python .github/scripts/integration_hub/integration_hub_sanity.py
-          EXIT_CODE=$?
+          if [ ! -f .github/scripts/integration_hub/integration_hub_sanity.py ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            echo "Integration Hub sanity script not found. Marking as warning-only and continuing."
+            EXIT_CODE=1
+          else
+            python .github/scripts/integration_hub/integration_hub_sanity.py
+            EXIT_CODE=$?
+          fi
           set -e
 
           END_TIME=$(date +%s)
@@ -2715,7 +2809,6 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
-
           case "$MARKETPLACE_STATUS" in
             success)
               if [ "$MARKETPLACE_WARNING_ONLY" = "true" ]; then
@@ -2938,6 +3031,16 @@ jobs:
           echo "redis_status=${REDIS_STATUS}" >> $GITHUB_OUTPUT
           echo "redis_duration=$(format_duration "${REDIS_STATUS}" "${REDIS_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
+          # --- SecGov Audit Consumers (steps: secgov-audit-prereq) ---
+          if [ "${{ inputs.check_secgov_audit_consumers }}" == "true" ]; then
+            SECGOV_AUDIT_STATUS="$(derive_status \
+              "${{ steps.secgov-audit-prereq.outcome }}")"
+          else
+            SECGOV_AUDIT_STATUS="skipped"
+          fi
+          echo "secgov_audit_status=${SECGOV_AUDIT_STATUS}" >> $GITHUB_OUTPUT
+          echo "secgov_audit_duration=$(format_duration "${SECGOV_AUDIT_STATUS}" "${{ steps.secgov-audit-prereq.outputs.duration }}")" >> $GITHUB_OUTPUT
+
           # --- Temporal (steps: temporal-prereq, temporal-port-forward, temporal-sanity) ---
           if [ "${{ inputs.check_temporal }}" == "true" ]; then
             TEMPORAL_STATUS="$(derive_status \
@@ -3068,7 +3171,6 @@ jobs:
 
           echo "marketplace_status=${MARKETPLACE_STATUS}" >> $GITHUB_OUTPUT
           echo "marketplace_duration=$(format_duration "${MARKETPLACE_STATUS}" "${MARKETPLACE_DURATION_RAW}")" >> $GITHUB_OUTPUT
-
       # ------------------------------------------
       # FINAL SUMMARY TABLE (after all checks)
       # ------------------------------------------
@@ -3106,6 +3208,7 @@ jobs:
             [minio]="MinIO"
             [opa]="OPA"
             [redis]="Redis"
+            [secgov_audit]="SecGov Audit Consumers"
             [temporal]="Temporal"
             [timescaledb]="TimescaleDB"
             [enterprise_memory]="Enterprise Memory"
@@ -3125,6 +3228,7 @@ jobs:
             [minio]="DevOps"
             [opa]="DevOps"
             [redis]="DevOps"
+            [secgov_audit]="DevOps"
             [temporal]="DevOps"
             [timescaledb]="DevOps"
             [enterprise_memory]="App"
@@ -3145,6 +3249,7 @@ jobs:
             [minio]="${{ steps.results.outputs.minio_status }}"
             [opa]="${{ steps.results.outputs.opa_status }}"
             [redis]="${{ steps.results.outputs.redis_status }}"
+            [secgov_audit]="${{ steps.results.outputs.secgov_audit_status }}"
             [temporal]="${{ steps.results.outputs.temporal_status }}"
             [enterprise_memory]="${{ steps.results.outputs.enterprise_memory_status }}"
             [integration_hub]="${{ steps.results.outputs.integration_hub_status }}"
@@ -3164,6 +3269,7 @@ jobs:
             [minio]="${{ steps.results.outputs.minio_duration }}"
             [opa]="${{ steps.results.outputs.opa_duration }}"
             [redis]="${{ steps.results.outputs.redis_duration }}"
+            [secgov_audit]="${{ steps.results.outputs.secgov_audit_duration }}"
             [temporal]="${{ steps.results.outputs.temporal_duration }}"
             [enterprise_memory]="${{ steps.results.outputs.enterprise_memory_duration }}"
             [integration_hub]="${{ steps.results.outputs.integration_hub_duration }}"
@@ -3211,6 +3317,7 @@ jobs:
           emit_row minio
           emit_row opa
           emit_row redis
+          emit_row secgov_audit
           emit_row temporal
           emit_row timescaledb
 
@@ -3240,7 +3347,7 @@ jobs:
         run: |
           mkdir -p sanity-logs-artifact
 
-          for component in aurora dynatrace eks-diagnostics kafka keycloak litellm milvus minio opa redis temporal timescaledb enterprise-memory integration-hub security-api tools-api marketplace; do
+          for component in aurora dynatrace eks-diagnostics kafka keycloak litellm milvus minio opa redis secgov-audit temporal timescaledb enterprise-memory integration-hub security-api tools-api marketplace; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then
@@ -3294,6 +3401,8 @@ jobs:
             --arg ih_duration "${{ steps.results.outputs.integration_hub_duration }}" \
             --arg em_status "${{ steps.results.outputs.enterprise_memory_status }}" \
             --arg em_duration "${{ steps.results.outputs.enterprise_memory_duration }}" \
+            --arg secgov_audit_status "${{ steps.results.outputs.secgov_audit_status }}" \
+            --arg secgov_audit_duration "${{ steps.results.outputs.secgov_audit_duration }}" \
             --arg marketplace_status "${{ steps.results.outputs.marketplace_status }}" \
             --arg marketplace_duration "${{ steps.results.outputs.marketplace_duration }}" \
             '{
@@ -3340,6 +3449,10 @@ jobs:
                 redis: {
                   status: $redis_status,
                   duration: $redis_duration
+                },
+                secgov_audit: {
+                  status: $secgov_audit_status,
+                  duration: $secgov_audit_duration
                 },
                 temporal: {
                   status: $temp_status,
