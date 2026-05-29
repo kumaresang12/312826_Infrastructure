@@ -183,7 +183,9 @@ resource "kubernetes_job" "litellm_db_init" {
     }
   }
 
-  wait_for_completion = true
+  # Don't wait for completion to avoid recreation on every apply
+  # Job will run asynchronously and is idempotent (safe to re-run)
+  wait_for_completion = false
 
   timeouts {
     create = "5m"
