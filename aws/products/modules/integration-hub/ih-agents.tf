@@ -47,7 +47,7 @@ locals {
     : (var.domain_name != "" ? "${var.environment_name}.agents.${var.domain_name}" : "")
   )
 
-  # TODO S3 bucket for ih-agent artifacts -> Shared with Canvas, croos product dependency!!
+  # TODO S3 bucket for ih-agent artifacts -> Shared with Canvas, cross product dependency!!
   ih_agents_artifacts_bucket = "riai-${var.environment_name}-builder-agent-artifacts"
 
   ih_agents_tags = merge(var.tags, {
