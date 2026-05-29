@@ -35,9 +35,16 @@ resource "keycloak_openid_client_default_scopes" "integration_hub_backend_enterp
 
   default_scopes = [
     "acr",
+    "address",
+    "basic",
     "email",
+    "microprofile-jwt",
+    "offline_access",
+    "organization",
+    "phone",
     "profile",
     "roles",
+    "service-account",
     "web-origins",
     module.enterprise_memory[0].keycloak_backend_audience_scope_name,
   ]
