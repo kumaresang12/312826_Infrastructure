@@ -72,31 +72,31 @@ on:
         type: boolean
         default: true
 
-      # Application components (alphabetical)
+      # App components (alphabetical)
       check_enterprise_memory:
-        description: 'Application — Enterprise Memory availability'
+        description: 'App — Enterprise Memory availability'
         required: false
         type: boolean
         default: true
       check_integration_hub:
-        description: 'Application — Integration Hub availability'
+        description: 'App — Integration Hub availability'
         required: false
         type: boolean
         default: true
       check_security_api:
-        description: 'Application — Security API availability'
+        description: 'App — Security API availability'
         required: false
         type: boolean
         default: true
       check_tools_api:
-        description: 'Application — Tools API availability'
+        description: 'App — Tools API availability'
         required: false
         type: boolean
         default: true
 
-      # Application extension (legacy)
+      # App extension (legacy)
       check_marketplace:
-        description: 'Application — Marketplace availability'
+        description: 'App — Marketplace availability'
         required: false
         type: boolean
         default: true
@@ -2168,7 +2168,7 @@ jobs:
           ENTERPRISE_MEMORY_SERVICE_PORT: "8000"
         run: |
           START_TIME=$(date +%s)
-          echo "Running enterprise_memory_k8s_prerequisites.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_NAMESPACE=$ENTERPRISE_MEMORY_NAMESPACE, ENTERPRISE_MEMORY_SERVICE_NAME=$ENTERPRISE_MEMORY_SERVICE_NAME, ENTERPRISE_MEMORY_SERVICE_PORT=$ENTERPRISE_MEMORY_SERVICE_PORT"
+          echo "Running enterprise_memory_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_NAMESPACE=$ENTERPRISE_MEMORY_NAMESPACE, ENTERPRISE_MEMORY_SERVICE_NAME=$ENTERPRISE_MEMORY_SERVICE_NAME, ENTERPRISE_MEMORY_SERVICE_PORT=$ENTERPRISE_MEMORY_SERVICE_PORT"
           python .github/scripts/enterprise_memory/enterprise_memory_k8s_prerequisites.py
           EXIT_CODE=$?
           END_TIME=$(date +%s)
@@ -2186,7 +2186,7 @@ jobs:
           ENTERPRISE_MEMORY_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/enterprise-memory"
         run: |
           START_TIME=$(date +%s)
-          echo "Running enterprise_memory_sanity.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_ENDPOINT=$ENTERPRISE_MEMORY_ENDPOINT"
+          echo "Running enterprise_memory_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_ENDPOINT=$ENTERPRISE_MEMORY_ENDPOINT"
           python .github/scripts/enterprise_memory/enterprise_memory_sanity.py
           EXIT_CODE=$?
           END_TIME=$(date +%s)
@@ -2266,7 +2266,7 @@ jobs:
           INTEGRATION_HUB_SERVICE_PORT: "8000"
         run: |
           START_TIME=$(date +%s)
-          echo "Running integration_hub_k8s_prerequisites.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_NAMESPACE=$INTEGRATION_HUB_NAMESPACE, INTEGRATION_HUB_SERVICE_NAME=$INTEGRATION_HUB_SERVICE_NAME, INTEGRATION_HUB_SERVICE_PORT=$INTEGRATION_HUB_SERVICE_PORT"
+          echo "Running integration_hub_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_NAMESPACE=$INTEGRATION_HUB_NAMESPACE, INTEGRATION_HUB_SERVICE_NAME=$INTEGRATION_HUB_SERVICE_NAME, INTEGRATION_HUB_SERVICE_PORT=$INTEGRATION_HUB_SERVICE_PORT"
           python .github/scripts/integration_hub/integration_hub_k8s_prerequisites.py
           EXIT_CODE=$?
           END_TIME=$(date +%s)
@@ -2284,7 +2284,7 @@ jobs:
           INTEGRATION_HUB_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/integration-hub"
         run: |
           START_TIME=$(date +%s)
-          echo "Running integration_hub_sanity.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
+          echo "Running integration_hub_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
 
           set +e
           python .github/scripts/integration_hub/integration_hub_sanity.py
@@ -2383,7 +2383,7 @@ jobs:
           SECURITY_API_SERVICE_PORT: "8003"
         run: |
           START_TIME=$(date +%s)
-          echo "Running security_api_k8s_prerequisites.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECURITY_API_NAMESPACE=$SECURITY_API_NAMESPACE, SECURITY_API_SERVICE_NAME=$SECURITY_API_SERVICE_NAME, SECURITY_API_SERVICE_PORT=$SECURITY_API_SERVICE_PORT"
+          echo "Running security_api_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECURITY_API_NAMESPACE=$SECURITY_API_NAMESPACE, SECURITY_API_SERVICE_NAME=$SECURITY_API_SERVICE_NAME, SECURITY_API_SERVICE_PORT=$SECURITY_API_SERVICE_PORT"
           python .github/scripts/security_api/security_api_k8s_prerequisites.py
           EXIT_CODE=$?
           END_TIME=$(date +%s)
@@ -2427,7 +2427,7 @@ jobs:
           SECURITY_API_ENDPOINT: "http://127.0.0.1:8003"
         run: |
           START_TIME=$(date +%s)
-          echo "Running security_api_sanity.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECURITY_API_ENDPOINT=$SECURITY_API_ENDPOINT"
+          echo "Running security_api_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECURITY_API_ENDPOINT=$SECURITY_API_ENDPOINT"
           python .github/scripts/security_api/security_api_sanity.py
           EXIT_CODE=$?
           END_TIME=$(date +%s)
@@ -2517,7 +2517,7 @@ jobs:
           TOOLS_API_SERVICE_PORT: "8000"
         run: |
           START_TIME=$(date +%s)
-          echo "Running tools_api_k8s_prerequisites.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_NAMESPACE=$TOOLS_API_NAMESPACE, TOOLS_API_SERVICE_NAME=$TOOLS_API_SERVICE_NAME, TOOLS_API_SERVICE_PORT=$TOOLS_API_SERVICE_PORT"
+          echo "Running tools_api_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_NAMESPACE=$TOOLS_API_NAMESPACE, TOOLS_API_SERVICE_NAME=$TOOLS_API_SERVICE_NAME, TOOLS_API_SERVICE_PORT=$TOOLS_API_SERVICE_PORT"
           python .github/scripts/tools_api/tools_api_k8s_prerequisites.py
           EXIT_CODE=$?
           END_TIME=$(date +%s)
@@ -2535,7 +2535,7 @@ jobs:
           TOOLS_API_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/tools"
         run: |
           START_TIME=$(date +%s)
-          echo "Running tools_api_sanity.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_ENDPOINT=$TOOLS_API_ENDPOINT"
+          echo "Running tools_api_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_ENDPOINT=$TOOLS_API_ENDPOINT"
           python .github/scripts/tools_api/tools_api_sanity.py
           EXIT_CODE=$?
           END_TIME=$(date +%s)
@@ -2613,7 +2613,7 @@ jobs:
         run: |
           set +e
           START_TIME=$(date +%s)
-          echo "Running marketplace_k8s_prerequisites.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_NAMESPACE=$MARKETPLACE_NAMESPACE"
+          echo "Running marketplace_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_NAMESPACE=$MARKETPLACE_NAMESPACE"
           python .github/scripts/marketplace/marketplace_k8s_prerequisites.py
           EXIT_CODE=$?
           set -e
@@ -2643,7 +2643,7 @@ jobs:
         run: |
           set +e
           START_TIME=$(date +%s)
-          echo "Running marketplace_sanity.py [Application] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_BASE_DOMAIN=$MARKETPLACE_BASE_DOMAIN"
+          echo "Running marketplace_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_BASE_DOMAIN=$MARKETPLACE_BASE_DOMAIN"
           python .github/scripts/marketplace/marketplace_sanity.py
           EXIT_CODE=$?
           set -e
@@ -3127,11 +3127,11 @@ jobs:
             [redis]="DevOps"
             [temporal]="DevOps"
             [timescaledb]="DevOps"
-            [enterprise_memory]="Application"
-            [integration_hub]="Application"
-            [security_api]="Application"
-            [tools_api]="Application"
-            [marketplace]="Application"
+            [enterprise_memory]="App"
+            [integration_hub]="App"
+            [security_api]="App"
+            [tools_api]="App"
+            [marketplace]="App"
           )
           declare -A COMPONENT_NOTES=()
           declare -A STATUS_BY_KEY=(
@@ -3214,14 +3214,14 @@ jobs:
           emit_row temporal
           emit_row timescaledb
 
-          # Application group (alphabetical)
-          echo "| **Application components** |  |  |  |" >> $GITHUB_STEP_SUMMARY
+          # App group (alphabetical)
+          echo "| **App components** |  |  |  |" >> $GITHUB_STEP_SUMMARY
           emit_row enterprise_memory
           emit_row integration_hub
           emit_row security_api
           emit_row tools_api
 
-          # Application extension (legacy)
+          # App extension (legacy)
           emit_row marketplace
 
       # ------------------------------------------
