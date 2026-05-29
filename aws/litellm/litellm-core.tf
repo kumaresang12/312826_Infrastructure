@@ -434,7 +434,7 @@ resource "helm_release" "litellm" {
   depends_on = [
     kubernetes_namespace.litellm,
     kubernetes_service_account.litellm,
-    kubernetes_job.litellm_db_init
+    kubernetes_manifest.litellm_db_init_job
   ]
 }
 
