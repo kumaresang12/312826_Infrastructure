@@ -42,156 +42,161 @@ resource "kubernetes_secret" "litellm_db_admin_secret" {
 }
 
 # =============================================================================
+# Database Init Job Version Trigger
+# =============================================================================
+# Triggers job recreation only when Aurora endpoint changes (new database instance)
+resource "terraform_data" "db_init_trigger" {
+  count = local.needs_db_init ? 1 : 0
+
+  input = md5(data.aws_ssm_parameter.aurora_endpoint[0].value)
+}
+
+# =============================================================================
 # Database Init Job
 # =============================================================================
 # Creates the "litellm" database in Aurora if it doesn't exist.
 # LiteLLM's Prisma ORM will create all tables automatically on first start.
+# Recreates only when Aurora endpoint changes (via terraform_data trigger).
 # =============================================================================
-resource "kubernetes_manifest" "litellm_db_init_job" {
+resource "kubernetes_job" "litellm_db_init" {
   count = local.needs_db_init ? 1 : 0
 
-  manifest = {
-    apiVersion = "batch/v1"
-    kind       = "Job"
-    metadata = {
-      name      = "litellm-db-init"
-      namespace = var.litellm_namespace
-      labels = {
-        "app.kubernetes.io/name"      = "litellm"
-        "app.kubernetes.io/component" = "db-init"
-        "app.kubernetes.io/managed-by" = "terraform"
-      }
-      annotations = {
-        # Job runs only when Aurora endpoint changes (new database instance)
-        # Hash ensures job is recreated only for actual database changes
-        "litellm.io/db-init-version" = md5(data.aws_ssm_parameter.aurora_endpoint[0].value)
-      }
+  metadata {
+    name      = "litellm-db-init"
+    namespace = var.litellm_namespace
+    labels = {
+      "app.kubernetes.io/name"       = "litellm"
+      "app.kubernetes.io/component"  = "db-init"
+      "app.kubernetes.io/managed-by" = "terraform"
     }
-    spec = {
-      ttlSecondsAfterFinished = var.litellm_db_init_job_ttl_seconds
-      backoffLimit            = 3
-      
-      template = {
-        metadata = {
-          labels = {
-            "app.kubernetes.io/name"      = "litellm"
-            "app.kubernetes.io/component" = "db-init"
-          }
+  }
+
+  spec {
+    ttl_seconds_after_finished = var.litellm_db_init_job_ttl_seconds
+    backoff_limit              = 3
+
+    template {
+      metadata {
+        labels = {
+          "app.kubernetes.io/name"      = "litellm"
+          "app.kubernetes.io/component" = "db-init"
         }
-        spec = {
-          restartPolicy = "OnFailure"
-          
-          containers = [{
-            name    = "db-create"
-            image   = var.litellm_db_init_image
-            command = ["/bin/sh", "-c"]
-            args = [<<-EOT
-              set -e
-              echo "=========================================="
-              echo "LiteLLM Database Initialization"
-              echo "=========================================="
-              echo "Host: $PGHOST"
-              echo "Port: $PGPORT"
-              echo "Database: $LITELLM_DB_NAME"
-              echo "SSL Mode: $PGSSLMODE"
-              echo ""
+      }
+      spec {
+        restart_policy = "OnFailure"
 
-              # Wait for PostgreSQL to be available
-              echo "Waiting for PostgreSQL to be available..."
-              MAX_RETRIES=30
-              RETRY_COUNT=0
-              while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
-                if pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" > /dev/null 2>&1; then
-                  echo "PostgreSQL is available!"
-                  break
-                fi
-                echo "Waiting for PostgreSQL... ($((RETRY_COUNT + 1))/$MAX_RETRIES)"
-                RETRY_COUNT=$((RETRY_COUNT + 1))
-                sleep 2
-              done
+        container {
+          name    = "db-create"
+          image   = var.litellm_db_init_image
+          command = ["/bin/sh", "-c"]
+          args = [<<-EOT
+            set -e
+            echo "=========================================="
+            echo "LiteLLM Database Initialization"
+            echo "=========================================="
+            echo "Host: $PGHOST"
+            echo "Port: $PGPORT"
+            echo "Database: $LITELLM_DB_NAME"
+            echo "SSL Mode: $PGSSLMODE"
+            echo ""
 
-              if [ $RETRY_COUNT -eq $MAX_RETRIES ]; then
-                echo "ERROR: PostgreSQL not available after $MAX_RETRIES attempts"
-                exit 1
+            # Wait for PostgreSQL to be available
+            echo "Waiting for PostgreSQL to be available..."
+            MAX_RETRIES=30
+            RETRY_COUNT=0
+            while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
+              if pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" > /dev/null 2>&1; then
+                echo "PostgreSQL is available!"
+                break
               fi
+              echo "Waiting for PostgreSQL... ($((RETRY_COUNT + 1))/$MAX_RETRIES)"
+              RETRY_COUNT=$((RETRY_COUNT + 1))
+              sleep 2
+            done
 
-              # Create the litellm database if it doesn't exist
-              echo ""
-              echo "Creating database '$LITELLM_DB_NAME' if it doesn't exist..."
-              if psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -tc "SELECT 1 FROM pg_database WHERE datname = '$LITELLM_DB_NAME'" | grep -q 1; then
-                echo "Database '$LITELLM_DB_NAME' already exists."
-              else
-                psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -c "CREATE DATABASE $LITELLM_DB_NAME"
-                echo "Database '$LITELLM_DB_NAME' created successfully."
-              fi
+            if [ $RETRY_COUNT -eq $MAX_RETRIES ]; then
+              echo "ERROR: PostgreSQL not available after $MAX_RETRIES attempts"
+              exit 1
+            fi
 
-              echo ""
-              echo "=========================================="
-              echo "Database initialization complete!"
-              echo "=========================================="
-              echo "LiteLLM's Prisma ORM will create tables automatically on first start."
-            EOT
-            ]
-            
-            env = [
-              {
-                name = "PGUSER"
-                valueFrom = {
-                  secretKeyRef = {
-                    name = kubernetes_secret.litellm_db_admin_secret[0].metadata[0].name
-                    key  = "PGUSER"
-                  }
-                }
-              },
-              {
-                name = "PGPASSWORD"
-                valueFrom = {
-                  secretKeyRef = {
-                    name = kubernetes_secret.litellm_db_admin_secret[0].metadata[0].name
-                    key  = "PGPASSWORD"
-                  }
-                }
-              },
-              {
-                name = "PGHOST"
-                valueFrom = {
-                  secretKeyRef = {
-                    name = kubernetes_secret.litellm_db_admin_secret[0].metadata[0].name
-                    key  = "PGHOST"
-                  }
-                }
-              },
-              {
-                name = "PGPORT"
-                valueFrom = {
-                  secretKeyRef = {
-                    name = kubernetes_secret.litellm_db_admin_secret[0].metadata[0].name
-                    key  = "PGPORT"
-                  }
-                }
-              },
-              {
-                name  = "PGSSLMODE"
-                value = "require"
-              },
-              {
-                name  = "LITELLM_DB_NAME"
-                value = var.litellm_database_name
+            # Create the litellm database if it doesn't exist
+            echo ""
+            echo "Creating database '$LITELLM_DB_NAME' if it doesn't exist..."
+            if psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -tc "SELECT 1 FROM pg_database WHERE datname = '$LITELLM_DB_NAME'" | grep -q 1; then
+              echo "Database '$LITELLM_DB_NAME' already exists."
+            else
+              psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -c "CREATE DATABASE $LITELLM_DB_NAME"
+              echo "Database '$LITELLM_DB_NAME' created successfully."
+            fi
+
+            echo ""
+            echo "=========================================="
+            echo "Database initialization complete!"
+            echo "=========================================="
+            echo "LiteLLM's Prisma ORM will create tables automatically on first start."
+          EOT
+          ]
+
+          env {
+            name = "PGUSER"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.litellm_db_admin_secret[0].metadata[0].name
+                key  = "PGUSER"
               }
-            ]
-          }]
+            }
+          }
+
+          env {
+            name = "PGPASSWORD"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.litellm_db_admin_secret[0].metadata[0].name
+                key  = "PGPASSWORD"
+              }
+            }
+          }
+
+          env {
+            name = "PGHOST"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.litellm_db_admin_secret[0].metadata[0].name
+                key  = "PGHOST"
+              }
+            }
+          }
+
+          env {
+            name = "PGPORT"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.litellm_db_admin_secret[0].metadata[0].name
+                key  = "PGPORT"
+              }
+            }
+          }
+
+          env {
+            name  = "PGSSLMODE"
+            value = "require"
+          }
+
+          env {
+            name  = "LITELLM_DB_NAME"
+            value = var.litellm_database_name
+          }
         }
       }
     }
   }
 
-  # Ignore fields that Kubernetes automatically adds to Jobs
-  computed_fields = [
-    "object.metadata",
-    "object.spec.selector",
-    "object.spec.template.metadata"
-  ]
+  wait_for_completion = false
 
+  # Recreate job only when Aurora endpoint changes
+  lifecycle {
+    replace_triggered_by = [terraform_data.db_init_trigger[0].id]
+  }
   depends_on = [
     kubernetes_namespace.litellm,
     kubernetes_secret.litellm_db_admin_secret

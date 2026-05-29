@@ -7,87 +7,94 @@
 #           when using external database mode.
 # =============================================================================
 
+# =============================================================================
+# PostgreSQL Cleanup Job Version Trigger
+# =============================================================================
+# Triggers cleanup job recreation only when Helm release is actually updated
+resource "terraform_data" "postgresql_cleanup_trigger" {
+  count = local.effective_database_mode == "external" ? 1 : 0
+
+  input = tostring(helm_release.litellm.metadata[0].revision)
+}
+
+# =============================================================================
 # Kubernetes Job to delete PostgreSQL StatefulSet (runs after Helm release)
-resource "kubernetes_manifest" "postgresql_cleanup_job" {
+# =============================================================================
+resource "kubernetes_job" "postgresql_cleanup" {
   # Only create cleanup job when using external database
   count = local.effective_database_mode == "external" ? 1 : 0
 
-  manifest = {
-    apiVersion = "batch/v1"
-    kind       = "Job"
-    metadata = {
-      name      = "litellm-postgresql-cleanup"
-      namespace = var.litellm_namespace
-      labels = {
-        "app.kubernetes.io/name"       = "litellm"
-        "app.kubernetes.io/component"  = "postgresql-cleanup"
-        "app.kubernetes.io/managed-by" = "terraform"
-      }
-      annotations = {
-        # Trigger cleanup only when Helm release is actually updated
-        "terraform-recreate-trigger" = tostring(helm_release.litellm.metadata[0].revision)
-      }
+  metadata {
+    generate_name = "litellm-postgresql-cleanup-"
+    namespace     = var.litellm_namespace
+    labels = {
+      "app.kubernetes.io/name"       = "litellm"
+      "app.kubernetes.io/component"  = "postgresql-cleanup"
+      "app.kubernetes.io/managed-by" = "terraform"
     }
-    spec = {
-      # Run immediately, don't retry if fails (StatefulSet might not exist)
-      backoffLimit = 0
-      completions  = 1
-      # Clean up Job after 1 hour
-      ttlSecondsAfterFinished = 3600
+  }
 
-      template = {
-        metadata = {
-          name = "postgresql-cleanup"
+  spec {
+    # Run immediately, don't retry if fails (StatefulSet might not exist)
+    backoff_limit = 0
+    completions   = 1
+    # Clean up Job after 1 hour
+    ttl_seconds_after_finished = 3600
+
+    template {
+      metadata {
+        labels = {
+          "app.kubernetes.io/component" = "postgresql-cleanup"
         }
-        spec = {
-          # Use Kubernetes-in-Kubernetes pattern with proper ServiceAccount
-          serviceAccountName = kubernetes_service_account.postgresql_cleanup[0].metadata[0].name
-          restartPolicy      = "Never"
-          
-          containers = [{
-            name    = "kubectl"
-            image   = "bitnami/kubectl:latest"
-            command = ["/bin/sh", "-c"]
-            args = [<<-EOT
-              echo "=== PostgreSQL Cleanup Job Started ==="
-              echo "Waiting 60 seconds for Helm-deployed Jobs to complete..."
-              sleep 60
-              
-              echo "Checking for PostgreSQL StatefulSet created by Helm Chart bug..."
-              
-              # Delete StatefulSet if it exists
-              if kubectl get statefulset litellm-postgresql -n ${var.litellm_namespace} 2>/dev/null; then
-                echo "Found PostgreSQL StatefulSet - deleting..."
-                kubectl delete statefulset litellm-postgresql -n ${var.litellm_namespace} --ignore-not-found=true --wait=true
-                echo "StatefulSet deleted"
-              else
-                echo "No PostgreSQL StatefulSet found (this is expected with Chart fix)"
-              fi
-              
-              # Delete PVC if it exists
-              if kubectl get pvc data-litellm-postgresql-0 -n ${var.litellm_namespace} 2>/dev/null; then
-                echo "Found PostgreSQL PVC - deleting..."
-                kubectl delete pvc data-litellm-postgresql-0 -n ${var.litellm_namespace} --ignore-not-found=true --wait=true
-                echo "PVC deleted"
-              else
-                echo "No PostgreSQL PVC found"
-              fi
-              
-              echo "=== Cleanup completed successfully ==="
-            EOT
-            ]
-          }]
+      }
+      spec {
+        # Use Kubernetes-in-Kubernetes pattern with proper ServiceAccount
+        service_account_name = kubernetes_service_account.postgresql_cleanup[0].metadata[0].name
+        restart_policy       = "Never"
+
+        container {
+          name    = "kubectl"
+          image   = "bitnami/kubectl:latest"
+          command = ["/bin/sh", "-c"]
+          args = [<<-EOT
+            echo "=== PostgreSQL Cleanup Job Started ==="
+            echo "Waiting 60 seconds for Helm-deployed Jobs to complete..."
+            sleep 60
+            
+            echo "Checking for PostgreSQL StatefulSet created by Helm Chart bug..."
+            
+            # Delete StatefulSet if it exists
+            if kubectl get statefulset litellm-postgresql -n ${var.litellm_namespace} 2>/dev/null; then
+              echo "Found PostgreSQL StatefulSet - deleting..."
+              kubectl delete statefulset litellm-postgresql -n ${var.litellm_namespace} --ignore-not-found=true --wait=true
+              echo "StatefulSet deleted"
+            else
+              echo "No PostgreSQL StatefulSet found (this is expected with Chart fix)"
+            fi
+            
+            # Delete PVC if it exists
+            if kubectl get pvc data-litellm-postgresql-0 -n ${var.litellm_namespace} 2>/dev/null; then
+              echo "Found PostgreSQL PVC - deleting..."
+              kubectl delete pvc data-litellm-postgresql-0 -n ${var.litellm_namespace} --ignore-not-found=true --wait=true
+              echo "PVC deleted"
+            else
+              echo "No PostgreSQL PVC found"
+            fi
+            
+            echo "=== Cleanup completed successfully ==="
+          EOT
+          ]
         }
       }
     }
   }
 
-  # Ignore fields that Kubernetes automatically adds to Jobs
-  computed_fields = [
-    "object.metadata",
-    "object.spec.selector",
-    "object.spec.template.metadata"
-  ]
+  wait_for_completion = false
+
+  # Recreate cleanup job only when Helm release changes
+  lifecycle {
+    replace_triggered_by = [terraform_data.postgresql_cleanup_trigger[0].id]
+  }
 
   # Run cleanup AFTER Helm release completes
   # CRITICAL: Wait for Jobs to complete before cleanup
