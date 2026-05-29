@@ -1,0 +1,137 @@
+# =============================================================================
+# PostgreSQL StatefulSet Cleanup (Bug Workaround)
+# =============================================================================
+# PROBLEM: LiteLLM Helm Chart's PostgreSQL subchart ignores
+#          postgresql.enabled=false and deploys StatefulSet anyway.
+# SOLUTION: Automatically delete the PostgreSQL StatefulSet after deployment
+#           when using external database mode.
+# =============================================================================
+
+# Kubernetes Job to delete PostgreSQL StatefulSet (runs after Helm release)
+resource "kubernetes_manifest" "postgresql_cleanup_job" {
+  # Only create cleanup job when using external database
+  count = local.effective_database_mode == "external" ? 1 : 0
+
+  manifest = {
+    apiVersion = "batch/v1"
+    kind       = "Job"
+    metadata = {
+      name      = "litellm-postgresql-cleanup"
+      namespace = var.litellm_namespace
+      labels = {
+        "app.kubernetes.io/name"       = "litellm"
+        "app.kubernetes.io/component"  = "postgresql-cleanup"
+        "app.kubernetes.io/managed-by" = "terraform"
+      }
+      annotations = {
+        # Force recreation on every Terraform apply
+        "terraform-recreate-trigger" = timestamp()
+      }
+    }
+    spec = {
+      # Run immediately, don't retry if fails (StatefulSet might not exist)
+      backoffLimit = 0
+      completions  = 1
+      # Clean up Job after 1 hour
+      ttlSecondsAfterFinished = 3600
+
+      template = {
+        metadata = {
+          name = "postgresql-cleanup"
+        }
+        spec = {
+          # Use Kubernetes-in-Kubernetes pattern with proper ServiceAccount
+          serviceAccountName = kubernetes_service_account.postgresql_cleanup[0].metadata[0].name
+          restartPolicy      = "Never"
+          
+          containers = [{
+            name    = "kubectl"
+            image   = "bitnami/kubectl:latest"
+            command = ["/bin/sh", "-c"]
+            args = [<<-EOT
+              echo "Checking for PostgreSQL StatefulSet created by Helm Chart bug..."
+              
+              # Delete StatefulSet if it exists
+              if kubectl get statefulset litellm-postgresql -n ${var.litellm_namespace} 2>/dev/null; then
+                echo "Found PostgreSQL StatefulSet - deleting..."
+                kubectl delete statefulset litellm-postgresql -n ${var.litellm_namespace} --ignore-not-found=true
+                echo "StatefulSet deleted"
+              else
+                echo "No PostgreSQL StatefulSet found (this is expected with Chart fix)"
+              fi
+              
+              # Delete PVC if it exists
+              if kubectl get pvc data-litellm-postgresql-0 -n ${var.litellm_namespace} 2>/dev/null; then
+                echo "Found PostgreSQL PVC - deleting..."
+                kubectl delete pvc data-litellm-postgresql-0 -n ${var.litellm_namespace} --ignore-not-found=true
+                echo "PVC deleted"
+              else
+                echo "No PostgreSQL PVC found"
+              fi
+              
+              echo "Cleanup completed successfully"
+            EOT
+            ]
+          }]
+        }
+      }
+    }
+  }
+
+  # Run cleanup after Helm release completes
+  depends_on = [helm_release.litellm]
+}
+
+# ServiceAccount for cleanup Job (needs permissions to delete StatefulSets/PVCs)
+resource "kubernetes_service_account" "postgresql_cleanup" {
+  count = local.effective_database_mode == "external" ? 1 : 0
+
+  metadata {
+    name      = "litellm-postgresql-cleanup"
+    namespace = var.litellm_namespace
+  }
+
+  depends_on = [kubernetes_namespace.litellm]
+}
+
+# ClusterRole with permissions to delete StatefulSets and PVCs
+resource "kubernetes_cluster_role" "postgresql_cleanup" {
+  count = local.effective_database_mode == "external" ? 1 : 0
+
+  metadata {
+    name = "litellm-postgresql-cleanup"
+  }
+
+  rule {
+    api_groups = ["apps"]
+    resources  = ["statefulsets"]
+    verbs      = ["get", "list", "delete"]
+  }
+
+  rule {
+    api_groups = [""]
+    resources  = ["persistentvolumeclaims"]
+    verbs      = ["get", "list", "delete"]
+  }
+}
+
+# ClusterRoleBinding to grant cleanup ServiceAccount the required permissions
+resource "kubernetes_cluster_role_binding" "postgresql_cleanup" {
+  count = local.effective_database_mode == "external" ? 1 : 0
+
+  metadata {
+    name = "litellm-postgresql-cleanup-${var.litellm_namespace}"
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = kubernetes_cluster_role.postgresql_cleanup[0].metadata[0].name
+  }
+
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account.postgresql_cleanup[0].metadata[0].name
+    namespace = var.litellm_namespace
+  }
+}
