@@ -123,6 +123,12 @@ resource "helm_release" "litellm" {
           },
           local.effective_database_mode == "external" && local.database_url != "" ? {
             DATABASE_URL = local.database_url
+            # Override Helm Chart's default DATABASE_HOST (which points to PostgreSQL)
+            # This ensures migrations/provision jobs connect to Aurora, not PostgreSQL
+            DATABASE_HOST = data.aws_ssm_parameter.aurora_endpoint[0].value
+            DATABASE_PORT = data.aws_ssm_parameter.aurora_port[0].value
+            DATABASE_NAME = data.aws_ssm_parameter.aurora_database_name[0].value
+            DATABASE_USER = data.aws_ssm_parameter.aurora_master_username[0].value
           } : {},
           var.litellm_use_redis ? {
             REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
