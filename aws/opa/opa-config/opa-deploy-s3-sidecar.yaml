@@ -92,14 +92,20 @@ spec:
             httpGet:
               path: /health
               port: 8181
-            initialDelaySeconds: 30
             periodSeconds: 5
+            failureThreshold: 3
           livenessProbe:
             httpGet:
               path: /health
               port: 8181
-            initialDelaySeconds: 60
             periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            periodSeconds: 10
+            failureThreshold: 30
           volumeMounts:
             - name: opa-config
               mountPath: /config
