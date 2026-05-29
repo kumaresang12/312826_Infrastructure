@@ -196,7 +196,17 @@ resource "kubernetes_job" "litellm_db_init" {
   # Recreate job only when Aurora endpoint changes
   lifecycle {
     replace_triggered_by = [terraform_data.db_init_trigger[0].id]
+    
+    # CRITICAL: Ignore completed job status to prevent recreation every apply
+    # kubernetes_job provider sees completed jobs as "drift" and wants to recreate them
+    # We ONLY want recreation when Aurora endpoint changes (handled by replace_triggered_by)
+    ignore_changes = [
+      metadata[0].generation,
+      metadata[0].resource_version,
+      metadata[0].uid
+    ]
   }
+  
   depends_on = [
     kubernetes_namespace.litellm,
     kubernetes_secret.litellm_db_admin_secret

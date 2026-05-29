@@ -94,6 +94,15 @@ resource "kubernetes_job" "postgresql_cleanup" {
   # Recreate cleanup job only when Helm release changes
   lifecycle {
     replace_triggered_by = [terraform_data.postgresql_cleanup_trigger[0].id]
+    
+    # CRITICAL: Ignore completed job status to prevent recreation every apply
+    # kubernetes_job provider sees completed jobs as "drift" and wants to recreate them
+    # We ONLY want recreation when Helm release changes (handled by replace_triggered_by)
+    ignore_changes = [
+      metadata[0].generation,
+      metadata[0].resource_version,
+      metadata[0].uid
+    ]
   }
 
   # Run cleanup AFTER Helm release completes
