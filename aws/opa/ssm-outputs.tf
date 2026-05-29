@@ -46,14 +46,33 @@ resource "aws_ssm_parameter" "opa_endpoint" {
 # OPA Bearer Token - Credentials
 # -----------------------------------------------------------------------------
 resource "random_password" "opa_bearer_token" {
+  count   = var.opa_bearer_token == "" ? 1 : 0
   length  = 64
   special = false
+}
+
+locals {
+  opa_bearer_token_value = var.opa_bearer_token != "" ? var.opa_bearer_token : random_password.opa_bearer_token[0].result
+}
+
+resource "aws_kms_key" "opa_ssm" {
+  description             = "KMS CMK for OPA SSM SecureString parameters"
+  deletion_window_in_days = 7
+  enable_key_rotation     = true
+
+  tags = local.common_tags
+}
+
+resource "aws_kms_alias" "opa_ssm" {
+  name          = "alias/${var.environment_name}/riai/opa/ssm"
+  target_key_id = aws_kms_key.opa_ssm.key_id
 }
 
 resource "aws_ssm_parameter" "opa_bearer_token" {
   name        = "${local.ssm_prefix}/opa/bearer_token"
   type        = "SecureString"
-  value       = random_password.opa_bearer_token.result
+  key_id      = aws_kms_key.opa_ssm.arn
+  value       = local.opa_bearer_token_value
   description = "OPA bearer token for API authentication - loaded at deploy time"
   overwrite   = true
 
@@ -67,7 +86,7 @@ resource "kubernetes_secret" "opa_credentials" {
   }
 
   data = {
-    bearer_token = random_password.opa_bearer_token.result
+    bearer_token = local.opa_bearer_token_value
   }
 
   type = "Opaque"
