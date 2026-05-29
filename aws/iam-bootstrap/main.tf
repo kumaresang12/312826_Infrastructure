@@ -616,6 +616,7 @@ data "aws_iam_policy_document" "iam_access" {
       "iam:DeleteRolePolicy",
       "iam:GetRolePolicy",
       "iam:ListRolePolicies",
+      "iam:UpdateAssumeRolePolicy"
       "iam:ListInstanceProfilesForRole",
       "iam:ListAttachedRolePolicies"
     ]
