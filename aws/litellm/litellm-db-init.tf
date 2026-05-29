@@ -187,10 +187,9 @@ resource "kubernetes_manifest" "litellm_db_init_job" {
 
   # Ignore fields that Kubernetes automatically adds to Jobs
   computed_fields = [
-    "object.metadata.labels",
-    "object.metadata.annotations",
+    "object.metadata",
     "object.spec.selector",
-    "object.spec.template.metadata.labels"
+    "object.spec.template.metadata"
   ]
 
   depends_on = [
