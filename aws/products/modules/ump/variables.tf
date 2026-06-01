@@ -86,7 +86,7 @@ variable "domain_name" {
 variable "ump_path" {
   description = "URL path for UMP"
   type        = string
-  default     = "/riai/ump"
+  default     = "/ump"
 }
 
 variable "environment_base_url" {

@@ -588,9 +588,9 @@ resource "aws_ssm_parameter" "marketplace_external_url" {
 }
 
 # =============================================================================
-# ALB Listener Rule - /.well-known/*/riai/marketplace-neumcp*
+# ALB Listener Rule - /.well-known/*/marketplace-neumcp*
 # =============================================================================
-# Routes .well-known requests with /riai/marketplace-neumcp suffix to NGINX.
+# Routes .well-known requests with /marketplace-neumcp suffix to NGINX.
 # Other services' .well-known paths (e.g., /.well-known/*/litellm/*) are unaffected.
 # =============================================================================
 
@@ -607,7 +607,7 @@ resource "aws_lb_listener_rule" "well_known_marketplace" {
 
   condition {
     path_pattern {
-      values = ["/.well-known/*/riai/marketplace-neumcp*"]
+      values = ["/.well-known/*/marketplace-neumcp*"]
     }
   }
 

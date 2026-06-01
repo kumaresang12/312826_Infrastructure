@@ -18,7 +18,7 @@ output "target_group_arn" {
 }
 
 output "listener_rule_arn" {
-  description = "ARN of the ALB listener rule for /api/*"
+  description = "ARN of the ALB listener rule for nginx-ingress (default/catch-all)"
   value       = aws_lb_listener_rule.nginx_ingress.arn
 }
 

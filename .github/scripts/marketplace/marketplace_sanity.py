@@ -50,10 +50,10 @@ MARKETPLACE_DISCOVER_PATHS_FROM_INGRESS: Final[bool] = os.getenv(
     "MARKETPLACE_DISCOVER_PATHS_FROM_INGRESS", "true"
 ).strip().lower() in {"1", "true", "yes", "y", "on"}
 
-MARKETPLACE_IMAGEGEN_PATH: Final[str] = os.getenv("MARKETPLACE_IMAGEGEN_PATH", "/riai/marketplace-imagegen")
-MARKETPLACE_NEUMPAPI_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPAPI_PATH", "/riai/marketplace-api")
-MARKETPLACE_NEUMPMCP_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPMCP_PATH", "/riai/marketplace-neumcp")
-MARKETPLACE_NEUMPUI_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPUI_PATH", "/riai/marketplace-ui")
+MARKETPLACE_IMAGEGEN_PATH: Final[str] = os.getenv("MARKETPLACE_IMAGEGEN_PATH", "/marketplace-imagegen")
+MARKETPLACE_NEUMPAPI_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPAPI_PATH", "/marketplace-api")
+MARKETPLACE_NEUMPMCP_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPMCP_PATH", "/marketplace-neumcp")
+MARKETPLACE_NEUMPUI_PATH: Final[str] = os.getenv("MARKETPLACE_NEUMPUI_PATH", "/marketplace-ui")
 
 MARKETPLACE_IMAGEGEN_PROBE_PATHS: Final[str] = os.getenv(
     "MARKETPLACE_IMAGEGEN_PROBE_PATHS", "/health,/docs,/openapi.json"

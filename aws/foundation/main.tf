@@ -476,7 +476,7 @@ resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
   action {
     type = "redirect"
     redirect {
-      path        = "/riai/marketplace-ui/#{path}"
+      path        = "/marketplace-ui/#{path}"
       status_code = "HTTP_302"
     }
   }
@@ -507,7 +507,7 @@ resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
   action {
     type = "redirect"
     redirect {
-      path        = "/riai/canvas-web/#{path}"
+      path        = "/canvas-web/#{path}"
       status_code = "HTTP_302"
     }
   }

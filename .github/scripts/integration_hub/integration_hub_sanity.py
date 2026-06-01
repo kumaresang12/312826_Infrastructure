@@ -46,7 +46,7 @@ from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disa
 
 DEFAULT_INTEGRATION_HUB_ENDPOINT: Final[str] = (
     f"https://{os.getenv('ENVIRONMENT_NAME', 'unknown-environment')}.riai-le.accenture.com"
-    "/riai/integration-hub"
+    "/integration-hub"
 )
 
 INTEGRATION_HUB_ENDPOINT: Final[str] = os.getenv(

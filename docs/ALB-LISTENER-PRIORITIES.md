@@ -10,18 +10,44 @@ This document tracks all ALB listener rule priorities to avoid conflicts.
 | 110 | Temporal Web | `/temporal`, `/temporal/*` | `aws/temporal` |
 | 120 | Milvus | `/milvus`, `/milvus/*` | `aws/milvus` |
 | 130 | LiteLLM | `/litellm`, `/litellm/*` | `aws/litellm` |
-| 200 | nginx-ingress | `/api`, `/api/*` | `aws/foundation` |
 | 210 | Dynatrace RUM (marketplace) | `/ruxitagentjs_*`, `/rb_*` + Referer: `*marketplace-ui*` | `aws/foundation` |
 | 211 | Dynatrace RUM (canvas) | `/ruxitagentjs_*`, `/rb_*` + Referer: `*canvas-web*` | `aws/foundation` |
 | 300 | MinIO Console | `/minio-console`, `/minio-console/*` | `aws/minio` |
 | 301 | MinIO API | `/minio`, `/minio/*` | `aws/minio` |
-| 400 | .well-known Marketplace | `/.well-known/*/riai/marketplace-neumcp*` | `aws/products` |
+| 400 | .well-known Marketplace | `/.well-known/*/marketplace-neumcp*` | `aws/products` |
+| 49000 | nginx-ingress (default) | `/*` | `aws/foundation` |
 
 ## Architecture Note
 
-Services like MinIO create their **own ALB listener rules** (Priority 300, 301) that forward traffic 
-to the **nginx-ingress target group**. nginx-ingress then handles path rewriting via Kubernetes 
-Ingress annotations before routing to the actual service.
+The nginx-ingress controller acts as the **default/fallback rule** for all application traffic.
+All requests that don't match explicit service rules (Keycloak, Temporal, MinIO, etc.) are 
+forwarded to nginx-ingress for Kubernetes-based routing.
+
+### Traffic Flow
+
+```
+Request to /canvas-web
+    └── ALB (no match at 100-400)
+          └── nginx-ingress (match at 49000: /*)
+                └── nginx-ingress Controller
+                      └── Canvas Web Service (via K8s Ingress)
+```
+
+### Services with Dedicated ALB Rules
+
+Services like Keycloak, Temporal, and MinIO have their own ALB listener rules with lower 
+priority numbers (higher precedence). This ensures traffic to these paths bypasses 
+nginx-ingress and goes directly to their target groups.
+
+```
+Request to /keycloak/*
+    └── ALB Listener Rule (Priority 100)
+          └── Keycloak Target Group
+```
+
+### MinIO Pattern (via nginx-ingress)
+
+MinIO rules forward to the nginx-ingress target group for path rewriting:
 
 ```
 ALB Listener Rule (Priority 300: /minio-console/*)
@@ -39,17 +65,19 @@ This pattern allows:
 
 | Range | Purpose |
 |-------|---------|
-| 100-199 | Core Services (Keycloak, Temporal, Milvus) |
-| 200-299 | nginx-ingress catch-all + Observability (Dynatrace RUM) |
+| 100-199 | Core Infrastructure Services (Keycloak, Temporal, Milvus, LiteLLM) |
+| 200-299 | Observability (Dynatrace RUM) |
 | 300-399 | Storage Services (MinIO) |
-| 400-499 | Future Services |
+| 400-499 | Application-Specific Rules (.well-known) |
+| 49000 | nginx-ingress Default/Fallback |
 
 ## Important Notes
 
 1. **Lower priority number = Higher precedence** - Requests are matched against rules in order of priority (lowest first)
-2. **nginx-ingress at 200** should handle all paths not explicitly matched by other services
+2. **nginx-ingress at 49000** acts as the default rule, catching all traffic not matched by other services
 3. **Each environment shares the same ALB**, so priorities must be globally unique
 4. **When adding a new service**, choose a priority from the appropriate range and update this document
+5. **Application paths** (e.g., `/canvas-web`, `/marketplace`, `/enterprise-memory`) are handled by nginx-ingress via Kubernetes Ingress resources
 
 ## Troubleshooting
 

@@ -528,15 +528,15 @@ variable "nginx_ingress_node_port_https" {
 }
 
 variable "nginx_ingress_alb_rule_priority" {
-  description = "Priority for the /api/* ALB listener rule (must be unique across all rules)"
+  description = "Priority for the nginx-ingress ALB listener rule. Use high number (e.g., 49000) for default/catch-all behavior."
   type        = number
-  default     = 200
+  default     = 49000
 }
 
 variable "nginx_ingress_alb_path_patterns" {
-  description = "Path patterns for the ALB listener rule routed to NGINX"
+  description = "Path patterns for the ALB listener rule routed to NGINX. Use ['/*'] for default/catch-all behavior."
   type        = list(string)
-  default     = ["/api", "/api/*"]
+  default     = ["/*"]
 }
 
 variable "nginx_ingress_replica_count" {

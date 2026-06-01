@@ -122,7 +122,7 @@ jobs:
           done
 
           # Construct the Canvas backend URL
-          CANVAS_BASE_URL="${BASE_URL}/riai/canvas-backend"
+          CANVAS_BASE_URL="${BASE_URL}/canvas-backend"
 
           echo "Resolved Canvas backend URL from AWS SSM base URL for environment '${ENV_NAME}': ${CANVAS_BASE_URL}"
 

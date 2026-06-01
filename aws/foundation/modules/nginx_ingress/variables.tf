@@ -50,20 +50,20 @@ variable "node_port_https" {
 # ALB Integration
 # -----------------------------------------------------------------------------
 variable "alb_https_listener_arn" {
-  description = "ARN of the ALB HTTPS listener to attach the /api/* rule"
+  description = "ARN of the ALB HTTPS listener to attach the nginx-ingress rule"
   type        = string
 }
 
 variable "alb_listener_rule_priority" {
-  description = "Priority for the ALB listener rule (lower = higher priority, must be unique)"
+  description = "Priority for the ALB listener rule (use high number like 49000 for catch-all/default behavior)"
   type        = number
-  default     = 100
+  default     = 49000
 }
 
 variable "alb_path_patterns" {
-  description = "Path patterns for the ALB listener rule"
+  description = "Path patterns for the ALB listener rule. Use ['/*'] for catch-all/default behavior."
   type        = list(string)
-  default     = ["/api", "/api/*"]
+  default     = ["/*"]
 }
 
 variable "autoscaling_group_name" {

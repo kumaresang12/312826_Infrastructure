@@ -167,7 +167,7 @@ variable "oidc_identity_provider_mapper_sync_mode" {
 variable "marketplace_path" {
   description = "URL path for Marketplace (e.g., /marketplace)"
   type        = string
-  default     = "/riai/marketplace"
+  default     = "/marketplace"
 }
 
 # -----------------------------------------------------------------------------
@@ -175,9 +175,9 @@ variable "marketplace_path" {
 # -----------------------------------------------------------------------------
 
 variable "canvas_path" {
-  description = "URL path for Canvas (e.g., /riai/canvas)"
+  description = "URL path for Canvas (e.g., /canvas)"
   type        = string
-  default     = "/riai/canvas"
+  default     = "/canvas"
 }
 
 variable "canvas_enable_irsa" {
@@ -203,9 +203,9 @@ variable "canvas_service_account_name" {
 # -----------------------------------------------------------------------------
 
 variable "control_tower_path" {
-  description = "URL path for Control Tower (e.g., /riai/control-tower)"
+  description = "URL path for Control Tower (e.g., /control-tower)"
   type        = string
-  default     = "/riai/control-tower"
+  default     = "/control-tower"
 }
 
 # -----------------------------------------------------------------------------
@@ -213,9 +213,9 @@ variable "control_tower_path" {
 # -----------------------------------------------------------------------------
 
 variable "enterprise_memory_path" {
-  description = "URL path for Enterprise Memory (e.g., /riai/enterprise-memory)"
+  description = "URL path for Enterprise Memory (e.g., /enterprise-memory)"
   type        = string
-  default     = "/riai/enterprise-memory"
+  default     = "/enterprise-memory"
 }
 
 # -----------------------------------------------------------------------------
@@ -225,7 +225,7 @@ variable "enterprise_memory_path" {
 variable "integration_hub_path" {
   description = "URL path for Integration Hub (e.g., /integration-hub)"
   type        = string
-  default     = "/riai/integration-hub"
+  default     = "/integration-hub"
 }
 
 # -----------------------------------------------------------------------------
@@ -233,9 +233,9 @@ variable "integration_hub_path" {
 # -----------------------------------------------------------------------------
 
 variable "ump_path" {
-  description = "URL path for UMP (e.g., /riai/ump)"
+  description = "URL path for UMP (e.g., /ump)"
   type        = string
-  default     = "/riai/ump"
+  default     = "/ump"
 }
 
 # -----------------------------------------------------------------------------
@@ -243,9 +243,9 @@ variable "ump_path" {
 # -----------------------------------------------------------------------------
 
 variable "construct_path" {
-  description = "URL path for Construct (e.g., /riai/construct)"
+  description = "URL path for Construct (e.g., /construct)"
   type        = string
-  default     = "/riai/construct"
+  default     = "/construct"
 }
 
 # -----------------------------------------------------------------------------

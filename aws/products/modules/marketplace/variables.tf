@@ -86,7 +86,7 @@ variable "domain_name" {
 variable "marketplace_path" {
   description = "URL path for Marketplace"
   type        = string
-  default     = "/riai/marketplace"
+  default     = "/marketplace"
 }
 
 variable "environment_base_url" {

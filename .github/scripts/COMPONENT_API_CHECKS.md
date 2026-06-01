@@ -60,7 +60,7 @@ All operations are **read-only** — no `kubectl apply/delete/patch/edit`.
 # Via external ALB URL
 export REGION_NAME="us-east-1"
 export ENVIRONMENT_NAME="demo01"
-export TOOLS_API_ENDPOINT="https://demo01.riai-le.accenture.com/riai/tools"
+export TOOLS_API_ENDPOINT="https://demo01.riai-le.accenture.com/tools"
 python .github/scripts/tools_api/tools_api_sanity.py
 
 # Via kubectl port-forward (default localhost:8000)
@@ -75,7 +75,7 @@ python .github/scripts/tools_api/tools_api_sanity.py
 # Via external ALB URL
 export REGION_NAME="us-east-1"
 export ENVIRONMENT_NAME="demo01"
-export ENTERPRISE_MEMORY_ENDPOINT="https://demo01.riai-le.accenture.com/riai/enterprise-memory"
+export ENTERPRISE_MEMORY_ENDPOINT="https://demo01.riai-le.accenture.com/enterprise-memory"
 python .github/scripts/enterprise_memory/enterprise_memory_sanity.py
 
 # Via kubectl port-forward
@@ -99,7 +99,7 @@ export REGION_NAME="us-east-1"
 
 # Optional extended checks:
 # export INTEGRATION_HUB_EXPECTED_INGRESS_HOST="demo01.riai-le.accenture.com"
-# export INTEGRATION_HUB_EXPECTED_INGRESS_PATH="/riai/integration-hub"
+# export INTEGRATION_HUB_EXPECTED_INGRESS_PATH="/integration-hub"
 # export INTEGRATION_HUB_EXPECTED_CONFIGMAPS="ih-config,ih-feature-flags"
 # export INTEGRATION_HUB_EXPECTED_SECRETS="ih-db-credentials,ih-api-key"
 # export INTEGRATION_HUB_RESTART_WARN_THRESHOLD="5"
@@ -123,7 +123,7 @@ export REGION_NAME="us-east-1"
 
 # Optional extended checks:
 # export ENTERPRISE_MEMORY_EXPECTED_INGRESS_HOST="demo01.riai-le.accenture.com"
-# export ENTERPRISE_MEMORY_EXPECTED_INGRESS_PATH="/riai/enterprise-memory"
+# export ENTERPRISE_MEMORY_EXPECTED_INGRESS_PATH="/enterprise-memory"
 # export ENTERPRISE_MEMORY_EXPECTED_CONFIGMAPS="em-config"
 # export ENTERPRISE_MEMORY_EXPECTED_SECRETS="em-db-credentials"
 # export ENTERPRISE_MEMORY_RESTART_WARN_THRESHOLD="5"
@@ -147,7 +147,7 @@ export REGION_NAME="us-east-1"
 
 # Optional extended checks:
 # export TOOLS_API_EXPECTED_INGRESS_HOST="demo01.riai-le.accenture.com"
-# export TOOLS_API_EXPECTED_INGRESS_PATH="/riai/tools"
+# export TOOLS_API_EXPECTED_INGRESS_PATH="/tools"
 # export TOOLS_API_EXPECTED_CONFIGMAPS="tools-api-config"
 # export TOOLS_API_EXPECTED_SECRETS="tools-api-credentials"
 # export TOOLS_API_RESTART_WARN_THRESHOLD="5"
@@ -234,10 +234,10 @@ python .github/scripts/tools_api/tools_api_k8s_prerequisites.py
 ```
 ================================================================================
 Environment: demo01 | Cloud: AWS | Region: us-east-1
-Component: TOOLS-API | Test: https://demo01.riai-le.accenture.com/riai/tools
+Component: TOOLS-API | Test: https://demo01.riai-le.accenture.com/tools
 ================================================================================
 Running sanity script for 'TOOLS-API' ...
-===> [TC-PUB-TOOLS-API-001] Checking TOOLS-API health at https://demo01.riai-le.accenture.com/riai/tools/health <===
+===> [TC-PUB-TOOLS-API-001] Checking TOOLS-API health at https://demo01.riai-le.accenture.com/tools/health <===
 --> TOOLS-API health check passed (Response time: 123 ms)
 ====================               TOOLS-API                ====================
 | TC-PUB-TOOLS-API-001 : Health Check -> PASSED [123 ms] [endpoint=.../health; status=healthy; region=US-EAST]
@@ -250,7 +250,7 @@ Running sanity script for 'TOOLS-API' ...
 ```
 ================================================================================
 Environment: demo01 | Cloud: AWS | Region: us-east-1
-Component: ENTERPRISE-MEMORY | Test: https://demo01.riai-le.accenture.com/riai/enterprise-memory
+Component: ENTERPRISE-MEMORY | Test: https://demo01.riai-le.accenture.com/enterprise-memory
 ================================================================================
 Running sanity script for 'ENTERPRISE-MEMORY' ...
 ===> [TC-PUB-EM-001] Checking ENTERPRISE-MEMORY availability at .../enterprise-memory/ <===
@@ -271,9 +271,9 @@ Both checks are integrated into the `All AWS Check Availability Workflow`:
 4. Enable **Check Tools API availability** and/or **Check Enterprise Memory availability**
 5. Click **Run workflow**
 
-The checks use the external ALB URL pattern `https://<env>.riai-le.accenture.com/riai/<component>/...` — no port-forwarding or Kubernetes prerequisites needed.
-- Tools API: `GET /riai/tools/health`
-- Enterprise Memory: `GET /riai/enterprise-memory/` (root — `/health` may require auth)
+The checks use the external ALB URL pattern `https://<env>.riai-le.accenture.com/<component>/...` — no port-forwarding or Kubernetes prerequisites needed.
+- Tools API: `GET /tools/health`
+- Enterprise Memory: `GET /enterprise-memory/` (root — `/health` may require auth)
 
 ## Bruno Collections (Manual Testing)
 

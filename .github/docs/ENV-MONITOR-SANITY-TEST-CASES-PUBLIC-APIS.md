@@ -21,7 +21,7 @@ This document defines QA test cases for the public sanity checks executed by the
 
 ## URL Pattern Variables
 - `<env>` = deployment environment name (from `ENVIRONMENT_NAME`)
-- Canvas base: `https://<env>.riai-le.accenture.com/riai/canvas-backend`
+- Canvas base: `https://<env>.riai-le.accenture.com/canvas-backend`
 - OPA base endpoint: `https://<env>.riai-le.accenture.com/api/security-api/v1/policies/health`
 - MinIO public base: `https://<env>-minio.riai-le.accenture.com`
 - MinIO public console target base: `https://<env>.riai-le.accenture.com/minio-console`
@@ -29,16 +29,15 @@ This document defines QA test cases for the public sanity checks executed by the
 - Keycloak token endpoint pattern: `<keycloak_url>/realms/<keycloak_realm>/protocol/openid-connect/token` (where values are resolved from SSM)
 - LiteLLM public base: `http://<env>.riai-le.accenture.com`
 - Temporal public endpoint: `https://<env>.riai-le.accenture.com/temporal`
-- Integration Hub connectivity endpoint: `https://<env>.riai-le.accenture.com/riai/integration-hub`
-- Tools API public health endpoint: `https://<env>.riai-le.accenture.com/riai/tools/health`
-- Enterprise Memory public health endpoint: `https://<env>.riai-le.accenture.com/riai/enterprise-memory`
+- Integration Hub connectivity endpoint: `https://<env>.riai-le.accenture.com/integration-hub`
+- Tools API public health endpoint: `https://<env>.riai-le.accenture.com/tools/health`
+- Enterprise Memory public health endpoint: `https://<env>.riai-le.accenture.com/enterprise-memory`
 
 ## Test Cases
 
 | Test Case ID | Component Name | URL To Be Tested (Public Pattern + Path) | Request Type | Expected Response and Assertions | Success Conditions |
 |---|---|---|---|---|---|
 | TC-PUB-BASE-URL-001 | BASE URL | / | HTTP GET | HTTP `404 - Not found` | Pass if status is `404 - Not found` (information exposure) |
-| TC-PUB-BASE-RIAI-URL-001 | BASE URL | /riai | HTTP GET | HTTP `404 - Not found` | Pass if status is `404 - Not found` (information exposure) |
 | TC-PUB-CANVAS-001 | CANVAS | `<canvas_base>/` | HTTP GET | HTTP `200`; JSON payload exactly `{ "message": "Server successfully running" }` | Pass if status is `200` and payload matches exactly |
 | TC-PUB-CANVAS-002 | CANVAS | `<canvas_base>/health` | HTTP GET | HTTP `200`; JSON payload exactly `{ "status": "ok" }` | Pass if status is `200` and payload matches exactly |
 | TC-PUB-CANVAS-003 | CANVAS | `<canvas_base>/v1/health/` | HTTP GET | HTTP `200`; JSON field `status == "ok"`; JSON field `checked_at` matches regex `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$` | Pass if all assertions are true |
@@ -57,9 +56,9 @@ This document defines QA test cases for the public sanity checks executed by the
 | TC-PUB-LITELLM-001 | LITELLM | `<litellm_public_base>/litellm/public/model_hub/info` | HTTP GET | HTTP `200`; JSON contains keys `docs_title`, `custom_docs_description`, `litellm_version`, `useful_links`; `docs_title == "LiteLLM API"`; `custom_docs_description == null`; `useful_links == {}`; `litellm_version` matches regex `^\d+\.\d+\.\d+$` | Pass if all assertions are true |
 | TC-PUB-LITELLM-002 | LITELLM | `<litellm_public_base>/litellm/health/liveliness` and `<litellm_public_base>/litellm/health/readiness` | HTTP GET | Both endpoints return HTTP `200` | Pass only if both liveliness and readiness checks return `200` |
 | TC-PUB-TEMPORAL-001 | Temporal | `https://<env>.riai-le.accenture.com/temporal` | HTTP GET | HTTP `200` expected from Temporal public login/UI endpoint | Pass if status is `200` |
-| TC-PUB-INT-HUB-001 | Integration Hub | `https://<env>.riai-le.accenture.com/riai/integration-hub` | HTTP GET | Endpoint is expected to be auth-protected and responsive with HTTP `401` | Pass if status is `401` (including `HTTPError 401`) |
-| TC-PUB-TOOLS-API-001 | Tools API | `https://<env>.riai-le.accenture.com/riai/tools/health` | HTTP GET | HTTP `200`; JSON field `status == "healthy"`; JSON field `region` is a non-empty string | Pass if all assertions are true |
-| TC-ENT-MEM-API-001 | Enterprise Memory | `https://<env>.riai-le.accenture.com/riai/enterprise-memory` | HTTP GET | HTTP `200`; JSON field `service == "Enterprise Memory ETL System"`; JSON field `status == "healthy"`; JSON field `version` matches regex `^\d+\.\d+\.\d+$`; JSON fields `architecture` and `database` are non-empty strings | Pass if all assertions are true |
+| TC-PUB-INT-HUB-001 | Integration Hub | `https://<env>.riai-le.accenture.com/integration-hub` | HTTP GET | Endpoint is expected to be auth-protected and responsive with HTTP `401` | Pass if status is `401` (including `HTTPError 401`) |
+| TC-PUB-TOOLS-API-001 | Tools API | `https://<env>.riai-le.accenture.com/tools/health` | HTTP GET | HTTP `200`; JSON field `status == "healthy"`; JSON field `region` is a non-empty string | Pass if all assertions are true |
+| TC-ENT-MEM-API-001 | Enterprise Memory | `https://<env>.riai-le.accenture.com/enterprise-memory` | HTTP GET | HTTP `200`; JSON field `service == "Enterprise Memory ETL System"`; JSON field `status == "healthy"`; JSON field `version` matches regex `^\d+\.\d+\.\d+$`; JSON fields `architecture` and `database` are non-empty strings | Pass if all assertions are true |
 
 ## Additional Notes for QA
 - Some checks use browser-like request headers (`User-Agent`, `Accept`, `Accept-Language`) to match real browser access behavior for public UI endpoints.

@@ -141,8 +141,10 @@ github_oidc_create_provider = true
 # =============================================================================
 # NGINX Ingress Controller Configuration
 # =============================================================================
-# Deploys NGINX behind the ALB with /api/* rule.
-# Apps add K8s Ingress manifests for sub-path routing (e.g., /api/security-api).
+# Deploys NGINX as the default/fallback rule for the ALB.
+# All traffic not matched by explicit service rules (Keycloak, Temporal, etc.)
+# is forwarded to nginx-ingress for Kubernetes application routing.
+# Apps add K8s Ingress manifests for path routing (e.g., /canvas-web, /api/v1).
 # Requires alb_enable = true.
 # =============================================================================
 
@@ -152,10 +154,10 @@ nginx_ingress_namespace         = "ingress-nginx"
 nginx_ingress_class_name        = "nginx"
 nginx_ingress_node_port_http    = 30080
 nginx_ingress_node_port_https   = 30443
-nginx_ingress_alb_rule_priority = 200
-# Path patterns routed to nginx-ingress (core API paths only)
-# Note: Services like MinIO create their own listener rules that forward to nginx-ingress
-nginx_ingress_alb_path_patterns = ["/api", "/api/*", "/riai", "/riai/*"]
+nginx_ingress_alb_rule_priority = 49000
+# Catch-all pattern - nginx-ingress acts as the default rule
+# Note: Services like Keycloak, Temporal, MinIO have their own rules with lower priority
+nginx_ingress_alb_path_patterns = ["/*"]
 nginx_ingress_replica_count     = 1 # Sandbox: single replica (scale up for prod)
 nginx_ingress_requests_cpu      = "50m"
 nginx_ingress_requests_memory   = "256Mi" # Right-sized at ~49% avg util

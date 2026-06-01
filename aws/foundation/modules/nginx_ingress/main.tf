@@ -203,7 +203,9 @@ resource "aws_lb_target_group" "nginx_ingress" {
 }
 
 # -----------------------------------------------------------------------------
-# ALB Listener Rule - /api/* forwards to NGINX Ingress Controller
+# ALB Listener Rule - Default/catch-all forwards to NGINX Ingress Controller
+# All traffic not matched by explicit service rules (Keycloak, Temporal, etc.)
+# is routed to nginx-ingress for Kubernetes application routing.
 # -----------------------------------------------------------------------------
 resource "aws_lb_listener_rule" "nginx_ingress" {
   listener_arn = var.alb_https_listener_arn

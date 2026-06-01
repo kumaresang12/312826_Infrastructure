@@ -2278,7 +2278,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENTERPRISE_MEMORY_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/enterprise-memory"
+          ENTERPRISE_MEMORY_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/enterprise-memory"
         run: |
           START_TIME=$(date +%s)
           echo "Running enterprise_memory_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_ENDPOINT=$ENTERPRISE_MEMORY_ENDPOINT"
@@ -2376,7 +2376,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          INTEGRATION_HUB_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/integration-hub"
+          INTEGRATION_HUB_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/integration-hub"
         run: |
           START_TIME=$(date +%s)
           echo "Running integration_hub_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
@@ -2633,7 +2633,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          TOOLS_API_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/tools"
+          TOOLS_API_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/tools"
         run: |
           START_TIME=$(date +%s)
           echo "Running tools_api_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_ENDPOINT=$TOOLS_API_ENDPOINT"
