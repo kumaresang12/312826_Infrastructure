@@ -535,6 +535,16 @@ resource "aws_ssm_parameter" "enable_security_headers" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "decision_api_url" {
+  name        = "${local.ssm_prefix}/secgov/decision_api_url"
+  type        = "String"
+  value       = var.decision_api_url
+  description = "Internal URL for the decision API service (DECISION_API_URL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 # ── Kafka ─────────────────────────────────────────────────────────────────────
 
 resource "aws_ssm_parameter" "kafka_serialization" {
@@ -666,6 +676,88 @@ resource "aws_ssm_parameter" "kafka_producer_flush_timeout_seconds" {
   type        = "String"
   value       = var.kafka_producer_flush_timeout_seconds
   description = "Seconds to wait when flushing the producer buffer on shutdown (KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Kafka Consumer ────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "kafka_consumer_topic" {
+  name        = "${local.ssm_prefix}/secgov/kafka_consumer_topic"
+  type        = "String"
+  value       = var.kafka_consumer_topic
+  description = "Kafka topic the control-plane-api consumer subscribes to (KAFKA_CONSUMER_TOPIC)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_consumer_group_id" {
+  name        = "${local.ssm_prefix}/secgov/kafka_consumer_group_id"
+  type        = "String"
+  value       = var.kafka_consumer_group_id
+  description = "Kafka consumer group ID for the control-plane-api (KAFKA_CONSUMER_GROUP_ID)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_consumer_auto_offset_reset" {
+  name        = "${local.ssm_prefix}/secgov/kafka_consumer_auto_offset_reset"
+  type        = "String"
+  value       = var.kafka_consumer_auto_offset_reset
+  description = "Auto offset reset strategy for the Kafka consumer (KAFKA_CONSUMER_AUTO_OFFSET_RESET)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_consumer_enable_auto_commit" {
+  name        = "${local.ssm_prefix}/secgov/kafka_consumer_enable_auto_commit"
+  type        = "String"
+  value       = var.kafka_consumer_enable_auto_commit
+  description = "Enable automatic offset commit for the Kafka consumer (KAFKA_CONSUMER_ENABLE_AUTO_COMMIT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_consumer_max_poll_interval_ms" {
+  name        = "${local.ssm_prefix}/secgov/kafka_consumer_max_poll_interval_ms"
+  type        = "String"
+  value       = var.kafka_consumer_max_poll_interval_ms
+  description = "Maximum delay in ms between consumer poll calls (KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_consumer_session_timeout_ms" {
+  name        = "${local.ssm_prefix}/secgov/kafka_consumer_session_timeout_ms"
+  type        = "String"
+  value       = var.kafka_consumer_session_timeout_ms
+  description = "Kafka consumer session timeout in ms (KAFKA_CONSUMER_SESSION_TIMEOUT_MS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_consumer_heartbeat_interval_ms" {
+  name        = "${local.ssm_prefix}/secgov/kafka_consumer_heartbeat_interval_ms"
+  type        = "String"
+  value       = var.kafka_consumer_heartbeat_interval_ms
+  description = "Interval in ms between consumer heartbeats (KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "kafka_consumer_poll_timeout_seconds" {
+  name        = "${local.ssm_prefix}/secgov/kafka_consumer_poll_timeout_seconds"
+  type        = "String"
+  value       = var.kafka_consumer_poll_timeout_seconds
+  description = "Timeout in seconds for each consumer poll call (KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS)"
   overwrite   = true
 
   tags = local.common_tags
