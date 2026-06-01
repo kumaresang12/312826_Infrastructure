@@ -11,20 +11,7 @@ environment_type = "test"
 # Temporal Server Replicas - Minimal for test
 temporal_server_replicas = 1
 
-# Elasticsearch Configuration - Minimal for test
-elasticsearch_enabled  = true
-elasticsearch_replicas = 1
-
-# Monitoring - Disabled for test
-prometheus_enabled = false
-grafana_enabled    = false
-
 # Resource Limits - Right-sized per devops-rightsizing-recommendations.md
-elasticsearch_cpu_request    = "100m"
-elasticsearch_cpu_limit      = "250m"
-elasticsearch_memory_request = "2304Mi"
-elasticsearch_memory_limit   = "2368Mi"
-
 temporal_history_cpu_request    = "100m"
 temporal_history_cpu_limit      = "100m"
 temporal_history_memory_request = "512Mi"

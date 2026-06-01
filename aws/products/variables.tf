@@ -53,13 +53,13 @@ variable "enable_canvas_ide" {
 variable "canvas_ide_namespace" {
   description = "Kubernetes namespace where the Canvas IDE backend runs (used to scope the IRSA trust policy)"
   type        = string
-  default     = "canvas-ide"
+  default     = "canvas"
 }
 
 variable "canvas_ide_service_account_name" {
   description = "Kubernetes service account name for the Canvas IDE backend (used in the IRSA trust policy)"
   type        = string
-  default     = "canvas-ide-backend"
+  default     = "canvas-asl"
 }
 
 variable "enable_control_tower" {
@@ -94,6 +94,12 @@ variable "enable_tools" {
 
 variable "enable_connectors" {
   description = "Enable Connectors component Keycloak role/group/mappers deployment"
+  type        = bool
+  default     = false
+}
+
+variable "enable_construct" {
+  description = "Enable Construct component Keycloak role/group/client deployment"
   type        = bool
   default     = false
 }
@@ -230,6 +236,16 @@ variable "ump_path" {
   description = "URL path for UMP (e.g., /riai/ump)"
   type        = string
   default     = "/riai/ump"
+}
+
+# -----------------------------------------------------------------------------
+# Construct Configuration
+# -----------------------------------------------------------------------------
+
+variable "construct_path" {
+  description = "URL path for Construct (e.g., /riai/construct)"
+  type        = string
+  default     = "/riai/construct"
 }
 
 # -----------------------------------------------------------------------------

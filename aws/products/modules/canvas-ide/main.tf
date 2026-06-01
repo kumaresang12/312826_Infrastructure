@@ -81,6 +81,35 @@ resource "aws_s3_bucket_public_access_block" "vscode_uploads" {
 }
 
 # =============================================================================
+# S3 Bucket Policy: Enforce SSL
+# =============================================================================
+
+resource "aws_s3_bucket_policy" "vscode_uploads" {
+  bucket = aws_s3_bucket.vscode_uploads.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "ForceSSLOnlyAccess"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource = [
+          aws_s3_bucket.vscode_uploads.arn,
+          "${aws_s3_bucket.vscode_uploads.arn}/*"
+        ]
+        Condition = {
+          Bool = {
+            "aws:SecureTransport" = "false"
+          }
+        }
+      }
+    ]
+  })
+}
+
+# =============================================================================
 # IRSA: IAM Role for Canvas IDE Service Account
 # =============================================================================
 

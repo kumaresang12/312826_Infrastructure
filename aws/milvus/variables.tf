@@ -584,6 +584,12 @@ variable "querynode_memory_limit" {
   default     = "512Mi"
 }
 
+variable "querynode_mmap_enabled" {
+  description = "Enable mmap for querynode to serve data from disk instead of loading all into RAM"
+  type        = bool
+  default     = false
+}
+
 # =============================================================================
 # ALB Integration (optional)
 # =============================================================================

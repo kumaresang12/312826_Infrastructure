@@ -59,6 +59,8 @@ litellm_pdb_enabled = false
 litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+  AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/dev/azure-foundry-openai-eastus2", secret_key = "api_key" }
+  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-foundry-openai-eastus2", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/dev/azure-foundry", secret_key = "api_key" }
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/dev/azure-foundry", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/dev/gcp-vertex", secret_key = "type" }
@@ -79,6 +81,15 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
     model_name = "gemini-2.5-pro"
     litellm_params = {
       model       = "vertex_ai/gemini-2.5-pro"
@@ -97,6 +108,35 @@ litellm_model_list = [
           "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
           "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
         }
+    }
+  },
+  {
+    model_name = "vertex-gemini-3.1-flash-lite"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3.1-flash-lite"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
+    }
+  },
+  {
+    model_name = "azure-claude-opus-4-7"
+    litellm_params = {
+      model       = "azure_ai/claude-opus-4-7"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
     }
   },
   {
@@ -168,7 +208,28 @@ litellm_model_list = [
   {
     model_name = "bedrock-claude-sonnet-4-6"
     litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-4-6-us"
+    litellm_params = {
       model           = "bedrock/us.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-7"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-7"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-7-us"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-opus-4-7"
       aws_region_name = "us-east-1"
     }
   },
@@ -280,46 +341,56 @@ litellm_keys = [
   {
     key_alias = "key-em-tenant1"
     team_id   = "em-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-em-tenant2"
     team_id   = "em-tenant2"
+    user_id   = "default_user_id"
   },
   # Intelligent Hub
   {
     key_alias = "key-ih-tenant1"
     team_id   = "ih-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-ih-tenant2"
     team_id   = "ih-tenant2"
+    user_id   = "default_user_id"
   },
   # Canvas
   {
     key_alias = "key-canvas-tenant1"
     team_id   = "canvas-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-canvas-tenant2"
     team_id   = "canvas-tenant2"
+    user_id   = "default_user_id"
   },
   # Tools
   {
     key_alias = "key-tools-tenant1"
     team_id   = "tools-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-tools-tenant2"
     team_id   = "tools-tenant2"
+    user_id   = "default_user_id"
   },
   # UMP
   {
     key_alias = "key-ump-tenant1"
     team_id   = "ump-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-ump-tenant2"
     team_id   = "ump-tenant2"
+    user_id   = "default_user_id"
   },
 ]
 
@@ -366,7 +437,7 @@ litellm_mcp_servers = {
   umapfetch = {
     alias       = "umapfetch"
     transport   = "stdio"
-    command     = "/usr/bin/python"
+    command     = "/app/.venv/bin/python"
     args        = ["-m", "mcp_server_fetch"]
     env = {
       PYTHONIOENCODING = "utf-8"
@@ -376,7 +447,7 @@ litellm_mcp_servers = {
   umapskills = {
     alias       = "umapskills"
     transport   = "stdio"
-    command     = "/usr/bin/skillz"
+    command     = "/app/.venv/bin/skillz"
     args        = ["/app/.skillz"]
     env         = {}
     description = "Skillz MCP server"

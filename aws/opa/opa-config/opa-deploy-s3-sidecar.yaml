@@ -24,7 +24,7 @@ spec:
       containers:
         # Sidecar: sync bundle from S3 + serve it locally
         - name: bundle-sync
-          image: amazonlinux:2023
+          image: amazonlinux:2023.11.20260505.0
           env:
            - name: BUNDLE_S3_URI
              value: "s3://${bucket_name}/opa/bundles/bundle.tar.gz"
@@ -64,7 +64,7 @@ spec:
 
         # OPA pulls bundle from the sidecar
         - name: opa
-          image: openpolicyagent/opa:0.65.0
+          image: openpolicyagent/opa:0.68.0
           args:
             - "run"
             - "--server"

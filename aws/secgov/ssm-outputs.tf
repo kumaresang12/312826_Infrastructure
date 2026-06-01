@@ -275,6 +275,18 @@ resource "aws_ssm_parameter" "audit_database_password" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "audit_database_schema" {
+  count = var.enable_audit ? 1 : 0
+
+  name        = "${local.ssm_prefix}/audit/database_schema"
+  type        = "String"
+  value       = var.audit_database_schema
+  description = "PostgreSQL schema where audit tables (including waivers) reside (POSTGRES_SCHEMA)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 # -----------------------------------------------------------------------------
 # OTel Monitoring Outputs
 # Published when enable_otel_monitoring = true so other modules or apps can
@@ -399,63 +411,63 @@ resource "aws_ssm_parameter" "cors_origins" {
   tags = local.common_tags
 }
 
-# ─ Audit Consumer Resources ───────────────────────────────────────────────────
+# ─ Consumer Resources ───────────────────────────────────────────────────
 
-resource "aws_ssm_parameter" "audit_consumer_resources_requests_cpu" {
-  name        = "${local.ssm_prefix}/secgov/audit_consumer/requests_cpu"
+resource "aws_ssm_parameter" "consumer_resources_requests_cpu" {
+  name        = "${local.ssm_prefix}/secgov/consumer/requests_cpu"
   type        = "String"
-  value       = var.audit_consumer_resources.requests_cpu
-  description = "CPU request for the audit consumer pod (AUDIT_CONSUMER_REQUESTS_CPU)"
+  value       = var.consumer_resources.requests_cpu
+  description = "CPU request for consumer pods (CONSUMER_REQUESTS_CPU)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "audit_consumer_resources_requests_memory" {
-  name        = "${local.ssm_prefix}/secgov/audit_consumer/requests_memory"
+resource "aws_ssm_parameter" "consumer_resources_requests_memory" {
+  name        = "${local.ssm_prefix}/secgov/consumer/requests_memory"
   type        = "String"
-  value       = var.audit_consumer_resources.requests_memory
-  description = "Memory request for the audit consumer pod (AUDIT_CONSUMER_REQUESTS_MEMORY)"
+  value       = var.consumer_resources.requests_memory
+  description = "Memory request for consumer pods (CONSUMER_REQUESTS_MEMORY)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "audit_consumer_resources_limits_cpu" {
-  name        = "${local.ssm_prefix}/secgov/audit_consumer/limits_cpu"
+resource "aws_ssm_parameter" "consumer_resources_limits_cpu" {
+  name        = "${local.ssm_prefix}/secgov/consumer/limits_cpu"
   type        = "String"
-  value       = var.audit_consumer_resources.limits_cpu
-  description = "CPU limit for the audit consumer pod (AUDIT_CONSUMER_LIMITS_CPU)"
+  value       = var.consumer_resources.limits_cpu
+  description = "CPU limit for consumer pods (CONSUMER_LIMITS_CPU)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "audit_consumer_resources_limits_memory" {
-  name        = "${local.ssm_prefix}/secgov/audit_consumer/limits_memory"
+resource "aws_ssm_parameter" "consumer_resources_limits_memory" {
+  name        = "${local.ssm_prefix}/secgov/consumer/limits_memory"
   type        = "String"
-  value       = var.audit_consumer_resources.limits_memory
-  description = "Memory limit for the audit consumer pod (AUDIT_CONSUMER_LIMITS_MEMORY)"
+  value       = var.consumer_resources.limits_memory
+  description = "Memory limit for consumer pods (CONSUMER_LIMITS_MEMORY)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "audit_consumer_replicas" {
-  name        = "${local.ssm_prefix}/secgov/audit_consumer/replicas"
+resource "aws_ssm_parameter" "consumer_replicas" {
+  name        = "${local.ssm_prefix}/secgov/consumer/replicas"
   type        = "String"
-  value       = tostring(var.audit_consumer_replicas)
-  description = "Number of audit consumer pod replicas (AUDIT_CONSUMER_REPLICAS)"
+  value       = tostring(var.consumer_replicas)
+  description = "Number of consumer pod replicas (CONSUMER_REPLICAS)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "audit_consumer_log_level" {
-  name        = "${local.ssm_prefix}/secgov/audit_consumer/log_level"
+resource "aws_ssm_parameter" "consumer_log_level" {
+  name        = "${local.ssm_prefix}/secgov/consumer/log_level"
   type        = "String"
-  value       = var.audit_consumer_log_level
-  description = "Log level for audit consumer applications (AUDIT_CONSUMER_LOG_LEVEL)"
+  value       = var.consumer_log_level
+  description = "Log level for consumer applications (CONSUMER_LOG_LEVEL)"
   overwrite   = true
 
   tags = local.common_tags
@@ -807,4 +819,238 @@ resource "aws_ssm_parameter" "otel_xray_log_correlation" {
   tags = local.common_tags
 }
 
+# =============================================================================
+# SecGov PostgreSQL Connection Configuration
+# Written for the control-plane-api and maintenance-jobs services.
+# POSTGRES_HOST is derived from local.aurora_endpoint (set when enable_audit = true)
+# or overridden via var.secgov_postgres_host.
+# Sensitive params (password, dsn) use SecureString and are only created when
+# the variable is non-empty — set ssm-fail-on-missing: false in the pipeline.
+# =============================================================================
 
+# Note: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, and
+# POSTGRES_PASSWORD are sourced from the existing audit module SSM params:
+#   /{env}/riai/audit/database_host     (aws_ssm_parameter.audit_database_host)
+#   /{env}/riai/audit/database_port     (aws_ssm_parameter.audit_database_port)
+#   /{env}/riai/audit/database_name     (aws_ssm_parameter.audit_database_name)
+#   /{env}/riai/audit/database_user     (aws_ssm_parameter.audit_database_user)
+#   /{env}/riai/audit/database_password (aws_ssm_parameter.audit_database_password)
+# These are not duplicated here — the maintenance-jobs pipeline reads them directly.
+
+resource "aws_ssm_parameter" "secgov_postgres_pool_min" {
+  name        = "${local.ssm_prefix}/secgov/postgres/pool_min"
+  type        = "String"
+  value       = var.secgov_postgres_pool_min
+  description = "Minimum connection pool size for secgov services (POSTGRES_POOL_MIN)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_postgres_pool_max" {
+  name        = "${local.ssm_prefix}/secgov/postgres/pool_max"
+  type        = "String"
+  value       = var.secgov_postgres_pool_max
+  description = "Maximum connection pool size for secgov services (POSTGRES_POOL_MAX)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_postgres_table_waivers" {
+  name        = "${local.ssm_prefix}/secgov/postgres/table_waivers"
+  type        = "String"
+  value       = var.secgov_postgres_table_waivers
+  description = "PostgreSQL table name for waivers (POSTGRES_TABLE_WAIVERS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_postgres_table_evidence_packs" {
+  name        = "${local.ssm_prefix}/secgov/postgres/table_evidence_packs"
+  type        = "String"
+  value       = var.secgov_postgres_table_evidence_packs
+  description = "PostgreSQL table name for evidence packs (POSTGRES_TABLE_EVIDENCE_PACKS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Kafka SSL Certificate Configuration (SecGov-specific)
+# Complement to /kafka/ssl_ca_location written by the Kafka pipeline.
+# Only created when non-empty — PLAINTEXT/SASL_PLAINTEXT environments leave
+# these blank and rely on ssm-fail-on-missing: false in the pipeline.
+# =============================================================================
+
+resource "aws_ssm_parameter" "secgov_kafka_ssl_certificate_location" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
+  count = var.kafka_ssl_certificate_location != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/ssl_certificate_location"
+  type        = "SecureString"
+  value       = var.kafka_ssl_certificate_location
+  description = "Client TLS certificate path/PEM for Kafka mTLS (KAFKA_SSL_CERTIFICATE_LOCATION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_ssl_key_location" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
+  count = var.kafka_ssl_key_location != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_location"
+  type        = "SecureString"
+  value       = var.kafka_ssl_key_location
+  description = "Client TLS private key path/PEM for Kafka mTLS (KAFKA_SSL_KEY_LOCATION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_kafka_ssl_key_password" {
+  #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
+  count = var.kafka_ssl_key_password != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_password"
+  type        = "SecureString"
+  value       = var.kafka_ssl_key_password
+  description = "Password for the Kafka client TLS private key (KAFKA_SSL_KEY_PASSWORD)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Maintenance Jobs Configuration
+# Parameters consumed by the security-maintenance-jobs Kubernetes Deployment.
+# The cron schedule is read by the internal Python APScheduler at pod startup.
+# =============================================================================
+
+resource "aws_ssm_parameter" "waiver_expiry_cron_schedule" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/waiver_expiry_cron_schedule"
+  type        = "String"
+  value       = var.waiver_expiry_cron_schedule
+  description = "Cron expression for the internal waiver expiry scheduler (WAIVER_EXPIRY_CRON_SCHEDULE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "enable_waiver_expiry_scheduler" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/enable_waiver_expiry_scheduler"
+  type        = "String"
+  value       = var.enable_waiver_expiry_scheduler
+  description = "Toggle the waiver expiry scheduler on/off (ENABLE_WAIVER_EXPIRY_SCHEDULER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_replicas" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/replicas"
+  type        = "String"
+  value       = tostring(var.maintenance_jobs_replicas)
+  description = "Number of maintenance-jobs pod replicas — must be 1 (MAINTENANCE_JOBS_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_resources_requests_cpu" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/requests_cpu"
+  type        = "String"
+  value       = var.maintenance_jobs_resources.requests_cpu
+  description = "CPU request for the maintenance-jobs pod (MAINTENANCE_JOBS_REQUESTS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_resources_requests_memory" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/requests_memory"
+  type        = "String"
+  value       = var.maintenance_jobs_resources.requests_memory
+  description = "Memory request for the maintenance-jobs pod (MAINTENANCE_JOBS_REQUESTS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_resources_limits_cpu" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/limits_cpu"
+  type        = "String"
+  value       = var.maintenance_jobs_resources.limits_cpu
+  description = "CPU limit for the maintenance-jobs pod (MAINTENANCE_JOBS_LIMITS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "maintenance_jobs_resources_limits_memory" {
+  name        = "${local.ssm_prefix}/secgov/maintenance_jobs/limits_memory"
+  type        = "String"
+  value       = var.maintenance_jobs_resources.limits_memory
+  description = "Memory limit for the maintenance-jobs pod (MAINTENANCE_JOBS_LIMITS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# -----------------------------------------------------------------------------
+# SecGov Keycloak Realm Outputs (RIAI-2794)
+# Published when enable_secgov_realm = true so the Control Plane API and
+# Evidence API can discover the OIDC client credentials and issuer URL.
+# client_secret is stored as SecureString — never logged or printed in plain text.
+# -----------------------------------------------------------------------------
+
+# Generated by GitHub Copilot
+resource "aws_ssm_parameter" "secgov_keycloak_realm_name" {
+  count = var.enable_secgov_realm ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_secgov_realm_name"
+  type        = "String"
+  value       = module.keycloak_realm[0].realm_name
+  description = "Keycloak realm name for SecGov Control Plane (riai-sec)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_keycloak_client_id" {
+  count = var.enable_secgov_realm ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_client_id"
+  type        = "String"
+  value       = module.keycloak_realm[0].client_id
+  description = "Keycloak client ID for the SecGov Control Plane backend service (KEYCLOAK_CLIENT_ID)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_keycloak_client_secret" {
+  count = var.enable_secgov_realm ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_client_secret"
+  type        = "SecureString"
+  value       = module.keycloak_realm[0].client_secret
+  description = "Keycloak client secret for the SecGov Control Plane backend service (KEYCLOAK_CLIENT_SECRET)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "secgov_keycloak_issuer_url" {
+  count = var.enable_secgov_realm ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/keycloak_secgov_issuer_url"
+  type        = "String"
+  value       = "${local.keycloak_external_url}/realms/${module.keycloak_realm[0].realm_name}"
+  description = "Keycloak OIDC issuer URL for SecGov Control Plane JWT validation (KEYCLOAK_ISSUER_URL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
