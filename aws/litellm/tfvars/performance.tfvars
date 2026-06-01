@@ -8,6 +8,9 @@
 # Environment Type
 environment_type = "performance"
 
+# Wait for deployment - disabled for troubleshooting
+litellm_wait_for_deployment = false
+
 # Replicas - 2 for basic HA
 litellm_replicas = 2
 

@@ -7,6 +7,9 @@
 # Environment Type
 environment_type = "test"
 
+# Wait for deployment - disabled for test troubleshooting
+litellm_wait_for_deployment = false
+
 # Replicas - 2 for HA testing
 litellm_replicas = 2
 
