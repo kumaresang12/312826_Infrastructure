@@ -200,7 +200,7 @@ CREATE INDEX IF NOT EXISTS idx_waivers_expires
 -- Active-waiver scope enforcement (without model filter)
 CREATE INDEX IF NOT EXISTS idx_waivers_scope_lookup
     ON ${audit_db_schema}.waivers(
-        tenant_id, scope_resource_type, scope_resource_id, scope_action
+        tenant_id, scope_resource_type, scope_resource_id, scope_action, status
     )
     WHERE status = 'approved';
 
