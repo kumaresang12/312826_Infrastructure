@@ -1588,6 +1588,13 @@ jobs:
           OPA_ENDPOINT: "http://127.0.0.1:8181"
         run: |
           START_TIME=$(date +%s)
+          OPA_BEARER_TOKEN=$(aws ssm get-parameter \
+            --name "/${ENVIRONMENT_NAME}/riai/opa/bearer_token" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          echo "::add-mask::$OPA_BEARER_TOKEN"
+          export OPA_BEARER_TOKEN
           echo "Running opa_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, OPA_ENDPOINT=$OPA_ENDPOINT"
           python .github/scripts/opa/opa_sanity.py
           EXIT_CODE=$?
