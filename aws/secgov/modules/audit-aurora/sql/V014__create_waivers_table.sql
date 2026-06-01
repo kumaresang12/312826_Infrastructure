@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.waivers (
     scope_resource_type    VARCHAR(100) NOT NULL,
     scope_resource_id      VARCHAR(255) NOT NULL,
     scope_action           VARCHAR(100) NOT NULL,
+    scope_model_id         VARCHAR(255),
+    scope_usage_type       VARCHAR(100),
     scope_classification   VARCHAR(50),
     scope_region           VARCHAR(50),
 
@@ -113,7 +115,7 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.waivers (
     -- ==================================================================
 
     -- Valid lifecycle statuses
-    CONSTRAINT chk_waiver_status
+    CONSTRAINT chk_status
         CHECK (status IN ('requested', 'approved', 'rejected', 'cancelled', 'expired')),
 
     -- Cancelled waivers must record when cancellation occurred
@@ -128,14 +130,12 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.waivers (
         )),
 
     -- expires_at must be strictly after requested_at
-    CONSTRAINT chk_expires_after_requested
+    CONSTRAINT chk_expires_future
         CHECK (expires_at > requested_at),
 
     -- expires_at must not exceed requested_at + max_duration_days.
-    -- Use INTERVAL multiplication rather than string concatenation to avoid
-    -- locale-dependent interval parsing and to be explicit about units.
     CONSTRAINT chk_max_duration
-        CHECK (expires_at <= requested_at + (INTERVAL '1 day' * max_duration_days)),
+        CHECK (expires_at <= requested_at + (max_duration_days || ' days')::interval),
 
     -- A requester must not approve their own waiver.
     -- IS DISTINCT FROM handles NULL approved_by (not yet approved) correctly:
@@ -144,15 +144,14 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.waivers (
         CHECK (approved_by IS DISTINCT FROM requested_by),
 
     -- When status = 'approved', the approval timestamp and approver must be set.
-    -- Uses <> rather than != for SQL standard compliance.
-    CONSTRAINT chk_approved_fields_coherent
+    CONSTRAINT chk_approved_fields
         CHECK (
             status <> 'approved'
             OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)
         ),
 
     -- When status = 'rejected', rejection metadata must be fully populated.
-    CONSTRAINT chk_rejected_fields_coherent
+    CONSTRAINT chk_rejected_fields
         CHECK (
             status <> 'rejected'
             OR (rejected_by IS NOT NULL
@@ -196,15 +195,18 @@ CREATE INDEX IF NOT EXISTS idx_waivers_expires
     ON ${audit_db_schema}.waivers(expires_at)
     WHERE status = 'approved';
 
--- Active-waiver scope enforcement: checks whether an approved waiver covers
--- a specific tenant + resource + action combination at policy-decision time.
--- status is intentionally excluded from the indexed column list: the partial
--- predicate WHERE status = 'approved' already restricts the index to approved
--- rows only, so including status as a column adds write overhead with no
--- benefit to query planning.
+-- Active-waiver scope enforcement (without model filter)
 CREATE INDEX IF NOT EXISTS idx_waivers_scope_lookup
     ON ${audit_db_schema}.waivers(
         tenant_id, scope_resource_type, scope_resource_id, scope_action
+    )
+    WHERE status = 'approved';
+
+-- Active-waiver scope enforcement including model and usage type filters
+CREATE INDEX IF NOT EXISTS idx_waivers_scope_model_lookup
+    ON ${audit_db_schema}.waivers(
+        tenant_id, scope_resource_type, scope_resource_id,
+        scope_model_id, scope_usage_type, status
     )
     WHERE status = 'approved';
 

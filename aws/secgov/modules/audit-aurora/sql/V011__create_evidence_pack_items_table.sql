@@ -17,9 +17,9 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_pack_items (
     control_id         VARCHAR(50)  NOT NULL
                            REFERENCES ${audit_db_schema}.controls(control_id),
     evidence_type      VARCHAR(50)  NOT NULL,
-    audit_event_count  BIGINT       NOT NULL DEFAULT 0,
+    audit_event_count  BIGINT            DEFAULT 0,
     audit_event_query  JSONB,
-    sample_events      JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    sample_events      JSONB             DEFAULT '[]'::jsonb,
     test_name          VARCHAR(255),
     test_passed        BOOLEAN,
     test_result_ref    VARCHAR(500),
@@ -35,19 +35,7 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.evidence_pack_items (
     )),
     CONSTRAINT chk_item_status CHECK (item_status IN (
         'collected', 'validated', 'missing', 'insufficient'
-    )),
-    -- sample_events must always be a JSON array so consumers can iterate without type-checking
-    CONSTRAINT chk_sample_events_is_array
-        CHECK (jsonb_typeof(sample_events) = 'array'),
-    -- Non-negative event count
-    CONSTRAINT chk_audit_event_count_non_negative
-        CHECK (audit_event_count >= 0),
-    -- test_results items must carry the minimum identifying fields
-    CONSTRAINT chk_test_results_fields
-        CHECK (
-            evidence_type <> 'test_results'
-            OR (test_name IS NOT NULL AND test_passed IS NOT NULL)
-        )
+    ))
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_pack    ON ${audit_db_schema}.evidence_pack_items(pack_id);

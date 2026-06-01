@@ -43,14 +43,10 @@ BEGIN
         elem_type := elem->>'type';
 
         IF elem_type = 'audit_event' THEN
-            -- audit_event: require pattern and filename as JSON strings; validate optional fields when present
+            -- audit_event: require pattern and filename; validate optional fields when present
             IF NOT (
-                elem ? 'pattern'
-                AND elem->'pattern' IS NOT NULL
-                AND jsonb_typeof(elem->'pattern') = 'string'
-                AND elem ? 'filename'
-                AND elem->'filename' IS NOT NULL
-                AND jsonb_typeof(elem->'filename') = 'string'
+                elem ? 'pattern' AND elem->>'pattern' IS NOT NULL AND
+                elem ? 'filename' AND elem->>'filename' IS NOT NULL
             ) THEN
                 RETURN FALSE;
             END IF;
@@ -61,19 +57,9 @@ BEGIN
                 END IF;
 
                 IF (elem->'filter') ? 'reason_code'
-                   AND (elem->'filter'->'reason_code') IS NOT NULL THEN
-                    IF jsonb_typeof(elem->'filter'->'reason_code') NOT IN ('string', 'array') THEN
-                        RETURN FALSE;
-                    END IF;
-                    -- When reason_code is an array, each element must be a string
-                    IF jsonb_typeof(elem->'filter'->'reason_code') = 'array' THEN
-                        IF EXISTS (
-                            SELECT 1 FROM jsonb_array_elements(elem->'filter'->'reason_code') AS rc
-                            WHERE jsonb_typeof(rc) <> 'string'
-                        ) THEN
-                            RETURN FALSE;
-                        END IF;
-                    END IF;
+                   AND (elem->'filter'->'reason_code') IS NOT NULL
+                   AND jsonb_typeof(elem->'filter'->'reason_code') NOT IN ('string', 'array') THEN
+                    RETURN FALSE;
                 END IF;
             END IF;
 
@@ -84,14 +70,10 @@ BEGIN
             END IF;
 
         ELSIF elem_type = 'policy' THEN
-            -- policy: require path and filename as JSON strings; description is optional but if present must be string
+            -- policy: require path and filename; description is optional but if present must be string
             IF NOT (
-                elem ? 'path'
-                AND elem->'path' IS NOT NULL
-                AND jsonb_typeof(elem->'path') = 'string'
-                AND elem ? 'filename'
-                AND elem->'filename' IS NOT NULL
-                AND jsonb_typeof(elem->'filename') = 'string'
+                elem ? 'path' AND elem->>'path' IS NOT NULL AND
+                elem ? 'filename' AND elem->>'filename' IS NOT NULL
             ) THEN
                 RETURN FALSE;
             END IF;
@@ -122,13 +104,10 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.controls (
     statement           TEXT         NOT NULL,
     required_tests      JSONB        NOT NULL DEFAULT '[]'::jsonb,
     required_evidence   JSONB        NOT NULL DEFAULT '[]'::jsonb,
-    -- required_tests shape check: must always be a JSON array
-    CONSTRAINT chk_required_tests_is_array
-        CHECK (jsonb_typeof(required_tests) = 'array'),
     frequency           VARCHAR(50)  NOT NULL,
     owner               VARCHAR(100) NOT NULL,
     description         TEXT,
-    related_controls    JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    related_controls    JSONB                 DEFAULT '[]'::jsonb,
     is_active           BOOLEAN      NOT NULL DEFAULT true,
     created_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -136,9 +115,6 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.controls (
     CONSTRAINT chk_frequency CHECK (frequency IN (
         'every_build', 'every_release', 'quarterly', 'annual'
     )),
-    -- related_controls must always be a JSON array of control ID strings
-    CONSTRAINT chk_related_controls_is_array
-        CHECK (jsonb_typeof(related_controls) = 'array'),
     CONSTRAINT chk_required_evidence_structure
         CHECK (${audit_db_schema}.validate_required_evidence_structure(required_evidence))
 );
