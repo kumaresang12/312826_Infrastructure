@@ -351,7 +351,7 @@ jobs:
       - name: Verify Temporal Deployment
         run: |
           NAMESPACE="temporal"
-          MAX_WAIT=600  # 10 minutes timeout (Temporal + Elasticsearch takes longer)
+          MAX_WAIT=600  # 10 minutes timeout
           INTERVAL=20
           
           echo "=> Verifying Temporal deployment in namespace: $NAMESPACE"
