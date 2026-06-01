@@ -20,6 +20,9 @@ spec:
         - name: opa-config
           configMap:
             name: opa-runtime-config
+        - name: opa-auth-tokens
+          secret:
+            secretName: opa-auth-tokens
 
       containers:
         # Sidecar: sync bundle from S3 + serve it locally
@@ -95,4 +98,7 @@ spec:
           volumeMounts:
             - name: opa-config
               mountPath: /config
+              readOnly: true
+            - name: opa-auth-tokens
+              mountPath: /auth
               readOnly: true

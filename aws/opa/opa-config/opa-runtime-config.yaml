@@ -22,3 +22,12 @@ data:
 
     status:
       console: true
+
+    server:
+      authentication:
+        token:
+          token_file: /auth/tokens.json
+      authorization:
+        basic:
+          policy: system/authz
+          allow: allow
