@@ -37,3 +37,17 @@ resource "keycloak_openid_audience_protocol_mapper" "integration_hub_backend_ent
   add_to_access_token      = true
   add_to_id_token          = false
 }
+
+# Canvas Web <-> UMP Backend Integration
+# Adds an audience mapper to Canvas Web so access tokens include ump-backend-core in aud.
+
+resource "keycloak_openid_audience_protocol_mapper" "canvas_web_ump_backend_audience" {
+  count                    = var.enable_canvas && var.enable_ump && startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id                 = local.keycloak_realm_name
+  client_id                = module.canvas[0].keycloak_web_client_uuid
+  name                     = "ump-backend-core-audience"
+
+  included_client_audience = module.ump[0].keycloak_backend_client_id
+  add_to_access_token      = true
+  add_to_id_token          = false
+}
