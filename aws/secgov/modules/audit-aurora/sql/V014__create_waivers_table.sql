@@ -134,8 +134,10 @@ CREATE TABLE IF NOT EXISTS ${audit_db_schema}.waivers (
         CHECK (expires_at > requested_at),
 
     -- expires_at must not exceed requested_at + max_duration_days.
+    -- Use INTERVAL multiplication rather than string concatenation to avoid
+    -- locale-dependent interval parsing and to be explicit about units.
     CONSTRAINT chk_max_duration
-        CHECK (expires_at <= requested_at + (max_duration_days || ' days')::interval),
+        CHECK (expires_at <= requested_at + (INTERVAL '1 day' * max_duration_days)),
 
     -- A requester must not approve their own waiver.
     -- IS DISTINCT FROM handles NULL approved_by (not yet approved) correctly:
@@ -206,7 +208,7 @@ CREATE INDEX IF NOT EXISTS idx_waivers_scope_lookup
 CREATE INDEX IF NOT EXISTS idx_waivers_scope_model_lookup
     ON ${audit_db_schema}.waivers(
         tenant_id, scope_resource_type, scope_resource_id,
-        scope_model_id, scope_usage_type, status
+        scope_model_id, scope_usage_type
     )
     WHERE status = 'approved';
 
