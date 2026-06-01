@@ -22,6 +22,11 @@ output "keycloak_backend_client_uuid" {
   value       = keycloak_openid_client.integration_hub_backend.id
 }
 
+output "keycloak_backend_client_id" {
+  description = "Keycloak client ID (string) for Integration Hub Backend"
+  value       = keycloak_openid_client.integration_hub_backend.client_id
+}
+
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = var.keycloak_realm_name

@@ -55,8 +55,3 @@ output "keycloak_backend_client_id" {
   value       = keycloak_openid_client.enterprise_memory_backend.client_id
 }
 
-output "keycloak_backend_audience_scope_name" {
-  description = "Name of the dedicated client scope that adds enterprise-memory-backend-core as audience"
-  value       = keycloak_openid_client_scope.enterprise_memory_backend_audience.name
-}
-
