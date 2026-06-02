@@ -29,6 +29,12 @@ import requests
 import streamlit as st
 from botocore.exceptions import BotoCoreError, ClientError
 
+from auth import (
+    AuthenticatedUser,
+    get_current_user,
+    is_oidc_enabled,
+)
+
 BUCKET = "312826-riai-deployment-artifacts"
 DEFAULT_REGION = "us-east-1"
 
@@ -466,6 +472,31 @@ def load_technical_components_diagnostics() -> dict[str, Any]:
 
 # ---------- UI helpers --------------------------------------------------------
 
+def render_user_info(user: AuthenticatedUser | None) -> None:
+    """Render user information in the sidebar."""
+    if not is_oidc_enabled():
+        st.caption("🔓 Authentication disabled")
+        return
+
+    if user is None:
+        st.warning("⚠️ Not authenticated")
+        return
+
+    st.markdown(f"**👤 {user.display_name}**")
+    if user.email:
+        st.caption(f"📧 {user.email}")
+
+    if user.roles:
+        with st.expander("🎭 Roles", expanded=False):
+            for role in sorted(user.roles):
+                st.caption(f"• {role}")
+
+    if user.groups:
+        with st.expander("👥 Groups", expanded=False):
+            for group in sorted(user.groups):
+                st.caption(f"• {group}")
+
+
 ENV_TYPE_COLORS = {
     "development": "#3b82f6",
     "test": "#8b5cf6",
@@ -883,7 +914,15 @@ def main() -> None:
     st.title("RIAI Deployment Dashboard")
     st.caption(f"Source: `s3://{BUCKET}` — refreshed every 60s (cache)")
 
+    # Get authenticated user (if OIDC is enabled)
+    current_user = get_current_user()
+
     with st.sidebar:
+        # User info section (at the top of sidebar)
+        st.markdown("### User")
+        render_user_info(current_user)
+        st.markdown("---")
+
         st.markdown("### Navigation")
         view = st.radio(
             "View",

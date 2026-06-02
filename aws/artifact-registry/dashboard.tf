@@ -100,6 +100,71 @@ variable "dashboard_infra_repo" {
 }
 
 # -----------------------------------------------------------------------------
+# OIDC Authentication (Keycloak)
+# -----------------------------------------------------------------------------
+
+variable "dashboard_oidc_enabled" {
+  description = "Enable OIDC authentication via Keycloak on the ALB."
+  type        = bool
+  default     = true
+}
+
+variable "dashboard_oidc_issuer" {
+  description = "Keycloak OIDC issuer URL (e.g., https://keycloak.example.com/realms/myrealm)."
+  type        = string
+  default     = ""
+}
+
+variable "dashboard_oidc_authorization_endpoint" {
+  description = "Keycloak authorization endpoint URL. If empty, defaults to {issuer}/protocol/openid-connect/auth."
+  type        = string
+  default     = ""
+}
+
+variable "dashboard_oidc_token_endpoint" {
+  description = "Keycloak token endpoint URL. If empty, defaults to {issuer}/protocol/openid-connect/token."
+  type        = string
+  default     = ""
+}
+
+variable "dashboard_oidc_user_info_endpoint" {
+  description = "Keycloak user info endpoint URL. If empty, defaults to {issuer}/protocol/openid-connect/userinfo."
+  type        = string
+  default     = ""
+}
+
+variable "dashboard_oidc_client_id" {
+  description = "OIDC client ID registered in Keycloak."
+  type        = string
+  default     = ""
+}
+
+variable "dashboard_oidc_client_secret" {
+  description = "OIDC client secret for the Keycloak client. Store securely (e.g., via Secrets Manager)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "dashboard_oidc_scope" {
+  description = "OIDC scopes to request (space-separated). Include 'openid' at minimum."
+  type        = string
+  default     = "openid profile email"
+}
+
+variable "dashboard_oidc_session_cookie_name" {
+  description = "Name of the session cookie set by ALB for OIDC."
+  type        = string
+  default     = "AWSELBAuthSessionCookie"
+}
+
+variable "dashboard_oidc_session_timeout" {
+  description = "Session timeout in seconds for OIDC authentication (max 604800 = 7 days)."
+  type        = number
+  default     = 86400 # 24 hours
+}
+
+# -----------------------------------------------------------------------------
 # Locals
 # -----------------------------------------------------------------------------
 
@@ -110,6 +175,12 @@ locals {
     Name      = local.dashboard_name
   })
   dashboard_service_enabled = var.dashboard_image_tag != "" && var.dashboard_image_repository != ""
+
+  # OIDC endpoints - use defaults if not explicitly provided
+  dashboard_oidc_authorization_endpoint = var.dashboard_oidc_authorization_endpoint != "" ? var.dashboard_oidc_authorization_endpoint : "${var.dashboard_oidc_issuer}/protocol/openid-connect/auth"
+  dashboard_oidc_token_endpoint         = var.dashboard_oidc_token_endpoint != "" ? var.dashboard_oidc_token_endpoint : "${var.dashboard_oidc_issuer}/protocol/openid-connect/token"
+  dashboard_oidc_user_info_endpoint     = var.dashboard_oidc_user_info_endpoint != "" ? var.dashboard_oidc_user_info_endpoint : "${var.dashboard_oidc_issuer}/protocol/openid-connect/userinfo"
+  dashboard_oidc_enabled                = var.dashboard_oidc_enabled && var.dashboard_oidc_issuer != "" && var.dashboard_oidc_client_id != "" && var.dashboard_oidc_client_secret != ""
 }
 
 data "aws_availability_zones" "dashboard" {
@@ -311,6 +382,15 @@ resource "aws_security_group" "dashboard_alb" {
     cidr_blocks = [var.dashboard_vpc_cidr]
   }
 
+  # Required for ALB OIDC authentication to communicate with Keycloak IdP
+  egress {
+    description = "HTTPS to Keycloak IdP for OIDC authentication"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
   tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-alb-sg" })
 }
 
@@ -406,9 +486,45 @@ resource "aws_lb_listener" "dashboard_https" {
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.dashboard_acm_certificate_arn
 
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.dashboard.arn
+  # When OIDC is disabled, forward directly to target group
+  dynamic "default_action" {
+    for_each = local.dashboard_oidc_enabled ? [] : [1]
+    content {
+      type             = "forward"
+      target_group_arn = aws_lb_target_group.dashboard.arn
+    }
+  }
+
+  # When OIDC is enabled, authenticate first then forward
+  dynamic "default_action" {
+    for_each = local.dashboard_oidc_enabled ? [1] : []
+    content {
+      type  = "authenticate-oidc"
+      order = 1
+
+      authenticate_oidc {
+        issuer                 = var.dashboard_oidc_issuer
+        authorization_endpoint = local.dashboard_oidc_authorization_endpoint
+        token_endpoint         = local.dashboard_oidc_token_endpoint
+        user_info_endpoint     = local.dashboard_oidc_user_info_endpoint
+        client_id              = var.dashboard_oidc_client_id
+        client_secret          = var.dashboard_oidc_client_secret
+        scope                  = var.dashboard_oidc_scope
+        session_cookie_name    = var.dashboard_oidc_session_cookie_name
+        session_timeout        = var.dashboard_oidc_session_timeout
+
+        on_unauthenticated_request = "authenticate"
+      }
+    }
+  }
+
+  dynamic "default_action" {
+    for_each = local.dashboard_oidc_enabled ? [1] : []
+    content {
+      type             = "forward"
+      order            = 2
+      target_group_arn = aws_lb_target_group.dashboard.arn
+    }
   }
 
   tags = local.dashboard_tags
@@ -597,9 +713,13 @@ resource "aws_ecs_task_definition" "dashboard" {
         { name = "AWS_DEFAULT_REGION", value = data.aws_region.current.name },
         { name = "ARTIFACTS_BUCKET", value = aws_s3_bucket.artifacts.id },
         { name = "INFRA_REPO", value = var.dashboard_infra_repo },
+        { name = "OIDC_ENABLED", value = tostring(local.dashboard_oidc_enabled) },
       ],
       var.dashboard_github_token != "" ? [
         { name = "GITHUB_TOKEN", value = var.dashboard_github_token },
+      ] : [],
+      local.dashboard_oidc_enabled ? [
+        { name = "OIDC_ISSUER", value = var.dashboard_oidc_issuer },
       ] : []
     )
 
@@ -686,4 +806,14 @@ output "dashboard_image" {
 output "dashboard_log_group" {
   description = "CloudWatch log group for the dashboard task."
   value       = aws_cloudwatch_log_group.dashboard.name
+}
+
+output "dashboard_oidc_enabled" {
+  description = "Whether OIDC authentication is enabled on the ALB."
+  value       = local.dashboard_oidc_enabled
+}
+
+output "dashboard_oidc_callback_url" {
+  description = "OIDC callback URL to configure in Keycloak client (redirect URI)."
+  value       = local.dashboard_oidc_enabled ? "https://${aws_lb.dashboard.dns_name}/oauth2/idpresponse" : "(OIDC not enabled)"
 }
