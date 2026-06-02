@@ -80,13 +80,14 @@ resource "aws_ssm_parameter" "litellm_namespace" {
 # =============================================================================
 
 # LiteLLM External URL (when ALB integration is enabled)
-# Pattern: https://{environment_name}.{domain_name}/litellm
+# Pattern: https://{url_subdomain}.{domain_name}/litellm
+# url_subdomain defaults to environment_name if not specified
 resource "aws_ssm_parameter" "litellm_external_url" {
   count       = var.enable_alb_integration && var.domain_name != "" ? 1 : 0
   name        = "${local.ssm_prefix}/litellm/external_url"
   description = "LiteLLM external URL via ALB"
   type        = "String"
-  value       = "https://${var.environment_name}.${var.domain_name}${var.litellm_alb_path_pattern}"
+  value       = "https://${local.url_subdomain}.${var.domain_name}${var.litellm_alb_path_pattern}"
   tags        = local.common_tags
   overwrite   = true
 }

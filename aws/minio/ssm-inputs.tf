@@ -51,3 +51,10 @@ data "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
   count = var.enable_alb_integration && var.use_nginx_ingress ? 1 : 0
   name  = "${local.ssm_prefix}/nginx_ingress/target_group_arn"
 }
+
+# -----------------------------------------------------------------------------
+# Subdomain Configuration (from Foundation pipeline) - For external URLs
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "subdomain_name" {
+  name = "${local.ssm_prefix}/environment/subdomain_name"
+}

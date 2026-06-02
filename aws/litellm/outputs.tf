@@ -83,7 +83,7 @@ output "litellm_alb_path" {
 
 output "litellm_external_url" {
   description = "External URL for LiteLLM via ALB"
-  value       = var.enable_alb_integration && var.domain_name != "" ? "https://${var.environment_name}.${var.domain_name}${var.litellm_alb_path_pattern}" : null
+  value       = var.enable_alb_integration && var.domain_name != "" ? "https://${local.url_subdomain}.${var.domain_name}${var.litellm_alb_path_pattern}" : null
 }
 
 output "litellm_alb_mode" {

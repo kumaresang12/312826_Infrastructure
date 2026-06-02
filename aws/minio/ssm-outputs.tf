@@ -97,7 +97,7 @@ resource "aws_ssm_parameter" "minio_api_subdomain_url" {
   name        = "${local.ssm_prefix}/minio/api_subdomain_url"
   description = "MinIO API dedicated subdomain URL for presigned URLs"
   type        = "String"
-  value       = "https://${var.environment_name}-minio.${var.domain_name}"
+  value       = "https://${local.subdomain_name}-minio.${var.domain_name}"
   tags        = local.common_tags
 
   lifecycle {
@@ -110,7 +110,7 @@ resource "aws_ssm_parameter" "minio_api_subdomain" {
   name        = "${local.ssm_prefix}/minio/api_subdomain"
   description = "MinIO API dedicated subdomain hostname (without https://)"
   type        = "String"
-  value       = "${var.environment_name}-minio.${var.domain_name}"
+  value       = "${local.subdomain_name}-minio.${var.domain_name}"
   tags        = local.common_tags
 
   lifecycle {
