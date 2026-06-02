@@ -17,6 +17,7 @@ managed_by = "SRE IAC DevOps"
 enable_s3 = true
 enable_kafka_topics = true
 enable_audit = true
+enable_secgov_realm = false
 
 # Kafka defaults
 kafka_namespace     = "kafka"
@@ -213,3 +214,21 @@ maintenance_jobs_resources = {
   limits_cpu      = "250m"
   limits_memory   = "256Mi"
 }
+
+# =============================================================================
+# Control Plane API — Additional Application Configuration
+# Variables used by the control-plane-api but not shared with other services.
+# =============================================================================
+
+# ── Decision API ──────────────────────────────────────────────────────────────
+decision_api_url = "http://security-api.security-api.svc.cluster.local:8003"
+
+# ── Kafka Consumer ────────────────────────────────────────────────────────────
+kafka_consumer_topic                = "secgov.audit.events"
+kafka_consumer_group_id             = "audit-events-consumer-group"
+kafka_consumer_auto_offset_reset    = "earliest"
+kafka_consumer_enable_auto_commit   = "false"
+kafka_consumer_max_poll_interval_ms = "300000"
+kafka_consumer_session_timeout_ms   = "45000"
+kafka_consumer_heartbeat_interval_ms = "3000"
+kafka_consumer_poll_timeout_seconds = "1.0"

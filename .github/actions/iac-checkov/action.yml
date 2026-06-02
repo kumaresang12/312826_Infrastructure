@@ -102,7 +102,7 @@ runs:
 
     #- name: Upload Artifact
     #  if: always() && inputs.output-format == 'sarif'
-    #  uses: actions/upload-artifact@v4
+    #  uses: actions/upload-artifact@v5
     #  with:
     #    name: checkov-results
     #    path: ${{ inputs.output-file }}

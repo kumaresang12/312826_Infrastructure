@@ -79,6 +79,12 @@ variable "enable_tenant_setup" {
   default     = false
 }
 
+variable "enable_secgov_realm" {
+  description = "Enable provisioning of the sec-gov-control-plane-backend-core OIDC client, three client roles (tenant-admin, audit-viewer, security-admin), and four realm groups within the existing riai-sec Keycloak realm. Requires the Keycloak pipeline to have been applied first so the external URL is in SSM. Set true for sandbox and development. See RIAI-2794."
+  type        = bool
+  default     = false
+}
+
 # =============================================================================
 # Keycloak Tenant Configuration (used when enable_tenant_setup = true)
 # =============================================================================
@@ -104,6 +110,11 @@ variable "keycloak_admin_password" {
   validation {
     condition     = !var.enable_tenant_setup || trimspace(var.keycloak_admin_password) != ""
     error_message = "keycloak_admin_password must be set to a non-empty value when enable_tenant_setup is true."
+  }
+
+  validation {
+    condition     = !var.enable_secgov_realm || trimspace(var.keycloak_admin_password) != ""
+    error_message = "keycloak_admin_password must be provided when enable_secgov_realm is true."
   }
 }
 
@@ -153,6 +164,22 @@ variable "tenant_canvas_web_core_client_id" {
   description = "Client ID for the Canvas Web Core OIDC client"
   type        = string
   default     = "canvas-web-core"
+}
+
+# =============================================================================
+# SecGov Keycloak Realm Configuration (used when enable_secgov_realm = true)
+# =============================================================================
+
+variable "secgov_realm_name" {
+  description = "Name of the existing Keycloak realm to extend with SecGov resources (riai-sec). The realm must already exist — it is not created by this module."
+  type        = string
+  default     = "riai-sec"
+}
+
+variable "secgov_backend_core_client_id" {
+  description = "Client ID for the SecGov Control Plane Backend Core OIDC client"
+  type        = string
+  default     = "sec-gov-control-plane-backend-core"
 }
 
 # =============================================================================
@@ -797,6 +824,12 @@ variable "enable_security_headers" {
   default     = "true"
 }
 
+variable "decision_api_url" {
+  description = "Internal URL for the decision API service (DECISION_API_URL)"
+  type        = string
+  default     = "http://security-api.security-api.svc.cluster.local:8003"
+}
+
 # ── Kafka ─────────────────────────────────────────────────────────────────────
 
 variable "kafka_serialization" {
@@ -879,6 +912,56 @@ variable "kafka_producer_flush_timeout_seconds" {
   description = "Seconds to wait when flushing the producer buffer on shutdown (KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS)"
   type        = string
   default     = "10.0"
+}
+
+# ── Kafka Consumer ──────────────────────────────────────────────────────────────────
+
+variable "kafka_consumer_topic" {
+  description = "Kafka topic the control-plane-api consumer subscribes to (KAFKA_CONSUMER_TOPIC)"
+  type        = string
+  default     = "secgov.audit.events"
+}
+
+variable "kafka_consumer_group_id" {
+  description = "Kafka consumer group ID for the control-plane-api (KAFKA_CONSUMER_GROUP_ID)"
+  type        = string
+  default     = "audit-events-consumer-group"
+}
+
+variable "kafka_consumer_auto_offset_reset" {
+  description = "Auto offset reset strategy for the Kafka consumer (KAFKA_CONSUMER_AUTO_OFFSET_RESET)"
+  type        = string
+  default     = "earliest"
+}
+
+variable "kafka_consumer_enable_auto_commit" {
+  description = "Enable automatic offset commit for the Kafka consumer (KAFKA_CONSUMER_ENABLE_AUTO_COMMIT)"
+  type        = string
+  default     = "false"
+}
+
+variable "kafka_consumer_max_poll_interval_ms" {
+  description = "Maximum delay in ms between consumer poll calls (KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS)"
+  type        = string
+  default     = "300000"
+}
+
+variable "kafka_consumer_session_timeout_ms" {
+  description = "Kafka consumer session timeout in ms (KAFKA_CONSUMER_SESSION_TIMEOUT_MS)"
+  type        = string
+  default     = "45000"
+}
+
+variable "kafka_consumer_heartbeat_interval_ms" {
+  description = "Interval in ms between consumer heartbeats (KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS)"
+  type        = string
+  default     = "3000"
+}
+
+variable "kafka_consumer_poll_timeout_seconds" {
+  description = "Timeout in seconds for each consumer poll call (KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS)"
+  type        = string
+  default     = "1.0"
 }
 
 # ── Kafka Decision Audit ──────────────────────────────────────────────────────

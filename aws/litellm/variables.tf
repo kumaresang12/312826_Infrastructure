@@ -639,6 +639,7 @@ variable "litellm_keys" {
   type = list(object({
     key_alias = string
     team_id   = optional(string, "")
+    user_id   = optional(string, "")
     models    = optional(list(string), [])
     budget    = optional(number, null)
   }))
