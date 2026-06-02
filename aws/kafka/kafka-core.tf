@@ -49,8 +49,7 @@ resource "helm_release" "strimzi_operator" {
   # Wait for operator to be ready
   wait          = true
   wait_for_jobs = true
-  # Was: 300
-  timeout = 900 # 15 minutes (adjust to 600–1200 depending on cluster speed)
+  timeout       = 900 # 15 minutes (adjust to 600–1200 depending on cluster speed)
 
   # Do not watch other namespaces, only this one
   set {
@@ -120,7 +119,8 @@ resource "kubectl_manifest" "kafka_nodepool" {
       name: kafka-brokers
       namespace: ${var.kafka_namespace}
       labels:
-        strimzi.io/cluster: ${var.kafka_cluster_name}
+        # FIX: Added required 'kafka.' prefix for proper tracking [1]
+        kafka.strimzi.io/cluster: ${var.kafka_cluster_name}
     spec:
       replicas: ${var.kafka_broker_replicas}
       roles:
@@ -139,13 +139,14 @@ resource "kubectl_manifest" "kafka_nodepool" {
           memory: ${var.kafka_broker_resources.limits.memory}
           cpu: ${var.kafka_broker_resources.limits.cpu}
       jvmOptions:
-        -Xms: ${var.kafka_broker_heap_min}
-        -Xmx: ${var.kafka_broker_heap_max}
-        -XX:
-          UseG1GC: "true"
-          MaxGCPauseMillis: "20"
-          InitiatingHeapOccupancyPercent: "35"
-          G1HeapRegionSize: "16M"
+        # FIX: Formatted JVM mapping securely using quotation strings [2]
+        "-Xms": "${var.kafka_broker_heap_min}"
+        "-Xmx": "${var.kafka_broker_heap_max}"
+        "-XX":
+          "UseG1GC": "true"
+          "MaxGCPauseMillis": "20"
+          "InitiatingHeapOccupancyPercent": "35"
+          "G1HeapRegionSize": "16M"
   YAML
 
   depends_on = [
@@ -190,13 +191,7 @@ resource "kubectl_manifest" "kafka_cluster" {
           type: simple
         
         # Kafka broker configuration
-        # NOTE: Security-related properties (sasl.*, security.*, listener.*, listeners,
-        # inter.broker.listener.name, authorizer.*) are FORBIDDEN in spec.kafka.config
-        # per Strimzi docs. Strimzi manages all of these automatically from:
-        #   - spec.kafka.listeners (authentication.type: scram-sha-512)
-        #   - spec.kafka.authorization (type: simple)
         config:
-          
           # Log retention
           log.retention.hours: ${var.kafka_log_retention_hours}
           log.segment.bytes: 1073741824
@@ -208,7 +203,6 @@ resource "kubectl_manifest" "kafka_cluster" {
           min.insync.replicas: ${var.kafka_min_insync_replicas}
           
           # Internal topic replication (must be <= number of brokers)
-          # Set to 1 for single-broker dev/demo environments
           offsets.topic.replication.factor: ${var.kafka_offsets_topic_replication_factor}
           transaction.state.log.replication.factor: ${var.kafka_transaction_state_log_replication_factor}
           transaction.state.log.min.isr: ${var.kafka_transaction_state_log_min_isr}
