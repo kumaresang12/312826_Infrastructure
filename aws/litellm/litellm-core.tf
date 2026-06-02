@@ -136,26 +136,6 @@ resource "helm_release" "litellm" {
         proxy_config = merge(
           {
             model_list = var.litellm_model_list
-            general_settings = {
-              master_key = "os.environ/LITELLM_MASTER_KEY"
-              pass_through_endpoints = {
-                path = "/azure-anthropic"
-                target = "https://aif-riai-ctr-sbx-eastus2-01921888093463.services.ai.azure.com/anthropic" # Target URL for forwarding, like AZURE_FOUNDRY_ENDPOINT from sandbox.tfvars
-                auth = true                   # Enable LiteLLM authentication (Enterprise)
-                forward_headers = true        # Forward all incoming headers
-                include_subpath = true        # If true, forwards requests to sub-paths (default: false)
-                headers = {                   # Custom headers to add
-                    #Authorization: string         # Auth header for target API
-                    #content-type: string          # Request content type
-                    #accept: string               # Expected response format
-                    #LANGFUSE_PUBLIC_KEY: string  # For Langfuse endpoints
-                    #LANGFUSE_SECRET_KEY: string  # For Langfuse endpoints
-                    #<custom-header>: string      # Any custom header
-                    "x-api-key": "abracadabra", # Target API KEY, like AZURE_FOUNDRY_API_KEY from sandbox.tfvars
-                    "anthropic-version": "2023-06-01"
-                }                        
-              }
-            }
           },
           # MCP servers configuration (inside proxy_config so it appears in config.yaml)
           # Split into separate conditionals to avoid type mismatch
