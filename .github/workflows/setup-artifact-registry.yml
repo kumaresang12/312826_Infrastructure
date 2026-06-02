@@ -319,6 +319,11 @@ jobs:
           dashboard_acm_certificate_arn = "${{ inputs.dashboard_acm_certificate_arn }}"
           dashboard_github_token        = "${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}"
 
+          # OIDC Authentication (Keycloak)
+          dashboard_oidc_issuer        = "${{ vars.SRE_UTILS_OIDC_ISSUER }}"
+          dashboard_oidc_client_id     = "${{ vars.SRE_UTILS_OIDC_CLIENT_ID }}"
+          dashboard_oidc_client_secret = "${{ secrets.SRE_UTILS_OIDC_CLIENT_SECRET }}"
+
           tags = {
             Project     = "${{ inputs.project_name }}"
             ManagedBy   = "opentofu"
@@ -330,7 +335,9 @@ jobs:
           echo "### OpenTofu Variables (Master)" >> $GITHUB_STEP_SUMMARY
           echo '```hcl' >> $GITHUB_STEP_SUMMARY
           # Redact sensitive values before printing to summary
-          sed 's/dashboard_github_token.*/dashboard_github_token        = "***REDACTED***"/' terraform.tfvars >> $GITHUB_STEP_SUMMARY
+          sed -e 's/dashboard_github_token.*/dashboard_github_token        = "***REDACTED***"/' \
+              -e 's/dashboard_oidc_client_secret.*/dashboard_oidc_client_secret = "***REDACTED***"/' \
+              terraform.tfvars >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: OpenTofu Init
