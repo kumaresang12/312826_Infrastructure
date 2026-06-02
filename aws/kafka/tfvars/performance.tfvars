@@ -5,7 +5,7 @@
 
 environment_type = "performance"
 # 2 brokers
-kafka_broker_replicas = 5
+kafka_broker_replicas = 3
 
 # 2-broker setup: replication factor 2, min.isr 1 (isr=2 would block on single failure)
 kafka_default_replication_factor                  = 2
@@ -15,11 +15,11 @@ kafka_transaction_state_log_replication_factor    = 2
 kafka_transaction_state_log_min_isr               = 1
 kafka_broker_resources = {
   requests = {
-    cpu    = "500m"
+    cpu    = "1000m"
     memory = "4Gi"
   }
   limits = {
-    cpu    = "1000m"
+    cpu    = "2000m"
     memory = "8Gi"
   }
 }

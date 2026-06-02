@@ -12,11 +12,11 @@ environment_type = "performance"
 timescaledb_replicas = 1
 
 # Resource Configuration - Overprovisioned for performance testing
-timescaledb_cpu_request    = "1"
-timescaledb_cpu_limit      = "4"
-timescaledb_memory_request = "4Gi"
-timescaledb_memory_limit   = "8Gi"
-timescaledb_storage_size   = "50Gi"
+timescaledb_cpu_request    = "250m"
+timescaledb_cpu_limit      = "1"
+timescaledb_memory_request = "512Mi"
+timescaledb_memory_limit   = "1Gi"
+timescaledb_storage_size   = "10Gi"
 
 # PostgreSQL Tuning - Tuned for performance testing
 timescaledb_max_connections        = 200
