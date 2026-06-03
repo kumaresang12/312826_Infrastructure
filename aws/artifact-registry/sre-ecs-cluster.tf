@@ -120,7 +120,6 @@ locals {
   dashboard_name = "${var.project_name}-dashboard"
   dashboard_tags = merge(local.common_tags, {
     Component   = "dashboard"
-    Application = "dashboard"
     Name        = local.dashboard_name
   })
 
