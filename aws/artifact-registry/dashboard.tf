@@ -816,4 +816,5 @@ output "dashboard_oidc_enabled" {
 output "dashboard_oidc_callback_url" {
   description = "OIDC callback URL to configure in Keycloak client (redirect URI)."
   value       = local.dashboard_oidc_enabled ? "https://${aws_lb.dashboard.dns_name}/oauth2/idpresponse" : "(OIDC not enabled)"
+  sensitive   = true
 }
