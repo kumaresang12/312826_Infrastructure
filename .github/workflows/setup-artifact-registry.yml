@@ -234,7 +234,7 @@ jobs:
       MASTER_ALIAS: ${{ needs.prepare.outputs.master_alias }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -242,7 +242,7 @@ jobs:
           version: ${{ env.TOFU_VERSION }}
 
       - name: Configure AWS credentials for master account
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
           aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', needs.prepare.outputs.master_alias)] }}
@@ -383,7 +383,7 @@ jobs:
         alias: ${{ fromJson(needs.prepare.outputs.secondary_aliases_json) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -391,7 +391,7 @@ jobs:
           version: ${{ env.TOFU_VERSION }}
 
       - name: Configure AWS credentials for ${{ matrix.alias }}
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', matrix.alias)] }}
           aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', matrix.alias)] }}

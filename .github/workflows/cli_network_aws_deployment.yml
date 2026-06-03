@@ -262,7 +262,7 @@ jobs:
     if: ${{ inputs.execution_mode == 'connectioncheck' }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -298,7 +298,7 @@ jobs:
       vpc_id: ${{ steps.check-vpc.outputs.vpc_id }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -391,7 +391,7 @@ jobs:
       aws_account_id: ${{ steps.whoami.outputs.aws_account_id }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -502,7 +502,7 @@ jobs:
       peering_attachment_id: ${{ steps.create-or-get.outputs.peering_attachment_id || steps.peer.outputs.peering_attachment_id }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -690,7 +690,7 @@ jobs:
       remote_peering_attachment_id: ${{ steps.accept.outputs.remote_peering_attachment_id }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Configure AWS Credentials (Hub - Static)
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-credentials@dev
@@ -777,7 +777,7 @@ jobs:
       AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -960,7 +960,7 @@ jobs:
     if: ${{ inputs.execution_mode == 'deprecated' }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -1060,7 +1060,7 @@ jobs:
     if: ${{ inputs.execution_mode == 'apply' }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars

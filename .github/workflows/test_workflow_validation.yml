@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install yq for YAML parsing
         run: |
@@ -199,7 +199,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install actionlint
         run: |
@@ -321,7 +321,7 @@ jobs:
     if: inputs.run_order_test
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install yq for YAML parsing
         run: |
@@ -490,7 +490,7 @@ jobs:
     if: inputs.run_error_handling_test
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install yq for YAML parsing
         run: |
@@ -598,7 +598,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Test OIDC Authentication
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev

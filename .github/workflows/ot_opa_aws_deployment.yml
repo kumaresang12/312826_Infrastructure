@@ -73,7 +73,7 @@ jobs:
        
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Validate Environment Exists
         uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
@@ -109,7 +109,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -178,7 +178,7 @@ jobs:
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Upload Plan Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
@@ -209,7 +209,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
@@ -272,10 +272,17 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
+      - name: Restart OPA Deployment
+        run: |
+          echo "=> Restarting OPA deployment to apply latest ConfigMap..."
+          kubectl rollout restart deployment/opa -n opa
+          kubectl rollout status deployment/opa -n opa --timeout=600s
+          echo "✅ OPA deployment restarted successfully"
+
       - name: Verify OPA Deployment
         run: |
           NAMESPACE="opa"
-          MAX_WAIT=300  # 5 minutes timeout
+          MAX_WAIT=600  # 10 minutes — accounts for startupProbe (up to 300s) + S3 bundle download (~120s)
           INTERVAL=15
           
           echo "=> Verifying OPA deployment in namespace: $NAMESPACE"
@@ -299,18 +306,11 @@ jobs:
             exit 1
           fi
           
-          # Wait for all pods to reach a stable state (Running or Completed)
-          echo "=> Waiting for pods to reach stable state (Running/Completed)..."
+          # Wait for all pods to be fully ready (all containers Ready) and stable
+          echo "=> Waiting for all pod containers to be Ready (2/2)..."
           elapsed=0
           while [ $elapsed -lt $MAX_WAIT ]; do
-            UNSTABLE=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v -E "Running|Completed|Succeeded" || true)
-            
-            if [ -z "$UNSTABLE" ]; then
-              echo "All pods are in stable state!"
-              break
-            fi
-            
-            # Check for crash loops or errors
+            # Check for crash loops or hard errors first
             FAILED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -E "Error|CrashLoopBackOff|ImagePullBackOff" || true)
             if [ -n "$FAILED" ]; then
               echo "❌ ERROR: Some pods are in failed state:"
@@ -320,17 +320,27 @@ jobs:
               kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
               exit 1
             fi
-            
-            echo "Waiting for pods to stabilize... (${elapsed}s elapsed)"
-            echo "Pending pods:"
-            echo "$UNSTABLE"
+
+            # Check that every pod has all containers ready (READY column matches total)
+            NOT_READY=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | awk '{split($2,a,"/"); if(a[1] != a[2]) print $0}' || true)
+
+            if [ -z "$NOT_READY" ]; then
+              echo "All pods have all containers Ready!"
+              break
+            fi
+
+            echo "Waiting for pods to be fully Ready... (${elapsed}s elapsed)"
+            echo "$NOT_READY"
             sleep $INTERVAL
             elapsed=$((elapsed + INTERVAL))
           done
           
           if [ $elapsed -ge $MAX_WAIT ]; then
-            echo "❌ ERROR: Pods did not stabilize within ${MAX_WAIT}s"
+            echo "❌ ERROR: Pods did not become fully Ready within ${MAX_WAIT}s"
             kubectl get pods -n "$NAMESPACE" -o wide
+            echo ""
+            echo "Pod events:"
+            kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
             exit 1
           fi
           
@@ -338,7 +348,7 @@ jobs:
           echo "=> Final pod status:"
           kubectl get pods -n "$NAMESPACE" -o wide
           
-          echo "✅ All OPA pods are in stable state!"
+          echo "✅ All OPA pods are fully Ready!"
 
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -402,7 +412,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4

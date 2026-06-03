@@ -10,10 +10,9 @@
 SET search_path TO ${audit_db_schema};
 
 CREATE TABLE IF NOT EXISTS ${audit_db_schema}.controls_to_control_set (
-    -- UUID type is consistent with all other generated primary keys in this schema
-    id          UUID        PRIMARY KEY,
-    control_id  VARCHAR(50) NOT NULL,
-    control_set VARCHAR(50) NOT NULL,
+    id          VARCHAR(50)  PRIMARY KEY,
+    control_id  VARCHAR(50)  NOT NULL,
+    control_set VARCHAR(100) NOT NULL,
     CONSTRAINT fk_controls_to_control_set_control_id
         FOREIGN KEY (control_id)
         REFERENCES ${audit_db_schema}.controls(control_id)

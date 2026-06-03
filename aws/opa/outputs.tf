@@ -47,3 +47,8 @@ output "opa_external_url" {
   value       = local.opa_external_url
   sensitive   = true
 }
+
+output "opa_bearer_token_ssm_path" {
+  description = "SSM Parameter Store path for the OPA bearer token (SecureString)"
+  value       = aws_ssm_parameter.opa_bearer_token.name
+}

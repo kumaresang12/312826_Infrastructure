@@ -73,6 +73,14 @@ spec:
             - "--server"
             - "--addr=0.0.0.0:8181"
             - "--config-file=/config/opa.yaml"
+            - "--authentication=token"
+            - "--authorization=basic"
+          env:
+            - name: OPA_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: opa-credentials
+                  key: bearer_token
           ports:
             - containerPort: 8181
               name: http
@@ -87,14 +95,20 @@ spec:
             httpGet:
               path: /health
               port: 8181
-            initialDelaySeconds: 3
             periodSeconds: 5
+            failureThreshold: 3
           livenessProbe:
             httpGet:
               path: /health
               port: 8181
-            initialDelaySeconds: 10
             periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            periodSeconds: 10
+            failureThreshold: 30
           volumeMounts:
             - name: opa-config
               mountPath: /config
