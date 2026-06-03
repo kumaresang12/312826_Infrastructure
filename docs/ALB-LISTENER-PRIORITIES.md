@@ -35,9 +35,10 @@ Request to /canvas-web
 
 ### Services with Dedicated ALB Rules
 
-Services like Keycloak, Temporal, and MinIO have their own ALB listener rules with lower 
-priority numbers (higher precedence). This ensures traffic to these paths bypasses 
-nginx-ingress and goes directly to their target groups.
+Services like Keycloak and Temporal have their own ALB listener rules with lower
+priority numbers (higher precedence) that forward directly to their target groups.
+MinIO also has dedicated rules, but in nginx-ingress mode they forward to the
+nginx-ingress target group for path rewriting.
 
 ```
 Request to /keycloak/*
@@ -69,7 +70,7 @@ This pattern allows:
 | 200-299 | Observability (Dynatrace RUM) |
 | 300-399 | Storage Services (MinIO) |
 | 400-499 | Application-Specific Rules (.well-known) |
-| 49000 | nginx-ingress Default/Fallback |
+| 49000-49999 | nginx-ingress Default/Fallback |
 
 ## Important Notes
 
