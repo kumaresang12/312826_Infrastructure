@@ -161,7 +161,7 @@ variable "dashboard_oidc_session_cookie_name" {
 variable "dashboard_oidc_session_timeout" {
   description = "Session timeout in seconds for OIDC authentication (max 604800 = 7 days)."
   type        = number
-  default     = 86400 # 24 hours
+  default     = 3600 # 1 hour
 }
 
 # -----------------------------------------------------------------------------
