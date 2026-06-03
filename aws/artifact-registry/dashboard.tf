@@ -92,14 +92,14 @@ locals {
 resource "aws_security_group" "dashboard_tasks" {
   name        = "${local.dashboard_name}-tasks-sg"
   description = "Ingress for the dashboard ECS tasks (from ALB only)"
-  vpc_id      = aws_vpc.sre_ecs.id
+  vpc_id      = aws_vpc.dashboard.id
 
   ingress {
     description     = "Container port from ALB"
     from_port       = var.dashboard_container_port
     to_port         = var.dashboard_container_port
     protocol        = "tcp"
-    security_groups = [aws_security_group.sre_ecs_alb.id]
+    security_groups = [aws_security_group.dashboard_alb.id]
   }
 
   egress {
@@ -122,7 +122,7 @@ resource "aws_lb_target_group" "dashboard" {
   port        = var.dashboard_container_port
   protocol    = "HTTP"
   target_type = "ip"
-  vpc_id      = aws_vpc.sre_ecs.id
+  vpc_id      = aws_vpc.dashboard.id
 
   health_check {
     enabled             = true
@@ -153,7 +153,7 @@ resource "aws_lb_target_group" "dashboard" {
 # When OIDC is disabled: just forward to target group
 resource "aws_lb_listener_rule" "dashboard_no_auth" {
   count        = local.sre_ecs_oidc_enabled ? 0 : 1
-  listener_arn = aws_lb_listener.sre_ecs_https.arn
+  listener_arn = aws_lb_listener.dashboard_https.arn
   priority     = var.dashboard_listener_priority
 
   action {
@@ -173,7 +173,7 @@ resource "aws_lb_listener_rule" "dashboard_no_auth" {
 # When OIDC is enabled: authenticate then forward
 resource "aws_lb_listener_rule" "dashboard_with_auth" {
   count        = local.sre_ecs_oidc_enabled ? 1 : 0
-  listener_arn = aws_lb_listener.sre_ecs_https.arn
+  listener_arn = aws_lb_listener.dashboard_https.arn
   priority     = var.dashboard_listener_priority
 
   action {
@@ -217,7 +217,7 @@ resource "aws_lb_listener_rule" "dashboard_with_auth" {
 resource "aws_cloudwatch_log_group" "dashboard" {
   name              = "/aws/ecs/${local.dashboard_name}"
   retention_in_days = var.sre_ecs_log_retention_days
-  kms_key_id        = aws_kms_key.sre_ecs_logs.arn
+  kms_key_id        = aws_kms_key.dashboard_logs.arn
   tags              = local.dashboard_tags
 }
 
@@ -273,7 +273,7 @@ resource "aws_ecs_task_definition" "dashboard" {
   memory                   = var.dashboard_task_memory
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
-  execution_role_arn       = aws_iam_role.sre_ecs_task_execution.arn
+  execution_role_arn       = aws_iam_role.dashboard_task_execution.arn
   task_role_arn            = aws_iam_role.dashboard_task.arn
 
   container_definitions = jsonencode([{
@@ -331,13 +331,13 @@ resource "aws_ecs_task_definition" "dashboard" {
 resource "aws_ecs_service" "dashboard" {
   count           = local.dashboard_service_enabled ? 1 : 0
   name            = local.dashboard_name
-  cluster         = aws_ecs_cluster.sre_ecs.id
+  cluster         = aws_ecs_cluster.dashboard.id
   task_definition = aws_ecs_task_definition.dashboard[0].arn
   desired_count   = var.dashboard_desired_count
   launch_type     = "FARGATE"
 
   network_configuration {
-    subnets          = aws_subnet.sre_ecs_private[*].id
+    subnets          = aws_subnet.dashboard_private[*].id
     security_groups  = [aws_security_group.dashboard_tasks.id]
     assign_public_ip = false
   }
@@ -352,8 +352,8 @@ resource "aws_ecs_service" "dashboard" {
   deployment_maximum_percent         = 200
 
   depends_on = [
-    aws_lb_listener.sre_ecs_http,
-    aws_nat_gateway.sre_ecs,
+    aws_lb_listener.dashboard_http,
+    aws_nat_gateway.dashboard,
   ]
 
   tags = local.dashboard_tags
@@ -369,7 +369,7 @@ resource "aws_ecs_service" "dashboard" {
 
 output "dashboard_url" {
   description = "URL to access the dashboard (HTTPS)."
-  value       = "https://${aws_lb.sre_ecs.dns_name}/dashboard"
+  value       = "https://${aws_lb.dashboard.dns_name}/dashboard"
 }
 
 output "dashboard_image" {
