@@ -98,6 +98,16 @@ resource "aws_ssm_parameter" "eks_kubernetes_version" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "eks_node_role_arn" {
+  name        = "${local.ssm_prefix}/eks/node_role_arn"
+  type        = "String"
+  value       = module.eks.node_group_iam_role_arn
+  description = "IAM role ARN for EKS node groups"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 # -----------------------------------------------------------------------------
 # Network Subnet Configuration
 # NOTE: eks_subnet_ids and gateway_subnet_ids are managed by the Network module

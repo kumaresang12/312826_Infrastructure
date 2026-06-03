@@ -224,6 +224,7 @@ variable "eks_addons_versions" {
   default     = {}
 }
 
+
 # EFS Configuration
 variable "efs_enable" {
   description = "Enable EFS filesystem"
