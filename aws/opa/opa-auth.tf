@@ -10,7 +10,7 @@
 # Read token from SSM Parameter Store
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "opa_bearer_token" {
-  name = "${local.ssm_prefix}/opa/auth_token"
+  name = "${local.ssm_prefix}/opa/bearer_token"
 }
 
 # -----------------------------------------------------------------------------
