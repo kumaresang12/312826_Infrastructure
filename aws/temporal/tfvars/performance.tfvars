@@ -20,7 +20,7 @@ temporal_history_memory_limit   = "1Gi"
 temporal_frontend_cpu_request    = "250m"
 temporal_frontend_cpu_limit      = "500m"
 temporal_frontend_memory_request = "512Mi"
-temporal_frontend_memory_limit   = "4Gi"
+temporal_frontend_memory_limit   = "1Gi"
 
 temporal_matching_cpu_request    = "250m"
 temporal_matching_cpu_limit      = "500m"
