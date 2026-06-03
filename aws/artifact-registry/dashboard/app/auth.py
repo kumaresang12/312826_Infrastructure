@@ -33,6 +33,23 @@ from jwt import decode as jwt_decode
 from jwt.exceptions import InvalidTokenError
 
 
+# =============================================================================
+# Role Constants
+# =============================================================================
+# These roles should match the Keycloak realm roles configured for this client.
+# Users are assigned one of these roles to control access to dashboard features.
+
+ROLE_ADMIN = "dashboard-admin"
+ROLE_POWER_USER = "dashboard-power-user"
+ROLE_VIEWER = "dashboard-viewer"
+
+# Roles that can access all pages (Technical Components, Activity)
+PRIVILEGED_ROLES = {ROLE_ADMIN, ROLE_POWER_USER}
+
+# All valid dashboard roles
+ALL_DASHBOARD_ROLES = {ROLE_ADMIN, ROLE_POWER_USER, ROLE_VIEWER}
+
+
 @dataclass
 class AuthenticatedUser:
     """Represents an authenticated user from OIDC claims."""
@@ -327,6 +344,54 @@ def require_auth() -> AuthenticatedUser:
 def has_role(user: AuthenticatedUser, role: str) -> bool:
     """Check if user has a specific role."""
     return role in user.roles
+
+
+def is_privileged_user(user: AuthenticatedUser | None) -> bool:
+    """
+    Check if user has admin or power-user privileges.
+
+    Privileged users can access all pages including Technical Components
+    and Activity views.
+
+    Returns True if:
+    - OIDC is disabled (no auth = full access)
+    - User has admin or power-user role
+    """
+    if not is_oidc_enabled():
+        return True  # No auth = full access
+    if user is None:
+        return False
+    return bool(set(user.roles) & PRIVILEGED_ROLES)
+
+
+def is_viewer_only(user: AuthenticatedUser | None) -> bool:
+    """
+    Check if user only has viewer role (no admin/power-user).
+
+    Viewers have restricted access - they cannot see Technical Components
+    or Activity pages.
+    """
+    if not is_oidc_enabled():
+        return False  # No auth = not restricted
+    if user is None:
+        return True  # No user = treat as restricted
+    # Has viewer role but no privileged roles
+    has_viewer = ROLE_VIEWER in user.roles
+    has_privileged = bool(set(user.roles) & PRIVILEGED_ROLES)
+    return has_viewer and not has_privileged
+
+
+def get_user_role_display(user: AuthenticatedUser | None) -> str:
+    """Get a human-readable role label for the user."""
+    if not is_oidc_enabled() or user is None:
+        return "—"
+    if ROLE_ADMIN in user.roles:
+        return "🔑 Admin"
+    if ROLE_POWER_USER in user.roles:
+        return "⚡ Power User"
+    if ROLE_VIEWER in user.roles:
+        return "👁️ Viewer"
+    return "❓ Unknown"
 
 
 def has_any_role(user: AuthenticatedUser, roles: list[str]) -> bool:
