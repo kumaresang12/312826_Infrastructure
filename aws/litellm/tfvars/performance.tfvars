@@ -18,7 +18,7 @@ litellm_resources = {
     cpu    = "250m"
   }
   limits = {
-    memory = "2304Mi"
+    memory = "4Gi"
     cpu    = "2"
   }
 }
