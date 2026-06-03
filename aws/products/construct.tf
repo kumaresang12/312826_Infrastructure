@@ -79,7 +79,8 @@ resource "keycloak_openid_client" "construct_backend" {
   standard_token_exchange_enabled = true
 
   valid_redirect_uris = [
-    "http://localhost:3000/auth/callback"
+    "http://localhost:3000/auth/callback",
+    var.construct_vscode_callback_uri
   ]
   web_origins = []
 }
@@ -295,6 +296,16 @@ resource "aws_ssm_parameter" "construct_external_url" {
   type        = "String"
   value       = local.construct_external_url
   description = "Construct external URL"
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "construct_pkce_client_id" {
+  count       = var.enable_construct ? 1 : 0
+  name        = "${local.ssm_prefix}/construct/keycloak/pkce_client_id"
+  type        = "String"
+  value       = keycloak_openid_client.construct[0].client_id
+  description = "PKCE client ID for Construct"
 
   tags = local.common_tags
 }
