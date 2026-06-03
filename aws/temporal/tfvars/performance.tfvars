@@ -15,7 +15,7 @@ temporal_server_replicas = 1
 temporal_history_cpu_request    = "250m"
 temporal_history_cpu_limit      = "500m"
 temporal_history_memory_request = "512Mi"
-temporal_history_memory_limit   = "8Gi"
+temporal_history_memory_limit   = "1Gi"
 
 temporal_frontend_cpu_request    = "250m"
 temporal_frontend_cpu_limit      = "500m"
