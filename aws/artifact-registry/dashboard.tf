@@ -121,7 +121,7 @@ resource "aws_lb_target_group" "dashboard" {
 
   health_check {
     enabled             = true
-    path                = "/_stcore/health"
+    path                = "/dashboard/_stcore/health"
     protocol            = "HTTP"
     matcher             = "200"
     interval            = 30
@@ -308,7 +308,7 @@ resource "aws_ecs_task_definition" "dashboard" {
     }
 
     healthCheck = {
-      command     = ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${var.dashboard_container_port}/_stcore/health',timeout=3).status==200 else 1)\""]
+      command     = ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${var.dashboard_container_port}/dashboard/_stcore/health',timeout=3).status==200 else 1)\""]
       interval    = 30
       timeout     = 5
       retries     = 3
