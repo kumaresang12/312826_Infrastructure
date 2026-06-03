@@ -811,6 +811,7 @@ output "dashboard_log_group" {
 output "dashboard_oidc_enabled" {
   description = "Whether OIDC authentication is enabled on the ALB."
   value       = local.dashboard_oidc_enabled
+  sensitive = true
 }
 
 output "dashboard_oidc_callback_url" {
