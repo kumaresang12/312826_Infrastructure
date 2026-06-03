@@ -14,7 +14,7 @@ litellm_replicas = 2
 # Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 litellm_resources = {
   requests = {
-    memory = "2048Mi"
+    memory = "2Gi"
     cpu    = "250m"
   }
   limits = {
