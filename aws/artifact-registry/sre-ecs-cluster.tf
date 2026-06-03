@@ -119,8 +119,9 @@ variable "sre_ecs_oidc_session_timeout" {
 locals {
   dashboard_name = "${var.project_name}-dashboard"
   dashboard_tags = merge(local.common_tags, {
-    Component = "dashboard"
-    Name      = local.dashboard_name
+    Component   = "dashboard"
+    Application = "dashboard"
+    Name        = local.dashboard_name
   })
 
   # OIDC endpoints - use defaults if not explicitly provided

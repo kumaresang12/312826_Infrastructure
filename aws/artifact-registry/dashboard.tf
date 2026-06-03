@@ -76,12 +76,7 @@ variable "dashboard_listener_priority" {
 # -----------------------------------------------------------------------------
 
 locals {
-  dashboard_name = "${var.project_name}-dashboard"
-  dashboard_tags = merge(local.common_tags, {
-    Component   = "dashboard"
-    Application = "dashboard"
-    Name        = local.dashboard_name
-  })
+  # dashboard_name and dashboard_tags are defined in sre-ecs-cluster.tf
   dashboard_service_enabled = var.dashboard_image_tag != "" && var.dashboard_image_repository != ""
 }
 
