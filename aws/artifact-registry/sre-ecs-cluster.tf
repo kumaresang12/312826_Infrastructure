@@ -302,7 +302,7 @@ resource "aws_route_table_association" "dashboard_private" {
 
 resource "aws_security_group" "dashboard_alb" {
   name        = "${local.dashboard_name}-alb-sg"
-  description = "Ingress for the SRE ECS ALB"
+  description = "Ingress for the dashboard ALB"
   vpc_id      = aws_vpc.dashboard.id
 
   ingress {
