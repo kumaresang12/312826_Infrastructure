@@ -30,7 +30,7 @@ temporal_matching_memory_limit   = "1Gi"
 temporal_worker_cpu_request    = "250m"
 temporal_worker_cpu_limit      = "500m"
 temporal_worker_memory_request = "512Mi"
-temporal_worker_memory_limit   = "4Gi"
+temporal_worker_memory_limit   = "1Gi"
 
 temporal_web_cpu_request    = "250m"
 temporal_web_cpu_limit      = "500m"
