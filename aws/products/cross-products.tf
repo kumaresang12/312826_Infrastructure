@@ -47,7 +47,7 @@ resource "keycloak_openid_audience_protocol_mapper" "canvas_web_ump_backend_audi
   client_id                = module.canvas[0].keycloak_client_uuid
   name                     = "ump-backend-core-audience"
 
-  included_client_audience = module.ump[0].keycloak_client_id
+  included_client_audience = module.ump[0].keycloak_backend_client_id
   add_to_access_token      = true
   add_to_id_token          = false
 }
