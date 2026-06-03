@@ -21,7 +21,7 @@ redis_master_resources = {
 }
 
 # Redis Memory Limit - High for performance testing
-redis_maxmemory = "12gb"
+redis_maxmemory = "1gb"
 
 # Persistence - AOF enabled
 redis_appendonly  = true
