@@ -28,8 +28,8 @@ from functools import lru_cache
 from typing import Any
 
 import requests
-from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
-from jwt import PyJWK, decode as jwt_decode
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
+from jwt import decode as jwt_decode
 from jwt.exceptions import InvalidTokenError
 
 
@@ -72,7 +72,7 @@ def get_oidc_issuer() -> str | None:
 
 
 @lru_cache(maxsize=16)
-def _fetch_alb_public_key(region: str, key_id: str) -> EllipticCurvePublicKey:
+def _fetch_alb_public_key(region: str, key_id: str):
     """
     Fetch and cache the ALB public key for JWT verification.
 
@@ -94,9 +94,9 @@ def _fetch_alb_public_key(region: str, key_id: str) -> EllipticCurvePublicKey:
         response = requests.get(url, timeout=10)
         response.raise_for_status()
         pem_data = response.text
-        # PyJWT can import PEM directly via PyJWK
-        jwk = PyJWK.from_pem(pem_data.encode())
-        return jwk.key
+        # Load the PEM public key using cryptography
+        public_key = load_pem_public_key(pem_data.encode())
+        return public_key
     except Exception as e:
         raise ValueError(f"Failed to fetch ALB public key from {url}: {e}") from e
 
