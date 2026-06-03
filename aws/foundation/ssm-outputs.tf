@@ -198,6 +198,16 @@ resource "aws_ssm_parameter" "aws_region" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "subdomain_name" {
+  name        = "${local.ssm_prefix}/environment/subdomain_name"
+  type        = "String"
+  value       = local.subdomain_name
+  description = "Subdomain for external URLs (may differ from environment_name for Blue-Green deployments)"
+  overwrite   = true
+  
+  tags = local.common_tags
+}
+
 # -----------------------------------------------------------------------------
 # ALB Configuration Outputs (conditional)
 # -----------------------------------------------------------------------------
