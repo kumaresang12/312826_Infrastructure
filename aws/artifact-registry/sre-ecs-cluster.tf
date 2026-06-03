@@ -559,6 +559,7 @@ output "sre_ecs_kms_key_arn" {
 output "sre_ecs_oidc_enabled" {
   description = "Whether OIDC authentication is enabled on the ALB."
   value       = local.sre_ecs_oidc_enabled
+  sensitive   = true
 }
 
 output "sre_ecs_oidc_callback_url" {
