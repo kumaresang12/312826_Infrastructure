@@ -36,12 +36,18 @@ from jwt.exceptions import InvalidTokenError
 # =============================================================================
 # Role Constants
 # =============================================================================
-# These roles should match the Keycloak realm roles configured for this client.
+# These roles should match the Keycloak client roles configured for sre-utils.
 # Users are assigned one of these roles to control access to dashboard features.
+#
+# Keycloak client: sre-utils
+# Roles are extracted from: resource_access.sre-utils.roles
 
-ROLE_ADMIN = "dashboard-admin"
-ROLE_POWER_USER = "dashboard-power-user"
-ROLE_VIEWER = "dashboard-viewer"
+ROLE_ADMIN = "sre-admin"
+ROLE_POWER_USER = "sre-power-user"
+ROLE_VIEWER = "sre-viewer"
+
+# The Keycloak client ID that contains the dashboard roles
+OIDC_CLIENT_ID = "sre-utils"
 
 # Roles that can access all pages (Technical Components, Activity)
 PRIVILEGED_ROLES = {ROLE_ADMIN, ROLE_POWER_USER}
@@ -200,18 +206,25 @@ def extract_user_from_claims(claims: dict[str, Any]) -> AuthenticatedUser:
     # Extract roles from Keycloak claim structures
     roles: list[str] = []
 
-    # Realm-level roles (Keycloak)
+    # Realm-level roles (Keycloak) - kept for compatibility
     realm_access = claims.get("realm_access", {})
     if isinstance(realm_access, dict):
         roles.extend(realm_access.get("roles", []))
 
-    # Client-level roles (Keycloak) - check all resource_access entries
+    # Client-level roles (Keycloak) - prioritize our client (sre-utils)
     resource_access = claims.get("resource_access", {})
     if isinstance(resource_access, dict):
+        # First, extract roles from our primary client without prefix
+        primary_client = resource_access.get(OIDC_CLIENT_ID, {})
+        if isinstance(primary_client, dict):
+            roles.extend(primary_client.get("roles", []))
+
+        # Also include roles from other clients with prefix (for completeness)
         for client_name, client_access in resource_access.items():
+            if client_name == OIDC_CLIENT_ID:
+                continue  # Already added without prefix
             if isinstance(client_access, dict):
                 client_roles = client_access.get("roles", [])
-                # Prefix with client name to avoid collisions
                 roles.extend(f"{client_name}:{role}" for role in client_roles)
 
     # Direct roles claim (some IdPs)
@@ -386,11 +399,11 @@ def get_user_role_display(user: AuthenticatedUser | None) -> str:
     if not is_oidc_enabled() or user is None:
         return "—"
     if ROLE_ADMIN in user.roles:
-        return "🔑 Admin"
+        return "🔑 SRE Admin"
     if ROLE_POWER_USER in user.roles:
-        return "⚡ Power User"
+        return "⚡ SRE Power User"
     if ROLE_VIEWER in user.roles:
-        return "👁️ Viewer"
+        return "👁️ SRE Viewer"
     return "❓ Unknown"
 
 
