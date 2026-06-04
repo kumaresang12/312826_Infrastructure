@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Deploys the train-ih-agents ECS cluster with all services, ALB, IAM roles, etc.
+    Deploys the dev01-ih-agents ECS cluster with all services, ALB, IAM roles, etc.
 
 .DESCRIPTION
     This script creates all AWS resources needed to run the ih-agents ECS cluster:
@@ -176,7 +176,7 @@ if (Test-ResourceExists -ResourceType "role" -ResourceName $executionRoleName) {
     Write-Host "  Execution role already exists, skipping." -ForegroundColor Yellow
 } else {
     $trustPolicyPath = Join-Path $ScriptDir "policies\ecs-task-trust-policy.json"
-    Invoke-AwsCli "iam create-role --role-name $executionRoleName --assume-role-policy-document file://$trustPolicyPath --description train-ih-agents-execution-role --tags $tags" | Out-Null
+    Invoke-AwsCli "iam create-role --role-name $executionRoleName --assume-role-policy-document file://$trustPolicyPath --description dev01-ih-agents-execution-role --tags $tags" | Out-Null
     
     # Attach managed policy
     Invoke-AwsCli "iam attach-role-policy --role-name $executionRoleName --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy" | Out-Null
@@ -189,7 +189,7 @@ if (Test-ResourceExists -ResourceType "role" -ResourceName $taskRoleName) {
     Write-Host "  Task role already exists, skipping." -ForegroundColor Yellow
 } else {
     $trustPolicyPath = Join-Path $ScriptDir "policies\ecs-task-trust-policy.json"
-    Invoke-AwsCli "iam create-role --role-name $taskRoleName --assume-role-policy-document file://$trustPolicyPath --description train-ih-agents-task-role-bedrock-lambda --tags $tags" | Out-Null
+    Invoke-AwsCli "iam create-role --role-name $taskRoleName --assume-role-policy-document file://$trustPolicyPath --description dev01-ih-agents-task-role-bedrock-lambda --tags $tags" | Out-Null
     Write-Host "  Created task role" -ForegroundColor Cyan
 }
 
@@ -213,7 +213,7 @@ if (Test-ResourceExists -ResourceType "policy" -ResourceName $taskPolicyArn) {
     # Use WriteAllText to avoid UTF-8 BOM which AWS CLI can't parse
     [System.IO.File]::WriteAllText($tempPolicyFile, $policyContent)
     
-    Invoke-AwsCli "iam create-policy --policy-name $taskPolicyName --policy-document file://$tempPolicyFile --description train-ih-agents-bedrock-lambda-s3-cloudwatch --tags $tags" | Out-Null
+    Invoke-AwsCli "iam create-policy --policy-name $taskPolicyName --policy-document file://$tempPolicyFile --description dev01-ih-agents-bedrock-lambda-s3-cloudwatch --tags $tags" | Out-Null
     Remove-Item $tempPolicyFile -Force
     Write-Host "  Created task policy" -ForegroundColor Cyan
 }
@@ -235,7 +235,7 @@ if (Test-ResourceExists -ResourceType "security-group" -ResourceName $albSgName)
     Write-Host "  ALB security group already exists: $albSgId" -ForegroundColor Yellow
 } else {
     $sgTagSpec = Get-TagSpecification -ResourceType "security-group"
-    $result = Invoke-AwsCli "ec2 create-security-group --group-name $albSgName --description train-ih-agents-alb-sg --vpc-id $($Config.VPC_ID) --tag-specifications $sgTagSpec --output json"
+    $result = Invoke-AwsCli "ec2 create-security-group --group-name $albSgName --description dev01-ih-agents-alb-sg --vpc-id $($Config.VPC_ID) --tag-specifications $sgTagSpec --output json"
     if ($result) {
         $sgResult = $result | ConvertFrom-Json
         $albSgId = $sgResult.GroupId
@@ -255,7 +255,7 @@ if (Test-ResourceExists -ResourceType "security-group" -ResourceName $ecsSgName)
     Write-Host "  ECS security group already exists: $ecsSgId" -ForegroundColor Yellow
 } else {
     $sgTagSpec = Get-TagSpecification -ResourceType "security-group"
-    $result = Invoke-AwsCli "ec2 create-security-group --group-name $ecsSgName --description train-ih-agents-ecs-tasks-sg --vpc-id $($Config.VPC_ID) --tag-specifications $sgTagSpec --output json"
+    $result = Invoke-AwsCli "ec2 create-security-group --group-name $ecsSgName --description dev01-ih-agents-ecs-tasks-sg --vpc-id $($Config.VPC_ID) --tag-specifications $sgTagSpec --output json"
     if ($result) {
         $sgResult = $result | ConvertFrom-Json
         $ecsSgId = $sgResult.GroupId

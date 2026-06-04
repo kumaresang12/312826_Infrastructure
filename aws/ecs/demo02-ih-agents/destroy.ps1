@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Destroys all train-ih-agents ECS cluster resources.
+    Destroys all ih-agents ECS cluster resources.
 
 .DESCRIPTION
     This script removes all AWS resources created by the deploy.ps1 script:
@@ -71,7 +71,7 @@ $ecsSgName = "${prefix}-riai-ecs-agent-sg"
 # =============================================================================
 if (-not $Force -and -not $DryRun) {
     Write-Host "`n!!! WARNING !!!" -ForegroundColor Red
-    Write-Host "This will permanently delete all train-ih-agents resources:" -ForegroundColor Red
+    Write-Host "This will permanently delete all ih-agents resources:" -ForegroundColor Red
     Write-Host "  - ECS Cluster: $clusterName"
     Write-Host "  - All $($AgentTypes.Count) services and task definitions"
     Write-Host "  - ALB: $albName"
@@ -268,4 +268,4 @@ foreach ($agent in $AgentTypes) {
 Write-Host "`n=============================================" -ForegroundColor Green
 Write-Host "Cleanup Complete!" -ForegroundColor Green
 Write-Host "=============================================" -ForegroundColor Green
-Write-Host "`nAll train-ih-agents resources have been deleted."
+Write-Host "`nAll ih-agents resources have been deleted."
