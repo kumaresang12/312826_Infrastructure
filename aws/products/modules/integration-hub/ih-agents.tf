@@ -558,6 +558,15 @@ resource "aws_lb_listener" "ih_agents_http_redirect" {
   port              = 80
   protocol          = "HTTP"
 
+  # Security Headers (applied to all responses including redirects)
+  routing_http_response_strict_transport_security_header_value = var.strict_transport_security_header
+  routing_http_response_x_content_type_options_header_value    = var.x_content_type_options_header
+  routing_http_response_x_frame_options_header_value           = var.x_frame_options_header
+  routing_http_response_server_enabled                         = var.server_header_enabled
+
+  # CSP - only set if a value is provided (empty string = skip)
+  routing_http_response_content_security_policy_header_value = var.content_security_policy_header != "" ? var.content_security_policy_header : null
+
   default_action {
     type = "redirect"
     redirect {
@@ -580,6 +589,15 @@ resource "aws_lb_listener" "ih_agents_https" {
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.ih_agents_acm_certificate_arn
+
+  # Security Headers (applied to all responses including 4XX/5XX)
+  routing_http_response_strict_transport_security_header_value = var.strict_transport_security_header
+  routing_http_response_x_content_type_options_header_value    = var.x_content_type_options_header
+  routing_http_response_x_frame_options_header_value           = var.x_frame_options_header
+  routing_http_response_server_enabled                         = var.server_header_enabled
+
+  # CSP - only set if a value is provided (empty string = skip)
+  routing_http_response_content_security_policy_header_value = var.content_security_policy_header != "" ? var.content_security_policy_header : null
 
   default_action {
     type = "fixed-response"

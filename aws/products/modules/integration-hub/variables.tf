@@ -157,6 +157,47 @@ variable "ih_agents_container_insights" {
   default     = true
 }
 
+# =============================================================================
+# Security Headers for ALB Listeners
+# =============================================================================
+# AWS ALB natively supports a subset of HTTP security headers that can be
+# added to responses at the listener level. These headers are essential for
+# protecting against common web vulnerabilities.
+#
+# Note: Referrer-Policy and Cache-Control are NOT supported as native ALB
+# listener attributes. These must be configured at the NGINX/application layer.
+# =============================================================================
+
+variable "strict_transport_security_header" {
+  description = "Value for the Strict-Transport-Security header (HSTS)"
+  type        = string
+  default     = "max-age=31536000; includeSubDomains; preload"
+}
+
+variable "x_content_type_options_header" {
+  description = "Value for the X-Content-Type-Options header. Only valid value is 'nosniff'"
+  type        = string
+  default     = "nosniff"
+}
+
+variable "x_frame_options_header" {
+  description = "Value for the X-Frame-Options header. Valid values: DENY, SAMEORIGIN, or ALLOW-FROM https://example.com"
+  type        = string
+  default     = "SAMEORIGIN"
+}
+
+variable "content_security_policy_header" {
+  description = "Value for the Content-Security-Policy header. This baseline is intentionally permissive to avoid breaking UIs. Applications should override with stricter policies via NGINX annotations or app-level config."
+  type        = string
+  default     = "default-src 'self' 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js-cdn.dynatrace.com; img-src * data: blob:; font-src * data:; connect-src *; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-ancestors 'self'"
+}
+
+variable "server_header_enabled" {
+  description = "Whether to include the Server header in responses. Set to false to suppress server identity."
+  type        = bool
+  default     = false
+}
+
 # -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------
