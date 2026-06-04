@@ -52,11 +52,24 @@ on:
         required: false
         type: boolean
         default: true
+      dashboard_image_tag_override:
+        description: 'Override the dashboard image tag (auto-generated from SHA when empty)'
+        required: false
+        type: string
+        default: ''
+      dashboard_acm_certificate_arn:
+        description: 'ACM certificate ARN to enable HTTPS on the dashboard ALB (optional)'
+        required: false
+        type: string
+        default: ''
 
 env:
   TOFU_VERSION: '1.10.6'
   APPLICATION_NAME: 'artifact-registry'
   WORKING_DIRECTORY: 'aws/artifact-registry'
+  DASHBOARD_ECR_REPO: 'sre-devops/riai-dashboard'
+  DASHBOARD_BUILD_CONTEXT: 'aws/artifact-registry/dashboard'
+  DASHBOARD_DOCKERFILE: 'aws/artifact-registry/dashboard/Dockerfile'
 
 jobs:
   # ===========================================================================
@@ -95,17 +108,133 @@ jobs:
           echo "| Dry Run | ${{ inputs.dry_run }} |" >> $GITHUB_STEP_SUMMARY
 
   # ===========================================================================
-  # Deploy Master Account - S3 bucket and IAM roles
+  # Build Dashboard Image - Push the Streamlit dashboard image to master ECR
+  # ===========================================================================
+  # Runs before deploy-master so the tofu apply has a valid image to wire into
+  # the ECS task definition. Creates the ECR repository on demand if missing.
+  # ===========================================================================
+  build-dashboard-image:
+    name: Build & Push Dashboard Image
+    runs-on: ubuntu-latest
+    needs: prepare
+    outputs:
+      image_repository: ${{ steps.ecr.outputs.repository_uri }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials for master account
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
+          aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', needs.prepare.outputs.master_alias)] }}
+          aws-region: us-east-1
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Create ECR Repository (if not exists)
+        id: ecr
+        env:
+          AWS_REGION: us-east-1
+        run: |
+          REGISTRY="${{ steps.login-ecr.outputs.registry }}"
+          REPOSITORY="${{ env.DASHBOARD_ECR_REPO }}"
+          REPOSITORY_URI="${REGISTRY}/${REPOSITORY}"
+
+          aws ecr describe-repositories --repository-names "${REPOSITORY}" --region "${AWS_REGION}" 2>/dev/null || \
+            aws ecr create-repository \
+              --repository-name "${REPOSITORY}" \
+              --region "${AWS_REGION}" \
+              --image-scanning-configuration scanOnPush=true \
+              --encryption-configuration encryptionType=AES256
+
+          aws ecr put-lifecycle-policy \
+            --repository-name "${REPOSITORY}" \
+            --region "${AWS_REGION}" \
+            --lifecycle-policy-text '{
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "description": "Keep last 10 untagged images",
+                  "selection": {
+                    "tagStatus": "untagged",
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 10
+                  },
+                  "action": { "type": "expire" }
+                },
+                {
+                  "rulePriority": 2,
+                  "description": "Keep last 30 sha-tagged images",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "tagPrefixList": ["sha-"],
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 30
+                  },
+                  "action": { "type": "expire" }
+                }
+              ]
+            }' 2>/dev/null || true
+
+          echo "repository_uri=${REPOSITORY_URI}" >> $GITHUB_OUTPUT
+          echo "📦 ECR Repository: ${REPOSITORY_URI}"
+
+      - name: Generate Image Metadata
+        id: meta
+        run: |
+          if [ -n "${{ inputs.dashboard_image_tag_override }}" ]; then
+            IMAGE_TAG="${{ inputs.dashboard_image_tag_override }}"
+          else
+            IMAGE_TAG="sha-${GITHUB_SHA::7}"
+          fi
+
+          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          echo "📌 Image Tag: ${IMAGE_TAG}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and Push Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ env.DASHBOARD_BUILD_CONTEXT }}
+          file: ${{ env.DASHBOARD_DOCKERFILE }}
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.repository_uri }}:${{ steps.meta.outputs.image_tag }}
+            ${{ steps.ecr.outputs.repository_uri }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Summary
+        run: |
+          echo "### Dashboard Image" >> $GITHUB_STEP_SUMMARY
+          echo "| Field | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Repository | ${{ steps.ecr.outputs.repository_uri }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Tag | ${{ steps.meta.outputs.image_tag }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| URI | ${{ steps.ecr.outputs.repository_uri }}:${{ steps.meta.outputs.image_tag }} |" >> $GITHUB_STEP_SUMMARY
+
+  # ===========================================================================
+  # Deploy Master Account - S3 bucket, IAM roles, and dashboard infrastructure
   # ===========================================================================
   deploy-master:
     name: Deploy Master Account
     runs-on: ubuntu-latest
-    needs: prepare
+    needs: [prepare, build-dashboard-image]
     env:
       MASTER_ALIAS: ${{ needs.prepare.outputs.master_alias }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -113,7 +242,7 @@ jobs:
           version: ${{ env.TOFU_VERSION }}
 
       - name: Configure AWS credentials for master account
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
           aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', needs.prepare.outputs.master_alias)] }}
@@ -184,19 +313,24 @@ jobs:
           secondary_account_ids = [${TF_SECONDARY_IDS}]
           github_org        = "${{ inputs.github_org }}"
           github_repo_cicd  = "${{ inputs.github_repo_cicd }}"
-          
+
+          dashboard_image_repository    = "${{ needs.build-dashboard-image.outputs.image_repository }}"
+          dashboard_image_tag           = "${{ needs.build-dashboard-image.outputs.image_tag }}"
+          dashboard_acm_certificate_arn = "${{ inputs.dashboard_acm_certificate_arn }}"
+          dashboard_github_token        = "${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}"
+
           tags = {
             Project     = "${{ inputs.project_name }}"
             ManagedBy   = "opentofu"
             DeployedBy  = "github-actions"
             Repository  = "${{ github.repository }}"
-            RunId       = "${{ github.run_id }}"
           }
           EOF
           
           echo "### OpenTofu Variables (Master)" >> $GITHUB_STEP_SUMMARY
           echo '```hcl' >> $GITHUB_STEP_SUMMARY
-          cat terraform.tfvars >> $GITHUB_STEP_SUMMARY
+          # Redact sensitive values before printing to summary
+          sed 's/dashboard_github_token.*/dashboard_github_token        = "***REDACTED***"/' terraform.tfvars >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: OpenTofu Init
@@ -249,7 +383,7 @@ jobs:
         alias: ${{ fromJson(needs.prepare.outputs.secondary_aliases_json) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -257,7 +391,7 @@ jobs:
           version: ${{ env.TOFU_VERSION }}
 
       - name: Configure AWS credentials for ${{ matrix.alias }}
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', matrix.alias)] }}
           aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', matrix.alias)] }}
@@ -287,7 +421,6 @@ jobs:
             ManagedBy   = "opentofu"
             DeployedBy  = "github-actions"
             Repository  = "${{ github.repository }}"
-            RunId       = "${{ github.run_id }}"
             AccountRole = "secondary"
           }
           EOF
@@ -339,22 +472,28 @@ jobs:
   summary:
     name: Deployment Summary
     runs-on: ubuntu-latest
-    needs: [prepare, deploy-master, deploy-secondary]
+    needs: [prepare, build-dashboard-image, deploy-master, deploy-secondary]
     if: always()
     steps:
       - name: Generate Summary
         run: |
           echo "## Artifact Registry Setup Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Account | Alias | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|---------|-------|--------|" >> $GITHUB_STEP_SUMMARY
-          
+          echo "| Stage | Detail | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|--------|--------|" >> $GITHUB_STEP_SUMMARY
+
+          if [ "${{ needs.build-dashboard-image.result }}" == "success" ]; then
+            echo "| Dashboard image | ${{ needs.build-dashboard-image.outputs.image_repository }}:${{ needs.build-dashboard-image.outputs.image_tag }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Dashboard image | — | ❌ ${{ needs.build-dashboard-image.result }} |" >> $GITHUB_STEP_SUMMARY
+          fi
+
           if [ "${{ needs.deploy-master.result }}" == "success" ]; then
             echo "| Master | ${{ needs.prepare.outputs.master_alias }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
           else
             echo "| Master | ${{ needs.prepare.outputs.master_alias }} | ❌ ${{ needs.deploy-master.result }} |" >> $GITHUB_STEP_SUMMARY
           fi
-          
+
           if [ "${{ needs.deploy-secondary.result }}" == "success" ]; then
             echo "| Secondary | ${{ needs.prepare.outputs.secondary_aliases }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
           elif [ "${{ needs.deploy-secondary.result }}" == "skipped" ]; then
@@ -362,7 +501,7 @@ jobs:
           else
             echo "| Secondary | ${{ needs.prepare.outputs.secondary_aliases }} | ❌ ${{ needs.deploy-secondary.result }} |" >> $GITHUB_STEP_SUMMARY
           fi
-          
+
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ "${{ inputs.dry_run }}" == "true" ]; then
             echo "ℹ️ **This was a dry run** - no changes were applied" >> $GITHUB_STEP_SUMMARY

@@ -98,6 +98,12 @@ variable "enable_connectors" {
   default     = false
 }
 
+variable "enable_construct" {
+  description = "Enable Construct component Keycloak role/group/client deployment"
+  type        = bool
+  default     = false
+}
+
 # -----------------------------------------------------------------------------
 # URL Configuration
 # -----------------------------------------------------------------------------
@@ -193,6 +199,55 @@ variable "canvas_service_account_name" {
 }
 
 # -----------------------------------------------------------------------------
+# Canvas Codegen-Apps Configuration
+# ECS Fargate substrate that hosts user-provided codegen apps.
+# Lives inside the Canvas submodule; gated by var.enable_canvas count AND
+# var.enable_codegen_apps so Canvas can be deployed without the substrate.
+# -----------------------------------------------------------------------------
+
+variable "enable_codegen_apps" {
+  description = "Enable the ECS Fargate substrate inside Canvas that hosts user-provided codegen apps."
+  type        = bool
+  default     = true
+}
+
+variable "codegen_apps_base_domain" {
+  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, defaults to '$${environment_name}.apps.$${domain_name}'."
+  type        = string
+  default     = ""
+}
+
+variable "codegen_apps_acm_certificate_arn" {
+  description = "ACM certificate ARN for the codegen-apps ALB HTTPS listener. Same mechanism as foundation — pass via -var from a GitHub Environment variable. Required when enable_codegen_apps is true."
+  type        = string
+  default     = ""
+}
+
+variable "codegen_apps_alb_ingress_cidr_blocks" {
+  description = "CIDR blocks allowed to reach the codegen-apps ALB on 80/443."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "codegen_apps_log_retention_days" {
+  description = "CloudWatch retention (days) for the shared codegen-apps log group."
+  type        = number
+  default     = 30
+}
+
+variable "codegen_apps_enable_fargate_spot" {
+  description = "Add FARGATE_SPOT to the codegen-apps cluster's capacity providers. Default true; suitable for non-prod."
+  type        = bool
+  default     = true
+}
+
+variable "codegen_apps_container_insights" {
+  description = "Enable Container Insights on the codegen-apps ECS cluster."
+  type        = bool
+  default     = true
+}
+
+# -----------------------------------------------------------------------------
 # Control Tower Configuration
 # -----------------------------------------------------------------------------
 
@@ -222,6 +277,12 @@ variable "integration_hub_path" {
   default     = "/riai/integration-hub"
 }
 
+variable "ih_agents_acm_certificate_arn" {
+  description = "ACM certificate ARN for the ih agents ALB HTTPS listener. Same mechanism as foundation — pass via -var from a GitHub Environment variable. Required when enable_ih_agents is true."
+  type        = string
+  default     = ""
+}
+
 # -----------------------------------------------------------------------------
 # UMP Configuration
 # -----------------------------------------------------------------------------
@@ -230,6 +291,22 @@ variable "ump_path" {
   description = "URL path for UMP (e.g., /riai/ump)"
   type        = string
   default     = "/riai/ump"
+}
+
+# -----------------------------------------------------------------------------
+# Construct Configuration
+# -----------------------------------------------------------------------------
+
+variable "construct_path" {
+  description = "URL path for Construct (e.g., /riai/construct)"
+  type        = string
+  default     = "/riai/construct"
+}
+
+variable "construct_vscode_callback_uri" {
+  description = "VSCode callback URI for Construct OIDC client (e.g., vscode://accenture.construct/auth/callback)"
+  type        = string
+  default     = "vscode://accenture.construct/auth/callback"
 }
 
 # -----------------------------------------------------------------------------

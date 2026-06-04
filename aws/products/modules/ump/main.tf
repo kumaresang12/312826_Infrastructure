@@ -18,6 +18,50 @@ terraform {
 }
 
 # =============================================================================
+# Data Sources - Canvas Client Roles (UMP Environments Only)
+# =============================================================================
+
+data "keycloak_openid_client" "canvas_web" {
+  count     = startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = var.keycloak_realm_name
+  client_id = "canvas-web-core"
+}
+
+data "keycloak_openid_client" "canvas_backend" {
+  count     = startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = var.keycloak_realm_name
+  client_id = "canvas-backend-core"
+}
+
+data "keycloak_role" "canvas_web_manager" {
+  count     = startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.canvas_web[0].id
+  name      = "manager"
+}
+
+data "keycloak_role" "canvas_backend_manager" {
+  count     = startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.canvas_backend[0].id
+  name      = "manager"
+}
+
+data "keycloak_role" "canvas_web_viewer" {
+  count     = startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.canvas_web[0].id
+  name      = "viewer"
+}
+
+data "keycloak_role" "canvas_backend_viewer" {
+  count     = startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.canvas_backend[0].id
+  name      = "viewer"
+}
+
+# =============================================================================
 # Local Values
 # =============================================================================
 
@@ -28,9 +72,9 @@ locals {
   ump_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.ump_path}" : ""
   # UMP Keycloak role/group names
   ump_admin_role    = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
-  ump_admin_group   = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
+  ump_admin_group   = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-platform_admin"
   ump_executor_role = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
-  ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
+  ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-marketeer"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -55,11 +99,14 @@ resource "keycloak_group" "ump_admin" {
 resource "keycloak_group_roles" "ump_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_admin.id
-  role_ids = [
+  role_ids = concat([
     keycloak_role.ump_admin.id,
     keycloak_role.ump_manager.id,
     keycloak_role.ump_backend_manager.id
-  ]
+    ], startswith(var.environment_name, "ump") ? [
+    data.keycloak_role.canvas_web_manager[0].id,
+    data.keycloak_role.canvas_backend_manager[0].id
+  ] : [])
 }
 
 resource "keycloak_role" "ump_executor" {
@@ -76,11 +123,14 @@ resource "keycloak_group" "ump_executor" {
 resource "keycloak_group_roles" "ump_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_executor.id
-  role_ids = [
+  role_ids = concat([
     keycloak_role.ump_executor.id,
     keycloak_role.ump_viewer.id,
     keycloak_role.ump_backend_viewer.id
-  ]
+    ], startswith(var.environment_name, "ump") ? [
+    data.keycloak_role.canvas_web_viewer[0].id,
+    data.keycloak_role.canvas_backend_viewer[0].id
+  ] : [])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "ump_admin" {

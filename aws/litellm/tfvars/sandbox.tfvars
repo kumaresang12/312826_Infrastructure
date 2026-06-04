@@ -26,21 +26,26 @@ litellm_resources = {
   }
 }
 
-# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Database - External Aurora PostgreSQL
 # Required for teams/keys persistence
-litellm_database_mode = "embedded"
+# Credentials and URLs are read from SSM parameters created by the Aurora pipeline:
+#   /{environment_name}/riai/aurora/cluster_endpoint
+#   /{environment_name}/riai/aurora/port
+#   /{environment_name}/riai/aurora/master_username
+#   /{environment_name}/riai/aurora/master_password
+litellm_database_mode = "external"
 
-# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
-litellm_pg_resources = {
-  requests = {
-    memory = "256Mi"
-    cpu    = "50m"
-  }
-  limits = {
-    memory = "384Mi"
-    cpu    = "50m"
-  }
-}
+# Embedded PostgreSQL Resources - Not needed for external mode
+# litellm_pg_resources = {
+#   requests = {
+#     memory = "256Mi"
+#     cpu    = "50m"
+#   }
+#   limits = {
+#     memory = "384Mi"
+#     cpu    = "50m"
+#   }
+# }
 
 # Redis - Optional (can be enabled for testing)
 litellm_use_redis = false
@@ -58,6 +63,8 @@ litellm_pdb_enabled = false
 litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-openai", secret_key = "endpoint" }
+  AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "api_key" }
+  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "endpoint" }
   AZURE_CLAUDEOPUS46_API_KEY = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "api_key" }
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
@@ -79,6 +86,15 @@ litellm_model_secrets = {
 # Model Configuration - Minimal set for sandbox
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
   {
     model_name = "azure-claude-opus-4-7"
     litellm_params = {
@@ -248,9 +264,9 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "vertex-gemini-3.1-flash"
+    model_name = "vertex-gemini-3.1-flash-lite"
     litellm_params = {
-      model       = "vertex_ai/gemini-3.1-flash"
+      model       = "vertex_ai/gemini-3.1-flash-lite"
       vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
       vertex_location    = "global"
       vertex_credentials = {
@@ -362,46 +378,56 @@ litellm_keys = [
   {
     key_alias = "key-em-tenant1"
     team_id   = "em-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-em-tenant2"
     team_id   = "em-tenant2"
+    user_id   = "default_user_id"
   },
   # Intelligent Hub
   {
     key_alias = "key-ih-tenant1"
     team_id   = "ih-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-ih-tenant2"
     team_id   = "ih-tenant2"
+    user_id   = "default_user_id"
   },
   # Canvas
   {
     key_alias = "key-canvas-tenant1"
     team_id   = "canvas-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-canvas-tenant2"
     team_id   = "canvas-tenant2"
+    user_id   = "default_user_id"
   },
   # Tools
   {
     key_alias = "key-tools-tenant1"
     team_id   = "tools-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-tools-tenant2"
     team_id   = "tools-tenant2"
+    user_id   = "default_user_id"
   },
   # UMP
   {
     key_alias = "key-ump-tenant1"
     team_id   = "ump-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-ump-tenant2"
     team_id   = "ump-tenant2"
+    user_id   = "default_user_id"
   },
 ]
 
@@ -448,7 +474,7 @@ litellm_mcp_servers = {
   umapfetch = {
     alias       = "umapfetch"
     transport   = "stdio"
-    command     = "/usr/bin/python"
+    command     = "/app/.venv/bin/python"
     args        = ["-m", "mcp_server_fetch"]
     env = {
       PYTHONIOENCODING = "utf-8"
@@ -458,7 +484,7 @@ litellm_mcp_servers = {
   umapskills = {
     alias       = "umapskills"
     transport   = "stdio"
-    command     = "/usr/bin/skillz"
+    command     = "/app/.venv/bin/skillz"
     args        = ["/app/.skillz"]
     env         = {}
     description = "Skillz MCP server"

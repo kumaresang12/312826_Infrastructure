@@ -96,6 +96,143 @@ variable "environment_base_url" {
 }
 
 # -----------------------------------------------------------------------------
+# IRSA Configuration
+# -----------------------------------------------------------------------------
+
+variable "integration_hub_namespace" {
+  description = "Kubernetes namespace where Integration Hub is deployed"
+  type        = string
+  default     = "integration-hub-v3"
+}
+
+variable "integration_hub_service_account_name" {
+  description = "Kubernetes service account name for Integration Hub"
+  type        = string
+  default     = "integration-hub"
+}
+
+# -----------------------------------------------------------------------------
+# IH-Agents ECS Fargate Substrate
+# -----------------------------------------------------------------------------
+
+variable "enable_ih_agents" {
+  description = "Enable the ECS Fargate substrate that hosts IH-Agents. Defaults to false; set to true to deploy the agents infrastructure."
+  type        = bool
+  default     = true
+}
+
+variable "ih_agents_base_domain" {
+  description = "Base domain for ih-agent host names. If empty, defaults to '$${environment_name}.agents.$${domain_name}'."
+  type        = string
+  default     = ""
+}
+
+variable "ih_agents_acm_certificate_arn" {
+  description = "ACM certificate ARN for the ih-agents ALB HTTPS listener. Required when enable_ih_agents is true."
+  type        = string
+  default     = ""
+}
+
+variable "ih_agents_alb_ingress_cidr_blocks" {
+  description = "CIDR blocks allowed to reach the ih-agents ALB on 80/443."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "ih_agents_log_retention_days" {
+  description = "CloudWatch retention (days) for the shared ih-agents log group."
+  type        = number
+  default     = 30
+}
+
+variable "ih_agents_enable_fargate_spot" {
+  description = "Add FARGATE_SPOT to the cluster's capacity providers (cheaper, can be reclaimed). Default true; suitable for non-prod."
+  type        = bool
+  default     = true
+}
+
+variable "ih_agents_container_insights" {
+  description = "Enable Container Insights on the ih-agents ECS cluster."
+  type        = bool
+  default     = true
+}
+
+variable "ih_agents_enable_access_logs" {
+  description = "Whether to enable access logs for the ih-agents ALB."
+  type        = bool
+  default     = false
+}
+
+variable "ih_agents_access_logs_bucket" {
+  description = "S3 bucket name for ih-agents ALB access logs. Required when ih_agents_enable_access_logs is true."
+  type        = string
+  default     = ""
+}
+
+variable "ih_agents_access_logs_prefix" {
+  description = "S3 bucket prefix for ih-agents ALB access logs. Defaults to 'ih-agents/$${environment_name}'."
+  type        = string
+  default     = ""
+}
+
+# -----------------------------------------------------------------------------
+# WAF Configuration
+# -----------------------------------------------------------------------------
+
+variable "ih_agents_enable_waf" {
+  description = "Enable AWS WAF for the ih-agents ALB in monitoring (count-only) mode."
+  type        = bool
+  default     = false
+}
+
+variable "ih_agents_waf_log_retention_days" {
+  description = "CloudWatch log retention for ih-agents WAF logs in days."
+  type        = number
+  default     = 30
+}
+
+# =============================================================================
+# Security Headers for ALB Listeners
+# =============================================================================
+# AWS ALB natively supports a subset of HTTP security headers that can be
+# added to responses at the listener level. These headers are essential for
+# protecting against common web vulnerabilities.
+#
+# Note: Referrer-Policy and Cache-Control are NOT supported as native ALB
+# listener attributes. These must be configured at the NGINX/application layer.
+# =============================================================================
+
+variable "strict_transport_security_header" {
+  description = "Value for the Strict-Transport-Security header (HSTS)"
+  type        = string
+  default     = "max-age=31536000; includeSubDomains; preload"
+}
+
+variable "x_content_type_options_header" {
+  description = "Value for the X-Content-Type-Options header. Only valid value is 'nosniff'"
+  type        = string
+  default     = "nosniff"
+}
+
+variable "x_frame_options_header" {
+  description = "Value for the X-Frame-Options header. Valid values: DENY, SAMEORIGIN, or ALLOW-FROM https://example.com"
+  type        = string
+  default     = "SAMEORIGIN"
+}
+
+variable "content_security_policy_header" {
+  description = "Value for the Content-Security-Policy header. This baseline is intentionally permissive to avoid breaking UIs. Applications should override with stricter policies via NGINX annotations or app-level config."
+  type        = string
+  default     = "default-src 'self' 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js-cdn.dynatrace.com; img-src * data: blob:; font-src * data:; connect-src *; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-ancestors 'self'"
+}
+
+variable "server_header_enabled" {
+  description = "Whether to include the Server header in responses. Set to false to suppress server identity."
+  type        = bool
+  default     = false
+}
+
+# -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------
 

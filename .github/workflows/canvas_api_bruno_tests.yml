@@ -33,7 +33,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Validate Environment Exists
         uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
@@ -55,7 +55,7 @@ jobs:
     environment: ${{ inputs.environment }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -209,7 +209,7 @@ jobs:
 
       - name: Upload Bruno report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: bruno-report-${{ inputs.environment }}
           path: bruno-report/bruno-report-${{ inputs.environment }}.json

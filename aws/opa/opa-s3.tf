@@ -203,7 +203,8 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
   depends_on = [
     kubernetes_namespace.opa,
     kubectl_manifest.opa_runtime_config,
-    kubernetes_service_account.opa_sa
+    kubernetes_service_account.opa_sa,
+    kubernetes_secret.opa_credentials
   ]
 }
 

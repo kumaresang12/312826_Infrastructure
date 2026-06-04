@@ -220,7 +220,7 @@ resource "aws_lambda_function" "forwarder" {
 
   environment {
     variables = {
-      DYNATRACE_1_ENV_URL                     = var.dynatrace_api_url
+      DYNATRACE_1_ENV_URL                     = replace(var.dynatrace_api_url, "/\\/api[/]?$/", "")
       DYNATRACE_1_API_KEY_PARAM               = aws_ssm_parameter.dynatrace_log_ingest_token.name
       LOGGING_LEVEL                           = "INFO"
       VERIFY_DT_SSL_CERT                      = "true"
