@@ -1,0 +1,68 @@
+# =============================================================================
+# Key Vault - Write Outputs for Downstream Pipelines  (TEMPLATE)
+# =============================================================================
+# Azure twin of aws/<module>/ssm-outputs.tf. Copy into a module as
+# `kv-outputs.tf` when that module is migrated, then replace the example
+# values with the module's real outputs.
+#
+# Pattern: one Key Vault per subscription/account_type; the environment is
+# encoded in each secret-name prefix. KV secret names allow only [0-9a-zA-Z-],
+# so the AWS SSM path "/${env}/riai/<category>/<key>" is flattened to
+# "${env}-${client}-<category>-<key>" (/, _ -> -).
+#
+# Required providers: azurerm >= 4.0
+# Required variables : environment_name, client_id, key_vault_name
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Reference the shared handover Key Vault (created out-of-band, see
+# azure/parameter-store/bootstrap-keyvault.ps1).
+# -----------------------------------------------------------------------------
+data "azurerm_key_vault" "handover" {
+  name                = var.key_vault_name
+  resource_group_name = var.key_vault_resource_group_name
+}
+
+# -----------------------------------------------------------------------------
+# Secret-name builder (single source of truth for the flattening rule)
+# -----------------------------------------------------------------------------
+locals {
+  kv_prefix = "${var.environment_name}-${var.client_id}"
+
+  # Logical "<category>/<key>" paths this module PUBLISHES. Mirror the names
+  # used in the AWS ssm-outputs.tf for a 1:1 mapping.
+  kv_output_paths = {
+    vpc_id           = "network/vpc_id"
+    eks_cluster_name = "eks/cluster_name"
+    # aurora_master_password = "aurora/master_password"   # secrets go here too
+    # ... add this module's real outputs ...
+  }
+
+  # Flatten to valid Key Vault secret names: prefix + path, with / and _ -> -.
+  kv_output_names = {
+    for k, path in local.kv_output_paths :
+    k => replace(replace("${local.kv_prefix}-${path}", "/", "-"), "_", "-")
+  }
+
+  # Map each logical key to the actual value to publish. Example wiring:
+  kv_output_values = {
+    vpc_id           = local.resolved_vnet_id      # e.g. module.network.vnet_id
+    eks_cluster_name = module.aks.cluster_name
+    # aurora_master_password = var.master_password
+  }
+}
+
+# -----------------------------------------------------------------------------
+# Write each output as a Key Vault secret (new version on every apply, which
+# is the native equivalent of SSM `overwrite = true`).
+# -----------------------------------------------------------------------------
+resource "azurerm_key_vault_secret" "outputs" {
+  for_each = local.kv_output_names
+
+  key_vault_id = data.azurerm_key_vault.handover.id
+  name         = each.value
+  value        = local.kv_output_values[each.key]
+
+  content_type = "text/plain"
+  tags         = local.common_tags
+}
