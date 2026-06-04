@@ -45,9 +45,17 @@ variable "operator_chart_version" {
   default     = "1.8.1"
 }
 
-# -----------------------------------------------------------------------------
-# ActiveGate (routing, debugging)
-# -----------------------------------------------------------------------------
+variable "skip_cert_check" {
+  description = "Skip TLS certificate validation"
+  type        = bool
+  default     = false
+}
+
+variable "activegate_capabilities" {
+  description = "ActiveGate capabilities to enable"
+  type        = list(string)
+  default     = ["routing", "kubernetes-monitoring", "dynatrace-api"]
+}
 
 variable "activegate_resources" {
   description = "Resource requests/limits for ActiveGate"
@@ -59,59 +67,11 @@ variable "activegate_resources" {
   })
   default = {
     requests_cpu    = "500m"
-    requests_memory = "4Gi"
-    limits_cpu      = "2000m"
-    limits_memory   = "4Gi"
+    requests_memory = "6Gi"
+    limits_cpu      = "1000m"
+    limits_memory   = "6Gi"
   }
 }
-
-variable "activegate_replicas" {
-  description = "Number of ActiveGate replicas"
-  type        = number
-  default     = 3
-}
-
-# -----------------------------------------------------------------------------
-# Telemetry Ingest
-# -----------------------------------------------------------------------------
-
-variable "enable_telemetry_ingest" {
-  description = "Enable telemetry ingest (OTLP, Jaeger, StatsD, Zipkin)"
-  type        = bool
-  default     = true
-}
-
-variable "telemetry_ingest_protocols" {
-  description = "Protocols to enable for telemetry ingest"
-  type        = list(string)
-  default     = ["jaeger", "otlp", "statsd", "zipkin"]
-}
-
-# -----------------------------------------------------------------------------
-# OTel Collector
-# -----------------------------------------------------------------------------
-
-variable "enable_otel_collector" {
-  description = "Enable Dynatrace OTel collector"
-  type        = bool
-  default     = true
-}
-
-variable "otel_collector_image" {
-  description = "Dynatrace OTel collector image"
-  type = object({
-    repository = string
-    tag        = string
-  })
-  default = {
-    repository = "public.ecr.aws/dynatrace/dynatrace-otel-collector"
-    tag        = "0.48.0"
-  }
-}
-
-# -----------------------------------------------------------------------------
-# Log Monitoring
-# -----------------------------------------------------------------------------
 
 variable "enable_log_monitoring" {
   description = "Enable Dynatrace log monitoring"
@@ -119,34 +79,8 @@ variable "enable_log_monitoring" {
   default     = true
 }
 
-variable "log_monitoring_image" {
-  description = "Dynatrace log monitoring image"
-  type = object({
-    repository = string
-    tag        = string
-  })
-  default = {
-    repository = "public.ecr.aws/dynatrace/dynatrace-logmodule"
-    tag        = "1.335.58.20260423-145051"
-  }
-}
-
-# -----------------------------------------------------------------------------
-# Namespace Injection (Opt-Out)
-# -----------------------------------------------------------------------------
-
-variable "dynatrace_injection_excluded_namespaces" {
-  description = "Namespaces to exclude from Dynatrace OneAgent injection (opt-out model)"
-  type        = list(string)
-  default = [
-    "amazon-cloudwatch",
-    "cert-manager",
-    "dynatrace",
-    "external-dns",
-    "knative-serving",
-    "kourier-system",
-    "kube-node-lease",
-    "kube-public",
-    "kube-system",
-  ]
+variable "enable_metadata_enrichment" {
+  description = "Enable metadata enrichment for traces and metrics"
+  type        = bool
+  default     = true
 }

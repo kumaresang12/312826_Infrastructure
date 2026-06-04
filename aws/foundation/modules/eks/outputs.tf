@@ -121,3 +121,4 @@ output "node_group_autoscaling_group_name" {
   description = "Name of the autoscaling group for the EKS node group"
   value       = aws_eks_node_group.main.resources[0].autoscaling_groups[0].name
 }
+

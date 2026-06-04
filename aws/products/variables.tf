@@ -303,6 +303,12 @@ variable "construct_path" {
   default     = "/riai/construct"
 }
 
+variable "construct_vscode_callback_uri" {
+  description = "VSCode callback URI for Construct OIDC client (e.g., vscode://accenture.construct/auth/callback)"
+  type        = string
+  default     = "vscode://accenture.construct/auth/callback"
+}
+
 # -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------

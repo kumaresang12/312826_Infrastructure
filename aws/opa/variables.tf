@@ -66,6 +66,13 @@ variable "opa_github_run_id" {
   default     = "manual"
 }
 
+variable "opa_bearer_token" {
+  description = "Optional: explicit OPA bearer token. If empty, a 64-character alphanumeric token is generated and stored in SSM."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 # =============================================================================
 # Tagging Configuration
 # =============================================================================
