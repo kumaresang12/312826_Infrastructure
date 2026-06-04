@@ -26,29 +26,9 @@ resource "kubernetes_storage_class" "ebs_gp3" {
   }
 }
 
-# Optionally patch the default gp2 storage class to non-default
-# This is done via kubectl as Terraform cannot modify external resources easily
-# NOTE: We only patch the annotation, not the entire StorageClass, as Kubernetes
-# forbids updates to the provisioner field on existing StorageClasses.
-resource "kubectl_manifest" "patch_gp2_non_default" {
-  count = var.create_storage_class && var.set_storage_class_default ? 1 : 0
-
-  yaml_body = <<-YAML
-    apiVersion: storage.k8s.io/v1
-    kind: StorageClass
-    metadata:
-      name: gp2
-      annotations:
-        storageclass.kubernetes.io/is-default-class: "false"
-    provisioner: kubernetes.io/aws-ebs
-    parameters:
-      type: gp2
-    volumeBindingMode: WaitForFirstConsumer
-  YAML
-
-  # Use server-side apply to only update the annotation, not the entire object
-  server_side_apply = true
-  force_conflicts   = true
-
-  depends_on = [kubernetes_storage_class.ebs_gp3]
-}
+# NOTE: Patching the default gp2 storage class is skipped due to Kubernetes API limitations.
+# To manually set gp2 as non-default after deployment, run:
+# kubectl patch storageclass gp2 -p '{"metadata": {"annotations":{"storageclass.kubernetes.io/is-default-class":"false"}}}'
+#
+# The gp3 storage class will be marked as default, but both can coexist.
+# Milvus will explicitly use the gp3 storage class via the storageClass parameter.
