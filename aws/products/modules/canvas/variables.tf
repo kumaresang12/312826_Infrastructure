@@ -190,6 +190,22 @@ variable "codegen_apps_access_logs_prefix" {
 }
 
 # -----------------------------------------------------------------------------
+# WAF Configuration
+# -----------------------------------------------------------------------------
+
+variable "codegen_apps_enable_waf" {
+  description = "Enable AWS WAF for the codegen-apps ALB in monitoring (count-only) mode."
+  type        = bool
+  default     = false
+}
+
+variable "codegen_apps_waf_log_retention_days" {
+  description = "CloudWatch log retention for codegen-apps WAF logs in days."
+  type        = number
+  default     = 30
+}
+
+# -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------
 

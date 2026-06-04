@@ -175,6 +175,22 @@ variable "ih_agents_access_logs_prefix" {
   default     = ""
 }
 
+# -----------------------------------------------------------------------------
+# WAF Configuration
+# -----------------------------------------------------------------------------
+
+variable "ih_agents_enable_waf" {
+  description = "Enable AWS WAF for the ih-agents ALB in monitoring (count-only) mode."
+  type        = bool
+  default     = false
+}
+
+variable "ih_agents_waf_log_retention_days" {
+  description = "CloudWatch log retention for ih-agents WAF logs in days."
+  type        = number
+  default     = 30
+}
+
 # =============================================================================
 # Security Headers for ALB Listeners
 # =============================================================================
