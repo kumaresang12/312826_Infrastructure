@@ -184,7 +184,7 @@ variable "codegen_apps_access_logs_bucket" {
 }
 
 variable "codegen_apps_access_logs_prefix" {
-  description = "S3 bucket prefix for codegen-apps ALB access logs. Defaults to 'codegen-apps/${environment_name}'."
+  description = "S3 bucket prefix for codegen-apps ALB access logs. Defaults to 'codegen-apps/$${environment_name}'."
   type        = string
   default     = ""
 }
