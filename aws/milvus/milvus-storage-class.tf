@@ -40,6 +40,10 @@ resource "kubectl_manifest" "patch_gp2_non_default" {
       name: gp2
       annotations:
         storageclass.kubernetes.io/is-default-class: "false"
+    provisioner: kubernetes.io/aws-ebs
+    parameters:
+      type: gp2
+    volumeBindingMode: WaitForFirstConsumer
   YAML
 
   # Use server-side apply to only update the annotation, not the entire object

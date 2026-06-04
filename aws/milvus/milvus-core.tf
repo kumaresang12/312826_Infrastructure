@@ -52,6 +52,10 @@ resource "helm_release" "milvus" {
   namespace  = kubernetes_namespace.milvus.metadata[0].name
   timeout    = 900 # 15 minutes
 
+  # Force recreation of pods when StatefulSet spec changes
+  recreate_pods = true
+  force_update  = true
+
   # Cluster mode
   set {
     name  = "cluster.enabled"
