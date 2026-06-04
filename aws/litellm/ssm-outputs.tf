@@ -10,6 +10,10 @@ resource "aws_ssm_parameter" "litellm_url" {
   value       = local.litellm_url
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # LiteLLM Host
@@ -20,6 +24,10 @@ resource "aws_ssm_parameter" "litellm_host" {
   value       = local.litellm_host
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # LiteLLM Port
@@ -30,6 +38,10 @@ resource "aws_ssm_parameter" "litellm_port" {
   value       = tostring(local.litellm_port)
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # LiteLLM Master Key (as SecureString)
@@ -41,6 +53,10 @@ resource "aws_ssm_parameter" "litellm_master_key" {
   value       = local.litellm_master_key
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # LiteLLM UI Username (as SecureString)
@@ -52,6 +68,10 @@ resource "aws_ssm_parameter" "litellm_ui_username" {
   value       = local.litellm_ui_username
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # LiteLLM UI Password (as SecureString)
@@ -63,6 +83,10 @@ resource "aws_ssm_parameter" "litellm_ui_password" {
   value       = local.litellm_ui_password
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Namespace Info
@@ -73,6 +97,10 @@ resource "aws_ssm_parameter" "litellm_namespace" {
   value       = var.litellm_namespace
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # =============================================================================
@@ -90,6 +118,10 @@ resource "aws_ssm_parameter" "litellm_external_url" {
   value       = "https://${local.url_subdomain}.${var.domain_name}${var.litellm_alb_path_pattern}"
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # LiteLLM Target Group ARN (Direct Mode Only)
@@ -101,6 +133,10 @@ resource "aws_ssm_parameter" "litellm_target_group_arn" {
   value       = aws_lb_target_group.litellm[0].arn
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # LiteLLM Listener Rule ARN (Both modes)
@@ -112,6 +148,10 @@ resource "aws_ssm_parameter" "litellm_listener_rule_arn" {
   value       = aws_lb_listener_rule.litellm[0].arn
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # LiteLLM Listener Rule ARN (Nginx Mode)
@@ -123,4 +163,8 @@ resource "aws_ssm_parameter" "litellm_listener_rule_nginx_arn" {
   value       = aws_lb_listener_rule.litellm_nginx[0].arn
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
