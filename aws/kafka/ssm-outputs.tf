@@ -11,6 +11,10 @@ resource "aws_ssm_parameter" "kafka_bootstrap_servers" {
   value       = local.kafka_bootstrap_servers
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Kafka Namespace
@@ -22,6 +26,10 @@ resource "aws_ssm_parameter" "kafka_namespace" {
   value       = var.kafka_namespace
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Kafka Service Port
@@ -33,6 +41,10 @@ resource "aws_ssm_parameter" "kafka_service_port" {
   value       = tostring(var.kafka_service_port)
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Kafka Security Protocol
@@ -44,6 +56,10 @@ resource "aws_ssm_parameter" "kafka_security_protocol" {
   value       = var.kafka_security_protocol
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Kafka SSL CA Location
@@ -55,4 +71,8 @@ resource "aws_ssm_parameter" "kafka_ssl_ca_location" {
   value       = var.kafka_ssl_ca_location
   tags        = local.common_tags
   overwrite   = true
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }

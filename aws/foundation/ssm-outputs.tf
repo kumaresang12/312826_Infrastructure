@@ -23,6 +23,10 @@ resource "aws_ssm_parameter" "vpc_id" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "vpc_cidr" {
@@ -33,6 +37,10 @@ resource "aws_ssm_parameter" "vpc_cidr" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -46,6 +54,10 @@ resource "aws_ssm_parameter" "eks_cluster_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_cluster_endpoint" {
@@ -56,6 +68,10 @@ resource "aws_ssm_parameter" "eks_cluster_endpoint" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_cluster_ca_certificate" {
@@ -66,6 +82,10 @@ resource "aws_ssm_parameter" "eks_cluster_ca_certificate" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_oidc_provider_arn" {
@@ -76,6 +96,10 @@ resource "aws_ssm_parameter" "eks_oidc_provider_arn" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_oidc_provider_url" {
@@ -86,6 +110,10 @@ resource "aws_ssm_parameter" "eks_oidc_provider_url" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "eks_kubernetes_version" {
@@ -96,6 +124,10 @@ resource "aws_ssm_parameter" "eks_kubernetes_version" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -118,6 +150,10 @@ resource "aws_ssm_parameter" "efs_file_system_id" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "efs_dns_name" {
@@ -130,6 +166,10 @@ resource "aws_ssm_parameter" "efs_dns_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -143,6 +183,10 @@ resource "aws_ssm_parameter" "autoscaling_group_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -156,6 +200,10 @@ resource "aws_ssm_parameter" "environment_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "environment_type" {
@@ -166,6 +214,10 @@ resource "aws_ssm_parameter" "environment_type" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "aws_account_id" {
@@ -176,6 +228,10 @@ resource "aws_ssm_parameter" "aws_account_id" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "aws_region" {
@@ -186,6 +242,10 @@ resource "aws_ssm_parameter" "aws_region" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "subdomain_name" {
@@ -196,6 +256,10 @@ resource "aws_ssm_parameter" "subdomain_name" {
   overwrite   = true
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -211,6 +275,10 @@ resource "aws_ssm_parameter" "alb_https_listener_arn" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "alb_arn" {
@@ -223,6 +291,10 @@ resource "aws_ssm_parameter" "alb_arn" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "alb_dns_name" {
@@ -235,6 +307,10 @@ resource "aws_ssm_parameter" "alb_dns_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -253,6 +329,10 @@ resource "aws_ssm_parameter" "domain_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "environment_base_url" {
@@ -265,6 +345,10 @@ resource "aws_ssm_parameter" "environment_base_url" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -280,6 +364,10 @@ resource "aws_ssm_parameter" "nginx_ingress_class_name" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
@@ -292,6 +380,10 @@ resource "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "nginx_ingress_namespace" {
@@ -304,6 +396,10 @@ resource "aws_ssm_parameter" "nginx_ingress_namespace" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "nginx_ingress_api_base_path" {
@@ -316,4 +412,8 @@ resource "aws_ssm_parameter" "nginx_ingress_api_base_path" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
