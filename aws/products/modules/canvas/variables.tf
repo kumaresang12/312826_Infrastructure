@@ -171,6 +171,24 @@ variable "codegen_apps_container_insights" {
   default     = true
 }
 
+variable "codegen_apps_enable_access_logs" {
+  description = "Whether to enable access logs for the codegen-apps ALB."
+  type        = bool
+  default     = false
+}
+
+variable "codegen_apps_access_logs_bucket" {
+  description = "S3 bucket name for codegen-apps ALB access logs. Required when codegen_apps_enable_access_logs is true."
+  type        = string
+  default     = ""
+}
+
+variable "codegen_apps_access_logs_prefix" {
+  description = "S3 bucket prefix for codegen-apps ALB access logs. Defaults to 'codegen-apps/${environment_name}'."
+  type        = string
+  default     = ""
+}
+
 # -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------

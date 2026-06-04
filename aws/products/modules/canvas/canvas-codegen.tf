@@ -292,6 +292,15 @@ resource "aws_lb" "codegen_apps" {
   security_groups    = [aws_security_group.codegen_apps_alb[0].id]
   subnets            = local.codegen_apps_public_subnet_ids
 
+  dynamic "access_logs" {
+    for_each = var.codegen_apps_enable_access_logs ? [1] : []
+    content {
+      bucket  = var.codegen_apps_access_logs_bucket
+      prefix  = var.codegen_apps_access_logs_prefix != "" ? var.codegen_apps_access_logs_prefix : "codegen-apps/${var.environment_name}"
+      enabled = true
+    }
+  }
+
   tags = local.codegen_apps_tags
 }
 

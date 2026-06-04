@@ -547,6 +547,15 @@ resource "aws_lb" "ih_agents" {
   subnets            = local.ih_agents_public_subnet_ids
   idle_timeout       = 600
 
+  dynamic "access_logs" {
+    for_each = var.ih_agents_enable_access_logs ? [1] : []
+    content {
+      bucket  = var.ih_agents_access_logs_bucket
+      prefix  = var.ih_agents_access_logs_prefix != "" ? var.ih_agents_access_logs_prefix : "ih-agents/${var.environment_name}"
+      enabled = true
+    }
+  }
+
   tags = local.ih_agents_tags
 }
 

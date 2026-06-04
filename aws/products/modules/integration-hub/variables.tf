@@ -157,6 +157,24 @@ variable "ih_agents_container_insights" {
   default     = true
 }
 
+variable "ih_agents_enable_access_logs" {
+  description = "Whether to enable access logs for the ih-agents ALB."
+  type        = bool
+  default     = false
+}
+
+variable "ih_agents_access_logs_bucket" {
+  description = "S3 bucket name for ih-agents ALB access logs. Required when ih_agents_enable_access_logs is true."
+  type        = string
+  default     = ""
+}
+
+variable "ih_agents_access_logs_prefix" {
+  description = "S3 bucket prefix for ih-agents ALB access logs. Defaults to 'ih-agents/$${environment_name}'."
+  type        = string
+  default     = ""
+}
+
 # =============================================================================
 # Security Headers for ALB Listeners
 # =============================================================================
