@@ -37,7 +37,8 @@ resource "keycloak_openid_client" "construct" {
     "${local.construct_external_url}/*",
     "${local.construct_external_url}/auth/callback",
     "${local.construct_external_url}/silent-renew",
-    "${local.environment_base_url}/*"
+    "${local.environment_base_url}/*",
+    var.construct_vscode_callback_uri
   ]
 
   web_origins = [
@@ -79,8 +80,7 @@ resource "keycloak_openid_client" "construct_backend" {
   standard_token_exchange_enabled = true
 
   valid_redirect_uris = [
-    "http://localhost:3000/auth/callback",
-    var.construct_vscode_callback_uri
+    "http://localhost:3000/auth/callback"
   ]
   web_origins = []
 }
