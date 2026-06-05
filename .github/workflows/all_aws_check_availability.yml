@@ -432,6 +432,7 @@ jobs:
           AURORA_PASSWORD: ${{ steps.aurora-endpoint.outputs.aurora_password }}
           AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
           AURORA_DB_NAME: "postgres"
+          AURORA_DB_NAME_LITELLM: "litellm"
         run: |
           START_TIME=$(date +%s)
           echo "Running aurora_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
@@ -1019,17 +1020,12 @@ jobs:
         id: litellm-port-forward
         if: always() && inputs.check_litellm == true && steps.litellm-prereq.outcome != 'failure' && steps.litellm-prereq.outputs.prereq_status != 'failed'
         run: |
-          echo "Starting kubectl port-forwards for LiteLLM services..."
+          echo "Starting kubectl port-forward for LiteLLM HTTP service..."
 
           # LiteLLM HTTP proxy (port 4000)
           kubectl port-forward svc/litellm 4000:4000 -n litellm &
           LITELLM_PF_API_PID=$!
           echo "LITELLM_PF_API_PID=${LITELLM_PF_API_PID}" >> $GITHUB_ENV
-
-          # LiteLLM PostgreSQL backend (port 5432)
-          kubectl port-forward svc/litellm-postgresql 5432:5432 -n litellm &
-          LITELLM_PF_DB_PID=$!
-          echo "LITELLM_PF_DB_PID=${LITELLM_PF_DB_PID}" >> $GITHUB_ENV
 
           # Wait for the HTTP proxy port-forward to be ready
           LITELLM_READY=0
@@ -1059,6 +1055,7 @@ jobs:
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           LITELLM_ENDPOINT: "http://127.0.0.1:4000"
           LITELLM_API_KEY: ${{ env.LITELLM_API_KEY }}
+          LITELLM_INTERNAL_DB_EXPECT_REACHABLE: "false"
           LITELLM_DB_HOST: "127.0.0.1"
           LITELLM_DB_PORT: "5432"
         run: |
@@ -1074,7 +1071,7 @@ jobs:
       - name: Stop LiteLLM port-forwards
         if: always() && inputs.check_litellm == true
         run: |
-          for PID_VAR in LITELLM_PF_API_PID LITELLM_PF_DB_PID; do
+          for PID_VAR in LITELLM_PF_API_PID; do
             PID="${!PID_VAR}"
             if [ -n "${PID}" ]; then
               echo "Stopping LiteLLM port-forward ${PID_VAR} (PID: ${PID})..."
