@@ -1030,7 +1030,7 @@ jobs:
           # Optional internal LiteLLM PostgreSQL backend probe tunnel (port 5432)
           # This is best-effort: do not fail the workflow if the internal DB service is absent.
           if kubectl get svc/litellm-postgresql -n litellm >/dev/null 2>&1; then
-            echo "Found svc/litellm-postgresql; starting optional DB port-forward for exposure checks..."
+            echo "Found svc/litellm-postgresql; starting optional DB port-forward (port 5432) for exposure checks..."
             kubectl port-forward svc/litellm-postgresql 5432:5432 -n litellm &
             LITELLM_PF_DB_PID=$!
             echo "LITELLM_PF_DB_PID=${LITELLM_PF_DB_PID}" >> $GITHUB_ENV
