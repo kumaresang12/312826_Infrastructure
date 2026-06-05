@@ -258,6 +258,42 @@ jobs:
           echo "EKS cluster: ${{ steps.eks-access.outputs.eks-cluster-name }}"
           kubectl get services -A
 
+      - name: Resolve environment domain settings
+        id: env-domain-settings
+        run: |
+          ENVIRONMENT="${{ inputs.environment }}"
+          DOMAIN_SSM_KEY="/${ENVIRONMENT}/riai/environment/domain_name"
+          SUBDOMAIN_SSM_KEY="/${ENVIRONMENT}/riai/environment/subdomain_name"
+
+          DOMAIN_NAME=$(aws ssm get-parameter \
+            --name "${DOMAIN_SSM_KEY}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || true)
+
+          if [ -z "${DOMAIN_NAME}" ] || [ "${DOMAIN_NAME}" = "None" ]; then
+            DOMAIN_NAME="riai-le.accenture.com"
+            echo "Using fallback DOMAIN_NAME=${DOMAIN_NAME} (SSM key missing or empty: ${DOMAIN_SSM_KEY})"
+          else
+            echo "Using DOMAIN_NAME from SSM key ${DOMAIN_SSM_KEY}: ${DOMAIN_NAME}"
+          fi
+
+          SUBDOMAIN_NAME=$(aws ssm get-parameter \
+            --name "${SUBDOMAIN_SSM_KEY}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || true)
+
+          if [ -z "${SUBDOMAIN_NAME}" ] || [ "${SUBDOMAIN_NAME}" = "None" ]; then
+            SUBDOMAIN_NAME="${ENVIRONMENT}"
+            echo "Using fallback SUBDOMAIN_NAME=${SUBDOMAIN_NAME} (SSM key missing or empty: ${SUBDOMAIN_SSM_KEY})"
+          else
+            echo "Using SUBDOMAIN_NAME from SSM key ${SUBDOMAIN_SSM_KEY}: ${SUBDOMAIN_NAME}"
+          fi
+
+          echo "domain_name=${DOMAIN_NAME}" >> $GITHUB_OUTPUT
+          echo "subdomain_name=${SUBDOMAIN_NAME}" >> $GITHUB_OUTPUT
+          echo "DOMAIN_NAME=${DOMAIN_NAME}" >> $GITHUB_ENV
+          echo "SUBDOMAIN_NAME=${SUBDOMAIN_NAME}" >> $GITHUB_ENV
+
       # ------------------------------------------
       # AURORA POSTGRESQL SANITY CHECK
       # ------------------------------------------
@@ -388,6 +424,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           AURORA_HOST: "127.0.0.1"
           AURORA_PORT: "5432"
           AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
@@ -578,6 +616,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           DYNATRACE_ACTIVEGATE_ENDPOINT: "https://127.0.0.1:9443"
           DYNATRACE_WEBHOOK_ENDPOINT: "https://127.0.0.1:8443"
         run: |
@@ -734,6 +774,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KAFKA_BROKER_READY_TIMEOUT: "900"
         run: |
           START_TIME=$(date +%s)
@@ -831,6 +873,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KEYCLOAK_ENDPOINT: "http://127.0.0.1:8080"
         run: |
           START_TIME=$(date +%s)
@@ -1011,6 +1055,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           LITELLM_ENDPOINT: "http://127.0.0.1:4000"
           LITELLM_API_KEY: ${{ env.LITELLM_API_KEY }}
           LITELLM_DB_HOST: "127.0.0.1"
@@ -1248,6 +1294,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MILVUS_ENDPOINT: "http://127.0.0.1:19530"
           MILVUS_STREAMINGNODE_ENDPOINT: "http://127.0.0.1:9092"
           MILVUS_QUERYNODE_ENDPOINT: "http://127.0.0.1:9093"
@@ -1444,6 +1492,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MINIO_ENDPOINT: "http://127.0.0.1:9000"
           MINIO_CONSOLE_ENDPOINT: "http://127.0.0.1:9001"
           MINIO_ROOT_USER: ${{ env.MINIO_ROOT_USER }}
@@ -1585,6 +1635,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           OPA_ENDPOINT: "http://127.0.0.1:8181"
         run: |
           START_TIME=$(date +%s)
@@ -1748,6 +1800,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           REDIS_HOST: "127.0.0.1"
           REDIS_PORT: "6379"
           REDIS_ENDPOINT: "127.0.0.1:6379"
@@ -1967,6 +2021,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
         run: |
           START_TIME=$(date +%s)
@@ -2164,6 +2220,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TIMESCALEDB_HOST: "127.0.0.1"
           TIMESCALEDB_PORT: "15432"
           TIMESCALEDB_DB_NAME: ${{ steps.timescaledb-credentials.outputs.timescaledb_db_name }}
@@ -2278,7 +2336,9 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENTERPRISE_MEMORY_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/enterprise-memory"
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+          ENTERPRISE_MEMORY_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/enterprise-memory"
         run: |
           START_TIME=$(date +%s)
           echo "Running enterprise_memory_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_ENDPOINT=$ENTERPRISE_MEMORY_ENDPOINT"
@@ -2376,7 +2436,9 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          INTEGRATION_HUB_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/integration-hub"
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+          INTEGRATION_HUB_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/integration-hub"
         run: |
           START_TIME=$(date +%s)
           echo "Running integration_hub_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
@@ -2525,6 +2587,8 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           SECURITY_API_ENDPOINT: "http://127.0.0.1:8003"
         run: |
           START_TIME=$(date +%s)
@@ -2633,7 +2697,9 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          TOOLS_API_ENDPOINT: "https://${{ inputs.environment }}.riai-le.accenture.com/riai/tools"
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+          TOOLS_API_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/tools"
         run: |
           START_TIME=$(date +%s)
           echo "Running tools_api_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_ENDPOINT=$TOOLS_API_ENDPOINT"
@@ -2739,7 +2805,9 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          MARKETPLACE_BASE_DOMAIN: "https://${{ inputs.environment }}.riai-le.accenture.com"
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+          MARKETPLACE_BASE_DOMAIN: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}"
           MARKETPLACE_NAMESPACE: "marketplace"
         run: |
           set +e
