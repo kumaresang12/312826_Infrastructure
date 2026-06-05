@@ -1027,6 +1027,17 @@ jobs:
           LITELLM_PF_API_PID=$!
           echo "LITELLM_PF_API_PID=${LITELLM_PF_API_PID}" >> $GITHUB_ENV
 
+          # Optional internal LiteLLM PostgreSQL backend probe tunnel (port 5432)
+          # This is best-effort: do not fail the workflow if the internal DB service is absent.
+          if kubectl get svc/litellm-postgresql -n litellm >/dev/null 2>&1; then
+            echo "Found svc/litellm-postgresql; starting optional DB port-forward for exposure checks..."
+            kubectl port-forward svc/litellm-postgresql 5432:5432 -n litellm &
+            LITELLM_PF_DB_PID=$!
+            echo "LITELLM_PF_DB_PID=${LITELLM_PF_DB_PID}" >> $GITHUB_ENV
+          else
+            echo "svc/litellm-postgresql not found; skipping optional DB port-forward"
+          fi
+
           # Wait for the HTTP proxy port-forward to be ready
           LITELLM_READY=0
           for i in $(seq 1 30); do
@@ -1071,7 +1082,7 @@ jobs:
       - name: Stop LiteLLM port-forwards
         if: always() && inputs.check_litellm == true
         run: |
-          for PID_VAR in LITELLM_PF_API_PID; do
+          for PID_VAR in LITELLM_PF_API_PID LITELLM_PF_DB_PID; do
             PID="${!PID_VAR}"
             if [ -n "${PID}" ]; then
               echo "Stopping LiteLLM port-forward ${PID_VAR} (PID: ${PID})..."
