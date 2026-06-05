@@ -192,7 +192,7 @@ def check_db_connection(db_name: str = AURORA_DB_NAME, test_case: str = "TC-PRIV
     Security note: Connects using configured credentials. Connection is closed
     in the finally block to prevent resource leakage.
     """
-    FUNCTION_NAME: Final[str] = f"DB Connection {db_name}"
+    FUNCTION_NAME: Final[str] = f"DB Connection '{db_name}'"
     request_started_at: float = perf_counter()
 
     if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
