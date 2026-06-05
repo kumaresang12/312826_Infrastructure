@@ -88,6 +88,11 @@ DEFAULT_SNS_TOPIC_ARN: Final[str] = os.getenv("DEFAULT_SNS_TOPIC_ARN", "")
 # General defaults.
 DEFAULT_SEND_REPORT_ONLY_ON_FAILURE: Final[bool] = parse_bool_env("DEFAULT_SEND_REPORT_ONLY_ON_FAILURE", default=False)
 
+# Domain defaults for URL construction in sanity scripts.
+DEFAULT_DOMAIN_NAME: Final[str] = "riai-le.accenture.com"
+ENV_DOMAIN_NAME_SSM_PATH_TEMPLATE: Final[str] = "/<env>/riai/environment/domain_name"
+ENV_SUBDOMAIN_NAME_SSM_PATH_TEMPLATE: Final[str] = "/<env>/riai/environment/subdomain_name"
+
 
 def _get_sns_client() -> Any:
     """Helper function: Lazily import boto3 and return an SNS client."""
@@ -291,6 +296,31 @@ def _classify_stream_exception(exc: Exception) -> str:
     return "unknown"
 
 
+def _get_ssm_parameter_value(environment_name: str, parameter_name: str) -> str | None:
+    """Resolve <env> in SSM parameter path and return decrypted value, or None on lookup failure."""
+    resolved_parameter_name = parameter_name.replace("<env>", environment_name)
+
+    try:
+        boto3_module = __import__("boto3")
+        client_kwargs: dict[str, Any] = {}
+        region_name = os.getenv("REGION_NAME", "")
+        if region_name:
+            client_kwargs["region_name"] = region_name
+
+        ssm_client = boto3_module.client("ssm", **client_kwargs)
+        response = ssm_client.get_parameter(Name=resolved_parameter_name, WithDecryption=True)
+        return str(response["Parameter"]["Value"])
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        logger.warning(
+            "AWS SSM lookup failed for parameter '%s': %s: %s",
+            resolved_parameter_name,
+            type(exc).__name__,
+            exc,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+        return None
+
+
 def _consume_agent_completion_stream(completion_stream: Any, stream_started_at: float) -> dict[str, Any]:
     """Convert Bedrock invoke_agent completion stream to JSON-safe summary."""
     collected_text: list[str] = []
@@ -360,7 +390,33 @@ def _apply_event_overrides(event: dict[str, Any]) -> None:
     """Apply optional runtime overrides from the Lambda event payload.
     """
     if "environment_name" in event and event["environment_name"]:
-        os.environ["ENVIRONMENT_NAME"] = str(event["environment_name"])
+        environment_name = str(event["environment_name"])
+        os.environ["ENVIRONMENT_NAME"] = environment_name
+
+        
+        resolved_domain_name = _get_ssm_parameter_value(
+            environment_name,
+            ENV_DOMAIN_NAME_SSM_PATH_TEMPLATE,
+        )
+        if not resolved_domain_name or resolved_domain_name == "None":
+            resolved_domain_name = DEFAULT_DOMAIN_NAME
+
+        resolved_subdomain_name = _get_ssm_parameter_value(
+            environment_name,
+            ENV_SUBDOMAIN_NAME_SSM_PATH_TEMPLATE,
+        )
+        if not resolved_subdomain_name or resolved_subdomain_name == "None":
+            resolved_subdomain_name = environment_name
+
+        os.environ["DOMAIN_NAME"] = resolved_domain_name
+        os.environ["SUBDOMAIN_NAME"] = resolved_subdomain_name
+
+        logger.info(
+            "Applied environment domain settings: ENVIRONMENT_NAME=%s DOMAIN_NAME=%s SUBDOMAIN_NAME=%s",
+            environment_name,
+            resolved_domain_name,
+            resolved_subdomain_name,
+        )
 
     if "region_name" in event and event["region_name"]:
         os.environ["REGION_NAME"] = str(event["region_name"])
