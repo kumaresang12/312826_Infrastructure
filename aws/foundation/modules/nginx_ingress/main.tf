@@ -73,6 +73,13 @@ resource "helm_release" "nginx_ingress" {
     value = "false"
   }
 
+  # Disable strict annotation validation (v1.12+ rejects legacy annotations like
+  # load-balance: least_conn used by product teams). Required for backward compat.
+  set {
+    name  = "controller.config.enable-annotation-validation"
+    value = "false"
+  }
+
   # Use the real client IP from the ALB X-Forwarded-For header
   set {
     name  = "controller.config.use-forwarded-headers"
