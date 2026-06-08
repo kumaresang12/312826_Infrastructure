@@ -180,13 +180,13 @@ resource "kubectl_manifest" "kafka_cluster" {
             type: internal
             tls: false
             authentication:
-              type: scram-sha-256
+              type: scram-sha-512
           - name: tls
             port: 9093
             type: internal
             tls: true
             authentication:
-              type: scram-sha-256
+              type: scram-sha-512
         authorization:
           type: simple
         
