@@ -45,8 +45,8 @@ _base: SanityBase = SanityBase(COMPONENT_NAME, "DNS resolution and public APIs",
 logger = _base.logger
 results = _base.results
 
-BASE_URL: Final[str] = f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com"
-BASE_RIAI_URL: Final[str] = f"https://{_base.ENVIRONMENT_NAME}.riai-le.accenture.com/riai"
+BASE_URL: Final[str] = f"https://{_base.SUBDOMAIN_NAME}.{_base.DOMAIN_NAME}"
+BASE_RIAI_URL: Final[str] = f"https://{_base.SUBDOMAIN_NAME}.{_base.DOMAIN_NAME}/riai"
 
 CANVAS_BACKEND_PUBLIC_ENDPOINT: Final[str] = os.getenv(
     "CANVAS_BACKEND_PUBLIC_ENDPOINT",
@@ -65,7 +65,7 @@ SEC_API_EXPECTED_DEPENDENCIES: Final[dict[str, str]] = {"opa": "up", "jwt_mapper
 
 MINIO_PUBLIC_BASE_ENDPOINT: Final[str] = os.getenv(
     "MINIO_PUBLIC_BASE_ENDPOINT",
-    f"https://{_base.ENVIRONMENT_NAME}-minio.riai-le.accenture.com",
+    f"https://{_base.SUBDOMAIN_NAME}-minio.{_base.DOMAIN_NAME}",
 ).strip()
 
 MINIO_PUBLIC_CONSOLE_ENDPOINT: Final[str] = os.getenv(

@@ -57,7 +57,7 @@ results = _base.results
 # Public endpoint for external access (init after _base to ensure ENVIRONMENT_NAME is loaded)
 MINIO_PUBLIC_ENDPOINT: Final[str] = os.getenv(
     "MINIO_PUBLIC_ENDPOINT",
-    f"http://{_base.ENVIRONMENT_NAME}-minio.riai-le.accenture.com",
+    f"http://{_base.SUBDOMAIN_NAME}-minio.{_base.DOMAIN_NAME}",
 )
 
 BROWSER_LIKE_REQUEST_HEADERS: Final[dict[str, str]] = {
