@@ -46,7 +46,7 @@ locals {
     production  = ["prod01"]
     staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo"]
     engineering = ["dev01", "test01", "umpdev*"]
-    sandbox     = ["devops*", "umpsbx*"]
+    sandbox     = ["devops*", "umpsbx*", "sbeng*"]
   }
 
   # Get environment patterns for the current account type
@@ -261,10 +261,16 @@ resource "aws_iam_role_policy" "terraform_state" {
 }
 
 # =============================================================================
-# EKS Access Policy
+# EKS + ECS Access Policy (Container Orchestration)
 # =============================================================================
-# Required for EKS cluster management and kubectl access
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Combined into a single managed policy to conserve the managed-policy quota
+# (default 10 per role). EKS for cluster + kubectl access; ECS for cluster,
+# service, task-definition, and task management (used by the codegen-apps
+# pipeline in the Canvas submodule).
+#
+# Note on ECS scoping: ecs:RegisterTaskDefinition and ecs:DescribeTaskDefinition
+# cannot be scoped to a specific resource ARN (AWS limitation). We leave
+# Resource = "*" and rely on the trust policy + account boundary for isolation.
 
 data "aws_iam_policy_document" "eks_access" {
   count = var.enable_eks_access ? 1 : 0
@@ -317,13 +323,77 @@ data "aws_iam_policy_document" "eks_access" {
     ]
     resources = ["*"]
   }
+
+  # ECS cluster management (for the canvas codegen-apps cluster)
+  statement {
+    sid    = "ECSClusterManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateCluster",
+      "ecs:DeleteCluster",
+      "ecs:DescribeClusters",
+      "ecs:ListClusters",
+      "ecs:UpdateCluster",
+      "ecs:PutClusterCapacityProviders",
+      "ecs:TagResource",
+      "ecs:UntagResource",
+      "ecs:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS task definitions (per codegen-app)
+  statement {
+    sid    = "ECSTaskDefinitionManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:RegisterTaskDefinition",
+      "ecs:DescribeTaskDefinition",
+      "ecs:DeregisterTaskDefinition",
+      "ecs:ListTaskDefinitions",
+      "ecs:ListTaskDefinitionFamilies",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS services (per codegen-app)
+  statement {
+    sid    = "ECSServiceManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateService",
+      "ecs:UpdateService",
+      "ecs:DescribeServices",
+      "ecs:ListServices",
+      "ecs:DeleteService",
+      "ecs:UpdateServicePrimaryTaskSet",
+      "ecs:DescribeTaskSets",
+      "ecs:CreateTaskSet",
+      "ecs:UpdateTaskSet",
+      "ecs:DeleteTaskSet",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS task operations (run/stop/describe for ops + ad-hoc tasks)
+  statement {
+    sid    = "ECSTaskOperations"
+    effect = "Allow"
+    actions = [
+      "ecs:RunTask",
+      "ecs:StopTask",
+      "ecs:DescribeTasks",
+      "ecs:ListTasks",
+    ]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_policy" "eks_access" {
   count = var.enable_eks_access ? 1 : 0
 
   name        = "${var.role_name}-eks-access"
-  description = "EKS cluster management and kubectl access permissions"
+  description = "EKS and ECS cluster/service management; kubectl auth via STS"
   policy      = data.aws_iam_policy_document.eks_access[0].json
 
   tags = merge(local.common_tags, {
@@ -546,6 +616,7 @@ data "aws_iam_policy_document" "iam_access" {
       "iam:DeleteRolePolicy",
       "iam:GetRolePolicy",
       "iam:ListRolePolicies",
+      "iam:UpdateAssumeRolePolicy",
       "iam:ListInstanceProfilesForRole",
       "iam:ListAttachedRolePolicies"
     ]

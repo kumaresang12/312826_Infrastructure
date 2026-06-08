@@ -109,6 +109,15 @@ module "canvas" {
   canvas_namespace            = var.canvas_namespace
   canvas_service_account_name = var.canvas_service_account_name
 
+  # Codegen-apps (ECS Fargate substrate for user-provided apps)
+  enable_codegen_apps                  = var.enable_codegen_apps
+  codegen_apps_base_domain             = var.codegen_apps_base_domain
+  codegen_apps_acm_certificate_arn     = var.codegen_apps_acm_certificate_arn
+  codegen_apps_alb_ingress_cidr_blocks = var.codegen_apps_alb_ingress_cidr_blocks
+  codegen_apps_log_retention_days      = var.codegen_apps_log_retention_days
+  codegen_apps_enable_fargate_spot     = var.codegen_apps_enable_fargate_spot
+  codegen_apps_container_insights      = var.codegen_apps_container_insights
+
   # Tags
   tags = local.common_tags
 }
@@ -220,6 +229,7 @@ module "integration_hub" {
   integration_hub_path = var.integration_hub_path
   environment_base_url = local.environment_base_url
 
+  ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
   # Tags
   tags = local.common_tags
 }
