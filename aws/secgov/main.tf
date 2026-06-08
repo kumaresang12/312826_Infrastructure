@@ -128,7 +128,7 @@ module "kafka_topic" {
 # Kafka User with SASL/SSL Authentication
 # =============================================================================
 # Note: Strimzi User Operator manages the KafkaUser credentials and stores the
-# generated SCRAM-SHA-256 password in a secret named after the KafkaUser (secgov-app).
+# generated SCRAM-SHA-512 password in a secret named after the KafkaUser (secgov-app).
 
 resource "kubernetes_manifest" "secgov_kafka_user" {
   count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
@@ -147,7 +147,7 @@ resource "kubernetes_manifest" "secgov_kafka_user" {
     }
     spec = {
       authentication = {
-        type = "scram-sha-256"
+        type = "scram-sha-512"
       }
       authorization = {
         type = "simple"
