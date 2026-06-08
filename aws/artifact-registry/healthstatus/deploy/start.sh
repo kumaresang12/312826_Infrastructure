@@ -21,7 +21,7 @@ for i in $(seq 1 30); do
         exit 1
     fi
 
-    if wget -q --spider http://127.0.0.1:8000/api/health 2>/dev/null; then
+    if wget -q -O /dev/null http://127.0.0.1:8000/api/health 2>/dev/null; then
         echo "Backend is ready."
         break
     fi
