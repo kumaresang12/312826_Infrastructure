@@ -1,5 +1,5 @@
 # =============================================================================
-# dev01-ih-agents ECS Cluster Configuration
+# ih-agents ECS Cluster Configuration
 # =============================================================================
 # This file contains all configurable parameters for the deployment.
 # Update the placeholder values before running the deployment script.
@@ -10,34 +10,34 @@
 # -----------------------------------------------------------------------------
 $Config = @{
     # AWS Account and Region
-    AWS_ACCOUNT_ID       = "952787156724"      # Target AWS account ID
+    AWS_ACCOUNT_ID       = "219024422597"      # Target AWS account ID
     AWS_REGION           = "us-east-1"                        # AWS region
     
-    # Resource Naming Prefix (dev01- prefix applied automatically)
-    RESOURCE_PREFIX      = "dev01"
-    CLUSTER_NAME         = "dev01-ih-agents"
+    # Resource Naming Prefix (demo01- prefix applied automatically)
+    RESOURCE_PREFIX      = "demo01"
+    CLUSTER_NAME         = "demo01-ih-agents"
     
     # Tagging
     OWNER_TAG            = "eloy.domingo"
     PROJECT_TAG          = "IH-agent"
-    ENVIRONMENT_TAG      = "dev01"
+    ENVIRONMENT_TAG      = "demo01"
     AIRID_TAG            = "312826"
     
     # VPC Configuration - MUST be updated
-    VPC_ID               = "vpc-074144bea448a13f0"               # e.g., vpc-xxxxxxxxxxxxxxxxx
-    VPC_CIDR             = "10.11.0.0/21"             # e.g., 10.11.0.0/21
+    VPC_ID               = "vpc-06964f2ee3dbac19d"               # e.g., vpc-xxxxxxxxxxxxxxxxx
+    VPC_CIDR             = "10.31.0.0/21"             # e.g., 10.11.0.0/21
     
     # Subnets - MUST be updated  
-    PRIVATE_SUBNET_1     = "subnet-05ab47a2dbeb7f978"     # Private subnet for ECS tasks
-    PRIVATE_SUBNET_2     = "subnet-0c31b2022c14eec2c"     # Private subnet for ECS tasks
-    PUBLIC_SUBNET_1      = "subnet-08e4d4adb71d1ac42"      # Public subnet for ALB
-    PUBLIC_SUBNET_2      = "subnet-09ee535f33a04aede"      # Public subnet for ALB
+    PRIVATE_SUBNET_1     = "subnet-088a650aca0eab7d0"     # Private subnet for ECS tasks
+    PRIVATE_SUBNET_2     = "subnet-0f3b18477a7d0724a"     # Private subnet for ECS tasks
+    PUBLIC_SUBNET_1      = "subnet-0cbd0d2db98e9cbe9"      # Public subnet for ALB
+    PUBLIC_SUBNET_2      = "subnet-05cd21dc9625bf92b"      # Public subnet for ALB
     
     # Container Image
-    ECR_IMAGE            = "952787156724.dkr.ecr.us-east-1.amazonaws.com/reinvention-ai/ih-agents-ecs:latest"            # e.g., 123456789012.dkr.ecr.us-east-1.amazonaws.com/reinvention-ai/ih-agents-ecs:latest
+    ECR_IMAGE            = "219024422597.dkr.ecr.us-east-1.amazonaws.com/reinvention-ai/ih-agents-ecs:latest"            # e.g., 123456789012.dkr.ecr.us-east-1.amazonaws.com/reinvention-ai/ih-agents-ecs:latest
     
     # S3 Bucket for artifacts (used by builder/deployer agents)
-    ARTIFACT_BUCKET      = "riai-dev01-builder-agent-artifacts"
+    ARTIFACT_BUCKET      = "riai-demo01-builder-agent-artifacts"
     
     # ECS Task Configuration
     TASK_CPU             = "4096"                             # 4 vCPU
