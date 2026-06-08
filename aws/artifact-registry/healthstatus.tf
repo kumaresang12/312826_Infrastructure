@@ -58,6 +58,58 @@ variable "healthstatus_listener_priority" {
   default     = 200
 }
 
+# OIDC / ESO authentication (Keycloak-backed ALB authenticate-oidc action).
+# When sre_ecs_oidc_issuer is empty (default) the OIDC listener rule is
+# disabled (count = 0) and a plain-forward rule is used instead.
+
+variable "sre_ecs_oidc_issuer" {
+  description = "OIDC issuer URL (Keycloak realm URL). When empty, OIDC listener rule is skipped."
+  type        = string
+  default     = ""
+}
+
+variable "sre_ecs_oidc_client_id" {
+  description = "OIDC client ID for the ALB authenticate-oidc action."
+  type        = string
+  default     = ""
+}
+
+variable "sre_ecs_oidc_client_secret" {
+  description = "OIDC client secret for the ALB authenticate-oidc action."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "sre_ecs_oidc_scope" {
+  description = "OIDC scope string for the ALB authenticate-oidc action."
+  type        = string
+  default     = "openid email profile"
+}
+
+variable "sre_ecs_oidc_session_cookie_name" {
+  description = "ALB session cookie name for the OIDC authenticate action."
+  type        = string
+  default     = "AWSELBAuthSessionCookie"
+}
+
+variable "sre_ecs_oidc_session_timeout" {
+  description = "ALB OIDC session timeout in seconds."
+  type        = number
+  default     = 86400
+}
+
+variable "sre_ecs_log_retention_days" {
+  description = "CloudWatch log retention in days for SRE ECS task log groups (minimum 365 for compliance)."
+  type        = number
+  default     = 365
+
+  validation {
+    condition     = var.sre_ecs_log_retention_days >= 365
+    error_message = "Log retention must be at least 365 days for compliance."
+  }
+}
+
 # -----------------------------------------------------------------------------
 # Locals - Health Status
 # -----------------------------------------------------------------------------
@@ -69,6 +121,13 @@ locals {
     Name      = local.healthstatus_name
   })
   healthstatus_service_enabled = var.healthstatus_image_tag != "" && var.healthstatus_image_repository != ""
+
+  # OIDC: derive enabled flag and endpoints from the issuer variable.
+  # Keycloak standard endpoint paths are appended to the realm URL.
+  sre_ecs_oidc_enabled                = var.sre_ecs_oidc_issuer != ""
+  sre_ecs_oidc_authorization_endpoint = "${var.sre_ecs_oidc_issuer}/protocol/openid-connect/auth"
+  sre_ecs_oidc_token_endpoint         = "${var.sre_ecs_oidc_issuer}/protocol/openid-connect/token"
+  sre_ecs_oidc_user_info_endpoint     = "${var.sre_ecs_oidc_issuer}/protocol/openid-connect/userinfo"
 }
 
 # -----------------------------------------------------------------------------
