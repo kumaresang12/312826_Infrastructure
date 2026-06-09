@@ -342,6 +342,27 @@ jobs:
           echo "aurora_rds_host=${AURORA_RDS_HOST}" >> $GITHUB_OUTPUT
           echo "📋 Aurora RDS endpoint: ${AURORA_RDS_HOST}"
 
+          # Fetch Aurora port
+          SSM_KEY_PORT="/${ENVIRONMENT}/riai/aurora/port"
+          echo "Fetching Aurora port from SSM parameter: ${SSM_KEY_PORT}"
+          AURORA_PORT=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PORT}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || true)
+
+          if [ -z "${AURORA_PORT}" ] || [ "${AURORA_PORT}" = "None" ]; then
+            AURORA_PORT="5432"
+            echo "⚠️ Aurora port not found in SSM parameter ${SSM_KEY_PORT}; using fallback default port ${AURORA_PORT}"
+          elif ! echo "${AURORA_PORT}" | grep -Eq '^[0-9]+$'; then
+            echo "⚠️ Aurora port '${AURORA_PORT}' from SSM parameter ${SSM_KEY_PORT} is not numeric; using fallback default port 5432"
+            AURORA_PORT="5432"
+          else
+            echo "Using Aurora port from SSM parameter ${SSM_KEY_PORT}: ${AURORA_PORT}"
+          fi
+
+          echo "aurora_port=${AURORA_PORT}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora port: ${AURORA_PORT}"
+
           # Fetch master username
           SSM_KEY_USER="/${ENVIRONMENT}/riai/aurora/master_username"
           echo "Fetching Aurora master username from SSM parameter: ${SSM_KEY_USER}"
@@ -381,12 +402,13 @@ jobs:
         if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-endpoint.outcome == 'success'
         run: |
           AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+          AURORA_PORT="${{ steps.aurora-endpoint.outputs.aurora_port }}"
 
-          echo "Creating socat tunnel pod to ${AURORA_RDS_HOST}:5432..."
+          echo "Creating socat tunnel pod to ${AURORA_RDS_HOST}:${AURORA_PORT}..."
           kubectl run pg-tunnel \
             --image=alpine/socat \
             --restart=Never \
-            -- tcp-listen:5432,fork,reuseaddr tcp-connect:${AURORA_RDS_HOST}:5432
+            -- tcp-listen:${AURORA_PORT},fork,reuseaddr tcp-connect:${AURORA_RDS_HOST}:${AURORA_PORT}
 
           echo "Waiting for pg-tunnel pod to be ready..."
           kubectl wait --for=condition=Ready pod/pg-tunnel --timeout=60s
@@ -396,14 +418,16 @@ jobs:
         id: aurora-port-forward
         if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-tunnel.outcome == 'success'
         run: |
+          AURORA_PORT="${{ steps.aurora-endpoint.outputs.aurora_port }}"
+
           echo "Starting kubectl port-forward to Aurora tunnel pod..."
-          kubectl port-forward pod/pg-tunnel 5432:5432 &
+          kubectl port-forward pod/pg-tunnel ${AURORA_PORT}:${AURORA_PORT} &
           AURORA_PF_PID=$!
           echo "AURORA_PF_PID=${AURORA_PF_PID}" >> $GITHUB_ENV
-          # Wait for the port-forward to be ready (TCP check on 5432)
+          # Wait for the port-forward to be ready (TCP check on configured Aurora port)
           AURORA_READY=0
           for i in $(seq 1 30); do
-            if nc -z 127.0.0.1 5432 2>/dev/null; then
+            if nc -z 127.0.0.1 ${AURORA_PORT} 2>/dev/null; then
               AURORA_READY=1
               echo "✅ Aurora port-forward is ready"
               break
@@ -427,7 +451,7 @@ jobs:
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           AURORA_HOST: "127.0.0.1"
-          AURORA_PORT: "5432"
+          AURORA_PORT: ${{ steps.aurora-endpoint.outputs.aurora_port }}
           AURORA_USER: ${{ steps.aurora-endpoint.outputs.aurora_user }}
           AURORA_PASSWORD: ${{ steps.aurora-endpoint.outputs.aurora_password }}
           AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
