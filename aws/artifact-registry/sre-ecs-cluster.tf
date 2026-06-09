@@ -391,9 +391,9 @@ resource "aws_lb_listener" "dashboard_https" {
     type = "fixed-response"
 
     fixed_response {
-      content_type = "text/plain"
-      message_body = "404 Not Found - No application configured for this path"
-      status_code  = "404"
+      content_type = "text/html"
+      message_body = "<html><h1>SRE Utilities</h1><a href=\"/dashboard\">Dashboard</a><a href=\"/healthstatus\">Health Status</a></html>"
+      status_code  = "200"
     }
   }
 
