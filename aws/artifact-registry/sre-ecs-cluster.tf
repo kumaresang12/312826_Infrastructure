@@ -392,7 +392,7 @@ resource "aws_lb_listener" "dashboard_https" {
 
     fixed_response {
       content_type = "text/html"
-      message_body = "<html><h1>SRE Utilities</h1><a href=\"/dashboard\">Dashboard</a><a href=\"/healthstatus\">Health Status</a></html>"
+      message_body = "<html><h1>SRE Utilities</h1><a href=\"/dashboard\">Dashboard</a><br/><a href=\"/healthstatus\">Health Status</a></html>"
       status_code  = "200"
     }
   }
