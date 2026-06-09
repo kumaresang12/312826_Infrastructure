@@ -279,7 +279,7 @@ resource "kubernetes_secret_v1" "decision_audit_kafka_secret_copy" {
   type = "Opaque"
 
   data = {
-    username = base64encode(var.kafka_decision_audit_sasl_username)
+    username = var.kafka_decision_audit_sasl_username
     password = data.kubernetes_secret_v1.decision_audit_kafka_user_managed[0].data["password"]
   }
 
