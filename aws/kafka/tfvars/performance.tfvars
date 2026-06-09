@@ -15,7 +15,7 @@ kafka_transaction_state_log_replication_factor    = 2
 kafka_transaction_state_log_min_isr               = 1
 kafka_broker_resources = {
   requests = {
-    cpu    = "1000m"
+    cpu    = "1"
     memory = "4Gi"
   }
   limits = {
