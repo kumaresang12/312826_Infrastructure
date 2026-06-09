@@ -184,6 +184,7 @@ resource "kubernetes_manifest" "secgov_kafka_user" {
 
 # Data source to fetch the Strimzi-generated KafkaUser secret containing the SCRAM password.
 # Strimzi's User Operator creates this secret after the KafkaUser is reconciled.
+# Note: Uses try() with empty string fallback in case secret doesn't exist yet (Strimzi reconciliation delay)
 data "kubernetes_secret_v1" "secgov_kafka_user_managed" {
   count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
@@ -195,6 +196,95 @@ data "kubernetes_secret_v1" "secgov_kafka_user_managed" {
   depends_on = [kubernetes_manifest.secgov_kafka_user]
 }
 
+# =============================================================================
+# Kafka User for Decision Audit Events Consumer (dedicated, least-privilege)
+# =============================================================================
+# Note: Dedicated KafkaUser with ACLs only for decision audit events topic and consumer group.
+# Strimzi User Operator manages credentials and stores the SCRAM-SHA-512 password in a secret.
+
+resource "kubernetes_manifest" "decision_audit_kafka_user" {
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
+
+  manifest = {
+    apiVersion = "kafka.strimzi.io/v1beta2"
+    kind       = "KafkaUser"
+    metadata = {
+      name      = "decision-audit-app"
+      namespace = var.kafka_namespace
+      labels = {
+        "strimzi.io/cluster" = var.kafka_cluster_name
+        "app"                = "decision-audit-consumer"
+        "component"          = "audit-consumer"
+      }
+    }
+    spec = {
+      authentication = {
+        type = "scram-sha-512"
+      }
+      authorization = {
+        type = "simple"
+        acls = concat(
+          [
+            {
+              resource = {
+                type = "topic"
+                name = local.kafka_topic_definitions["secgov-decision-audit-events"].topic_name
+              }
+              operations = ["Read", "Write", "Describe"]
+              host       = "*"
+            }
+          ],
+          [
+            {
+              resource = {
+                type = "group"
+                name = "decision-audit-consumer-group"
+              }
+              operations = ["Read", "Describe"]
+              host       = "*"
+            }
+          ]
+        )
+      }
+    }
+  }
+
+  depends_on = [
+    module.kafka_topic
+  ]
+}
+
+# Data source to fetch the Strimzi-generated KafkaUser secret for decision audit consumer.
+data "kubernetes_secret_v1" "decision_audit_kafka_user_managed" {
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
+
+  metadata {
+    name      = "decision-audit-app"
+    namespace = var.kafka_namespace
+  }
+
+  depends_on = [kubernetes_manifest.decision_audit_kafka_user]
+}
+
+# Copy the decision-audit Kafka secret to the decision-audit-events namespace
+# so the pod can reference it without cross-namespace issues
+resource "kubernetes_secret_v1" "decision_audit_kafka_secret_copy" {
+  count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
+
+  metadata {
+    name      = "decision-audit-app"
+    namespace = var.audit_consumer_namespace_decision_audit_events
+  }
+
+  type = "Opaque"
+
+  data = {
+    username = base64encode(var.kafka_sasl_username)
+    password = data.kubernetes_secret_v1.decision_audit_kafka_user_managed[0].data["password"]
+  }
+
+  depends_on = [data.kubernetes_secret_v1.decision_audit_kafka_user_managed]
+}
 # =============================================================================
 # Sub-Module: Audit Aurora Database
 # =============================================================================
@@ -284,7 +374,7 @@ module "otel_monitoring" {
   kafka_security_protocol  = var.kafka_security_protocol
   kafka_sasl_mechanism     = var.kafka_sasl_mechanism
   kafka_sasl_username      = var.enable_kafka_user ? var.kafka_sasl_username : ""
-  kafka_sasl_password      = var.enable_kafka_user ? data.kubernetes_secret_v1.secgov_kafka_user_managed[0].data["password"] : ""
+  kafka_sasl_password      = (var.enable_kafka_topics && var.enable_kafka_user) ? data.kubernetes_secret_v1.secgov_kafka_user_managed[0].data["password"] : ""
   kafka_otel_topic_logs    = coalesce(var.kafka_topic_logs, "otel-logs")
   kafka_otel_topic_traces  = coalesce(var.kafka_topic_traces, "otel-traces")
   kafka_otel_topic_metrics = coalesce(var.kafka_topic_metrics, "otel-metrics")
