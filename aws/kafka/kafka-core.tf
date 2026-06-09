@@ -119,8 +119,7 @@ resource "kubectl_manifest" "kafka_nodepool" {
       name: kafka-brokers
       namespace: ${var.kafka_namespace}
       labels:
-        # FIX: Added required 'kafka.' prefix for proper tracking [1]
-        kafka.strimzi.io/cluster: ${var.kafka_cluster_name}
+        strimzi.io/cluster: ${var.kafka_cluster_name}
     spec:
       replicas: ${var.kafka_broker_replicas}
       roles:
