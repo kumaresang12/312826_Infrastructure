@@ -26,7 +26,7 @@ on:
         description: 'Comma-separated secondary account aliases (e.g., STAGING,PRODUCTION)'
         required: true
         type: string
-        default: 'SANDBOX,STAGING'
+        default: 'SANDBOX,STAGING,ADOBE'
       project_name:
         description: 'Project name for resource naming'
         required: false
@@ -61,7 +61,7 @@ on:
         description: 'ACM certificate ARN to enable HTTPS on the SRE ECS ALB (required)'
         required: false
         type: string
-        default: ''
+        default: 'arn:aws:acm:us-east-1:952787156724:certificate/80cc9229-a817-4851-a9ee-4cd4ab104b91'
 
 env:
   TOFU_VERSION: '1.10.6'
