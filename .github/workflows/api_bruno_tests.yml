@@ -1,9 +1,18 @@
-name: Canvas API Bruno Tests Workflow
-run-name: "Canvas API Bruno Tests Workflow —> [${{ inputs.environment }}]"
+name: Bruno API Tests Workflow
+run-name: "Bruno API Tests —> [${{ inputs.collection }}] @ [${{ inputs.environment }}]"
 
 on:
   workflow_dispatch:
     inputs:
+      collection:
+        description: 'Bruno API test collection to run'
+        required: true
+        type: choice
+        options:
+          - ri.ai_canvas
+          - ri.ai_enterprise_memory
+          - ri.ai_tools_api
+        default: 'ri.ai_canvas'
       environment:
         description: 'Target Environment (e.g., devops01, devops11, devops15, dev01, demo01, uat01)'
         required: true
@@ -20,11 +29,12 @@ jobs:
     name: Introduction
     runs-on: ubuntu-latest
     steps:
-      - name: Ready to run Bruno collection checks
+      - name: Ready to run Bruno API test collection checks
         run: |
-          echo "This workflow runs Bruno collection checks for the specified AWS test environment."
+          echo "This workflow runs Bruno API test collection for the specified AWS test environment."
           echo "Triggered from branch: ${{ github.ref_name }}"
           echo "Target environment: ${{ inputs.environment }}"
+          echo "Bruno API test collection: ${{ inputs.collection }}"
 
   validate-environment:
     name: Validate target environment
@@ -33,7 +43,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Validate Environment Exists
         uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
@@ -55,7 +65,7 @@ jobs:
     environment: ${{ inputs.environment }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -95,7 +105,8 @@ jobs:
         run: |
           mkdir -p bruno-report
 
-      - name: Resolve canvas base URL from SSM and write Bruno environment
+      - name: Resolve base URL from AWS SSM
+        id: resolve-base-url
         shell: bash
         run: |
           set -euo pipefail
@@ -121,19 +132,45 @@ jobs:
             BASE_URL="${BASE_URL%/}"
           done
 
-          # Construct the Canvas backend URL
-          CANVAS_BASE_URL="${BASE_URL}/riai/canvas-backend"
+          echo "Resolved base URL for environment '${ENV_NAME}': ${BASE_URL}"
+          echo "base_url=${BASE_URL}" >> $GITHUB_OUTPUT
 
-          echo "Resolved Canvas backend URL from AWS SSM base URL for environment '${ENV_NAME}': ${CANVAS_BASE_URL}"
+      - name: Construct backend URL and update Bruno environment
+        shell: bash
+        run: |
+          set -euo pipefail
 
-          GITHUB_ENV_FILE=".github/api_testing/ri.ai_canvas/environments/github_default.bru"
+          COLLECTION="${{ inputs.collection }}"
+          BASE_URL="${{ steps.resolve-base-url.outputs.base_url }}"
+
+          # Map collection to its URL path suffix and environment variable name
+          case "$COLLECTION" in
+            ri.ai_canvas)
+              URL_SUFFIX="/riai/canvas-backend"
+              ;;
+            ri.ai_enterprise_memory)
+              URL_SUFFIX="/riai/enterprise-memory"
+              ;;
+            ri.ai_tools_api)
+              URL_SUFFIX="/riai/tools"
+              ;;
+            *)
+              echo "Unknown collection: ${COLLECTION}"
+              exit 1
+              ;;
+          esac
+
+          BACKEND_URL="${BASE_URL}${URL_SUFFIX}"
+          echo "Collection '${COLLECTION}' backend URL: ${BACKEND_URL}"
+
+          GITHUB_ENV_FILE=".github/api_testing/${COLLECTION}/environments/github_default.bru"
           if [ ! -f "$GITHUB_ENV_FILE" ]; then
             echo "Bruno environment file not found: ${GITHUB_ENV_FILE}"
             exit 1
           fi
 
-          awk -v url="$CANVAS_BASE_URL" '
-            /^[[:space:]]*canvasBaseUrl:[[:space:]]*/ {
+          awk -v url="$BACKEND_URL" '
+            $0 ~ /^[[:space:]]*baseUrl:[[:space:]]*/ {
               sub(/:.*/, ": " url)
               found=1
             }
@@ -143,7 +180,7 @@ jobs:
 
           if [ $? -ne 0 ]; then
             rm -f "$GITHUB_ENV_FILE.tmp"
-            echo "Failed to update canvasBaseUrl in ${GITHUB_ENV_FILE} (canvasBaseUrl key not found)."
+            echo "Failed to update baseUrl in ${GITHUB_ENV_FILE} (variable not found)."
             exit 1
           fi
 
@@ -154,21 +191,21 @@ jobs:
           cat "$GITHUB_ENV_FILE"
 
       - name: Run Bruno collection
-        working-directory: .github/api_testing/ri.ai_canvas
+        working-directory: .github/api_testing/${{ inputs.collection }}
         run: |
           bru run "." \
             -r \
             --env "github_default" \
-            --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
+            --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.collection }}-${{ inputs.environment }}.json"
 
       - name: Publish execution summary
         if: always()
         shell: bash
         run: |
-          REPORT_FILE="$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
+          REPORT_FILE="$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.collection }}-${{ inputs.environment }}.json"
 
           {
-            echo "## 📊 Execution Summary (${{ inputs.environment }})"
+            echo "## 📊 Execution Summary — ${{ inputs.collection }} (${{ inputs.environment }})"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -209,9 +246,9 @@ jobs:
 
       - name: Upload Bruno report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
-          name: bruno-report-${{ inputs.environment }}
-          path: bruno-report/bruno-report-${{ inputs.environment }}.json
+          name: bruno-report-${{ inputs.collection }}-${{ inputs.environment }}
+          path: bruno-report/bruno-report-${{ inputs.collection }}-${{ inputs.environment }}.json
           if-no-files-found: warn
           retention-days: 7

@@ -80,7 +80,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Credential Secret Names
         id: aws-secrets
@@ -124,7 +124,7 @@ jobs:
           echo "Secret Key Secret: ${{ steps.aws-secrets.outputs.secret_key_secret }}"
 
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets[steps.aws-secrets.outputs.access_key_secret] }}
           aws-secret-access-key: ${{ secrets[steps.aws-secrets.outputs.secret_key_secret] }}

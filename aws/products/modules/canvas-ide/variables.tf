@@ -24,13 +24,13 @@ variable "aws_region" {
 variable "canvas_ide_namespace" {
   description = "Kubernetes namespace where the Canvas IDE backend runs"
   type        = string
-  default     = "canvas"
+  default     = "construct"
 }
 
 variable "canvas_ide_service_account_name" {
   description = "Kubernetes service account name for the Canvas IDE backend"
   type        = string
-  default     = "canvas-asl"
+  default     = "construct-asl"
 }
 
 # -----------------------------------------------------------------------------

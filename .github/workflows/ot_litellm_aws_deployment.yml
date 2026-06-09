@@ -76,7 +76,7 @@ jobs:
        
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Validate Environment Exists
         uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
@@ -108,7 +108,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -229,7 +229,7 @@ jobs:
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Upload Plan Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
@@ -260,7 +260,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
@@ -428,6 +428,21 @@ jobs:
           INTERVAL=15
           
           echo "=> Verifying LiteLLM deployment in namespace: $NAMESPACE"
+          
+          # Wait for PostgreSQL cleanup job to complete (if it exists)
+          # This job deletes the PostgreSQL StatefulSet created by Helm Chart bug
+          echo "=> Checking for PostgreSQL cleanup job..."
+          if kubectl get job litellm-postgresql-cleanup -n "$NAMESPACE" &>/dev/null; then
+            echo "=> Waiting for cleanup job to complete (max 120s)..."
+            if kubectl wait --for=condition=complete --timeout=120s job/litellm-postgresql-cleanup -n "$NAMESPACE" 2>/dev/null; then
+              echo "✅ Cleanup job completed successfully"
+            else
+              echo "⚠️ Cleanup job did not complete within timeout (will continue verification)"
+            fi
+          else
+            echo "No cleanup job found (using embedded PostgreSQL or cleanup already done)"
+          fi
+          
           echo "=> Waiting up to ${MAX_WAIT}s for pods to stabilize..."
           
           # Wait for pods to exist
@@ -460,7 +475,8 @@ jobs:
             fi
             
             # Check for crash loops or errors
-            FAILED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -E "Error|CrashLoopBackOff|ImagePullBackOff" || true)
+            # Note: PostgreSQL pods are ignored since they're cleaned up by post-deployment job
+            FAILED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v "postgresql" | grep -E "Error|CrashLoopBackOff|ImagePullBackOff" || true)
             if [ -n "$FAILED" ]; then
               echo "❌ ERROR: Some pods are in failed state:"
               echo "$FAILED"
@@ -558,7 +574,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4

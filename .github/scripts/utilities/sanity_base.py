@@ -26,9 +26,12 @@ class SanityBase:
 
     UNKNOWN_REGION_NAME: Final[str] = "unknown-region"
     UNKNOWN_ENVIRONMENT_NAME: Final[str] = "unknown-environment"
+    DEFAULT_DOMAIN_NAME: Final[str] = "riai-le.accenture.com"
 
     REGION_NAME: str
     ENVIRONMENT_NAME: str
+    DOMAIN_NAME: str
+    SUBDOMAIN_NAME: str
 
     SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
 
@@ -44,6 +47,16 @@ class SanityBase:
         # Resolve per instance to prevent warm-runtime reuse of stale env values.
         self.REGION_NAME: Final[str] = os.getenv("REGION_NAME", self.UNKNOWN_REGION_NAME)
         self.ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", self.UNKNOWN_ENVIRONMENT_NAME)
+
+        domain_name = (os.getenv("DOMAIN_NAME") or "").strip()
+        if not domain_name or domain_name == "None":
+            domain_name = self.DEFAULT_DOMAIN_NAME
+        self.DOMAIN_NAME: Final[str] = domain_name
+
+        subdomain_name = (os.getenv("SUBDOMAIN_NAME") or "").strip()
+        if not subdomain_name or subdomain_name == "None":
+            subdomain_name = self.ENVIRONMENT_NAME
+        self.SUBDOMAIN_NAME: Final[str] = subdomain_name
 
         self.component_name: str = component_name
         self.component_name_friendly: str = component_name.upper()
@@ -130,6 +143,7 @@ class SanityBase:
         self.logger.info("=" * 80)
         self.logger.info("Environment: %s | Cloud: %s | Region: %s", self.ENVIRONMENT_NAME, cloud_provider.value, self.REGION_NAME)
         self.logger.info("Component: %s | Test: %s", self.component_name_friendly, self.test_target)
+        self.logger.info("Domain context: subdomain=%s | domain=%s", self.SUBDOMAIN_NAME, self.DOMAIN_NAME)
         self.logger.info("=" * 80)
         self.logger.info("Running sanity script for '%s' ...", self.component_name_friendly)
         self.logger.debug("Logs will be written to: %s", self.log_file)

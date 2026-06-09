@@ -262,7 +262,7 @@ jobs:
       
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Validate Environment Exists
         uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
@@ -365,7 +365,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -446,7 +446,17 @@ jobs:
           if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
-          
+
+          # Optional ALB certificate ARN for codegen-apps
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for ih agents
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -474,7 +484,7 @@ jobs:
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Upload Plan Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
@@ -496,7 +506,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
@@ -562,6 +572,16 @@ jobs:
 
           if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for codegen-apps
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for ih agents
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
@@ -642,7 +662,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
@@ -708,6 +728,16 @@ jobs:
 
           if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for codegen-apps
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for ih agents
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV

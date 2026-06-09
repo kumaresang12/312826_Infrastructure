@@ -408,6 +408,3 @@ resource "aws_ssm_parameter" "enterprise_memory_external_url" {
 
   tags = local.module_tags
 }
-
-
-

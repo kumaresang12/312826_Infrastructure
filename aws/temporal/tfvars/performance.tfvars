@@ -11,20 +11,7 @@ environment_type = "performance"
 # Temporal Server Replicas - Minimal for performance
 temporal_server_replicas = 1
 
-# Elasticsearch Configuration - Minimal for performance
-elasticsearch_enabled  = true
-elasticsearch_replicas = 1
-
-# Monitoring - Disabled for performance
-prometheus_enabled = false
-grafana_enabled    = false
-
 # Resource Limits - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
-elasticsearch_cpu_request    = "500m"
-elasticsearch_cpu_limit      = "1"
-elasticsearch_memory_request = "4Gi"
-elasticsearch_memory_limit   = "16Gi"
-
 temporal_history_cpu_request    = "500m"
 temporal_history_cpu_limit      = "1"
 temporal_history_memory_request = "2Gi"
