@@ -316,8 +316,7 @@ resource "aws_launch_template" "eks_nodes" {
 # EKS Node Group
 resource "aws_eks_node_group" "main" {
   cluster_name    = aws_eks_cluster.main.name
-  # Use name_prefix instead of fixed name to allow graceful replacement
-  # when launch_template or other replacement-triggering changes occur
+  # Use name_prefix for graceful replacements when launch_template changes
   node_group_name_prefix = var.node_group_name != null ? "${var.node_group_name}-" : "${var.cluster_name}-nodes-"
   node_role_arn   = aws_iam_role.eks_nodes.arn
   subnet_ids      = var.node_subnet_ids
@@ -349,6 +348,10 @@ resource "aws_eks_node_group" "main" {
   # Create new node group before destroying old one
   lifecycle {
     create_before_destroy = true
+    # Ignore launch template version drift:
+    # AWS stores concrete version number (e.g., "1") but we use "$Latest"
+    # This prevents unnecessary updates on every plan
+    ignore_changes = [launch_template[0].version]
   }
 
   # Ensure that IAM Role permissions are created before and deleted after EKS Node Group handling.
