@@ -19,7 +19,7 @@ kafka_broker_resources = {
     memory = "4Gi"
   }
   limits = {
-    cpu    = "2000m"
+    cpu    = "2"
     memory = "8Gi"
   }
 }
