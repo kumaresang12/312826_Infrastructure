@@ -305,7 +305,7 @@ resource "aws_launch_template" "eks_nodes" {
       {
         Name                 = "${var.cluster_name}-node"
         isto_containers      = "aws_eks"
-        isto_iaas_containers = "FALSE"  # Required tag for ISTO compliance
+        isto_iaas_containers = "TRUE"  # Required tag for ISTO compliance
       }
     )
   }
