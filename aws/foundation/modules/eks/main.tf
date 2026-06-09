@@ -341,17 +341,13 @@ resource "aws_eks_node_group" "main" {
   # Use launch template for EC2 instance tags
   launch_template {
     id      = aws_launch_template.eks_nodes.id
-    version = "$Latest"
+    version = aws_launch_template.eks_nodes.latest_version
   }
 
   # Lifecycle rule to allow graceful replacement:
   # Create new node group before destroying old one
   lifecycle {
     create_before_destroy = true
-    # Ignore launch template version drift:
-    # AWS stores concrete version number (e.g., "1") but we use "$Latest"
-    # This prevents unnecessary updates on every plan
-    ignore_changes = [launch_template[0].version]
   }
 
   # Ensure that IAM Role permissions are created before and deleted after EKS Node Group handling.
