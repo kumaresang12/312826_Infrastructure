@@ -31,7 +31,7 @@ variable "healthstatus_image_tag" {
 variable "healthstatus_container_port" {
   description = "Port the combined nginx container listens on."
   type        = number
-  default     = 80
+  default     = 8080
 }
 
 variable "healthstatus_task_cpu" {
