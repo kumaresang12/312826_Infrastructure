@@ -266,6 +266,53 @@ resource "aws_iam_openid_connect_provider" "eks" {
   tags = var.tags
 }
 
+# =============================================================================
+# Launch Template for EKS Nodes
+# =============================================================================
+# This Launch Template is required to apply EC2 instance tags to the nodes.
+# Without it, tags on aws_eks_node_group only apply to the Node Group resource,
+# not to the individual EC2 instances.
+# =============================================================================
+resource "aws_launch_template" "eks_nodes" {
+  name_prefix = "${var.cluster_name}-node-"
+  description = "Launch template for EKS nodes with required EC2 instance tags"
+
+  # Block device mapping (disk configuration)
+  block_device_mappings {
+    device_name = "/dev/xvda"
+
+    ebs {
+      volume_size           = var.disk_size
+      volume_type           = "gp3"
+      delete_on_termination = true
+      encrypted             = true
+    }
+  }
+
+  # Metadata options (IMDSv2)
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required" # Enforce IMDSv2
+    http_put_response_hop_limit = 2
+  }
+
+  # Tag specifications for EC2 instances
+  tag_specifications {
+    resource_type = "instance"
+
+    tags = merge(
+      var.tags,
+      {
+        Name                 = "${var.cluster_name}-node"
+        isto_containers      = "aws_eks"
+        isto_iaas_containers = "TRUE"  # Required tag for ISTO compliance
+      }
+    )
+  }
+
+  tags = var.tags
+}
+
 # EKS Node Group
 resource "aws_eks_node_group" "main" {
   cluster_name    = aws_eks_cluster.main.name
@@ -276,7 +323,7 @@ resource "aws_eks_node_group" "main" {
   capacity_type  = var.capacity_type
   instance_types = var.instance_types
   ami_type       = var.ami_type
-  disk_size      = var.disk_size
+  # disk_size is now configured in launch_template
 
   labels = var.kubernetes_labels
 
@@ -288,6 +335,12 @@ resource "aws_eks_node_group" "main" {
 
   update_config {
     max_unavailable = var.max_unavailable
+  }
+
+  # Use launch template for EC2 instance tags
+  launch_template {
+    id      = aws_launch_template.eks_nodes.id
+    version = "$Latest"
   }
 
   # Ensure that IAM Role permissions are created before and deleted after EKS Node Group handling.
