@@ -353,8 +353,8 @@ jobs:
           if [ -z "${AURORA_PORT}" ] || [ "${AURORA_PORT}" = "None" ]; then
             AURORA_PORT="5432"
             echo "⚠️ Aurora port not found in SSM parameter ${SSM_KEY_PORT}; using fallback default port ${AURORA_PORT}"
-          elif ! echo "${AURORA_PORT}" | grep -Eq '^[0-9]+$'; then
-            echo "⚠️ Aurora port '${AURORA_PORT}' from SSM parameter ${SSM_KEY_PORT} is not numeric; using fallback default port 5432"
+          elif ! [[ "${AURORA_PORT}" =~ ^[0-9]+$ ]] || [ "${AURORA_PORT}" -lt 1 ] || [ "${AURORA_PORT}" -gt 65535 ]; then
+            echo "⚠️ Aurora port '${AURORA_PORT}' from SSM parameter ${SSM_KEY_PORT} is invalid; using fallback default port 5432"
             AURORA_PORT="5432"
           else
             echo "Using Aurora port from SSM parameter ${SSM_KEY_PORT}: ${AURORA_PORT}"
