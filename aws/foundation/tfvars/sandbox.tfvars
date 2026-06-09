@@ -13,7 +13,7 @@ environment_type = "sandbox"
 # =============================================================================
 
 kubernetes_version = "1.34"
-eks_instance_types = ["r6i.2xlarge"]
+eks_instance_types = ["r6i.4xlarge"]
 eks_desired_size   = 2
 eks_max_size       = 4
 eks_min_size       = 2
