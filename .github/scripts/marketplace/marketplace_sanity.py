@@ -37,11 +37,23 @@ from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disa
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "")
+COMPONENT_NAME: Final[str] = "marketplace"
+
+_base: SanityBase = SanityBase(COMPONENT_NAME, "marketplace-public-routes")
+COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
+logger = _base.logger
+results = _base.results
+
+# Derive Marketplace base domain from environment or defaults, ensuring no trailing slash.
+_default_marketplace_base_domain = (
+    f"https://{_base.SUBDOMAIN_NAME}.{_base.DOMAIN_NAME}"
+    if _base.SUBDOMAIN_NAME and _base.DOMAIN_NAME
+    else "https://127.0.0.1"
+)
 
 MARKETPLACE_BASE_DOMAIN: Final[str] = os.getenv(
     "MARKETPLACE_BASE_DOMAIN",
-    f"https://{ENVIRONMENT_NAME}.riai-le.accenture.com" if ENVIRONMENT_NAME else "https://127.0.0.1",
+    _default_marketplace_base_domain,
 ).rstrip("/")
 
 MARKETPLACE_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("MARKETPLACE_CONNECTION_TIMEOUT", "15"))
@@ -75,18 +87,11 @@ MARKETPLACE_NEUMPMCP_ALLOW_K8S_FALLBACK: Final[bool] = os.getenv(
 MARKETPLACE_UI_ROUTES_CSV: Final[str] = os.getenv("MARKETPLACE_UI_ROUTES", "imagegen,neumpui")
 MARKETPLACE_PROTECTED_ROUTES_CSV: Final[str] = os.getenv("MARKETPLACE_PROTECTED_ROUTES", "neumpapi,neumpmcp")
 
-COMPONENT_NAME: Final[str] = "marketplace"
-
 REQUEST_HEADERS: Final[dict[str, str]] = {
     "Connection": "close",
     "User-Agent": "riai-marketplace-sanity/1.0",
     "Accept": "application/json,text/html,*/*",
 }
-
-_base: SanityBase = SanityBase(COMPONENT_NAME, MARKETPLACE_BASE_DOMAIN)
-COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
-logger = _base.logger
-results = _base.results
 
 
 def _split_csv(value: str) -> list[str]:

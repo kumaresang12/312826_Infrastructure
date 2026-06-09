@@ -60,6 +60,8 @@ All operations are **read-only** — no `kubectl apply/delete/patch/edit`.
 # Via external ALB URL
 export REGION_NAME="us-east-1"
 export ENVIRONMENT_NAME="demo01"
+export SUBDOMAIN_NAME="demo01"
+export DOMAIN_NAME="riai-le.accenture.com"
 export TOOLS_API_ENDPOINT="https://demo01.riai-le.accenture.com/riai/tools"
 python .github/scripts/tools_api/tools_api_sanity.py
 
@@ -75,6 +77,8 @@ python .github/scripts/tools_api/tools_api_sanity.py
 # Via external ALB URL
 export REGION_NAME="us-east-1"
 export ENVIRONMENT_NAME="demo01"
+export SUBDOMAIN_NAME="demo01"
+export DOMAIN_NAME="riai-le.accenture.com"
 export ENTERPRISE_MEMORY_ENDPOINT="https://demo01.riai-le.accenture.com/riai/enterprise-memory"
 python .github/scripts/enterprise_memory/enterprise_memory_sanity.py
 

@@ -23,10 +23,10 @@ on:
         type: string
         default: 'ENGINEERING'
       secondary_account_aliases:
-        description: 'Comma-separated secondary account aliases (e.g., STAGING,PRODUCTION)'
+        description: 'Comma-separated secondary account aliases (e.g., STAGING,PRODUCTION,ADOBE)'
         required: true
         type: string
-        default: 'SANDBOX,STAGING'
+        default: 'SANDBOX,STAGING,ADOBE'
       project_name:
         description: 'Project name for resource naming'
         required: false
@@ -62,6 +62,16 @@ on:
         required: false
         type: string
         default: ''
+      dashboard_transit_gateway_id:
+        description: 'Transit Gateway ID for VPN connectivity (e.g., tgw-0fb01471648ace05d)'
+        required: false
+        type: string
+        default: 'tgw-0fb01471648ace05d'
+      dashboard_vpn_cidr:
+        description: 'CIDR block for VPN traffic routed through the transit gateway'
+        required: false
+        type: string
+        default: '172.16.0.0/21'
 
 env:
   TOFU_VERSION: '1.10.6'
@@ -291,6 +301,7 @@ jobs:
           AWS_PRODUCTION_ACCOUNT_ID: ${{ vars.AWS_PRODUCTION_ACCOUNT_ID }}
           AWS_SANDBOX_ACCOUNT_ID: ${{ vars.AWS_SANDBOX_ACCOUNT_ID }}
           AWS_ENGINEERING_ACCOUNT_ID: ${{ vars.AWS_ENGINEERING_ACCOUNT_ID }}
+          AWS_ADOBE_ACCOUNT_ID: ${{ vars.AWS_ADOBE_ACCOUNT_ID }}
 
       - name: Create OpenTofu variables file
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -317,6 +328,8 @@ jobs:
           dashboard_image_repository    = "${{ needs.build-dashboard-image.outputs.image_repository }}"
           dashboard_image_tag           = "${{ needs.build-dashboard-image.outputs.image_tag }}"
           dashboard_acm_certificate_arn = "${{ inputs.dashboard_acm_certificate_arn }}"
+          dashboard_transit_gateway_id  = "${{ inputs.dashboard_transit_gateway_id }}"
+          dashboard_vpn_cidr            = "${{ inputs.dashboard_vpn_cidr }}"
           dashboard_github_token        = "${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}"
 
           tags = {

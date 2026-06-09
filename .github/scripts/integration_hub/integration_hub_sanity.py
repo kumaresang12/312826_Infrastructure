@@ -44,8 +44,16 @@ from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disa
 # Configuration
 # ---------------------------------------------------------------------------
 
+COMPONENT_NAME: Final[str] = "integration-hub"
+
+# Initialise shared base once (logging, results, env context).
+_base: SanityBase = SanityBase(COMPONENT_NAME, "integration-hub-public-routes")
+COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
+logger = _base.logger
+results = _base.results
+
 DEFAULT_INTEGRATION_HUB_ENDPOINT: Final[str] = (
-    f"https://{os.getenv('ENVIRONMENT_NAME', 'unknown-environment')}.riai-le.accenture.com"
+    f"https://{_base.SUBDOMAIN_NAME}.{_base.DOMAIN_NAME}"
     "/riai/integration-hub"
 )
 
@@ -58,8 +66,6 @@ INTEGRATION_HUB_CONNECTION_TIMEOUT: Final[int] = int(
     os.getenv("INTEGRATION_HUB_CONNECTION_TIMEOUT", "15")
 )
 
-COMPONENT_NAME: Final[str] = "integration-hub"
-
 PASS_STATUSES: Final[set[int]] = {200, 401, 403}
 WARN_STATUSES: Final[set[int]] = {301, 302, 307, 308, 405, 429}
 
@@ -68,13 +74,6 @@ REQUEST_HEADERS: Final[dict[str, str]] = {
     "User-Agent": "riai-integration-hub-sanity/1.0",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 }
-
-
-# Initialise shared base (logging, results, env context)
-_base: SanityBase = SanityBase(COMPONENT_NAME, INTEGRATION_HUB_ENDPOINT)
-COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
-logger = _base.logger
-results = _base.results
 
 
 class ExitState:

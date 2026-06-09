@@ -29,12 +29,13 @@ variable "account_type" {
     - staging:     Branches 'main' and 'release/*', deploys to uat/demo/performance
     - engineering: Branches 'main', 'release/*', and 'dev', deploys to dev01/test
     - sandbox:     All branches allowed, deploys to devops* environments
+    - adobe:       Adobe-specific account
   EOT
   type        = string
 
   validation {
-    condition     = contains(["production", "staging", "engineering", "sandbox"], var.account_type)
-    error_message = "Account type must be one of: production, staging, engineering, sandbox."
+    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe"], var.account_type)
+    error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe."
   }
 }
 
