@@ -26,6 +26,6 @@ resource "kubernetes_storage_class" "ebs_gp3" {
   }
 }
 
-# NOTE: The gp2 storage class patching has been removed as modern EKS clusters
-# (1.23+) no longer include gp2 by default. If you need to patch gp2, do it manually:
-# kubectl annotate storageclass gp2 storageclass.kubernetes.io/is-default-class=false --overwrite
+# NOTE: Automatic gp2 default-class patching was removed because newer EKS clusters may not have a "gp2" StorageClass.
+# If you are upgrading an older cluster that still has gp2 marked as default, remove that annotation manually to avoid multiple defaults:
+# kubectl annotate storageclass gp2 storageclass.kubernetes.io/is-default-class="false" --overwrite
