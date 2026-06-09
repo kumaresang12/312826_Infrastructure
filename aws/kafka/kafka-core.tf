@@ -113,7 +113,7 @@ resource "kubernetes_config_map" "kafka_metrics" {
 # -----------------------------------------------------------------------------
 resource "kubectl_manifest" "kafka_nodepool" {
   yaml_body = <<-YAML
-    apiVersion: kafka.strimzi.io/v1beta2
+    apiVersion: kafka.strimzi.io/v1
     kind: KafkaNodePool
     metadata:
       name: kafka-brokers
@@ -160,7 +160,7 @@ resource "kubectl_manifest" "kafka_nodepool" {
 # -----------------------------------------------------------------------------
 resource "kubectl_manifest" "kafka_cluster" {
   yaml_body = <<-YAML
-    apiVersion: kafka.strimzi.io/v1beta2
+    apiVersion: kafka.strimzi.io/v1
     kind: Kafka
     metadata:
       name: ${var.kafka_cluster_name}
