@@ -57,13 +57,13 @@ resource "kubernetes_cluster_role" "postgresql_cleanup" {
   rule {
     api_groups = ["apps"]
     resources  = ["statefulsets"]
-    verbs      = ["get", "list", "delete"]
+    verbs      = ["get", "list", "delete", "watch"]
   }
 
   rule {
     api_groups = [""]
     resources  = ["persistentvolumeclaims"]
-    verbs      = ["get", "list", "delete"]
+    verbs      = ["get", "list", "delete", "watch"]
   }
 }
 
