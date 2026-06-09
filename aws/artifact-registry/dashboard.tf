@@ -99,6 +99,18 @@ variable "dashboard_infra_repo" {
   default     = "Accenture-NEU/312826_Infrastructure"
 }
 
+variable "dashboard_vpn_cidr" {
+  description = "CIDR block for VPN traffic routed through the transit gateway."
+  type        = string
+  default     = "172.16.0.0/21"
+}
+
+variable "dashboard_transit_gateway_id" {
+  description = "Transit Gateway ID for VPN connectivity. When empty, no transit gateway routes are created."
+  type        = string
+  default     = ""
+}
+
 # -----------------------------------------------------------------------------
 # Locals
 # -----------------------------------------------------------------------------
@@ -221,6 +233,15 @@ resource "aws_route_table" "dashboard_public" {
     gateway_id = aws_internet_gateway.dashboard.id
   }
 
+  # VPN route via Transit Gateway (when configured)
+  dynamic "route" {
+    for_each = var.dashboard_transit_gateway_id != "" ? [1] : []
+    content {
+      cidr_block         = var.dashboard_vpn_cidr
+      transit_gateway_id = var.dashboard_transit_gateway_id
+    }
+  }
+
   tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-public-rt" })
 }
 
@@ -267,6 +288,15 @@ resource "aws_route_table" "dashboard_private" {
   route {
     cidr_block     = "0.0.0.0/0"
     nat_gateway_id = aws_nat_gateway.dashboard.id
+  }
+
+  # VPN route via Transit Gateway (when configured)
+  dynamic "route" {
+    for_each = var.dashboard_transit_gateway_id != "" ? [1] : []
+    content {
+      cidr_block         = var.dashboard_vpn_cidr
+      transit_gateway_id = var.dashboard_transit_gateway_id
+    }
   }
 
   tags = merge(local.dashboard_tags, { Name = "${local.dashboard_name}-private-rt" })
