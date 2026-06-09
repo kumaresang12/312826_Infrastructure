@@ -104,7 +104,7 @@ resource "aws_security_group" "healthstatus_tasks" {
 # -----------------------------------------------------------------------------
 
 resource "aws_lb_target_group" "healthstatus" {
-  name        = local.healthstatus_name
+  name_prefix = "hs-"
   port        = var.healthstatus_container_port
   protocol    = "HTTP"
   target_type = "ip"
@@ -122,6 +122,10 @@ resource "aws_lb_target_group" "healthstatus" {
   }
 
   tags = local.healthstatus_tags
+
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # -----------------------------------------------------------------------------
