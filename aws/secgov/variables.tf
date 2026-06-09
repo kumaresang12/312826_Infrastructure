@@ -787,6 +787,20 @@ variable "kafka_decision_audit_event_type_base" {
   default     = "policy.decision.made"
 }
 
+# ── Kafka Decision Audit User ─────────────────────────────────────────────────
+
+variable "kafka_decision_audit_sasl_username" {
+  description = "SASL username for the Decision Audit Events Kafka consumer"
+  type        = string
+  default     = "decision-audit-app"
+}
+
+variable "kafka_decision_audit_consumer_group" {
+  description = "Kafka consumer group name for the Decision Audit Events consumer"
+  type        = string
+  default     = "decision-audit-consumer-group"
+}
+
 # ── OpenTelemetry ─────────────────────────────────────────────────────────────
 
 variable "otel_enabled" {

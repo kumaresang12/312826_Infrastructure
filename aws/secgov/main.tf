@@ -209,7 +209,7 @@ resource "kubernetes_manifest" "decision_audit_kafka_user" {
     apiVersion = "kafka.strimzi.io/v1beta2"
     kind       = "KafkaUser"
     metadata = {
-      name      = "decision-audit-app"
+      name      = var.kafka_decision_audit_sasl_username
       namespace = var.kafka_namespace
       labels = {
         "strimzi.io/cluster" = var.kafka_cluster_name
@@ -238,7 +238,7 @@ resource "kubernetes_manifest" "decision_audit_kafka_user" {
             {
               resource = {
                 type = "group"
-                name = "decision-audit-consumer-group"
+                name = var.kafka_decision_audit_consumer_group
               }
               operations = ["Read", "Describe"]
               host       = "*"
@@ -259,7 +259,7 @@ data "kubernetes_secret_v1" "decision_audit_kafka_user_managed" {
   count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   metadata {
-    name      = "decision-audit-app"
+    name      = var.kafka_decision_audit_sasl_username
     namespace = var.kafka_namespace
   }
 
@@ -272,14 +272,14 @@ resource "kubernetes_secret_v1" "decision_audit_kafka_secret_copy" {
   count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   metadata {
-    name      = "decision-audit-app"
+    name      = var.kafka_decision_audit_sasl_username
     namespace = var.audit_consumer_namespace_decision_audit_events
   }
 
   type = "Opaque"
 
   data = {
-    username = base64encode(var.kafka_sasl_username)
+    username = base64encode(var.kafka_decision_audit_sasl_username)
     password = data.kubernetes_secret_v1.decision_audit_kafka_user_managed[0].data["password"]
   }
 
