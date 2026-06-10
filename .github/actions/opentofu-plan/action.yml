@@ -121,9 +121,9 @@ runs:
         if tofu state list 2>/dev/null | grep -q 'aws_autoscaling_attachment.keycloak\[0\]'; then
           echo "Found ASG attachment in state - verifying..."
           
-          # Get ASG name from state
+          # Get ASG name from state (the 'id' field is the ASG name)
           STATE_ASG=$(tofu state show 'aws_autoscaling_attachment.keycloak[0]' 2>/dev/null | \
-            grep 'autoscaling_group_name' | awk -F'"' '{print $2}' || echo "")
+            grep -E '^\s*id\s*=' | sed -n 's/.*= "\(.*\)"/\1/p' || echo "")
           
           if [ -n "$STATE_ASG" ]; then
             echo "State references ASG: $STATE_ASG"
