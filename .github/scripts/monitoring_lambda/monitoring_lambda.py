@@ -7,6 +7,8 @@ Behavior:
 
 Optional event fields:
 - environment_name: override ENVIRONMENT_NAME for logs.
+- domain_name: explicit DOMAIN_NAME override for URL construction (highest precedence).
+- subdomain_name: explicit SUBDOMAIN_NAME override for URL construction (highest precedence).
 - region_name: override REGION_NAME for logs.
 - simulated_failure: optional simulated failure switch for testing.
 - source: optional sender email override for downstream email action.
@@ -387,36 +389,72 @@ def _consume_agent_completion_stream(completion_stream: Any, stream_started_at: 
 
 
 def _apply_event_overrides(event: dict[str, Any]) -> None:
-    """Apply optional runtime overrides from the Lambda event payload.
+    """Apply runtime overrides from the Lambda event payload.
+
+    Resolution rules for domain context (highest to lowest precedence):
+    1. Explicit event overrides:
+        - event["domain_name"] -> DOMAIN_NAME
+        - event["subdomain_name"] -> SUBDOMAIN_NAME
+    2. AWS SSM lookups (only when ENVIRONMENT_NAME is known):
+        - /<env>/riai/environment/domain_name
+        - /<env>/riai/environment/subdomain_name
+    3. Legacy fallback values:
+        - DOMAIN_NAME defaults to DEFAULT_DOMAIN_NAME
+        - SUBDOMAIN_NAME defaults to ENVIRONMENT_NAME
+
+    This ordering supports cross-account runs where SSM may not be readable:
+    callers can pass explicit domain/subdomain values and bypass SSM safely.
     """
-    if "environment_name" in event and event["environment_name"]:
-        environment_name = str(event["environment_name"])
+    def _normalize_optional(value: Any) -> str | None:
+        """Return normalized string value or None for empty/None-like inputs."""
+        normalized = str(value).strip() if value is not None else ""
+        if not normalized or normalized == "None":
+            return None
+        return normalized
+
+    environment_name = _normalize_optional(event.get("environment_name")) or ""
+    if environment_name:
         os.environ["ENVIRONMENT_NAME"] = environment_name
+    else:
+        environment_name = str(os.getenv("ENVIRONMENT_NAME", "")).strip()
 
-        
-        resolved_domain_name = _get_ssm_parameter_value(
-            environment_name,
-            ENV_DOMAIN_NAME_SSM_PATH_TEMPLATE,
+    # Step 1: explicit per-invocation overrides (highest precedence).
+    resolved_domain_name = _normalize_optional(event.get("domain_name"))
+    resolved_subdomain_name = _normalize_optional(event.get("subdomain_name"))
+
+    # Step 2: SSM lookup when environment context exists and no explicit override was provided.
+    if environment_name and not resolved_domain_name:
+        resolved_domain_name = _normalize_optional(
+            _get_ssm_parameter_value(
+                environment_name,
+                ENV_DOMAIN_NAME_SSM_PATH_TEMPLATE,
+            )
         )
-        if not resolved_domain_name or resolved_domain_name == "None":
-            resolved_domain_name = DEFAULT_DOMAIN_NAME
 
-        resolved_subdomain_name = _get_ssm_parameter_value(
-            environment_name,
-            ENV_SUBDOMAIN_NAME_SSM_PATH_TEMPLATE,
+    if environment_name and not resolved_subdomain_name:
+        resolved_subdomain_name = _normalize_optional(
+            _get_ssm_parameter_value(
+                environment_name,
+                ENV_SUBDOMAIN_NAME_SSM_PATH_TEMPLATE,
+            )
         )
-        if not resolved_subdomain_name or resolved_subdomain_name == "None":
-            resolved_subdomain_name = environment_name
 
-        os.environ["DOMAIN_NAME"] = resolved_domain_name
-        os.environ["SUBDOMAIN_NAME"] = resolved_subdomain_name
+    # Step 3: legacy fallback for backward compatibility.
+    if not resolved_domain_name:
+        resolved_domain_name = DEFAULT_DOMAIN_NAME
 
-        logger.info(
-            "Applied environment domain settings: ENVIRONMENT_NAME=%s DOMAIN_NAME=%s SUBDOMAIN_NAME=%s",
-            environment_name,
-            resolved_domain_name,
-            resolved_subdomain_name,
-        )
+    if not resolved_subdomain_name:
+        resolved_subdomain_name = environment_name
+
+    os.environ["DOMAIN_NAME"] = resolved_domain_name
+    os.environ["SUBDOMAIN_NAME"] = resolved_subdomain_name
+
+    logger.info(
+        "Applied environment domain settings: ENVIRONMENT_NAME=%s DOMAIN_NAME=%s SUBDOMAIN_NAME=%s",
+        environment_name,
+        resolved_domain_name,
+        resolved_subdomain_name,
+    )
 
     if "region_name" in event and event["region_name"]:
         os.environ["REGION_NAME"] = str(event["region_name"])

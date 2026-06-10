@@ -140,6 +140,24 @@ Add inline policy LambdaBedrockInvokeAgent:
 }
 ```
 
+Add inline policy SsmReadParameters:
+
+```json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": [
+                "ssm:GetParameter",
+                "ssm:GetParameters"
+            ],
+            "Resource": "arn:aws:ssm:*:*:parameter/*/riai/*"
+        }
+    ]
+}
+```
+
 ### Step 2: Create Monitor Lambda env_monitor_prod
 
 Create Lambda:
