@@ -165,15 +165,11 @@ resource "aws_lb_listener_rule" "keycloak" {
 }
 
 # Auto-register EKS nodes to the Keycloak target group
+# Note: ASG name is dynamically queried from EKS cluster (see ssm-inputs.tf)
+# so this attachment always references the current node group
 resource "aws_autoscaling_attachment" "keycloak" {
   count = var.enable_alb_integration ? 1 : 0
 
   autoscaling_group_name = local.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.keycloak[0].arn
-
-  # Automatically replace this attachment if the ASG name changes
-  # (e.g., when Foundation recreates the EKS node group)
-  lifecycle {
-    create_before_destroy = true
-  }
 }

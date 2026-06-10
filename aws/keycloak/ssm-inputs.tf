@@ -41,9 +41,17 @@ data "aws_ssm_parameter" "alb_https_listener_arn" {
   name  = "${local.ssm_prefix}/alb/https_listener_arn"
 }
 
-data "aws_ssm_parameter" "autoscaling_group_name" {
-  count = var.enable_alb_integration ? 1 : 0
-  name  = "${local.ssm_prefix}/autoscaling/group_name"
+# -----------------------------------------------------------------------------
+# Dynamic ASG Lookup from EKS Cluster
+# -----------------------------------------------------------------------------
+# Instead of reading a static SSM parameter, we query the current node group
+# directly from the EKS cluster. This ensures we always use the current ASG,
+# even if Foundation recreates the node group.
+# -----------------------------------------------------------------------------
+data "aws_eks_node_group" "main" {
+  count           = var.enable_alb_integration ? 1 : 0
+  cluster_name    = data.aws_ssm_parameter.eks_cluster_name.value
+  node_group_name = "${data.aws_ssm_parameter.eks_cluster_name.value}-nodes"
 }
 
 # -----------------------------------------------------------------------------
@@ -89,7 +97,10 @@ locals {
 
   # ALB Configuration (optional - only if enable_alb_integration is true)
   alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
-  autoscaling_group_name = var.enable_alb_integration ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
+  
+  # ASG Name - Dynamically queried from current EKS node group
+  # This ensures we always use the current ASG, even after Foundation recreates the node group
+  autoscaling_group_name = var.enable_alb_integration ? data.aws_eks_node_group.main[0].resources[0].autoscaling_groups[0].name : ""
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.aurora_endpoint

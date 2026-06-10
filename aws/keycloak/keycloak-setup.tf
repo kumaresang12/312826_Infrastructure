@@ -31,27 +31,7 @@ resource "null_resource" "keycloak_readiness" {
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
     command     = <<-EOT
-      # Step 1: Fix stale ASG attachment in state (if Foundation recreated the node group)
-      if [ "${var.enable_alb_integration}" = "true" ]; then
-        echo "Checking ASG attachment state..."
-        ASG_NAME="${local.autoscaling_group_name}"
-        
-        # Get the ASG name from Terraform state
-        STATE_ASG=$(tofu state show 'aws_autoscaling_attachment.keycloak[0]' 2>/dev/null | \
-          grep 'autoscaling_group_name' | awk -F'"' '{print $2}' || echo "")
-        
-        if [ -n "$STATE_ASG" ] && [ "$STATE_ASG" != "$ASG_NAME" ]; then
-          echo "⚠️  State has old ASG: $STATE_ASG"
-          echo "Current ASG: $ASG_NAME"
-          echo "Removing stale attachment from state..."
-          tofu state rm 'aws_autoscaling_attachment.keycloak[0]' || true
-          echo "Attachment removed from state - Terraform will recreate it"
-        else
-          echo "ASG attachment state is current"
-        fi
-      fi
-      
-      # Step 2: Wait for Target Group to have healthy targets (if ALB integration enabled)
+      # Step 1: Wait for Target Group to have healthy targets (if ALB integration enabled)
       if [ "${var.enable_alb_integration}" = "true" ]; then
         echo "Waiting for Target Group to have healthy targets..."
         TG_ARN="${aws_lb_target_group.keycloak[0].arn}"
@@ -82,7 +62,7 @@ resource "null_resource" "keycloak_readiness" {
         fi
       fi
       
-      # Step 3: Wait for Keycloak to be ready
+      # Step 2: Wait for Keycloak to be ready
       echo "Waiting for Keycloak to be ready at ${local.keycloak_external_url}..."
       
       MAX_RETRIES=60
