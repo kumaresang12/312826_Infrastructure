@@ -170,4 +170,10 @@ resource "aws_autoscaling_attachment" "keycloak" {
 
   autoscaling_group_name = local.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.keycloak[0].arn
+
+  # Automatically replace this attachment if the ASG name changes
+  # (e.g., when Foundation recreates the EKS node group)
+  lifecycle {
+    create_before_destroy = true
+  }
 }
