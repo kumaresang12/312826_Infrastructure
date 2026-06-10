@@ -58,6 +58,18 @@ data "aws_autoscaling_groups" "eks_node_groups" {
   }
 }
 
+# Validation: Ensure at least one ASG was found
+resource "null_resource" "validate_asg_found" {
+  count = var.enable_alb_integration ? 1 : 0
+
+  lifecycle {
+    precondition {
+      condition     = length(data.aws_autoscaling_groups.eks_node_groups[0].names) > 0
+      error_message = "No Auto Scaling Groups found for EKS cluster '${data.aws_ssm_parameter.eks_cluster_name.value}'. Ensure the EKS node group exists and has the 'eks:cluster-name' tag."
+    }
+  }
+}
+
 # -----------------------------------------------------------------------------
 # Aurora/PostgreSQL Configuration (from Aurora pipeline)
 # -----------------------------------------------------------------------------
@@ -104,12 +116,8 @@ locals {
   
   # ASG Name - Dynamically queried from EKS cluster tags
   # This ensures we always use the current ASG, even after Foundation recreates the node group
-  # We take the first ASG found (should be the only one in normal cases)
-  autoscaling_group_name = var.enable_alb_integration ? (
-    length(data.aws_autoscaling_groups.eks_node_groups[0].names) > 0
-    ? data.aws_autoscaling_groups.eks_node_groups[0].names[0]
-    : ""
-  ) : ""
+  # Takes the first ASG found (there should be exactly one per cluster in normal cases)
+  autoscaling_group_name = var.enable_alb_integration ? data.aws_autoscaling_groups.eks_node_groups[0].names[0] : ""
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.aurora_endpoint
