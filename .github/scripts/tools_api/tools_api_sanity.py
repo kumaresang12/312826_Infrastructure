@@ -4,7 +4,7 @@
    to the Tools API server (external ALB endpoint or kubectl port-forward).
 
    Tools API exposes a public health endpoint:
-     - External: GET https://<env>.riai-le.accenture.com/riai/tools/health
+     - External: GET https://<sub_domain>.<domain>/riai/tools/health
      - Internal (K8s): GET /health  (readiness/liveness probes on port 8000)
    Expected JSON response: {"status":"healthy","region":"US-EAST"}
 

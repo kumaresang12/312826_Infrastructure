@@ -117,11 +117,31 @@ locals {
     ])
   ]
 
+  # ---------------------------------------------------------------------------
+  # Initial delay and readiness check
+  # ---------------------------------------------------------------------------
+  # When switching database modes (embedded -> external), we must wait for:
+  # 1. The deployment rollout to complete (new pods start, old pods terminate)
+  # 2. New pods to pass readiness checks (which verify DB connectivity)
+  #
+  # Using /health/readiness instead of /health/liveliness ensures the DB is
+  # connected. The initial delay gives time for the rollout to begin.
+  # ---------------------------------------------------------------------------
+
   _provision_script = join("\n", concat(
     [
       "echo '=== LiteLLM Teams & Keys Provisioner ==='",
-      "for i in $(seq 1 60); do curl -sf \"$API_URL/health/liveliness\" >/dev/null 2>&1 && break; [ \"$i\" -eq 60 ] && echo 'ERROR: LiteLLM not ready after 5 min' && exit 1; echo \"  Waiting for LiteLLM ($i/60)...\"; sleep 5; done",
-      "echo 'LiteLLM API is ready.'",
+      # Initial delay: give K8s time to start the rollout before we check health
+      "echo 'Waiting 15s for deployment rollout to initialize...'",
+      "sleep 15",
+      # Wait for /health/readiness (verifies DB connectivity, not just liveness)
+      "echo 'Checking LiteLLM readiness (includes database connectivity)...'",
+      "for i in $(seq 1 60); do curl -sf \"$API_URL/health/readiness\" >/dev/null 2>&1 && break; [ \"$i\" -eq 60 ] && echo 'ERROR: LiteLLM not ready after 5 min' && exit 1; echo \"  Waiting for LiteLLM readiness ($i/60)...\"; sleep 5; done",
+      # Additional stability check: verify readiness is stable (not a flaky pod during rollout)
+      "echo 'Verifying stable readiness (3 consecutive checks)...'",
+      "stable=0; for i in $(seq 1 10); do if curl -sf \"$API_URL/health/readiness\" >/dev/null 2>&1; then stable=$((stable+1)); [ \"$stable\" -ge 3 ] && break; else stable=0; fi; sleep 2; done",
+      "[ \"$stable\" -lt 3 ] && echo 'ERROR: LiteLLM readiness unstable' && exit 1",
+      "echo 'LiteLLM API is ready and stable.'",
     ],
     local._team_curl_cmds,
     local._key_curl_cmds,

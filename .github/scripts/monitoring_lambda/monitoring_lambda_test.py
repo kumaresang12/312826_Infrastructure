@@ -57,7 +57,7 @@ def _default_payload(run_id: str, region: str) -> dict[str, Any]:
                 {
                     "check_name": "OPA [Public Health Endpoint]",
                     "status": "PASSED",
-                    "details": "endpoint=https://devops11.riai-le.accenture.com/api/security-api/v1/policies/health",
+                    "details": "endpoint=https://dummy-env.riai-dummy-domain.accenture.com/api/security-api/v1/policies/health",
                 },
                 {
                     "check_name": "Simulated Failure [Only Test]",

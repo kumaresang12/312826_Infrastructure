@@ -4,9 +4,12 @@
    but also requires Kubernetes tooling/configuration (kubectl available on PATH and
    a valid kubeconfig/context), because SanityBase initializes KubernetesCommandHelpers at startup.
 
-   LiteLLM exposes two services:
-     - HTTP proxy API on port 4000/TCP  (health, model info, key info)
-     - PostgreSQL backend on port 5432/TCP (litellm-postgresql)
+     LiteLLM exposes an HTTP proxy service and can optionally expose an internal PostgreSQL service:
+         - HTTP proxy API on port 4000/TCP (health, model info, key info)
+         - Internal PostgreSQL backend on port 5432/TCP (litellm-postgresql)
+
+     Current default expectation: internal PostgreSQL should NOT be reachable,
+     because LiteLLM is configured to use Aurora PostgreSQL externally.
 """
 # ---------------------------------------------------------------------------
 # sys.path setup — must happen before importing local packages (utilities.*)
@@ -52,6 +55,7 @@ LITELLM_DB_PORT: Final[int] = int(os.getenv("LITELLM_DB_PORT", "5432"))
 LITELLM_DB_NAME: Final[str] = os.getenv("LITELLM_DB_NAME", "litellm")
 LITELLM_DB_USER: Final[str] = os.getenv("LITELLM_DB_USER", "")
 LITELLM_DB_PASSWORD: Final[str] = os.getenv("LITELLM_DB_PASSWORD", "")
+LITELLM_INTERNAL_DB_EXPECT_REACHABLE: Final[bool] = os.getenv("LITELLM_INTERNAL_DB_EXPECT_REACHABLE", "false").strip().lower() == "true"
 
 # Component name for logging and results
 COMPONENT_NAME: Final[str] = "litellm"
@@ -690,17 +694,22 @@ def check_db_tcp_reachability(
     run_results: TestResult = results,
     test_case: str = "TC-PRIVATE-LITELLM-005",
 ) -> None:
-    """Verify that the LiteLLM PostgreSQL backend is reachable via a raw TCP socket.
+    """Verify internal LiteLLM PostgreSQL exposure matches expectation.
 
-    This check requires no database credentials — it only confirms that a service
-    is listening on the configured host:port and accepts TCP connections.
+    If LITELLM_INTERNAL_DB_EXPECT_REACHABLE=true, a successful TCP connection is expected.
+    If LITELLM_INTERNAL_DB_EXPECT_REACHABLE=false (default), inability to connect is expected.
 
     Security note: Opens and immediately closes a TCP connection. No data is sent.
     """
-    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [DB TCP Reachability]"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [DB TCP Exposure Policy]"
     request_started_at: float = perf_counter()
 
-    run_logger.info("===> Checking DB TCP reachability at %s:%d <===", db_host, db_port)
+    run_logger.info(
+        "===> Checking DB TCP policy at %s:%d (expect_reachable=%s) <===",
+        db_host,
+        db_port,
+        LITELLM_INTERNAL_DB_EXPECT_REACHABLE,
+    )
 
     try:
         with socket.create_connection((db_host, db_port), timeout=timeout_seconds) as sock:
@@ -708,21 +717,36 @@ def check_db_tcp_reachability(
             run_logger.debug("TCP connection established to %s:%d (peer: %s:%d)", db_host, db_port, peer[0], peer[1])
 
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_logger.debug("--> DB TCP reachability check passed (Response time: %d ms)!", response_time_ms)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; connected", response_time_ms, test_case=test_case)
+        if LITELLM_INTERNAL_DB_EXPECT_REACHABLE:
+            run_logger.debug("--> DB TCP policy check passed (reachable as expected; Response time: %d ms)!", response_time_ms)
+            run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; reachable as expected", response_time_ms, test_case=test_case)
+            return
+
+        run_logger.error("--> Internal LiteLLM DB is reachable but policy expects it to be unreachable")
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; reachable but expected unreachable", response_time_ms, test_case=test_case)
 
     except socket.timeout:
-        run_logger.error("--> TCP connection to %s:%d timed out after %ds", db_host, db_port, timeout_seconds)
-        run_logger.debug("Traceback details:", exc_info=True)
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; connection timed out after {timeout_seconds}s", response_time_ms, test_case=test_case)
+        if LITELLM_INTERNAL_DB_EXPECT_REACHABLE:
+            run_logger.error("--> TCP connection to %s:%d timed out after %ds", db_host, db_port, timeout_seconds)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; connection timed out after {timeout_seconds}s", response_time_ms, test_case=test_case)
+            return
+
+        run_logger.debug("--> DB TCP policy check passed (unreachable as expected: timeout)")
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; unreachable as expected (timeout)", response_time_ms, test_case=test_case)
 
     except OSError as e:
         error_msg = mask_sensitive_data(str(e))
-        run_logger.error("--> DB TCP reachability check failed: %s", error_msg)
-        run_logger.debug("Traceback details:", exc_info=True)
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; {type(e).__name__}: {error_msg}", response_time_ms, test_case=test_case)
+        if LITELLM_INTERNAL_DB_EXPECT_REACHABLE:
+            run_logger.error("--> DB TCP reachability check failed: %s", error_msg)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; {type(e).__name__}: {error_msg}", response_time_ms, test_case=test_case)
+            return
+
+        run_logger.debug("--> DB TCP policy check passed (unreachable as expected: %s: %s)", type(e).__name__, error_msg)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; unreachable as expected ({type(e).__name__}: {error_msg})", response_time_ms, test_case=test_case)
 
 
 def check_db_ssl_probe(
@@ -734,22 +758,29 @@ def check_db_ssl_probe(
     run_results: TestResult = results,
     test_case: str = "TC-PRIVATE-LITELLM-006",
 ) -> None:
-    """Verify that the service behind the TCP port speaks PostgreSQL protocol.
+    """Verify internal LiteLLM PostgreSQL protocol exposure matches expectation.
 
     Sends the PostgreSQL SSLRequest message (8 bytes) and reads the server's
     single-byte response: 'S' (SSL supported) or 'N' (SSL not supported).
-    Either response confirms the service is a PostgreSQL-compatible server.
+
+    If LITELLM_INTERNAL_DB_EXPECT_REACHABLE=true, 'S'/'N' is expected.
+    If LITELLM_INTERNAL_DB_EXPECT_REACHABLE=false (default), inability to connect is expected.
 
     Security note: Only sends the standard SSLRequest startup packet. No
     authentication data is transmitted.
     """
-    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [DB PostgreSQL SSL Probe]"
+    FUNCTION_NAME: Final[str] = f"{component_name_friendly} [DB PostgreSQL Exposure Probe]"
     request_started_at: float = perf_counter()
 
     # PostgreSQL SSLRequest: 8-byte message (length=8, code=80877103)
     ssl_request: bytes = struct.pack("!II", 8, 80877103)
 
-    run_logger.info("===> Sending PostgreSQL SSL probe to %s:%d <===", db_host, db_port)
+    run_logger.info(
+        "===> Sending PostgreSQL SSL probe to %s:%d (expect_reachable=%s) <===",
+        db_host,
+        db_port,
+        LITELLM_INTERNAL_DB_EXPECT_REACHABLE,
+    )
 
     try:
         with socket.create_connection((db_host, db_port), timeout=timeout_seconds) as sock:
@@ -757,9 +788,14 @@ def check_db_ssl_probe(
             response: bytes = sock.recv(1)
 
             if not response:
-                run_logger.error("--> PostgreSQL SSL probe: server closed connection without response")
                 response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-                run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server closed connection without response", response_time_ms, test_case=test_case)
+                if LITELLM_INTERNAL_DB_EXPECT_REACHABLE:
+                    run_logger.error("--> PostgreSQL SSL probe: server closed connection without response")
+                    run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server closed connection without response", response_time_ms, test_case=test_case)
+                    return
+
+                run_logger.debug("--> DB PostgreSQL exposure probe passed (unreachable as expected: closed without response)")
+                run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; unreachable as expected (closed without response)", response_time_ms, test_case=test_case)
                 return
 
             reply_char: str = response.decode("ascii", errors="replace")
@@ -775,21 +811,36 @@ def check_db_ssl_probe(
                 return
 
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_logger.debug("--> PostgreSQL SSL probe passed! Service is a PostgreSQL-compatible server (Response time: %d ms)", response_time_ms)
-        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server responded with '{reply_char}' (SSL {'supported' if reply_char == 'S' else 'not supported'})", response_time_ms, test_case=test_case)
+        if LITELLM_INTERNAL_DB_EXPECT_REACHABLE:
+            run_logger.debug("--> PostgreSQL SSL probe passed! Service is a PostgreSQL-compatible server (Response time: %d ms)", response_time_ms)
+            run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server responded with '{reply_char}' (SSL {'supported' if reply_char == 'S' else 'not supported'})", response_time_ms, test_case=test_case)
+            return
+
+        run_logger.error("--> Internal LiteLLM DB responded to PostgreSQL SSL probe but policy expects it to be unreachable")
+        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; server responded with '{reply_char}' but expected unreachable", response_time_ms, test_case=test_case)
 
     except socket.timeout:
-        run_logger.error("--> PostgreSQL SSL probe timed out after %ds", timeout_seconds)
-        run_logger.debug("Traceback details:", exc_info=True)
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; timed out after {timeout_seconds}s", response_time_ms, test_case=test_case)
+        if LITELLM_INTERNAL_DB_EXPECT_REACHABLE:
+            run_logger.error("--> PostgreSQL SSL probe timed out after %ds", timeout_seconds)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; timed out after {timeout_seconds}s", response_time_ms, test_case=test_case)
+            return
+
+        run_logger.debug("--> DB PostgreSQL exposure probe passed (unreachable as expected: timeout)")
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; unreachable as expected (timeout)", response_time_ms, test_case=test_case)
 
     except OSError as e:
         error_msg = mask_sensitive_data(str(e))
-        run_logger.error("--> PostgreSQL SSL probe failed: %s", error_msg)
-        run_logger.debug("Traceback details:", exc_info=True)
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; {type(e).__name__}: {error_msg}", response_time_ms, test_case=test_case)
+        if LITELLM_INTERNAL_DB_EXPECT_REACHABLE:
+            run_logger.error("--> PostgreSQL SSL probe failed: %s", error_msg)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; {type(e).__name__}: {error_msg}", response_time_ms, test_case=test_case)
+            return
+
+        run_logger.debug("--> DB PostgreSQL exposure probe passed (unreachable as expected: %s: %s)", type(e).__name__, error_msg)
+        run_results.add_passed(FUNCTION_NAME, f"endpoint={db_host}:{db_port}; unreachable as expected ({type(e).__name__}: {error_msg})", response_time_ms, test_case=test_case)
 
 
 def check_db_connection(
@@ -814,6 +865,16 @@ def check_db_connection(
     """
     FUNCTION_NAME: Final[str] = f"{component_name_friendly} [DB Connection]"
     request_started_at: float = perf_counter()
+
+    if not LITELLM_INTERNAL_DB_EXPECT_REACHABLE:
+        run_logger.info("===> Skipping DB connection check (internal LiteLLM DB is expected to be unreachable) <===")
+        run_results.add_skipped(
+            FUNCTION_NAME,
+            f"endpoint={db_host}:{db_port}/{db_name}; skipped because LITELLM_INTERNAL_DB_EXPECT_REACHABLE=false",
+            None,
+            test_case=test_case,
+        )
+        return
 
     if not db_user or not db_password:
         run_logger.info("===> Skipping DB connection check (LITELLM_DB_USER / LITELLM_DB_PASSWORD not set) <===")
@@ -899,9 +960,9 @@ def litellm_sanity_main() -> None:
         2. Health check                — /health/liveliness + /health/readiness (no credentials)
         3. Models list                 — /v1/models (OpenAI-compatible)         (API key if provided)
         4. Model accessibility test    — /v1/chat/completions or /v1/embeddings (requires models from step 3)
-        5. DB TCP reachability check                                            (no credentials)
-        6. DB PostgreSQL SSL protocol probe                                     (no credentials)
-        7. DB connection and query check                                        (requires DB credentials)
+        5. DB TCP exposure policy check                                         (no credentials)
+        6. DB PostgreSQL exposure probe                                         (no credentials)
+        7. DB connection and query check                                        (only when internal DB is expected reachable)
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -922,14 +983,14 @@ def litellm_sanity_main() -> None:
     # Step 4: Model accessibility checks (chat or embeddings depending on model type)
     check_model_accessibility(models_to_check=runtime_models)
 
-    # --- PostgreSQL backend checks (port 5432) ---
-    # Step 5: TCP reachability (credential-free)
+    # --- Internal PostgreSQL exposure policy checks (port 5432) ---
+    # Step 5: TCP exposure policy check (credential-free)
     check_db_tcp_reachability()
 
-    # Step 6: PostgreSQL SSL probe (credential-free)
+    # Step 6: PostgreSQL exposure probe (credential-free)
     check_db_ssl_probe()
 
-    # Step 7: Full DB connection (skipped if no credentials)
+    # Step 7: Full DB connection (only if internal DB is expected reachable)
     check_db_connection()
 
     # Print all results and return appropriate exit code based on overall success

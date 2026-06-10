@@ -8,6 +8,9 @@
 # Environment Type
 environment_type = "development"
 
+# Wait for deployment - disabled for troubleshooting
+litellm_wait_for_deployment = false
+
 # Replicas - 2 for basic HA
 litellm_replicas = 2
 
@@ -23,21 +26,27 @@ litellm_resources = {
   }
 }
 
-# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Database - External Aurora PostgreSQL
 # Required for teams/keys persistence
-litellm_database_mode = "embedded"
+# Credentials and URLs are read from SSM parameters created by the Aurora pipeline:
+#   /{environment_name}/riai/aurora/cluster_endpoint
+#   /{environment_name}/riai/aurora/port
+#   /{environment_name}/riai/aurora/master_username
+#   /{environment_name}/riai/aurora/master_password
+litellm_database_mode = "external"
 
-# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
-litellm_pg_resources = {
-  requests = {
-    memory = "256Mi"
-    cpu    = "50m"
-  }
-  limits = {
-    memory = "384Mi"
-    cpu    = "50m"
-  }
-}
+# Embedded PostgreSQL Resources - Not needed for external mode
+# litellm_pg_resources = {
+#   requests = {
+#     memory = "256Mi"
+#     cpu    = "50m"
+#   }
+#   limits = {
+#     memory = "384Mi"
+#     cpu    = "50m"
+#   }
+# }
+
 
 # Redis - Disabled for development
 litellm_use_redis = false
@@ -80,6 +89,15 @@ litellm_model_secrets = {
 # Model Configuration - Development set
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "gpt-5.5"
+    litellm_params = {
+      model       = "azure/gpt5_series/gpt-5.5"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-12-01-preview"
+    }
+  },
   {
     model_name = "azure-openai-text-embedding-3-large"
     litellm_params = {
@@ -253,10 +271,10 @@ litellm_model_list = [
       model = "auto_router/complexity_router"
       complexity_router_config = {
         tiers = {
-          SIMPLE    = "bedrock-claude-haiku-4-5"
-          MEDIUM    = "bedrock-claude-haiku-4-5"
-          COMPLEX   = "bedrock-claude-sonnet-4-5"
-          REASONING = "bedrock-claude-sonnet-4-5"
+          SIMPLE    = "vertex-gemini-3.1-flash-lite"
+          MEDIUM    = "qwen.qwen3-next-80b-a3b"
+          COMPLEX   = "gpt-5.5"
+          REASONING = "bedrock-claude-opus-4-7"
         }
         tier_boundaries = {
           simple_medium    = 0.25
