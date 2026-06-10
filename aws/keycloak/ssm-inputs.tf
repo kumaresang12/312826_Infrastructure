@@ -56,11 +56,6 @@ data "aws_autoscaling_groups" "eks_node_groups" {
     name   = "tag:eks:cluster-name"
     values = [data.aws_ssm_parameter.eks_cluster_name.value]
   }
-
-  filter {
-    name   = "tag:eks:nodegroup-name"
-    values = ["*"]  # Any node group in the cluster
-  }
 }
 
 # -----------------------------------------------------------------------------
@@ -109,8 +104,12 @@ locals {
   
   # ASG Name - Dynamically queried from EKS cluster tags
   # This ensures we always use the current ASG, even after Foundation recreates the node group
-  # Note: We take the first ASG found (index 0), which should be the only one in most cases
-  autoscaling_group_name = var.enable_alb_integration ? data.aws_autoscaling_groups.eks_node_groups[0].names[0] : ""
+  # We take the first ASG found (should be the only one in normal cases)
+  autoscaling_group_name = var.enable_alb_integration ? (
+    length(data.aws_autoscaling_groups.eks_node_groups[0].names) > 0
+    ? data.aws_autoscaling_groups.eks_node_groups[0].names[0]
+    : ""
+  ) : ""
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.aurora_endpoint
