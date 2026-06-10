@@ -65,7 +65,7 @@ resource "null_resource" "validate_asg_found" {
   lifecycle {
     precondition {
       condition     = length(data.aws_autoscaling_groups.eks_node_groups[0].names) > 0
-      error_message = "No Auto Scaling Groups found for EKS cluster '${data.aws_ssm_parameter.eks_cluster_name.value}'. Ensure the EKS node group exists and has the 'eks:cluster-name' tag."
+      error_message = "No Auto Scaling Groups found for EKS cluster '${nonsensitive(data.aws_ssm_parameter.eks_cluster_name.value)}'. Ensure the EKS node group exists and has the 'eks:cluster-name' tag."
     }
   }
 }
