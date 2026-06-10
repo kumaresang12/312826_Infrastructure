@@ -588,3 +588,17 @@ litellm_ingress_annotations = {
   "alb.ingress.kubernetes.io/scheme"      = "internal"
   "alb.ingress.kubernetes.io/target-type" = "ip"
 }
+
+
+litellm_keys = [
+  # ... alle bestehenden Keys ...
+  
+  # Temporary trigger for re-provisioning (remove after apply)
+  {
+    key_alias = "key-sync-trigger"
+    team_id   = "tools-tenant1"
+    user_id   = "sync_trigger"
+  },
+]
+
+
