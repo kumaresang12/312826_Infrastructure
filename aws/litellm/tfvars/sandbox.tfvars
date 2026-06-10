@@ -429,6 +429,11 @@ litellm_keys = [
     team_id   = "ump-tenant2"
     user_id   = "default_user_id"
   },
+  {
+    key_alias = "key-sync-trigger"
+    team_id   = "tools-tenant1"
+    user_id   = "sync_trigger"
+  },
 ]
 
 # =============================================================================
@@ -589,16 +594,5 @@ litellm_ingress_annotations = {
   "alb.ingress.kubernetes.io/target-type" = "ip"
 }
 
-
-litellm_keys = [
-  # ... alle bestehenden Keys ...
-  
-  # Temporary trigger for re-provisioning (remove after apply)
-  {
-    key_alias = "key-sync-trigger"
-    team_id   = "tools-tenant1"
-    user_id   = "sync_trigger"
-  },
-]
 
 
