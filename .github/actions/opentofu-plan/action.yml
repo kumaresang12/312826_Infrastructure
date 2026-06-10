@@ -153,7 +153,15 @@ runs:
             echo "⚠️  Could not parse ASG name from state"
           fi
         else
-          echo "✓ No ASG attachment in state - this is a fresh deployment"
+          # Attachment not in state - check if Keycloak realm exists
+          if tofu state list 2>/dev/null | grep -q 'keycloak_realm.riai'; then
+            echo "⚠️  ASG attachment missing but Keycloak realm exists in state"
+            echo "This indicates attachment was removed but realm refresh will fail (503)"
+            echo "ℹ️  Plan will skip state refresh to avoid 503 errors"
+            echo "SKIP_STATE_REFRESH=true" >> $GITHUB_ENV
+          else
+            echo "✓ No ASG attachment in state - this is a fresh deployment"
+          fi
         fi
         
         echo "✓ Pre-flight check complete"
