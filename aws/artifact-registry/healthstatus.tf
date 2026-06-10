@@ -89,9 +89,17 @@ resource "aws_security_group" "healthstatus_tasks" {
   }
 
   egress {
-    description = "HTTPS to AWS services (ECR, CloudWatch)"
+    description = "HTTPS to AWS services (ECR, CloudWatch, S3, Secrets Manager)"
     from_port   = 443
     to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "SMTP to Proofpoint relay (STARTTLS on port 587)"
+    from_port   = 587
+    to_port     = 587
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
@@ -222,6 +230,65 @@ resource "aws_iam_role" "healthstatus_task" {
   tags = local.healthstatus_tags
 }
 
+# S3 read/write for monitoring alerts bucket (poller reads results, writes state/config)
+resource "aws_iam_role_policy" "healthstatus_task_s3_monitoring" {
+  name = "monitoring-s3-access"
+  role = aws_iam_role.healthstatus_task.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "s3:GetObject",
+        "s3:GetObjectVersion",
+        "s3:ListBucket",
+        "s3:GetBucketLocation",
+        "s3:PutObject",
+        "s3:DeleteObject"
+        "
+      ]
+      Resource = [
+        "arn:aws:s3:::riai-monitoring-952787156724-us-east-1-an",
+        "arn:aws:s3:::riai-monitoring-952787156724-us-east-1-an/*"
+      ]
+    }]
+  })
+}
+
+# Secrets Manager read for SMTP credentials (Proofpoint relay password)
+resource "aws_iam_role_policy" "healthstatus_task_secrets" {
+  name = "smtp-secrets-read"
+  role = aws_iam_role.healthstatus_task.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:GetSecretValue"]
+      Resource = ["arn:aws:secretsmanager:us-east-1:952787156724:secret:dev/smtp_appcredentials-fZAUyD"]
+    }]
+  })
+}
+
+# Bedrock invoke access for admin chat (Haiku default, Sonnet available for upgrade)
+resource "aws_iam_role_policy" "healthstatus_task_bedrock" {
+  name = "bedrock-chat"
+  role = aws_iam_role.healthstatus_task.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = ["bedrock:InvokeModel"]
+      Resource = [
+        "arn:aws:bedrock:us-east-1::foundation-model/us.anthropic.claude-3-5-haiku-20241022-v1:0",
+        "arn:aws:bedrock:us-east-1::foundation-model/us.anthropic.claude-sonnet-4-6",
+      ]
+    }]
+  })
+}
+
 # -----------------------------------------------------------------------------
 # ECS Task Definition
 # -----------------------------------------------------------------------------
@@ -256,6 +323,24 @@ resource "aws_ecs_task_definition" "healthstatus" {
       { name = "OIDC_ISSUER",        value = var.sre_ecs_oidc_issuer },
       { name = "OIDC_CLIENT_ID",     value = var.sre_ecs_oidc_client_id },
       { name = "AWS_DEFAULT_REGION", value = data.aws_region.current.name },
+      # S3 Monitoring Poller
+      { name = "ALERTS_POLLER_ENABLED",      value = "true" },
+      { name = "ALERTS_S3_BUCKET",           value = "riai-monitoring-952787156724-us-east-1-an" },
+      { name = "ALERTS_S3_PREFIX",           value = "monitoring/" },
+      { name = "ALERTS_S3_CONFIG_KEY",       value = "config/healthstatus-poller.json" },
+      { name = "ALERTS_S3_STATE_KEY",        value = "config/healthstatus-poller-state.json" },
+      { name = "ALERTS_POLL_INTERVAL_SECONDS", value = "300" },
+      # SMTP Email Sender (Proofpoint)
+      { name = "SMTP_ENABLED",         value = "true" },
+      { name = "SMTP_HOST",            value = "smtp-eu.ser.proofpoint.com" },
+      { name = "SMTP_PORT",            value = "587" },
+      { name = "SMTP_USER_ID",         value = "423522d0-3fa9-491b-a02a-86a6aedf7154" },
+      { name = "SMTP_FROM_ADDRESS",    value = "healthstatus-noreply@accenture.com" },
+      { name = "SMTP_SECRET_ARN",      value = "arn:aws:secretsmanager:us-east-1:952787156724:secret:dev/smtp_appcredentials-fZAUyD" },
+      { name = "SMTP_TEST_RECIPIENT",  value = "carlos.e.garcia@accenture.com" },
+      # Admin chat (Bedrock)
+      { name = "CHAT_ENABLED",    value = "true" },
+      { name = "CHAT_MODEL_KEY",  value = "haiku" },
     ]
 
     logConfiguration = {

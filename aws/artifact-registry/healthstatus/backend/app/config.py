@@ -53,5 +53,46 @@ class Settings:
         else:
             self.outbox_dir = self.data_dir / "outbox" / "html"
 
+        # S3 monitoring poller configuration
+        self.alerts_s3_bucket: str = os.getenv(
+            "ALERTS_S3_BUCKET", "riai-monitoring-952787156724-us-east-1-an"
+        )
+        self.alerts_s3_prefix: str = os.getenv("ALERTS_S3_PREFIX", "monitoring/")
+        self.alerts_s3_config_key: str = os.getenv(
+            "ALERTS_S3_CONFIG_KEY", "config/healthstatus-poller.json"
+        )
+        self.alerts_s3_state_key: str = os.getenv(
+            "ALERTS_S3_STATE_KEY", "config/healthstatus-poller-state.json"
+        )
+        self.alerts_poll_interval_seconds: int = int(
+            os.getenv("ALERTS_POLL_INTERVAL_SECONDS", "300")
+        )
+        self.alerts_poller_enabled: bool = os.getenv(
+            "ALERTS_POLLER_ENABLED", ""
+        ).lower() in ("true", "1", "yes")
+
+        # SMTP email sender configuration (Proofpoint relay)
+        self.smtp_enabled: bool = os.getenv("SMTP_ENABLED", "").lower() in ("true", "1", "yes")
+        self.smtp_host: str = os.getenv("SMTP_HOST", "smtp-eu.ser.proofpoint.com")
+        self.smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
+        self.smtp_user_id: str = os.getenv(
+            "SMTP_USER_ID", "423522d0-3fa9-491b-a02a-86a6aedf7154"
+        )
+        self.smtp_from_address: str = os.getenv(
+            "SMTP_FROM_ADDRESS", "healthstatus-noreply@accenture.com"
+        )
+        self.smtp_secret_arn: str = os.getenv(
+            "SMTP_SECRET_ARN",
+            "arn:aws:secretsmanager:us-east-1:952787156724:secret:dev/smtp_appcredentials-fZAUyD",
+        )
+        # Safety: when set, ALL emails go to this address instead of the real recipient
+        self.smtp_test_recipient: str = os.getenv("SMTP_TEST_RECIPIENT", "")
+
+        # Bedrock LLM for admin chat
+        # "haiku" = Claude 3.5 Haiku (fast, cheap — default POC model)
+        # "sonnet" = Claude Sonnet 4.6 (smarter, for complex requests)
+        self.chat_model_key: str = os.getenv("CHAT_MODEL_KEY", "haiku")
+        self.chat_enabled: bool = os.getenv("CHAT_ENABLED", "true").lower() in ("true", "1", "yes")
+
 
 settings = Settings()

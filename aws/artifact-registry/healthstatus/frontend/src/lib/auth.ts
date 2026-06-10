@@ -41,11 +41,12 @@ export function isAuthenticated(): boolean {
 }
 
 /**
- * TODO: All authenticated ESO users are currently treated as admin.
- * Replace with Keycloak role-based check when groups are provisioned.
+ * Returns true if the user has the "admin" app role.
+ * Backed by Keycloak roles: sre-admin or sre-power-user grant admin.
+ * sre-viewer (or no matching role) grants viewer — isAdmin() returns false.
  */
 export function isAdmin(): boolean {
-  return _identity !== null;
+  return _identity?.role === "admin";
 }
 
 export function getRole(): string | null {

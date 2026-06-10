@@ -12,9 +12,12 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from .api import admin as admin_router
 from .api import auth as auth_router
+from .api import chat as chat_router
 from .api import display as display_router
 from .api import health as health_router
 from .api import monitoring as monitoring_router
+from .api import poller_admin as poller_admin_router
+from .api import simulator as simulator_router
 from .api import viewer_notifications as viewer_notifications_router
 from .config import settings
 
@@ -77,14 +80,34 @@ app.include_router(auth_router.router)
 app.include_router(display_router.router)
 app.include_router(admin_router.router)
 app.include_router(monitoring_router.router)
+app.include_router(poller_admin_router.router)
+app.include_router(simulator_router.router)
+app.include_router(chat_router.router)
 app.include_router(viewer_notifications_router.router)
 
 
 @app.on_event("startup")
 async def _startup():
+    from .services.s3_poller import start_poller
+    from .services.email_sender import start_email_sender
+
     logger.info(
-        "reinvention.ai Platform Status API starting (env=%s, oidc=%s, local_dev_bypass=%s)",
+        "reinvention.ai Platform Status API starting (env=%s, oidc=%s, local_dev_bypass=%s, poller=%s, smtp=%s)",
         settings.app_env,
         settings.oidc_enabled,
         settings.local_dev_auth_bypass,
+        settings.alerts_poller_enabled,
+        settings.smtp_enabled,
     )
+    start_poller()
+    start_email_sender()
+
+
+@app.on_event("shutdown")
+async def _shutdown():
+    from .services.s3_poller import stop_poller
+    from .services.email_sender import stop_email_sender
+
+    logger.info("Shutting down — stopping background services")
+    stop_poller()
+    stop_email_sender()

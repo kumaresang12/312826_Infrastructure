@@ -6,12 +6,15 @@ import AdminAlertRules from "../components/admin/AdminAlertRules";
 import AdminSubscriptions from "../components/admin/AdminSubscriptions";
 import AdminOutbox from "../components/admin/AdminOutbox";
 import AdminAuditLog from "../components/admin/AdminAuditLog";
+import AdminPollerConfig from "../components/admin/AdminPollerConfig";
+import AdminSimulator from "../components/admin/AdminSimulator";
+import AdminChat from "../components/admin/AdminChat";
 
-const TABS = ["Incidents", "Maintenance", "Alert Rules", "Subscriptions", "Outbox", "Audit Log"] as const;
+const TABS = ["Chat", "Incidents", "Maintenance", "Alert Rules", "Subscriptions", "Outbox", "Poller", "Simulator", "Audit Log"] as const;
 type Tab = typeof TABS[number];
 
 export default function AdminPage() {
-  const [activeTab, setActiveTab] = useState<Tab>("Incidents");
+  const [activeTab, setActiveTab] = useState<Tab>("Chat");
   const navigate = useNavigate();
 
   return (
@@ -47,11 +50,14 @@ export default function AdminPage() {
 
       {/* Tab content */}
       <div className="bg-white rounded-xl border border-gray-100 p-5">
+        {activeTab === "Chat" && <AdminChat />}
         {activeTab === "Incidents" && <AdminIncidents />}
         {activeTab === "Maintenance" && <AdminMaintenance />}
         {activeTab === "Alert Rules" && <AdminAlertRules />}
         {activeTab === "Subscriptions" && <AdminSubscriptions />}
         {activeTab === "Outbox" && <AdminOutbox />}
+        {activeTab === "Poller" && <AdminPollerConfig />}
+        {activeTab === "Simulator" && <AdminSimulator />}
         {activeTab === "Audit Log" && <AdminAuditLog />}
       </div>
     </div>

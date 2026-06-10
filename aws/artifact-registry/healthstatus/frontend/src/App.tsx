@@ -97,6 +97,15 @@ function AppShell({ children }: { children: React.ReactNode }) {
           <span className="badge bg-[rgba(70,175,184,0.1)] text-brand-teal">
             {getDisplayName() || "Authenticated"}
           </span>
+          {isAdmin() ? (
+            <span className="badge bg-[#eff6ff] text-[#1d4ed8] text-[10px]">
+              Admin
+            </span>
+          ) : (
+            <span className="badge bg-[#f9fafb] text-[#6b7280] text-[10px]">
+              Viewer
+            </span>
+          )}
           {getAuthSource() === "oidc" && (
             <span className="badge bg-[#f0fdf4] text-[#166534] text-[10px]">
               SSO

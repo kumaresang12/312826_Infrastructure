@@ -41,6 +41,7 @@ class SubscribeRequest(BaseModel):
     topics: list[str] = []           # e.g. ["incidents", "maintenance", "health_changes"]
     environmentIds: list[str] = []   # empty = all environments
     severityThreshold: str = "minor" # minor, major, critical
+    emailNotifications: bool = True  # send email notifications for matched events
 
 
 class SubscriptionResponse(BaseModel):
@@ -83,9 +84,11 @@ async def create_subscription(
     sub = {
         "id": _new_id("vsub"),
         "subscriber": principal.subject,
+        "email": principal.email or "",
         "topics": body.topics,
         "environmentIds": body.environmentIds,
         "severityThreshold": body.severityThreshold,
+        "emailNotifications": body.emailNotifications if hasattr(body, 'emailNotifications') else True,
         "createdAt": now,
         "updatedAt": now,
     }

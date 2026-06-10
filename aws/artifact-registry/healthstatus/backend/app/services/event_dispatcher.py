@@ -106,6 +106,7 @@ def _dispatch_core(
     env_ids = environment_ids or []
     subs = read_fn("viewer_subscriptions.json")
     inbox = read_fn("user_inbox.json")
+    outbox = read_fn("notification_outbox.json")
     now = _now_iso()
 
     messages_created = 0
@@ -148,8 +149,18 @@ def _dispatch_core(
         recipients_seen.add(subscriber)
         messages_created += 1
 
+        # Create email outbox entry if subscriber has email notifications enabled
+        subscriber_email = sub.get("email", "")
+        email_enabled = sub.get("emailNotifications", False)
+        if subscriber_email and email_enabled:
+            _create_email_outbox_entry(
+                outbox, subscriber_email, event_type, title, summary,
+                severity, env_ids, context, now,
+            )
+
     if messages_created > 0:
         write_fn("user_inbox.json", inbox)
+        write_fn("notification_outbox.json", outbox)
 
     return messages_created
 
@@ -167,6 +178,7 @@ async def _dispatch_core_async(
     env_ids = environment_ids or []
     subs = await json_store.read_json_async("viewer_subscriptions.json")
     inbox = await json_store.read_json_async("user_inbox.json")
+    outbox = await json_store.read_json_async("notification_outbox.json")
     now = _now_iso()
 
     messages_created = 0
@@ -209,7 +221,79 @@ async def _dispatch_core_async(
         recipients_seen.add(subscriber)
         messages_created += 1
 
+        # Create email outbox entry if subscriber has email notifications enabled
+        subscriber_email = sub.get("email", "")
+        email_enabled = sub.get("emailNotifications", False)
+        if subscriber_email and email_enabled:
+            _create_email_outbox_entry(
+                outbox, subscriber_email, event_type, title, summary,
+                severity, env_ids, context, now,
+            )
+
     if messages_created > 0:
         await json_store.write_json_async("user_inbox.json", inbox)
+        await json_store.write_json_async("notification_outbox.json", outbox)
 
     return messages_created
+
+
+# ---------------------------------------------------------------------------
+# Email outbox helpers
+# ---------------------------------------------------------------------------
+
+def _create_email_outbox_entry(
+    outbox: list[dict],
+    recipient_email: str,
+    event_type: str,
+    title: str,
+    summary: str,
+    severity: str,
+    environment_ids: list[str],
+    context: dict | None,
+    now: str,
+) -> None:
+    """Create an outbox entry that the email_sender background task will pick up.
+
+    Generates a simple HTML notification body inline (no file on disk needed).
+    The email_sender reads the outbox and sends via SMTP.
+    """
+    import html as html_mod
+
+    notif_id = _new_id("notif")
+    esc_title = html_mod.escape(title)
+    esc_summary = html_mod.escape(summary)
+    esc_severity = html_mod.escape(severity)
+    esc_envs = html_mod.escape(", ".join(environment_ids))
+    esc_event_type = html_mod.escape(event_type)
+
+    html_body = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>{esc_title}</title></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 24px; max-width: 600px; margin: 0 auto;">
+<div style="border-left: 4px solid {'#ef4444' if severity in ('critical','major') else '#f59e0b' if severity == 'minor' else '#6b7280'}; padding: 12px 16px; margin-bottom: 16px;">
+<h2 style="color: #1e163c; margin: 0 0 8px 0; font-size: 18px;">{esc_title}</h2>
+<p style="color: #4b5563; margin: 0; font-size: 14px;">{esc_summary}</p>
+</div>
+<table style="font-size: 13px; color: #4b5563; border-collapse: collapse;">
+<tr><td style="padding: 4px 12px 4px 0; font-weight: 600;">Type</td><td>{esc_event_type}</td></tr>
+<tr><td style="padding: 4px 12px 4px 0; font-weight: 600;">Severity</td><td>{esc_severity}</td></tr>
+<tr><td style="padding: 4px 12px 4px 0; font-weight: 600;">Environments</td><td>{esc_envs or 'Platform-wide'}</td></tr>
+<tr><td style="padding: 4px 12px 4px 0; font-weight: 600;">Time</td><td>{now}</td></tr>
+</table>
+<hr style="border: none; border-top: 1px solid #e5e7eb; margin: 20px 0;">
+<p style="color: #9ca3af; font-size: 11px;">
+reinvention.ai Platform Status — <a href="https://sre-utilities.riai-le.accenture.com/healthstatus/" style="color: #46afb8;">View Dashboard</a>
+</p>
+</body>
+</html>"""
+
+    outbox.append({
+        "id": notif_id,
+        "type": event_type,
+        "subject": title,
+        "recipientEmail": recipient_email,
+        "htmlBody": html_body,
+        "htmlFilePath": None,  # Inline HTML, no file needed
+        "status": "drafted",
+        "createdAt": now,
+    })
