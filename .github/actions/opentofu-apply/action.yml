@@ -149,6 +149,61 @@ runs:
         
         echo "✅ OpenTofu initialized"
 
+    # Pre-flight check for Keycloak deployments: Clean stale ASG state
+    # This prevents 503 errors when Foundation has recreated the EKS node group
+    - name: Pre-flight Check - Keycloak ASG State
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        # Only run for Keycloak deployments
+        if [[ "${{ inputs.application-name }}" != "keycloak" ]]; then
+          echo "ℹ️  Skipping Keycloak pre-flight check (not a Keycloak deployment)"
+          exit 0
+        fi
+        
+        echo "🔍 Keycloak Pre-Flight Check: Validating ASG attachment state"
+        
+        # Check if attachment exists in state
+        if tofu state list 2>/dev/null | grep -q 'aws_autoscaling_attachment.keycloak\[0\]'; then
+          echo "Found ASG attachment in state - verifying..."
+          
+          # Get ASG name from state (the 'id' field is the ASG name)
+          STATE_ASG=$(tofu state show 'aws_autoscaling_attachment.keycloak[0]' 2>/dev/null | \
+            grep -E '^\s*id\s*=' | sed -n 's/.*= "\(.*\)"/\1/p' || echo "")
+          
+          if [ -n "$STATE_ASG" ]; then
+            echo "State references ASG: $STATE_ASG"
+            
+            # Check if ASG still exists in AWS
+            ASG_EXISTS=$(aws autoscaling describe-auto-scaling-groups \
+              --auto-scaling-group-names "$STATE_ASG" \
+              --region ${{ inputs.aws-region }} \
+              --query 'AutoScalingGroups[0].AutoScalingGroupName' \
+              --output text 2>/dev/null || echo "")
+            
+            if [ -z "$ASG_EXISTS" ] || [ "$ASG_EXISTS" = "None" ]; then
+              echo "⚠️  ASG no longer exists in AWS!"
+              echo "This typically happens after Foundation recreates the EKS node group"
+              
+              # Remove stale attachment from state
+              echo "Removing stale attachment from Terraform state..."
+              tofu state rm 'aws_autoscaling_attachment.keycloak[0]' || true
+              
+              echo "✓ Stale attachment removed successfully"
+              echo "ℹ️  Plan will skip state refresh to avoid 503 errors"
+              echo "SKIP_STATE_REFRESH=true" >> $GITHUB_ENV
+            else
+              echo "✓ ASG still exists in AWS - state is current"
+            fi
+          else
+            echo "⚠️  Could not parse ASG name from state"
+          fi
+        else
+          echo "✓ No ASG attachment in state - this is a fresh deployment"
+        fi
+        
+        echo "✓ Pre-flight check complete"
+
     - name: Regenerate Plan
       id: plan
       shell: bash
@@ -237,6 +292,12 @@ runs:
         # Add optional extra arguments
         if [ -n "${{ inputs.additional-args }}" ]; then
           PLAN_ARGS+=(${{ inputs.additional-args }})
+        fi
+        
+        # If stale ASG detected in pre-flight check, skip state refresh
+        if [ "$SKIP_STATE_REFRESH" = "true" ]; then
+          echo "ℹ️  Skipping state refresh to avoid 503 errors (stale ASG detected)"
+          PLAN_ARGS+=(-refresh=false)
         fi
         
         # Define log file for error analysis (shared between plan and apply)
