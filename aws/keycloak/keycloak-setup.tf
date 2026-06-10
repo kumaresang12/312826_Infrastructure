@@ -225,7 +225,7 @@ resource "keycloak_realm" "riai" {
   # Also wait for ALB target group attachment to ensure Keycloak is reachable
   depends_on = [
     null_resource.keycloak_readiness,
-    aws_autoscaling_attachment.keycloak
+    aws_autoscaling_attachment.keycloak[0]
   ]
 }
 
