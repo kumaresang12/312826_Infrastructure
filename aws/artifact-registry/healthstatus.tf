@@ -245,8 +245,6 @@ resource "aws_iam_role_policy" "healthstatus_task_s3_monitoring" {
         "s3:ListBucket",
         "s3:GetBucketLocation",
         "s3:PutObject",
-        "s3:DeleteObject"
-        "
       ]
       Resource = [
         "arn:aws:s3:::riai-monitoring-952787156724-us-east-1-an",
