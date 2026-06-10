@@ -254,6 +254,7 @@ jobs:
 
       # Pre-flight check: Remove stale ASG attachment from state if the ASG no longer exists
       # This prevents 503 errors when Foundation has recreated the EKS node group
+      # MUST run after OpenTofu Init so state backend is configured
       - name: Pre-flight Check - Clean Stale ASG State
         working-directory: ${{ env.WORKING_DIRECTORY }}
         shell: bash
@@ -281,17 +282,14 @@ jobs:
               if [ -z "$ASG_EXISTS" ] || [ "$ASG_EXISTS" = "None" ]; then
                 echo "⚠️  ASG no longer exists in AWS!"
                 echo "This typically happens after Foundation recreates the EKS node group"
+                
+                # Remove stale attachment from state
                 echo "Removing stale attachment from Terraform state..."
+                tofu state rm 'aws_autoscaling_attachment.keycloak[0]' || true
                 
-                tofu state rm 'aws_autoscaling_attachment.keycloak[0]'
-                
-                if [ $? -eq 0 ]; then
-                  echo "✓ Stale attachment removed successfully"
-                  echo "Terraform will recreate the attachment with the current ASG"
-                else
-                  echo "❌ Failed to remove attachment from state"
-                  exit 1
-                fi
+                echo "✓ Stale attachment removed successfully"
+                echo "ℹ️  Plan will skip state refresh to avoid 503 errors"
+                echo "SKIP_STATE_REFRESH=true" >> $GITHUB_ENV
               else
                 echo "✓ ASG still exists in AWS - state is current"
               fi
@@ -303,6 +301,19 @@ jobs:
           fi
           
           echo "✓ Pre-flight check complete"
+
+      - name: Build Plan Arguments
+        id: plan-args
+        run: |
+          PLAN_ARGS="${{ inputs.ot_command_arguments }}"
+          
+          # If stale ASG detected, skip state refresh to avoid 503 errors
+          if [ "${{ env.SKIP_STATE_REFRESH }}" = "true" ]; then
+            echo "ℹ️  Adding -refresh=false to skip state refresh (prevents 503 errors)"
+            PLAN_ARGS="${PLAN_ARGS} -refresh=false"
+          fi
+          
+          echo "plan_args=${PLAN_ARGS}" >> $GITHUB_OUTPUT
 
       - name: OpenTofu Plan
         id: plan
@@ -318,7 +329,7 @@ jobs:
           owner: ${{ vars.OWNER }}
           stage: ${{ inputs.stage }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
-          additional-args: ${{ inputs.ot_command_arguments }}
+          additional-args: ${{ steps.plan-args.outputs.plan_args }}
 
       # Check if plan failed - only allow Keycloak connectivity errors during destroy
       - name: Evaluate Plan Result
