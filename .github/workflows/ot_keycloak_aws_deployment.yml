@@ -252,6 +252,58 @@ jobs:
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
           echo "EOF" >> $GITHUB_ENV
 
+      # Pre-flight check: Remove stale ASG attachment from state if the ASG no longer exists
+      # This prevents 503 errors when Foundation has recreated the EKS node group
+      - name: Pre-flight Check - Clean Stale ASG State
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        shell: bash
+        run: |
+          echo "🔍 Keycloak Pre-Flight Check: Validating ASG attachment state"
+          
+          # Check if attachment exists in state
+          if tofu state list 2>/dev/null | grep -q 'aws_autoscaling_attachment.keycloak\[0\]'; then
+            echo "Found ASG attachment in state - verifying..."
+            
+            # Get ASG name from state
+            STATE_ASG=$(tofu state show 'aws_autoscaling_attachment.keycloak[0]' 2>/dev/null | \
+              grep 'autoscaling_group_name' | awk -F'"' '{print $2}' || echo "")
+            
+            if [ -n "$STATE_ASG" ]; then
+              echo "State references ASG: $STATE_ASG"
+              
+              # Check if ASG still exists in AWS
+              ASG_EXISTS=$(aws autoscaling describe-auto-scaling-groups \
+                --auto-scaling-group-names "$STATE_ASG" \
+                --region ${{ vars.AWS_REGION }} \
+                --query 'AutoScalingGroups[0].AutoScalingGroupName' \
+                --output text 2>/dev/null || echo "")
+              
+              if [ -z "$ASG_EXISTS" ] || [ "$ASG_EXISTS" = "None" ]; then
+                echo "⚠️  ASG no longer exists in AWS!"
+                echo "This typically happens after Foundation recreates the EKS node group"
+                echo "Removing stale attachment from Terraform state..."
+                
+                tofu state rm 'aws_autoscaling_attachment.keycloak[0]'
+                
+                if [ $? -eq 0 ]; then
+                  echo "✓ Stale attachment removed successfully"
+                  echo "Terraform will recreate the attachment with the current ASG"
+                else
+                  echo "❌ Failed to remove attachment from state"
+                  exit 1
+                fi
+              else
+                echo "✓ ASG still exists in AWS - state is current"
+              fi
+            else
+              echo "⚠️  Could not parse ASG name from state"
+            fi
+          else
+            echo "✓ No ASG attachment in state - this is a fresh deployment"
+          fi
+          
+          echo "✓ Pre-flight check complete"
+
       - name: OpenTofu Plan
         id: plan
         continue-on-error: true
