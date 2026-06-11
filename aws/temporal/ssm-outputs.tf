@@ -17,6 +17,10 @@ resource "aws_ssm_parameter" "temporal_namespace" {
   description = "Kubernetes namespace where Temporal is deployed"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "temporal_external_url" {
@@ -28,6 +32,10 @@ resource "aws_ssm_parameter" "temporal_external_url" {
   description = "Temporal external URL for Web UI access"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "temporal_frontend_endpoint" {
@@ -37,6 +45,10 @@ resource "aws_ssm_parameter" "temporal_frontend_endpoint" {
   description = "Temporal frontend service endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "temporal_web_endpoint" {
@@ -46,6 +58,10 @@ resource "aws_ssm_parameter" "temporal_web_endpoint" {
   description = "Temporal Web UI service endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "temporal_host" {
@@ -55,6 +71,10 @@ resource "aws_ssm_parameter" "temporal_host" {
   description = "Temporal frontend service host"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "temporal_port" {
@@ -64,6 +84,10 @@ resource "aws_ssm_parameter" "temporal_port" {
   description = "Temporal frontend service port"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -76,6 +100,10 @@ resource "aws_ssm_parameter" "temporal_target_group_arn" {
   description = "ARN of Temporal ALB target group"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "temporal_listener_rule_arn" {
@@ -85,6 +113,10 @@ resource "aws_ssm_parameter" "temporal_listener_rule_arn" {
   description = "ARN of Temporal ALB listener rule"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -97,6 +129,10 @@ resource "aws_ssm_parameter" "temporal_helm_version" {
   description = "Deployed Temporal Helm chart version"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "temporal_helm_status" {
@@ -106,4 +142,8 @@ resource "aws_ssm_parameter" "temporal_helm_status" {
   description = "Temporal Helm release status"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }

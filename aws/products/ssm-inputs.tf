@@ -50,6 +50,11 @@ data "aws_ssm_parameter" "environment_base_url" {
   name  = "${local.ssm_prefix}/environment/base_url"
 }
 
+# Subdomain from Foundation (for external URLs)
+data "aws_ssm_parameter" "subdomain_name" {
+  name = "${local.ssm_prefix}/environment/subdomain_name"
+}
+
 # -----------------------------------------------------------------------------
 # Local Variables - Resolved Values from SSM
 # -----------------------------------------------------------------------------

@@ -211,6 +211,12 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
           
+          # Subdomain name for external URLs (optional, defaults to environment_name)
+          # Allows decoupling external URLs from internal environment identifier (Blue-Green deployments)
+          if [ -n "${{ vars.SUBDOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}subdomain_name=${{ vars.SUBDOMAIN_NAME }}"$'\n'
+          fi
+          
           # Optional managed_by variable
           if [ -n "${{ vars.MANAGED_BY }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
@@ -381,6 +387,12 @@ jobs:
           # Domain name from environment settings
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Subdomain name for external URLs (optional, defaults to environment_name)
+          # Allows decoupling external URLs from internal environment identifier (Blue-Green deployments)
+          if [ -n "${{ vars.SUBDOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}subdomain_name=${{ vars.SUBDOMAIN_NAME }}"$'\n'
           fi
           
           # Optional managed_by variable
@@ -614,6 +626,12 @@ jobs:
           # Domain name from environment settings
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Subdomain name for external URLs (optional, defaults to environment_name)
+          # Allows decoupling external URLs from internal environment identifier (Blue-Green deployments)
+          if [ -n "${{ vars.SUBDOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}subdomain_name=${{ vars.SUBDOMAIN_NAME }}"$'\n'
           fi
           
           # Optional managed_by variable
