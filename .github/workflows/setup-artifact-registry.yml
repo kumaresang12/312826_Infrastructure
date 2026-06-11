@@ -97,16 +97,16 @@ jobs:
           # Normalize master alias to uppercase
           MASTER_ALIAS=$(echo "${{ inputs.master_account_alias }}" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
           echo "master_alias=${MASTER_ALIAS}" >> $GITHUB_OUTPUT
-          
+
           # Parse and normalize secondary aliases
           SECONDARY_RAW="${{ inputs.secondary_account_aliases }}"
           SECONDARY_ALIASES=$(echo "$SECONDARY_RAW" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
           echo "secondary_aliases=${SECONDARY_ALIASES}" >> $GITHUB_OUTPUT
-          
+
           # Convert to JSON array for matrix
           SECONDARY_JSON=$(echo "$SECONDARY_ALIASES" | tr ',' '\n' | jq -R -s -c 'split("\n") | map(select(length > 0))')
           echo "secondary_aliases_json=${SECONDARY_JSON}" >> $GITHUB_OUTPUT
-          
+
           echo "### Deployment Configuration" >> $GITHUB_STEP_SUMMARY
           echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
@@ -114,6 +114,13 @@ jobs:
           echo "| Secondary Accounts | ${SECONDARY_ALIASES} |" >> $GITHUB_STEP_SUMMARY
           echo "| Project Name | ${{ inputs.project_name }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Dry Run | ${{ inputs.dry_run }} |" >> $GITHUB_STEP_SUMMARY
+
+          echo "--- DEBUG: outputs written to GITHUB_OUTPUT ---"
+          echo "  master_alias       = '${MASTER_ALIAS}'"
+          echo "  secondary_aliases  = '${SECONDARY_ALIASES}'"
+          echo "  secondary_aliases_json = '${SECONDARY_JSON}'"
+          echo "  secondary alias count  = $(echo "${SECONDARY_JSON}" | jq 'length')"
+          echo "------------------------------------------------"
 
   # ===========================================================================
   # Resolve Image Tags - Fetch currently deployed tags from ECR so that
@@ -568,6 +575,41 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+
+      - name: Pre-flight diagnostics [${{ matrix.alias }}]
+        run: |
+          echo "=== Pre-flight: ${{ matrix.alias }} ==="
+
+          echo "-- Matrix input (from prepare outputs) --"
+          echo "  secondary_aliases      = '${{ needs.prepare.outputs.secondary_aliases }}'"
+          echo "  secondary_aliases_json = '${{ needs.prepare.outputs.secondary_aliases_json }}'"
+          echo "  this alias             = '${{ matrix.alias }}'"
+
+          echo "-- Backend variable --"
+          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', matrix.alias)] }}"
+          if [ -z "${BACKEND_BUCKET}" ]; then
+            echo "  OT_BACKEND_BUCKET_${{ matrix.alias }} = (NOT SET or EMPTY) ← likely cause"
+          else
+            echo "  OT_BACKEND_BUCKET_${{ matrix.alias }} = '${BACKEND_BUCKET}'"
+          fi
+
+          echo "-- AWS credential secrets (presence only) --"
+          ACCESS_KEY="${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', matrix.alias)] }}"
+          SECRET_KEY="${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', matrix.alias)] }}"
+          [ -n "${ACCESS_KEY}" ] && echo "  AWS_${{ matrix.alias }}_ACCESS_KEY_ID     = set" \
+                                 || echo "  AWS_${{ matrix.alias }}_ACCESS_KEY_ID     = (NOT SET) ← likely cause"
+          [ -n "${SECRET_KEY}" ] && echo "  AWS_${{ matrix.alias }}_SECRET_ACCESS_KEY = set" \
+                                 || echo "  AWS_${{ matrix.alias }}_SECRET_ACCESS_KEY = (NOT SET) ← likely cause"
+
+          echo "-- Working directory --"
+          ECR_PUSH_DIR="${{ env.WORKING_DIRECTORY }}/ecr-push-role"
+          if [ -d "${ECR_PUSH_DIR}" ]; then
+            echo "  ${ECR_PUSH_DIR}/ exists"
+            ls "${ECR_PUSH_DIR}/"
+          else
+            echo "  ${ECR_PUSH_DIR}/ NOT FOUND ← likely cause"
+          fi
+          echo "========================================"
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu

@@ -704,11 +704,11 @@ resource "aws_codeartifact_repository_permissions_policy" "npm_internal" {
   })
 }
 
-# Data source to retrieve the npm endpoint URL (used in outputs and .npmrc setup)
-data "aws_codeartifact_repository_endpoint" "npm_internal" {
-  domain     = aws_codeartifact_domain.main.domain
-  repository = aws_codeartifact_repository.npm_internal.repository
-  format     = "npm"
+# The npm endpoint URL follows a deterministic pattern — no API call needed.
+# Using a data source here would cause `tofu plan` to fail on first run because
+# the domain doesn't exist in AWS yet when its name input is a known constant.
+locals {
+  codeartifact_npm_endpoint = "https://${data.aws_caller_identity.current.account_id}.d.codeartifact.${data.aws_region.current.name}.amazonaws.com/npm/${var.codeartifact_domain_name}/${var.codeartifact_npm_repo_name}/"
 }
 
 # =============================================================================
@@ -794,5 +794,5 @@ output "codeartifact_npm_repo_arn" {
 
 output "codeartifact_npm_endpoint" {
   description = "CodeArtifact npm registry endpoint URL — use as the registry in .npmrc for your internal package scope"
-  value       = data.aws_codeartifact_repository_endpoint.npm_internal.repository_endpoint
+  value       = local.codeartifact_npm_endpoint
 }
