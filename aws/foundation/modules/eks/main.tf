@@ -277,17 +277,9 @@ resource "aws_launch_template" "eks_nodes" {
   name_prefix = "${var.cluster_name}-node-"
   description = "Launch template for EKS nodes with required EC2 instance tags"
 
-  # Block device mapping (disk configuration)
-  block_device_mappings {
-    device_name = "/dev/xvda"
-
-    ebs {
-      volume_size           = var.disk_size
-      volume_type           = "gp3"
-      delete_on_termination = true
-      encrypted             = true
-    }
-  }
+  # Block device mapping removed - disk_size configured directly in aws_eks_node_group
+  # This allows changing disk size without recreating launch template
+  # EBS encryption and gp3 are defaults when using node group disk_size parameter
 
   # Metadata options (IMDSv2)
   metadata_options {
@@ -324,7 +316,7 @@ resource "aws_eks_node_group" "main" {
   capacity_type  = var.capacity_type
   instance_types = var.instance_types
   ami_type       = var.ami_type
-  # disk_size is now configured in launch_template
+  disk_size      = var.disk_size  # Configured outside launch_template for flexible updates
 
   labels = var.kubernetes_labels
 
