@@ -27,6 +27,21 @@ on:
         required: true
         type: string
         default: 'SANDBOX,STAGING,ADOBE'
+      dry_run:
+        description: 'Run tofu plan only (no apply)'
+        required: false
+        type: boolean
+        default: true
+      force_build_dashboard:
+        description: 'Rebuild Dashboard image'
+        required: false
+        type: boolean
+        default: false
+      force_build_healthstatus:
+        description: 'Rebuild Healthstatus image'
+        required: false
+        type: boolean
+        default: false
       project_name:
         description: 'Project name for resource naming'
         required: false
@@ -47,19 +62,9 @@ on:
         required: false
         type: string
         default: 'sre-devops/*,reinvention-ai/*'
-      dry_run:
-        description: 'Run tofu plan only (no apply)'
-        required: false
-        type: boolean
-        default: true
-      dashboard_image_tag_override:
-        description: 'Override the dashboard image tag (auto-generated from SHA when empty)'
-        required: false
-        type: string
-        default: ''
       dashboard_acm_certificate_arn:
-        description: 'ACM certificate ARN to enable HTTPS on the SRE ECS ALB (required)'
-        required: false
+        description: 'SRE ECS ALB certificate ARN (required)'
+        required: true
         type: string
         default: 'arn:aws:acm:us-east-1:952787156724:certificate/80cc9229-a817-4851-a9ee-4cd4ab104b91'
 
@@ -111,6 +116,57 @@ jobs:
           echo "| Dry Run | ${{ inputs.dry_run }} |" >> $GITHUB_STEP_SUMMARY
 
   # ===========================================================================
+  # Resolve Image Tags - Fetch currently deployed tags from ECR so that
+  # deploy-master always has a valid tag even when a build is skipped.
+  # ===========================================================================
+  resolve-image-tags:
+    name: Resolve Current Image Tags
+    runs-on: ubuntu-latest
+    needs: prepare
+    outputs:
+      dashboard_tag: ${{ steps.tags.outputs.dashboard_tag }}
+      dashboard_repo: ${{ steps.tags.outputs.dashboard_repo }}
+      healthstatus_tag: ${{ steps.tags.outputs.healthstatus_tag }}
+      healthstatus_repo: ${{ steps.tags.outputs.healthstatus_repo }}
+    steps:
+      - name: Configure AWS credentials for master account
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
+          aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', needs.prepare.outputs.master_alias)] }}
+          aws-region: us-east-1
+
+      - name: Get current deployed tags from ECR
+        id: tags
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          REGISTRY="${ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com"
+
+          get_sha_tag() {
+            local repo="$1"
+
+            # Return empty when the repo/tag doesn't exist yet (first run).
+            aws ecr describe-images \
+              --repository-name "$repo" \
+              --image-ids imageTag=latest \
+              --query 'imageDetails[0].imageTags' \
+              --output json 2>/dev/null \
+            | jq -r '(. // [])[] | select(startswith("sha-"))' \
+            | head -1 || true
+          }
+
+          DASH_TAG="$(get_sha_tag "${{ env.DASHBOARD_ECR_REPO }}")"
+          HS_TAG="$(get_sha_tag "${{ env.HEALTHSTATUS_ECR_REPO }}")"
+
+          echo "dashboard_tag=${DASH_TAG}" >> $GITHUB_OUTPUT
+          echo "dashboard_repo=${REGISTRY}/${{ env.DASHBOARD_ECR_REPO }}" >> $GITHUB_OUTPUT
+          echo "healthstatus_tag=${HS_TAG}" >> $GITHUB_OUTPUT
+          echo "healthstatus_repo=${REGISTRY}/${{ env.HEALTHSTATUS_ECR_REPO }}" >> $GITHUB_OUTPUT
+
+          echo "📌 Dashboard: ${DASH_TAG:-<none>}"
+          echo "📌 Healthstatus: ${HS_TAG:-<none>}"
+
+  # ===========================================================================
   # Build Dashboard Image - Push the Streamlit dashboard image to master ECR
   # ===========================================================================
   # Runs before deploy-master so the tofu apply has a valid image to wire into
@@ -120,6 +176,7 @@ jobs:
     name: Build & Push Dashboard Image
     runs-on: ubuntu-latest
     needs: prepare
+    if: inputs.force_build_dashboard
     outputs:
       image_repository: ${{ steps.ecr.outputs.repository_uri }}
       image_tag: ${{ steps.meta.outputs.image_tag }}
@@ -189,12 +246,7 @@ jobs:
       - name: Generate Image Metadata
         id: meta
         run: |
-          if [ -n "${{ inputs.dashboard_image_tag_override }}" ]; then
-            IMAGE_TAG="${{ inputs.dashboard_image_tag_override }}"
-          else
-            IMAGE_TAG="sha-${GITHUB_SHA::7}"
-          fi
-
+          IMAGE_TAG="sha-${GITHUB_SHA::7}"
           echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
           echo "📌 Image Tag: ${IMAGE_TAG}"
 
@@ -233,6 +285,7 @@ jobs:
     name: Build & Push Healthstatus Image
     runs-on: ubuntu-latest
     needs: prepare
+    if: inputs.force_build_healthstatus
     outputs:
       image_repository: ${{ steps.ecr.outputs.repository_uri }}
       image_tag: ${{ steps.meta.outputs.image_tag }}
@@ -340,7 +393,14 @@ jobs:
   deploy-master:
     name: Deploy Master Account
     runs-on: ubuntu-latest
-    needs: [prepare, build-dashboard-image, build-healthstatus-image]
+    needs: [prepare, resolve-image-tags, build-dashboard-image, build-healthstatus-image]
+    if: |
+      always() &&
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.resolve-image-tags.result == 'success' &&
+      (needs.build-dashboard-image.result == 'success' || needs.build-dashboard-image.result == 'skipped') &&
+      (needs.build-healthstatus-image.result == 'success' || needs.build-healthstatus-image.result == 'skipped')
     env:
       MASTER_ALIAS: ${{ needs.prepare.outputs.master_alias }}
     steps:
@@ -425,12 +485,12 @@ jobs:
           github_org        = "${{ inputs.github_org }}"
           github_repo_cicd  = "${{ inputs.github_repo_cicd }}"
 
-          dashboard_image_repository    = "${{ needs.build-dashboard-image.outputs.image_repository }}"
-          dashboard_image_tag           = "${{ needs.build-dashboard-image.outputs.image_tag }}"
+          dashboard_image_repository    = "${{ needs.build-dashboard-image.outputs.image_repository || needs.resolve-image-tags.outputs.dashboard_repo }}"
+          dashboard_image_tag           = "${{ needs.build-dashboard-image.outputs.image_tag || needs.resolve-image-tags.outputs.dashboard_tag }}"
           dashboard_github_token        = "${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}"
 
-          healthstatus_image_repository = "${{ needs.build-healthstatus-image.outputs.image_repository }}"
-          healthstatus_image_tag        = "${{ needs.build-healthstatus-image.outputs.image_tag }}"
+          healthstatus_image_repository = "${{ needs.build-healthstatus-image.outputs.image_repository || needs.resolve-image-tags.outputs.healthstatus_repo }}"
+          healthstatus_image_tag        = "${{ needs.build-healthstatus-image.outputs.image_tag || needs.resolve-image-tags.outputs.healthstatus_tag }}"
 
           # Shared SRE ECS Infrastructure
           sre_ecs_acm_certificate_arn = "${{ inputs.dashboard_acm_certificate_arn }}"
@@ -596,7 +656,7 @@ jobs:
   summary:
     name: Deployment Summary
     runs-on: ubuntu-latest
-    needs: [prepare, build-dashboard-image, build-healthstatus-image, deploy-master, deploy-secondary]
+    needs: [prepare, resolve-image-tags, build-dashboard-image, build-healthstatus-image, deploy-master, deploy-secondary]
     if: always()
     steps:
       - name: Generate Summary
