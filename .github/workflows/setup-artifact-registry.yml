@@ -144,25 +144,27 @@ jobs:
 
           get_sha_tag() {
             local repo="$1"
+
+            # Return empty when the repo/tag doesn't exist yet (first run).
             aws ecr describe-images \
               --repository-name "$repo" \
               --image-ids imageTag=latest \
               --query 'imageDetails[0].imageTags' \
               --output json 2>/dev/null \
-            | jq -r '.[] | select(startswith("sha-"))' \
-            | head -1
+            | jq -r '(. // [])[] | select(startswith("sha-"))' \
+            | head -1 || true
           }
 
-          DASH_TAG=$(get_sha_tag "${{ env.DASHBOARD_ECR_REPO }}" || true)
-          HS_TAG=$(get_sha_tag "${{ env.HEALTHSTATUS_ECR_REPO }}" || true)
+          DASH_TAG="$(get_sha_tag "${{ env.DASHBOARD_ECR_REPO }}")"
+          HS_TAG="$(get_sha_tag "${{ env.HEALTHSTATUS_ECR_REPO }}")"
 
-          echo "dashboard_tag=${DASH_TAG:-latest}" >> $GITHUB_OUTPUT
+          echo "dashboard_tag=${DASH_TAG}" >> $GITHUB_OUTPUT
           echo "dashboard_repo=${REGISTRY}/${{ env.DASHBOARD_ECR_REPO }}" >> $GITHUB_OUTPUT
-          echo "healthstatus_tag=${HS_TAG:-latest}" >> $GITHUB_OUTPUT
+          echo "healthstatus_tag=${HS_TAG}" >> $GITHUB_OUTPUT
           echo "healthstatus_repo=${REGISTRY}/${{ env.HEALTHSTATUS_ECR_REPO }}" >> $GITHUB_OUTPUT
 
-          echo "📌 Dashboard: ${DASH_TAG:-latest}"
-          echo "📌 Healthstatus: ${HS_TAG:-latest}"
+          echo "📌 Dashboard: ${DASH_TAG:-<none>}"
+          echo "📌 Healthstatus: ${HS_TAG:-<none>}"
 
   # ===========================================================================
   # Build Dashboard Image - Push the Streamlit dashboard image to master ECR
