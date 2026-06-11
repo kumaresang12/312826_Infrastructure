@@ -2,12 +2,13 @@
 set -e
 
 cleanup() {
+    code="${1:-1}"
     echo "Shutting down..."
     kill "$UVICORN_PID" "$NGINX_PID" 2>/dev/null || true
-    exit 1
+    exit "$code"
 }
 
-trap cleanup TERM INT
+trap 'cleanup 0' TERM INT
 
 echo "Starting FastAPI backend on port 8000..."
 cd /app/backend

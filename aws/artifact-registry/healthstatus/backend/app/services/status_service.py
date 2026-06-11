@@ -60,7 +60,17 @@ def derive_component_status(
     ]
     if not checks:
         return HealthStatus.unknown
-    statuses = [HealthStatus(c["status"]) for c in checks if c.get("status")]
+
+    statuses: list[HealthStatus] = []
+    for c in checks:
+        raw = c.get("status")
+        if not raw:
+            continue
+        try:
+            statuses.append(HealthStatus(raw))
+        except ValueError:
+            statuses.append(HealthStatus.unknown)
+
     return _worst_status(statuses)
 
 
@@ -86,9 +96,17 @@ def derive_environment_status(
             and c.get("componentId") == ec["componentId"]
         ]
         if comp_checks:
-            comp_status = _worst_status(
-                [HealthStatus(c["status"]) for c in comp_checks if c.get("status")]
-            )
+            statuses: list[HealthStatus] = []
+            for c in comp_checks:
+                raw = c.get("status")
+                if not raw:
+                    continue
+                try:
+                    statuses.append(HealthStatus(raw))
+                except ValueError:
+                    statuses.append(HealthStatus.unknown)
+
+            comp_status = _worst_status(statuses)
             component_statuses.append(comp_status)
 
     if not component_statuses:
@@ -99,9 +117,12 @@ def derive_environment_status(
 
 def get_effective_status(env_health: dict) -> HealthStatus:
     """Get effective environment status respecting manual override."""
-    if env_health.get("manualOverrideActive") and env_health.get("manualStatus"):
-        return HealthStatus(env_health["manualStatus"])
-    return HealthStatus(env_health.get("derivedStatus", "unknown"))
+    raw = env_health.get("manualStatus") if env_health.get("manualOverrideActive") else None
+    raw = raw or env_health.get("derivedStatus", "unknown")
+    try:
+        return HealthStatus(raw)
+    except ValueError:
+        return HealthStatus.unknown
 
 
 def derive_platform_status(env_health_records: list[dict]) -> HealthStatus:

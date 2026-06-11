@@ -75,12 +75,15 @@ async def get_environment_status(
 
     # Recompute derived status
     derived = derive_environment_status(environment_id, env_components, health_checks)
-    record["derivedStatus"] = derived.value
-    record["effectiveStatus"] = (
-        record["manualStatus"]
-        if record.get("manualOverrideActive") and record.get("manualStatus")
-        else derived.value
-    )
+
+    # Only overwrite stored values when we have concrete derived data
+    if derived.value != "unknown":
+        record["derivedStatus"] = derived.value
+        record["effectiveStatus"] = derived.value
+
+    # Manual override always wins
+    if record.get("manualOverrideActive") and record.get("manualStatus"):
+        record["effectiveStatus"] = record["manualStatus"]
     return record
 
 

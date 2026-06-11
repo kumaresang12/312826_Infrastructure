@@ -16,9 +16,22 @@ export default function EnvironmentCard({ environment, health, onClick }: Props)
   return (
     <div
       onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
       className={`card-hover p-3.5 cursor-pointer ${
         isNotActive ? "border-dashed !border-gray-200 !bg-gray-50/30" : ""
       }`}
+    >
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
