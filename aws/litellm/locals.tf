@@ -76,10 +76,10 @@ locals {
   # ALB Configuration (optional - only if enable_alb_integration is true)
   vpc_id                 = var.enable_alb_integration && !var.use_nginx_ingress ? data.aws_ssm_parameter.vpc_id[0].value : ""
   alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
-  
+
   # Direct mode: forward to LiteLLM NodePort target group
   autoscaling_group_name = var.enable_alb_integration && !var.use_nginx_ingress ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
-  
+
   # Nginx mode: forward to nginx-ingress target group
   nginx_ingress_target_group_arn = var.enable_alb_integration && var.use_nginx_ingress ? data.aws_ssm_parameter.nginx_ingress_target_group_arn[0].value : ""
 
@@ -91,4 +91,9 @@ locals {
   # When IRSA is enabled, Terraform creates the SA (Helm should not)
   # When IRSA is disabled, Helm creates the SA as usual
   litellm_helm_sa_create = !var.enable_irsa
+
+  # Dynatrace OTLP endpoint derived from the API URL
+  # Input:  https://<env-id>.live.dynatrace.com/api
+  # Output: https://<env-id>.live.dynatrace.com/api/v2/otlp
+  dynatrace_otlp_endpoint = var.enable_dynatrace_otel ? "${trimsuffix(var.dynatrace_api_url, "/")}/v2/otlp" : ""
 }
