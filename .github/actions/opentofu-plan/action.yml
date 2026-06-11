@@ -117,8 +117,24 @@ runs:
         
         echo "🔍 Keycloak Pre-Flight Check: Validating ASG attachment state"
         
+        # Debug: Show what's in state
+        echo "📋 Listing state resources..."
+        STATE_LIST=$(tofu state list 2>&1)
+        STATE_EXIT=$?
+        if [ $STATE_EXIT -ne 0 ]; then
+          echo "⚠️  tofu state list failed with exit code $STATE_EXIT"
+          echo "$STATE_LIST"
+        else
+          echo "State resources found: $(echo "$STATE_LIST" | wc -l) items"
+          if echo "$STATE_LIST" | grep -q 'aws_autoscaling_attachment.keycloak'; then
+            echo "✓ Found Keycloak ASG attachment in state"
+          else
+            echo "ℹ️  No Keycloak ASG attachment in state"
+          fi
+        fi
+        
         # Check if attachment exists in state
-        if tofu state list 2>/dev/null | grep -q 'aws_autoscaling_attachment.keycloak\[0\]'; then
+        if echo "$STATE_LIST" | grep -q 'aws_autoscaling_attachment.keycloak\[0\]'; then
           echo "Found ASG attachment in state - verifying..."
           
           # Get ASG name from state (the 'id' field is the ASG name)
