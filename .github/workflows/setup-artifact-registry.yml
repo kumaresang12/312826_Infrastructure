@@ -52,11 +52,6 @@ on:
         required: false
         type: boolean
         default: true
-      dashboard_image_tag_override:
-        description: 'Override the dashboard image tag (auto-generated from SHA when empty)'
-        required: false
-        type: string
-        default: ''
       force_build_dashboard:
         description: 'Force rebuild Dashboard image even if no code changes'
         required: false
@@ -249,12 +244,7 @@ jobs:
       - name: Generate Image Metadata
         id: meta
         run: |
-          if [ -n "${{ inputs.dashboard_image_tag_override }}" ]; then
-            IMAGE_TAG="${{ inputs.dashboard_image_tag_override }}"
-          else
-            IMAGE_TAG="sha-${GITHUB_SHA::7}"
-          fi
-
+          IMAGE_TAG="sha-${GITHUB_SHA::7}"
           echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
           echo "📌 Image Tag: ${IMAGE_TAG}"
 
