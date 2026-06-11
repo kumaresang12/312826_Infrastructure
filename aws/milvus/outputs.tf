@@ -124,3 +124,32 @@ output "milvus_external_url" {
   description = "External URL for Milvus access (e.g., https://devops03.app-coe.com/milvus)"
   value       = local.milvus_external_url
 }
+
+# =============================================================================
+# Node Group Outputs
+# =============================================================================
+
+output "node_group_id" {
+  description = "ID of the Milvus dedicated node group"
+  value       = aws_eks_node_group.milvus.id
+}
+
+output "node_group_arn" {
+  description = "ARN of the Milvus dedicated node group"
+  value       = aws_eks_node_group.milvus.arn
+}
+
+output "node_group_status" {
+  description = "Status of the Milvus dedicated node group"
+  value       = aws_eks_node_group.milvus.status
+}
+
+output "launch_template_id" {
+  description = "ID of the launch template used for Milvus nodes"
+  value       = aws_launch_template.milvus_nodes.id
+}
+
+output "launch_template_latest_version" {
+  description = "Latest version number of the Milvus node launch template"
+  value       = aws_launch_template.milvus_nodes.latest_version
+}

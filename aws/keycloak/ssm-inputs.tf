@@ -41,9 +41,33 @@ data "aws_ssm_parameter" "alb_https_listener_arn" {
   name  = "${local.ssm_prefix}/alb/https_listener_arn"
 }
 
-data "aws_ssm_parameter" "autoscaling_group_name" {
+# -----------------------------------------------------------------------------
+# Dynamic ASG Lookup from EKS Cluster
+# -----------------------------------------------------------------------------
+# Instead of reading a static SSM parameter, we dynamically find the ASG
+# by searching for Auto Scaling Groups that belong to the EKS cluster.
+# This ensures we always use the current ASG, even if Foundation recreates
+# the node group with a different name.
+# -----------------------------------------------------------------------------
+data "aws_autoscaling_groups" "eks_node_groups" {
   count = var.enable_alb_integration ? 1 : 0
-  name  = "${local.ssm_prefix}/autoscaling/group_name"
+
+  filter {
+    name   = "tag:eks:cluster-name"
+    values = [data.aws_ssm_parameter.eks_cluster_name.value]
+  }
+}
+
+# Validation: Ensure at least one ASG was found
+resource "null_resource" "validate_asg_found" {
+  count = var.enable_alb_integration ? 1 : 0
+
+  lifecycle {
+    precondition {
+      condition     = length(data.aws_autoscaling_groups.eks_node_groups[0].names) > 0
+      error_message = "No Auto Scaling Groups found for EKS cluster '${nonsensitive(data.aws_ssm_parameter.eks_cluster_name.value)}'. Ensure the EKS node group exists and has the 'eks:cluster-name' tag."
+    }
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -89,7 +113,11 @@ locals {
 
   # ALB Configuration (optional - only if enable_alb_integration is true)
   alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
-  autoscaling_group_name = var.enable_alb_integration ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
+  
+  # ASG Name - Dynamically queried from EKS cluster tags
+  # This ensures we always use the current ASG, even after Foundation recreates the node group
+  # Takes the first ASG found (there should be exactly one per cluster in normal cases)
+  autoscaling_group_name = var.enable_alb_integration ? data.aws_autoscaling_groups.eks_node_groups[0].names[0] : ""
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.aurora_endpoint
