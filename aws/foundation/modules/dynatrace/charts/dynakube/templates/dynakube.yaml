@@ -23,6 +23,7 @@ spec:
         cpu: {{ .Values.activeGate.limitsCpu }}
         memory: {{ .Values.activeGate.limitsMemory }}
     replicas: {{ .Values.activeGate.replicas }}
+  {{- if or .Values.enableOtelCollector .Values.enableLogMonitoring }}
   templates:
     {{- if .Values.enableOtelCollector }}
     otelCollector:
@@ -36,6 +37,7 @@ spec:
         repository: {{ .Values.logMonitoringImage.repository }}
         tag: {{ .Values.logMonitoringImage.tag | quote }}
     {{- end }}
+  {{- end }}
   {{- if .Values.enableLogMonitoring }}
   logMonitoring: {}
   {{- end }}
