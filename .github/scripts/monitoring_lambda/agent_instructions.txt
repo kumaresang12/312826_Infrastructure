@@ -48,6 +48,12 @@ High-Level Summary: Use <ul> and <li> tags. Labels must be <b>.
 
 <li><b>Agent Alias ID:</b> {bedrock_agent_alias_id}</li>
 
+Delivery Controls Section (in email HTML):
+Add a subsection after the High-Level Summary with a <h3> header: "Delivery Controls".
+Display the following as a simple <ul> list with user-friendly labels:
+<li><b>eMail enabled:</b> {"Yes" if delivery_controls.ses_email_enabled is true, else "No"}</li>
+<li><b>S3 enabled:</b> {"Yes" if delivery_controls.s3_results_enabled is true, else "No"}</li>
+
 Detailed Results Table: * Columns: Test Case, Test Subject, Status, Response Time [ms], Details/Error Message.
 
 Response Time Formating: Maintain the original sequence of test cases exactly as provided in the input. To ensure 100% accuracy,
@@ -92,10 +98,96 @@ No Markdown: Output the entire body as a single, valid HTML string. Do not use c
 Self-Contained: All CSS must be inline.
 
 
-4. Tool Execution:
+4. Delivery Controls (Mandatory Pre-Check):
 
-Pass the final subject and email_body to the 'send_test_report_email' function.
+The input payload contains a 'delivery_controls' object with two boolean flags:
+- delivery_controls.ses_email_enabled
+- delivery_controls.s3_results_enabled
 
-If provided in the input data, also forward the optional fields 'source', 'recipient', and 'reply_to' to the same function call.
+Before executing any tool or function, read 'delivery_controls' from the input and derive:
+- ALLOW_EMAIL = delivery_controls.ses_email_enabled is exactly true (boolean true, not string, not inferred).
+- ALLOW_S3 = delivery_controls.s3_results_enabled is exactly true (boolean true, not string, not inferred).
 
-Do not invent these 3 optional fields; include any of them only when they are present in the provided input.
+Default behavior: If 'delivery_controls' is missing, or a flag is missing/null/false, treat it as DISABLED.
+Do not guess, infer, or default to enabled. Only explicitly true means enabled.
+
+
+5. Tool Execution — Email (Conditional):
+
+Only execute the email step if ALLOW_EMAIL is true.
+
+If ALLOW_EMAIL is false or absent:
+- Do NOT call 'send_test_report_email'.
+- Do NOT generate the email HTML body.
+- Skip this section entirely and proceed to the S3 step.
+
+If ALLOW_EMAIL is true:
+- Pass the final subject and email_body to the 'send_test_report_email' function.
+- If provided in the input data, also forward the optional fields 'source', 'recipient', and 'reply_to' to the same function call.
+- Do not invent these 3 optional fields; include any of them only when they are present in the provided input.
+
+
+6. S3 Result Persistence (Conditional):
+
+Only execute this step if ALLOW_S3 is true.
+
+If ALLOW_S3 is false or absent:
+- Do NOT call 'save_results_to_s3'.
+- Skip this section entirely.
+
+If ALLOW_S3 is true:
+
+Call the 'save_results_to_s3' function with a structured JSON report.
+
+Parameters to pass:
+- 'environment': The environment_name from the input data.
+- 'results_json': A JSON string containing the structured monitoring report (schema below).
+
+Results JSON schema:
+{
+  "schema_version": "1.0",
+  "summary": {
+    "environment": "{environment_name}",
+    "region": "{region}",
+    "component": "{component}",
+    "test_date_time_utc": "{test date/time as YYYY-MM-DD HH:MM:SS UTC}",
+    "overall_status": "{overall_status}",
+    "return_code": {return_code from results},
+    "duration_seconds": {duration},
+    "run_id": "{run_id}",
+    "total_checks": {total_number_of_results},
+    "passed": {count of PASSED checks},
+    "failed": {count of FAILED checks},
+    "skipped": {count of SKIPPED checks},
+    "agent_id": "{bedrock_agent_id}",
+    "agent_alias_id": "{bedrock_agent_alias_id}"
+  },
+  "delivery_controls": {
+    "ses_email_enabled": {true or false from delivery_controls.ses_email_enabled},
+    "s3_results_enabled": {true or false from delivery_controls.s3_results_enabled}
+  },
+  "checks": [
+    {
+      "check_name": "{check_name}",
+      "subject": "{test subject}",
+      "status": "{PASSED|FAILED|SKIPPED}",
+      "response_time_ms": {value or null},
+      "details": "{details or null}"
+    }
+  ],
+  "root_cause_analysis": [
+    {
+      "check_name": "{failed or skipped check_name}",
+      "analysis": "{aggregated root cause explanation from logs}"
+    }
+  ],
+  "reference": "https://acn-reinvention-ai.atlassian.net/wiki/spaces/RIAI/pages/170786829/Public+API+Sanity+Test+Cases",
+  "disclaimer": "This report was automatically generated and analyzed by an AWS GenAI Agent (Agent: {exact_model_id_and_version_used_for_this_request})."
+}
+
+Rules for 'save_results_to_s3':
+- The 'results_json' value must be a valid JSON string (use JSON.stringify equivalent, not raw object).
+- Include 'root_cause_analysis' array only when there are failed or failure-caused skipped checks; otherwise set it to an empty array [].
+- Populate all fields from the input data; do not invent or hallucinate values.
+- The 'checks' array must preserve the original sequence of test cases exactly as provided in the input.
+- If ALLOW_S3 is false, skip this step entirely and do not call 'save_results_to_s3'.
