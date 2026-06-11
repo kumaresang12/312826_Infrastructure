@@ -64,8 +64,7 @@ litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-openai", secret_key = "endpoint" }
   AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "api_key" }
-  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "endpoint" }
-  AZURE_FOUNDRY_OPENAI_ENDPOINT_SHORTER = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "endpoint_shorter" }
+  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "endpoint" }  
   AZURE_CLAUDEOPUS46_API_KEY = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "api_key" }
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
@@ -96,7 +95,7 @@ litellm_model_list = [
     litellm_params = {
       model       = "azure/gpt-image-2"
       api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
-      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT_SHORTER"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
       api_version = "2024-02-01"
     }
   },
@@ -105,7 +104,7 @@ litellm_model_list = [
     litellm_params = {
       model       = "azure/text-embedding-3-large"
       api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
-      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT_SHORTER"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
       api_version = "2024-02-01"
     }
   },
