@@ -1,0 +1,1682 @@
+[
+  {
+    "environmentId": "prod01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "prod01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "stage01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo02",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "demo03",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sec01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "uat01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "perf01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "train",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "dev01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "test01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpdev01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops11",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops15",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops16",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops17",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops18",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "devops19",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "sandbox02",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "general-environment",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "base-url-exposure",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "eks-cluster-health",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "canvas-backend",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "security-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "minio",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "keycloak-sso",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "litellm",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "temporal",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "integration-hub",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "tools-api",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  },
+  {
+    "environmentId": "umpsbx01",
+    "componentId": "enterprise-memory",
+    "enabled": true,
+    "customDisplayName": null,
+    "notes": null
+  }
+]
