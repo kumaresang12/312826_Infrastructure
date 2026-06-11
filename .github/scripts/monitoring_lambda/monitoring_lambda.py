@@ -7,15 +7,20 @@ Behavior:
 
 Optional event fields:
 - environment_name: override ENVIRONMENT_NAME for logs.
+- domain_name: explicit DOMAIN_NAME override for URL construction (highest precedence).
+- subdomain_name: explicit SUBDOMAIN_NAME override for URL construction (highest precedence).
 - region_name: override REGION_NAME for logs.
 - simulated_failure: optional simulated failure switch for testing.
 - source: optional sender email override for downstream email action.
 - recipient: optional recipient email override for downstream email action.
 - reply_to: optional reply-to email override for downstream email action.
 - sns_topic_arn: override SNS topic ARN for this invocation.
+- s3_results_enabled: optional override for DEFAULT_S3_RESULTS_ENABLED.
+- ses_email_enabled: optional override for DEFAULT_SES_EMAIL_ENABLED.
 
 Optional environment variables:
 - DEFAULT_SNS_TOPIC_ARN: default SNS topic ARN for summary emails.
+- DEFAULT_SES_EMAIL_ENABLED: default switch for agent-driven SES email delivery.
 """
 
 from __future__ import annotations
@@ -84,6 +89,12 @@ DEFAULT_AGENT_MAX_FAILURE_LOG_LINE_CHARS: Final[int] = int(os.getenv("DEFAULT_AG
 # Configure SNS email notification defaults from environment variables (SNS for directly sending mail notifications w/o Bedrock Agent).
 DEFAULT_SNS_ENABLED: Final[bool] = parse_bool_env("DEFAULT_SNS_ENABLED", default=False)
 DEFAULT_SNS_TOPIC_ARN: Final[str] = os.getenv("DEFAULT_SNS_TOPIC_ARN", "")
+
+# Configure S3 result persistence (writing structured JSON results to S3 after Bedrock analysis).
+DEFAULT_S3_RESULTS_ENABLED: Final[bool] = parse_bool_env("DEFAULT_S3_RESULTS_ENABLED", default=True)
+
+# Configure agent-driven SES email delivery switch.
+DEFAULT_SES_EMAIL_ENABLED: Final[bool] = parse_bool_env("DEFAULT_SES_EMAIL_ENABLED", default=True)
 
 # General defaults.
 DEFAULT_SEND_REPORT_ONLY_ON_FAILURE: Final[bool] = parse_bool_env("DEFAULT_SEND_REPORT_ONLY_ON_FAILURE", default=False)
@@ -387,36 +398,72 @@ def _consume_agent_completion_stream(completion_stream: Any, stream_started_at: 
 
 
 def _apply_event_overrides(event: dict[str, Any]) -> None:
-    """Apply optional runtime overrides from the Lambda event payload.
+    """Apply runtime overrides from the Lambda event payload.
+
+    Resolution rules for domain context (highest to lowest precedence):
+    1. Explicit event overrides:
+        - event["domain_name"] -> DOMAIN_NAME
+        - event["subdomain_name"] -> SUBDOMAIN_NAME
+    2. AWS SSM lookups (only when ENVIRONMENT_NAME is known):
+        - /<env>/riai/environment/domain_name
+        - /<env>/riai/environment/subdomain_name
+    3. Legacy fallback values:
+        - DOMAIN_NAME defaults to DEFAULT_DOMAIN_NAME
+        - SUBDOMAIN_NAME defaults to ENVIRONMENT_NAME
+
+    This ordering supports cross-account runs where SSM may not be readable:
+    callers can pass explicit domain/subdomain values and bypass SSM safely.
     """
-    if "environment_name" in event and event["environment_name"]:
-        environment_name = str(event["environment_name"])
+    def _normalize_optional(value: Any) -> str | None:
+        """Return normalized string value or None for empty/None-like inputs."""
+        normalized = str(value).strip() if value is not None else ""
+        if not normalized or normalized == "None":
+            return None
+        return normalized
+
+    environment_name = _normalize_optional(event.get("environment_name")) or ""
+    if environment_name:
         os.environ["ENVIRONMENT_NAME"] = environment_name
+    else:
+        environment_name = str(os.getenv("ENVIRONMENT_NAME", "")).strip()
 
-        
-        resolved_domain_name = _get_ssm_parameter_value(
-            environment_name,
-            ENV_DOMAIN_NAME_SSM_PATH_TEMPLATE,
+    # Step 1: explicit per-invocation overrides (highest precedence).
+    resolved_domain_name = _normalize_optional(event.get("domain_name"))
+    resolved_subdomain_name = _normalize_optional(event.get("subdomain_name"))
+
+    # Step 2: SSM lookup when environment context exists and no explicit override was provided.
+    if environment_name and not resolved_domain_name:
+        resolved_domain_name = _normalize_optional(
+            _get_ssm_parameter_value(
+                environment_name,
+                ENV_DOMAIN_NAME_SSM_PATH_TEMPLATE,
+            )
         )
-        if not resolved_domain_name or resolved_domain_name == "None":
-            resolved_domain_name = DEFAULT_DOMAIN_NAME
 
-        resolved_subdomain_name = _get_ssm_parameter_value(
-            environment_name,
-            ENV_SUBDOMAIN_NAME_SSM_PATH_TEMPLATE,
+    if environment_name and not resolved_subdomain_name:
+        resolved_subdomain_name = _normalize_optional(
+            _get_ssm_parameter_value(
+                environment_name,
+                ENV_SUBDOMAIN_NAME_SSM_PATH_TEMPLATE,
+            )
         )
-        if not resolved_subdomain_name or resolved_subdomain_name == "None":
-            resolved_subdomain_name = environment_name
 
-        os.environ["DOMAIN_NAME"] = resolved_domain_name
-        os.environ["SUBDOMAIN_NAME"] = resolved_subdomain_name
+    # Step 3: legacy fallback for backward compatibility.
+    if not resolved_domain_name:
+        resolved_domain_name = DEFAULT_DOMAIN_NAME
 
-        logger.info(
-            "Applied environment domain settings: ENVIRONMENT_NAME=%s DOMAIN_NAME=%s SUBDOMAIN_NAME=%s",
-            environment_name,
-            resolved_domain_name,
-            resolved_subdomain_name,
-        )
+    if not resolved_subdomain_name:
+        resolved_subdomain_name = environment_name
+
+    os.environ["DOMAIN_NAME"] = resolved_domain_name
+    os.environ["SUBDOMAIN_NAME"] = resolved_subdomain_name
+
+    logger.info(
+        "Applied environment domain settings: ENVIRONMENT_NAME=%s DOMAIN_NAME=%s SUBDOMAIN_NAME=%s",
+        environment_name,
+        resolved_domain_name,
+        resolved_subdomain_name,
+    )
 
     if "region_name" in event and event["region_name"]:
         os.environ["REGION_NAME"] = str(event["region_name"])
@@ -433,6 +480,36 @@ def _collect_optional_email_overrides(event: dict[str, Any]) -> dict[str, Any]:
         for field in email_fields
         if field in event and event[field] not in (None, "")
     }
+
+
+def _resolve_bool_override(event: dict[str, Any], key: str, default_value: bool) -> bool:
+    """Resolve an optional event bool override while preserving safe defaults."""
+    if key not in event or event[key] in (None, ""):
+        return default_value
+
+    raw_value = event[key]
+    if isinstance(raw_value, bool):
+        return raw_value
+
+    if isinstance(raw_value, (int, float)):
+        return bool(raw_value)
+
+    normalized_value = str(raw_value).strip().lower()
+    truthy_values = {"1", "true", "yes", "y", "on"}
+    falsy_values = {"0", "false", "no", "n", "off"}
+
+    if normalized_value in truthy_values:
+        return True
+    if normalized_value in falsy_values:
+        return False
+
+    logger.warning(
+        "Invalid boolean override for event key '%s': '%s'. Falling back to default '%s'.",
+        key,
+        raw_value,
+        default_value,
+    )
+    return default_value
 
 
 def _build_sns_message(response: dict[str, Any]) -> str:
@@ -463,6 +540,9 @@ def _build_sns_message(response: dict[str, Any]) -> str:
     overall_status = str(results.get("overall_status") or response.get("status") or "UNKNOWN").upper()
     return_code = response.get("return_code")
     duration_seconds = response.get("duration_seconds")
+    delivery_controls = response.get("delivery_controls", {})
+    email_enabled_label = "Yes" if delivery_controls.get("ses_email_enabled") else "No"
+    s3_enabled_label = "Yes" if delivery_controls.get("s3_results_enabled") else "No"
 
     lines: list[str] = [
         "*** RI.AI - Public API Sanity Monitoring Result ***",
@@ -471,6 +551,7 @@ def _build_sns_message(response: dict[str, Any]) -> str:
         f"Environment: {environment} | Cloud: AWS | Region: {region}",
         f"Component: {component_name} | Test Return code: {return_code}",
         f"Status: {format_status_label(overall_status)} | Duration (sec): {duration_seconds}",
+        f"eMail enabled: {email_enabled_label} | S3 enabled: {s3_enabled_label}",
         "=" * 80,
         "",
         f"{'=' * 20} {component_name:^40} {'=' * 20}",
@@ -550,6 +631,17 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
     try:
         _apply_event_overrides(event)
         optional_email_overrides = _collect_optional_email_overrides(event)
+        s3_results_enabled = _resolve_bool_override(
+            event=event,
+            key="s3_results_enabled",
+            default_value=DEFAULT_S3_RESULTS_ENABLED,
+        )
+
+        ses_email_enabled = _resolve_bool_override(
+            event=event,
+            key="ses_email_enabled",
+            default_value=DEFAULT_SES_EMAIL_ENABLED,
+        )
 
         # Load once on cold start, reload on warm starts so env overrides still apply.
         module_name = "monitoring_lambda.sanity_monitor"
@@ -588,8 +680,14 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                 "results": sanity_results_dict,
                 "run_id": run_id
             }
+
             if optional_email_overrides:
                 response.update(optional_email_overrides)
+
+            response["delivery_controls"] = {
+                "ses_email_enabled": ses_email_enabled,
+                "s3_results_enabled": s3_results_enabled,
+            }
 
 
             notification_activated = not DEFAULT_SEND_REPORT_ONLY_ON_FAILURE or return_code != 0
@@ -608,7 +706,8 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                 _publish_summary_email(event, response)
 
             # 2. Optionally invoke a Bedrock Agent with the results for further analysis or actions.
-            if DEFAULT_AGENT_ENABLED and notification_activated:
+            bedrock_delivery_enabled = ses_email_enabled or s3_results_enabled
+            if DEFAULT_AGENT_ENABLED and notification_activated and bedrock_delivery_enabled:
 
                 if not DEFAULT_AGENT_ID or not DEFAULT_AGENT_ALIAS_ID:
                     raise RuntimeError("Bedrock Agent invocation enabled but DEFAULT_AGENT_ID or DEFAULT_AGENT_ALIAS_ID is not configured.")
@@ -642,8 +741,12 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                     "failure_logs": failure_logs,
                     "total_number_of_results": len(sanity_results_dict.get("checks", [])),
                     "results": sanity_results_dict,
+                    "delivery_controls": {
+                        "ses_email_enabled": ses_email_enabled,
+                        "s3_results_enabled": s3_results_enabled,
+                    },
                 }
-                if optional_email_overrides:
+                if ses_email_enabled and optional_email_overrides:
                     bedrock_input_payload.update(optional_email_overrides)
 
                 input_text, dropped_log_lines, was_truncated = _build_agent_input_with_guard(
@@ -777,6 +880,16 @@ def lambda_handler(event: Optional[dict[str, Any]], context: Any) -> dict[str, A
                         "Debug hint: UnknownOperationException often indicates wrong endpoint/service (e.g., bedrock-runtime vs bedrock-agent-runtime) or unsupported region/private endpoint mismatch."
                     )
                     raise
+            elif DEFAULT_AGENT_ENABLED and notification_activated and not bedrock_delivery_enabled:
+                response["bedrock_agent"] = {
+                    "invoked": False,
+                    "reason": "Skipped because both ses_email_enabled and s3_results_enabled are false.",
+                }
+                logger.info(
+                    "Skipping Bedrock Agent invocation because ses_email_enabled=%s and s3_results_enabled=%s.",
+                    ses_email_enabled,
+                    s3_results_enabled,
+                )
 
         except Exception as exc:
             logger.exception("Sanity monitor execution failed with an exception -> %s.", str(exc))

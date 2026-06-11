@@ -173,6 +173,24 @@ resource "aws_iam_role_policy" "ih_agents_task_execution_logs" {
   })
 }
 
+resource "aws_iam_role_policy" "ih_agents_task_execution_secrets" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  name = "secrets-read"
+  role = aws_iam_role.ih_agents_task_execution[0].name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "secretsmanager:GetSecretValue",
+      ]
+      Resource = "arn:aws:secretsmanager:${data.aws_region.ih_agents[0].name}:${local.ih_agents_account_id}:secret:${var.environment_name}-ih-agents/*"
+    }]
+  })
+}
+
 # -----------------------------------------------------------------------------
 # IAM: Shared IH-Agents Task Role
 # Every ih-agent in this env runs under this single role.

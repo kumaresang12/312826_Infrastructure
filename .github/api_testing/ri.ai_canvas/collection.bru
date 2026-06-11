@@ -115,13 +115,13 @@ tests {
   // *** Common test assertions ***
   // ******************************
   const expectedResponseCode = Number(bru.getVar("responseCode") || 200)
-  test(`HTTP response code is ${expectedResponseCode}`, function () {
+  test(`[Common] HTTP response code is ${expectedResponseCode}`, function () {
     expect(res.getStatus()).to.equal(expectedResponseCode)
   })
   
   const expectedResponseSchema = bru.getVar("responseSchema")
   if (expectedResponseSchema !== null) {
-    test(`Response matches JSON schema for response code ${expectedResponseCode}`, function () {
+    test(`[Common] Response matches JSON schema for response code ${expectedResponseCode}`, function () {
       const body = res.getBody()
   
       const sharedValidatorSource = bru.getVar("Shared_ValidateAgainstSchema_Source")
@@ -137,7 +137,7 @@ tests {
   }
   
   const expectedResponseContentType = bru.getVar("responseContentType") || "application/json"
-  test(`Content-Type is ${expectedResponseContentType}`, function () {
+  test(`[Common] Content-Type is ${expectedResponseContentType}`, function () {
     const contentType = String(res.getHeader("content-type") || "").toLowerCase()
     expect(
       contentType.includes(expectedResponseContentType),
@@ -147,7 +147,7 @@ tests {
   
   const expectedResponseTimeMs = Number(bru.getVar("responseTimeMs") || 3000)
   const actualResponseTime = Number(res.getResponseTime())
-  test(`Response time is within ${expectedResponseTimeMs} ms (actual: ${actualResponseTime} ms)`, function () {
+  test(`[Common] Response time is within ${expectedResponseTimeMs} ms (actual: ${actualResponseTime} ms)`, function () {
     expect(
       actualResponseTime <= expectedResponseTimeMs,
       `Expected response time <= ${expectedResponseTimeMs} ms, got ${actualResponseTime} ms`

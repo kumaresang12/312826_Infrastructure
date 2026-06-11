@@ -25,5 +25,3 @@ resource "kubernetes_storage_class" "ebs_gp3" {
     encrypted = "true"
   }
 }
-
-
