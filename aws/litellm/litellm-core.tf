@@ -143,7 +143,7 @@ resource "helm_release" "litellm" {
             OTEL_EXPORTER                                     = "otlp_http"
             OTEL_ENDPOINT                                     = local.dynatrace_otlp_endpoint
             OTEL_HEADERS                                      = "Authorization=Api-Token ${var.dynatrace_otel_token}"
-            OTEL_SERVICE_NAME                                 = "litellm-proxy"
+            OTEL_SERVICE_NAME                                 = "${var.environment_name}-litellm-proxy"
             OTEL_ENVIRONMENT_NAME                             = var.environment_name
             OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE = "delta"
             LITELLM_OTEL_INTEGRATION_ENABLE_METRICS           = "true"
