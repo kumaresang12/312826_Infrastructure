@@ -86,6 +86,24 @@ variable "tags" {
   default     = {}
 }
 
+variable "codeartifact_domain_name" {
+  description = "Name for the CodeArtifact domain hosting npm packages"
+  type        = string
+  default     = "riai"
+}
+
+variable "codeartifact_npm_repo_name" {
+  description = "Name for the internal npm package repository in CodeArtifact"
+  type        = string
+  default     = "npm-internal"
+}
+
+variable "enable_npm_upstream" {
+  description = "Create a proxy repository for the public npm registry (npmjs.org). Allows internal and public packages to be resolved from a single registry URL."
+  type        = bool
+  default     = true
+}
+
 locals {
   bucket_name = "${var.project_name}-deployment-artifacts"
   
@@ -585,6 +603,115 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
 }
 
 # =============================================================================
+# CODEARTIFACT - npm Registry
+# =============================================================================
+
+resource "aws_codeartifact_domain" "main" {
+  domain = var.codeartifact_domain_name
+
+  tags = merge(local.common_tags, {
+    Name = var.codeartifact_domain_name
+  })
+}
+
+# Proxy repository for the public npm registry — allows resolving public
+# packages through CodeArtifact when consume via the internal registry URL.
+resource "aws_codeartifact_repository" "npm_upstream" {
+  count      = var.enable_npm_upstream ? 1 : 0
+  domain     = aws_codeartifact_domain.main.domain
+  repository = "npm-public"
+
+  external_connections {
+    external_connection_name = "public:npmjs"
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "npm-public"
+  })
+}
+
+resource "aws_codeartifact_repository" "npm_internal" {
+  domain     = aws_codeartifact_domain.main.domain
+  repository = var.codeartifact_npm_repo_name
+
+  dynamic "upstream" {
+    for_each = var.enable_npm_upstream ? [1] : []
+    content {
+      repository_name = aws_codeartifact_repository.npm_upstream[0].repository
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = var.codeartifact_npm_repo_name
+  })
+}
+
+# Domain policy: grants cross-account principals the ability to get an auth
+# token for this domain (needed to authenticate before installing packages).
+resource "aws_codeartifact_domain_permissions_policy" "main" {
+  count  = length(local.cross_account_ids) > 0 ? 1 : 0
+  domain = aws_codeartifact_domain.main.domain
+
+  policy_document = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "CrossAccountDomainAccess"
+        Effect = "Allow"
+        Principal = {
+          AWS = [for id in local.cross_account_ids : "arn:aws:iam::${id}:root"]
+        }
+        Action = [
+          "codeartifact:GetAuthorizationToken",
+          "codeartifact:GetDomainPermissionsPolicy",
+          "codeartifact:ListRepositoriesInDomain",
+          "codeartifact:DescribeDomain"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# Repository policy: grants cross-account principals read access so they can
+# install packages during their build workflows.
+resource "aws_codeartifact_repository_permissions_policy" "npm_internal" {
+  count      = length(local.cross_account_ids) > 0 ? 1 : 0
+  domain     = aws_codeartifact_domain.main.domain
+  repository = aws_codeartifact_repository.npm_internal.repository
+
+  policy_document = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "CrossAccountReadAccess"
+        Effect = "Allow"
+        Principal = {
+          AWS = [for id in local.cross_account_ids : "arn:aws:iam::${id}:root"]
+        }
+        Action = [
+          "codeartifact:ReadFromRepository",
+          "codeartifact:GetRepositoryEndpoint",
+          "codeartifact:ListPackages",
+          "codeartifact:ListPackageVersions",
+          "codeartifact:DescribePackageVersion",
+          "codeartifact:GetPackageVersionAsset",
+          "codeartifact:GetPackageVersionReadme"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# Data source to retrieve the npm endpoint URL (used in outputs and .npmrc setup)
+data "aws_codeartifact_repository_endpoint" "npm_internal" {
+  domain     = aws_codeartifact_domain.main.domain
+  repository = aws_codeartifact_repository.npm_internal.repository
+  format     = "npm"
+}
+
+# =============================================================================
 # OUTPUTS
 # =============================================================================
 
@@ -643,4 +770,29 @@ output "standard_role_names" {
     ecr_push  = "github-actions-ecr-push"
     deploy    = "github-actions-deploy-eks"
   }
+}
+
+output "codeartifact_domain_name" {
+  description = "CodeArtifact domain name"
+  value       = aws_codeartifact_domain.main.domain
+}
+
+output "codeartifact_domain_arn" {
+  description = "CodeArtifact domain ARN"
+  value       = aws_codeartifact_domain.main.arn
+}
+
+output "codeartifact_npm_repo_name" {
+  description = "CodeArtifact internal npm repository name"
+  value       = aws_codeartifact_repository.npm_internal.repository
+}
+
+output "codeartifact_npm_repo_arn" {
+  description = "CodeArtifact internal npm repository ARN"
+  value       = aws_codeartifact_repository.npm_internal.arn
+}
+
+output "codeartifact_npm_endpoint" {
+  description = "CodeArtifact npm registry endpoint URL — use as the registry in .npmrc for your internal package scope"
+  value       = data.aws_codeartifact_repository_endpoint.npm_internal.repository_endpoint
 }

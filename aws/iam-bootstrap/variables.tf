@@ -296,6 +296,40 @@ variable "enable_network_access" {
 }
 
 # =============================================================================
+# Permission Configuration - CodeArtifact (npm Registry)
+# =============================================================================
+
+variable "enable_codeartifact_read_access" {
+  description = "Enable permissions for authenticating and installing npm packages from CodeArtifact. Enable for any account whose build workflows run 'npm install' with internal packages."
+  type        = bool
+  default     = false
+}
+
+variable "enable_codeartifact_publish_access" {
+  description = "Enable permissions for publishing npm packages to CodeArtifact. Only needed for library/shared-component repos — not for application repos that only consume packages."
+  type        = bool
+  default     = false
+}
+
+variable "codeartifact_domain_name" {
+  description = "CodeArtifact domain name. Used to scope the GetAuthorizationToken permission."
+  type        = string
+  default     = "riai"
+}
+
+variable "codeartifact_repository_name" {
+  description = "CodeArtifact npm repository name. Used to scope package read/publish permissions."
+  type        = string
+  default     = "npm-internal"
+}
+
+variable "codeartifact_domain_owner" {
+  description = "AWS account ID that owns the CodeArtifact domain. Defaults to the current account. Set this when the domain lives in a separate master/artifact account."
+  type        = string
+  default     = null
+}
+
+# =============================================================================
 # Custom Policies
 # =============================================================================
 
