@@ -165,6 +165,8 @@ resource "aws_lb_listener_rule" "keycloak" {
 }
 
 # Auto-register EKS nodes to the Keycloak target group
+# Note: ASG name is dynamically queried from EKS cluster (see ssm-inputs.tf)
+# so this attachment always references the current node group
 resource "aws_autoscaling_attachment" "keycloak" {
   count = var.enable_alb_integration ? 1 : 0
 
