@@ -455,6 +455,9 @@ module "dynatrace" {
   enable_log_monitoring = var.dynatrace_enable_log_monitoring
   log_monitoring_image  = var.dynatrace_log_monitoring_image
 
+  # Host Group
+  host_group = var.environment_name
+
   depends_on = [module.eks]
 }
 

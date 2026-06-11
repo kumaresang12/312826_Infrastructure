@@ -140,6 +140,12 @@ resource "helm_release" "dynakube" {
     value = tostring(var.enable_log_monitoring)
   }
 
+  # Host Group
+  set {
+    name  = "hostGroup"
+    value = var.host_group
+  }
+
   set {
     name  = "logMonitoringImage.repository"
     value = var.log_monitoring_image.repository

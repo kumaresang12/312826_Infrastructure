@@ -9,6 +9,7 @@ spec:
   apiUrl: {{ .Values.apiUrl }}
   tokens: {{ .Values.name }}
   oneAgent:
+    hostGroup: {{ .Values.hostGroup }}
     applicationMonitoring: {}
   activeGate:
     capabilities:
