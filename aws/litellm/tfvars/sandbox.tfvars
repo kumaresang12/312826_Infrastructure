@@ -69,7 +69,7 @@ litellm_model_secrets = {
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry", secret_key = "endpoint" }
-  BEDROCK_MANTLE_OPENAI_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "api_key" }  
+  BEDROCK_MANTLE_OPENAI_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "api_key" }
   BEDROCK_MANTLE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "endpoint" }
   BEDROCK_MANTLE_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "api_key" }  
   BEDROCK_MANTLE_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "endpoint" }
