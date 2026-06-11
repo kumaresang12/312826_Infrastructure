@@ -577,6 +577,10 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Pre-flight diagnostics [${{ matrix.alias }}]
+        env:
+          DIAG_BACKEND_BUCKET: ${{ vars[format('OT_BACKEND_BUCKET_{0}', matrix.alias)] }}
+          DIAG_ACCESS_KEY: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', matrix.alias)] }}
+          DIAG_SECRET_KEY: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', matrix.alias)] }}
         run: |
           echo "=== Pre-flight: ${{ matrix.alias }} ==="
 
@@ -585,29 +589,28 @@ jobs:
           echo "  secondary_aliases_json = '${{ needs.prepare.outputs.secondary_aliases_json }}'"
           echo "  this alias             = '${{ matrix.alias }}'"
 
-          echo "-- Backend variable --"
-          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', matrix.alias)] }}"
-          if [ -z "${BACKEND_BUCKET}" ]; then
-            echo "  OT_BACKEND_BUCKET_${{ matrix.alias }} = (NOT SET or EMPTY) ← likely cause"
+          echo "-- Backend variable (OT_BACKEND_BUCKET_${{ matrix.alias }}) --"
+          if [ -z "${DIAG_BACKEND_BUCKET}" ]; then
+            echo "  (NOT SET or EMPTY) <- likely cause"
           else
-            echo "  OT_BACKEND_BUCKET_${{ matrix.alias }} = '${BACKEND_BUCKET}'"
+            echo "  set (${#DIAG_BACKEND_BUCKET} chars)"
           fi
 
           echo "-- AWS credential secrets (presence only) --"
-          ACCESS_KEY="${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', matrix.alias)] }}"
-          SECRET_KEY="${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', matrix.alias)] }}"
-          [ -n "${ACCESS_KEY}" ] && echo "  AWS_${{ matrix.alias }}_ACCESS_KEY_ID     = set" \
-                                 || echo "  AWS_${{ matrix.alias }}_ACCESS_KEY_ID     = (NOT SET) ← likely cause"
-          [ -n "${SECRET_KEY}" ] && echo "  AWS_${{ matrix.alias }}_SECRET_ACCESS_KEY = set" \
-                                 || echo "  AWS_${{ matrix.alias }}_SECRET_ACCESS_KEY = (NOT SET) ← likely cause"
+          [ -n "${DIAG_ACCESS_KEY}" ] \
+            && echo "  AWS_${{ matrix.alias }}_ACCESS_KEY_ID     = set" \
+            || echo "  AWS_${{ matrix.alias }}_ACCESS_KEY_ID     = (NOT SET) <- likely cause"
+          [ -n "${DIAG_SECRET_KEY}" ] \
+            && echo "  AWS_${{ matrix.alias }}_SECRET_ACCESS_KEY = set" \
+            || echo "  AWS_${{ matrix.alias }}_SECRET_ACCESS_KEY = (NOT SET) <- likely cause"
 
-          echo "-- Working directory --"
+          echo "-- Working directory (${{ env.WORKING_DIRECTORY }}/ecr-push-role) --"
           ECR_PUSH_DIR="${{ env.WORKING_DIRECTORY }}/ecr-push-role"
           if [ -d "${ECR_PUSH_DIR}" ]; then
-            echo "  ${ECR_PUSH_DIR}/ exists"
+            echo "  exists — contents:"
             ls "${ECR_PUSH_DIR}/"
           else
-            echo "  ${ECR_PUSH_DIR}/ NOT FOUND ← likely cause"
+            echo "  NOT FOUND <- likely cause"
           fi
           echo "========================================"
 
