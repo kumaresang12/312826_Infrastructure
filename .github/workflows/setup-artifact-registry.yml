@@ -27,6 +27,16 @@ on:
         required: true
         type: string
         default: 'SANDBOX,STAGING,ADOBE'
+      force_build_dashboard:
+        description: 'Rebuild Dashboard image'
+        required: false
+        type: boolean
+        default: false
+      force_build_healthstatus:
+        description: 'Rebuild Healthstatus image'
+        required: false
+        type: boolean
+        default: false
       project_name:
         description: 'Project name for resource naming'
         required: false
@@ -52,16 +62,6 @@ on:
         required: false
         type: boolean
         default: true
-      force_build_dashboard:
-        description: 'Force rebuild Dashboard image even if no code changes'
-        required: false
-        type: boolean
-        default: false
-      force_build_healthstatus:
-        description: 'Force rebuild Healthstatus image even if no code changes'
-        required: false
-        type: boolean
-        default: false
       dashboard_acm_certificate_arn:
         description: 'ACM certificate ARN to enable HTTPS on the SRE ECS ALB (required)'
         required: false
