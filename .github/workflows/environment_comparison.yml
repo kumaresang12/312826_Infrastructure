@@ -1,29 +1,340 @@
 name: Environment Comparison
-run-name: "Environment Comparison (bootstrap)"
+run-name: "Environment Comparison —> [${{ inputs.source_environment }} vs ${{ inputs.target_environment }}] (${{ inputs.component }})"
 
 on:
   workflow_dispatch:
+    inputs:
+      source_environment:
+        description: 'Source environment (the "working" reference)'
+        required: true
+        type: choice
+        options:
+          - devops01
+          - devops03
+          - devops11
+          - devops14
+          - devops15
+          - devops16
+          - devops17
+          - devops18
+          - dev01
+          - prod01
+      target_environment:
+        description: 'Target environment (the one to compare against source)'
+        required: true
+        type: choice
+        options:
+          - devops01
+          - devops03
+          - devops11
+          - devops14
+          - devops15
+          - devops16
+          - devops17
+          - devops18
+          - dev01
+          - prod01
+      component:
+        description: 'Component to compare'
+        required: true
+        type: choice
+        options:
+          - milvus
+          - kafka
+          - temporal
+          - integration-hub
+          - enterprise-memory
+          - keycloak
+          - litellm
+          - minio
+          - opa
+          - redis
+          - timescaledb
+      namespace:
+        description: 'Override namespace (leave empty to use component default)'
+        required: false
+        type: string
+        default: ''
+      fail_on_critical:
+        description: 'Fail workflow if critical differences are found'
+        required: false
+        type: boolean
+        default: false
+      include_secrets_metadata:
+        description: 'Include secret names and key names (never values)'
+        required: false
+        type: boolean
+        default: true
+      include_configmaps_metadata:
+        description: 'Include configmap names and key names (never values)'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
+  id-token: write
   contents: read
+  actions: read
 
 jobs:
-  placeholder:
-    name: Bootstrap Placeholder
+  # ============================================
+  # JOB: Validate inputs
+  # ============================================
+  validate:
+    name: Validate Inputs
     runs-on: ubuntu-latest
     steps:
-      - name: Placeholder
+      - name: Validate environments are different
         run: |
-          echo "This workflow is a bootstrap for the Environment Comparison MVP."
-          echo "Future iterations will add environment inputs, AWS access, and comparison logic."
+          if [ "${{ inputs.source_environment }}" = "${{ inputs.target_environment }}" ]; then
+            echo "❌ Source and target environments must be different."
+            exit 1
+          fi
+          echo "✅ Comparing ${{ inputs.source_environment }} (source) vs ${{ inputs.target_environment }} (target)"
+          echo "   Component: ${{ inputs.component }}"
 
-          echo "## Environment Comparison" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "This is the bootstrap workflow. No comparison logic has been implemented yet." >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Next steps:" >> $GITHUB_STEP_SUMMARY
-          echo "- Add source/target environment inputs" >> $GITHUB_STEP_SUMMARY
-          echo "- Add AWS OIDC authentication" >> $GITHUB_STEP_SUMMARY
-          echo "- Add SSM parameter comparison" >> $GITHUB_STEP_SUMMARY
-          echo "- Add Kubernetes resource comparison" >> $GITHUB_STEP_SUMMARY
-          echo "- Add structured diff report output" >> $GITHUB_STEP_SUMMARY
+  # ============================================
+  # JOB: Collect source environment snapshot
+  # ============================================
+  snapshot-source:
+    name: "Snapshot: ${{ inputs.source_environment }}"
+    runs-on: ubuntu-latest
+    needs: validate
+    environment: ${{ inputs.source_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.source_environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.source_environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Collect source snapshot
+        id: collect
+        run: |
+          NAMESPACE_ARG=""
+          if [ -n "${{ inputs.namespace }}" ]; then
+            NAMESPACE_ARG="--namespace ${{ inputs.namespace }}"
+          fi
+
+          SECRETS_ARG=""
+          if [ "${{ inputs.include_secrets_metadata }}" = "false" ]; then
+            SECRETS_ARG="--no-secrets-metadata"
+          fi
+
+          CONFIGMAPS_ARG=""
+          if [ "${{ inputs.include_configmaps_metadata }}" = "false" ]; then
+            CONFIGMAPS_ARG="--no-configmaps-metadata"
+          fi
+
+          python .github/scripts/utilities/environment_compare.py snapshot \
+            --environment "${{ inputs.source_environment }}" \
+            --component "${{ inputs.component }}" \
+            --output source_snapshot.json \
+            ${NAMESPACE_ARG} \
+            ${SECRETS_ARG} \
+            ${CONFIGMAPS_ARG}
+
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-snapshot
+          path: source_snapshot.json
+          retention-days: 30
+
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB: Collect target environment snapshot
+  # ============================================
+  snapshot-target:
+    name: "Snapshot: ${{ inputs.target_environment }}"
+    runs-on: ubuntu-latest
+    needs: validate
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.target_environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Collect target snapshot
+        id: collect
+        run: |
+          NAMESPACE_ARG=""
+          if [ -n "${{ inputs.namespace }}" ]; then
+            NAMESPACE_ARG="--namespace ${{ inputs.namespace }}"
+          fi
+
+          SECRETS_ARG=""
+          if [ "${{ inputs.include_secrets_metadata }}" = "false" ]; then
+            SECRETS_ARG="--no-secrets-metadata"
+          fi
+
+          CONFIGMAPS_ARG=""
+          if [ "${{ inputs.include_configmaps_metadata }}" = "false" ]; then
+            CONFIGMAPS_ARG="--no-configmaps-metadata"
+          fi
+
+          python .github/scripts/utilities/environment_compare.py snapshot \
+            --environment "${{ inputs.target_environment }}" \
+            --component "${{ inputs.component }}" \
+            --output target_snapshot.json \
+            ${NAMESPACE_ARG} \
+            ${SECRETS_ARG} \
+            ${CONFIGMAPS_ARG}
+
+      - name: Upload target snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: target-snapshot
+          path: target_snapshot.json
+          retention-days: 30
+
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB: Compare snapshots and generate reports
+  # ============================================
+  compare:
+    name: Compare Environments
+    runs-on: ubuntu-latest
+    needs: [snapshot-source, snapshot-target]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download source snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: source-snapshot
+
+      - name: Download target snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: target-snapshot
+
+      - name: Run comparison
+        id: comparison
+        run: |
+          FAIL_ARG=""
+          if [ "${{ inputs.fail_on_critical }}" = "true" ]; then
+            FAIL_ARG="--fail-on-critical"
+          fi
+
+          python .github/scripts/utilities/environment_compare.py compare \
+            --source source_snapshot.json \
+            --target target_snapshot.json \
+            --output-json comparison.json \
+            --output-md comparison.md \
+            --step-summary "$GITHUB_STEP_SUMMARY" \
+            ${FAIL_ARG}
+
+      - name: Upload comparison artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: environment-comparison-report
+          path: |
+            source_snapshot.json
+            target_snapshot.json
+            comparison.json
+            comparison.md
+          retention-days: 30
