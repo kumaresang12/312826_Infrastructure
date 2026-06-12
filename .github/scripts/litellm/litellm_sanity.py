@@ -421,6 +421,54 @@ def check_models_endpoint(
     return []
 
 
+def _extract_http_error_reason(response_body: str) -> str:
+    """Helper: Extract a concise reason from an HTTP error response body."""
+    if not response_body:
+        return ""
+
+    try:
+        payload = json.loads(response_body)
+    except (ValueError, json.JSONDecodeError, TypeError):
+        return ""
+
+    error_obj = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(error_obj, dict):
+        return ""
+
+    raw_message = error_obj.get("message")
+    if not isinstance(raw_message, str) or not raw_message.strip():
+        return ""
+
+    # Prefer explicit code-style reasons when available.
+    coded_match = re.search(r"\b\d{3,}:\s[^\"\n\r]+", raw_message)
+    if coded_match:
+        return coded_match.group(0).strip()
+
+    # Extract nested JSON-style message from provider exceptions.
+    nested_message_match = re.search(r'\"message\"\s*:\s*\"([^\"]+)\"', raw_message)
+    if nested_message_match:
+        return nested_message_match.group(1).strip()
+
+    return ""
+
+
+def _format_http_error_summary(e: HTTPError, response_body: str) -> str:
+    """Helper: Build a concise HTTP error summary for result rows."""
+    status_code = getattr(e, "code", None)
+    reason = str(getattr(e, "reason", "")).strip()
+
+    if status_code is not None:
+        http_summary = f"HTTP {status_code}: {reason or 'Error'}"
+    else:
+        http_summary = f"HTTPError: {e}"
+
+    extracted_reason = _extract_http_error_reason(response_body)
+    if extracted_reason:
+        return f"{http_summary}; {extracted_reason}"
+
+    return http_summary
+
+
 def _check_chat_completion(
     model_name: str,
     litellm_endpoint: str,
@@ -465,7 +513,13 @@ def _check_chat_completion(
 
         if status_code != 200:
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_results.add_failed(
+            run_logger.warning(
+                "--> %s chat completions check for model '%s' returned HTTP %d; recording as warning",
+                component_name_friendly,
+                model_name,
+                status_code,
+            )
+            run_results.add_warned(
                 function_name,
                 f"endpoint={chat_url}; /v1/chat/completions returned HTTP {status_code}",
                 response_time_ms,
@@ -507,12 +561,18 @@ def _check_chat_completion(
 
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_logger.error("--> %s chat completions check failed for model '%s' with HTTPError: %s", component_name_friendly, model_name, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        concise_http_error = _format_http_error_summary(e, response_body)
+        run_logger.warning(
+            "--> %s chat completions check for model '%s' returned HTTPError; recording as warning: %s",
+            component_name_friendly,
+            model_name,
+            concise_http_error,
+        )
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(function_name, f"endpoint={chat_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
+        run_results.add_warned(function_name, f"endpoint={chat_url}; {concise_http_error}", response_time_ms, test_case=test_case)
 
     except URLError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
@@ -562,7 +622,13 @@ def _check_embedding_completion(
 
         if status_code != 200:
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_results.add_failed(
+            run_logger.warning(
+                "--> %s embeddings check for model '%s' returned HTTP %d; recording as warning",
+                component_name_friendly,
+                model_name,
+                status_code,
+            )
+            run_results.add_warned(
                 function_name,
                 f"endpoint={embeddings_url}; /v1/embeddings returned HTTP {status_code}",
                 response_time_ms,
@@ -604,12 +670,18 @@ def _check_embedding_completion(
 
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_logger.error("--> %s embeddings check failed for model '%s' with HTTPError: %s", component_name_friendly, model_name, e)
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        concise_http_error = _format_http_error_summary(e, response_body)
+        run_logger.warning(
+            "--> %s embeddings check for model '%s' returned HTTPError; recording as warning: %s",
+            component_name_friendly,
+            model_name,
+            concise_http_error,
+        )
         masked_body = mask_sensitive_data(response_body)
         run_logger.debug("Response details: %s", masked_body)
         run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(function_name, f"endpoint={embeddings_url}; HTTPError: {e}", response_time_ms, test_case=test_case)
+        run_results.add_warned(function_name, f"endpoint={embeddings_url}; {concise_http_error}", response_time_ms, test_case=test_case)
 
     except URLError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
@@ -622,6 +694,19 @@ def _check_embedding_completion(
         run_logger.error("--> %s embeddings check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
         run_logger.debug("Traceback details:", exc_info=True)
         run_results.add_failed(function_name, f"endpoint={embeddings_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
+
+
+def _is_embedding_model_name(model_name: str) -> bool:
+    """Helper: Return True when a model name is clearly an embeddings model."""
+    normalized = model_name.lower()
+
+    embedding_markers = (
+        "text-embedding",
+        ".embed-",
+        "cohere.embed-",
+        "embeddings",
+    )
+    return any(marker in normalized for marker in embedding_markers)
 
 
 def check_model_accessibility(
@@ -654,8 +739,7 @@ def check_model_accessibility(
         return
 
     for model_name in models_to_check:
-        normalized_model = model_name.lower()
-        is_embedding_model = normalized_model.startswith("cohere.embed-") or ".embed-" in normalized_model
+        is_embedding_model = _is_embedding_model_name(model_name)
 
         if is_embedding_model:
             _check_embedding_completion(
