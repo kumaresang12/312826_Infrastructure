@@ -1,13 +1,18 @@
-"""Environment Comparison MVP — Kubernetes runtime/configuration snapshot and diff.
+"""Environment Comparison — Kubernetes runtime/configuration snapshot and diff.
 
 Collects structured JSON snapshots from two environments and produces
 a comparison report highlighting critical, warning, and informational differences.
+
+Supports single-component mode and 'all' mode (multi-namespace aggregation).
 
 Usage:
     # Collect snapshot for one environment (requires kubectl configured):
     python environment_compare.py snapshot --environment devops14 --component milvus --output source_snapshot.json
 
-    # Compare two snapshot files:
+    # Collect snapshot for ALL namespaces:
+    python environment_compare.py snapshot --environment devops14 --component all --output source_snapshot_all.json
+
+    # Compare two snapshot files (single or all):
     python environment_compare.py compare --source source_snapshot.json --target target_snapshot.json \
         --output-json comparison.json --output-md comparison.md
 
@@ -44,6 +49,42 @@ COMPONENT_NAMESPACE_MAP: Final[dict[str, str]] = {
     "secgov": "secgov-audit",
 }
 
+# ---------------------------------------------------------------------------
+# Default excluded namespaces for 'all' mode (system/noisy namespaces)
+# These are excluded by default but can be overridden via --include-namespaces
+# ---------------------------------------------------------------------------
+DEFAULT_EXCLUDED_NAMESPACES: Final[set[str]] = {
+    "kube-system",
+    "kube-public",
+    "kube-node-lease",
+    "cert-manager",
+    "amazon-cloudwatch",
+    "aws-load-balancer-controller",
+    "external-secrets",
+    "default",
+    "amazon-guardduty",
+    "aws-for-fluent-bit",
+    "gatekeeper-system",
+}
+
+# ---------------------------------------------------------------------------
+# Noise control: resource name patterns that should be downgraded to info
+# These are typically platform-generated and expected to differ between envs.
+# ---------------------------------------------------------------------------
+NOISE_RESOURCE_PATTERNS: Final[list[str]] = [
+    "sh.helm.release.",
+    "dynatrace-bootstrapper-",
+    "kube-root-ca.crt",
+]
+
+
+def _is_noisy_resource(resource_name: str) -> bool:
+    """Check if a resource name matches a known noisy/platform-generated pattern."""
+    for pattern in NOISE_RESOURCE_PATTERNS:
+        if pattern in resource_name:
+            return True
+    return False
+
 
 # ---------------------------------------------------------------------------
 # kubectl helpers
@@ -77,6 +118,18 @@ def _kubectl_exists(resource: str, name: str, namespace: str | None = None) -> b
         return result.returncode == 0
     except subprocess.TimeoutExpired:
         return False
+
+
+def discover_namespaces() -> list[str]:
+    """Discover all namespaces in the cluster."""
+    data = _kubectl_json(["get", "namespaces"])
+    if not data or "items" not in data:
+        return []
+    return sorted([
+        item.get("metadata", {}).get("name", "")
+        for item in data["items"]
+        if item.get("metadata", {}).get("name")
+    ])
 
 
 # ---------------------------------------------------------------------------
@@ -463,11 +516,30 @@ SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
 
 
-def _diff_entry(severity: str, category: str, message: str, source_val: Any = None, target_val: Any = None) -> dict[str, Any]:
-    """Create a single diff entry."""
+def _diff_entry(
+    severity: str,
+    category: str,
+    message: str,
+    source_val: Any = None,
+    target_val: Any = None,
+    *,
+    direction: str = "changed",
+    component: str = "",
+    namespace: str = "",
+    resource_name: str = "",
+    source_environment: str = "",
+    target_environment: str = "",
+) -> dict[str, Any]:
+    """Create a single diff entry with full context."""
     entry: dict[str, Any] = {
         "severity": severity,
         "category": category,
+        "direction": direction,
+        "component": component,
+        "namespace": namespace,
+        "resource_name": resource_name,
+        "source_environment": source_environment,
+        "target_environment": target_environment,
         "message": message,
     }
     if source_val is not None:
@@ -483,6 +555,10 @@ def _compare_resource_lists(
     resource_type: str,
     *,
     critical_if_missing: bool = True,
+    src_env: str = "",
+    tgt_env: str = "",
+    component: str = "",
+    namespace: str = "",
 ) -> list[dict[str, Any]]:
     """Compare two lists of named resources and detect missing/extra/differing items."""
     diffs: list[dict[str, Any]] = []
@@ -496,32 +572,56 @@ def _compare_resource_lists(
     # Missing in target (exists in source)
     for name in sorted(source_names - target_names):
         severity = SEVERITY_CRITICAL if critical_if_missing else SEVERITY_WARNING
+        # Noise control: downgrade known platform resources
+        if _is_noisy_resource(name):
+            severity = SEVERITY_INFO
         diffs.append(_diff_entry(
             severity, resource_type,
-            f"{resource_type} '{name}' exists in source but missing in target"
+            f"{resource_type} '{name}' exists in source environment '{src_env}' but missing in target environment '{tgt_env}'",
+            direction="source-only",
+            component=component,
+            namespace=namespace,
+            resource_name=name,
+            source_environment=src_env,
+            target_environment=tgt_env,
         ))
 
     # Extra in target (exists only in target)
     for name in sorted(target_names - source_names):
+        severity = SEVERITY_WARNING
+        if _is_noisy_resource(name):
+            severity = SEVERITY_INFO
         diffs.append(_diff_entry(
-            SEVERITY_WARNING, resource_type,
-            f"{resource_type} '{name}' exists only in target"
+            severity, resource_type,
+            f"Target-only difference: {resource_type} '{name}' exists only in target environment '{tgt_env}'",
+            direction="target-only",
+            component=component,
+            namespace=namespace,
+            resource_name=name,
+            source_environment=src_env,
+            target_environment=tgt_env,
         ))
 
     # Compare common resources
     for name in sorted(source_names & target_names):
         src = source_map[name]
         tgt = target_map[name]
-        diffs.extend(_compare_single_resource(src, tgt, resource_type, name))
+        diffs.extend(_compare_single_resource(
+            src, tgt, resource_type, name,
+            src_env=src_env, tgt_env=tgt_env, component=component, namespace=namespace,
+        ))
 
     return diffs
 
 
 def _compare_single_resource(
-    src: dict[str, Any], tgt: dict[str, Any], resource_type: str, name: str
+    src: dict[str, Any], tgt: dict[str, Any], resource_type: str, name: str,
+    *, src_env: str = "", tgt_env: str = "", component: str = "", namespace: str = "",
 ) -> list[dict[str, Any]]:
     """Compare two instances of the same named resource."""
     diffs: list[dict[str, Any]] = []
+    ctx = dict(component=component, namespace=namespace, resource_name=name,
+               source_environment=src_env, target_environment=tgt_env)
 
     # Image comparison (deployments, statefulsets)
     if "images" in src and "images" in tgt:
@@ -530,8 +630,9 @@ def _compare_single_resource(
         if src_images != tgt_images:
             diffs.append(_diff_entry(
                 SEVERITY_CRITICAL, resource_type,
-                f"{resource_type} '{name}' image differs",
+                f"{resource_type} '{name}' image differs between '{src_env}' and '{tgt_env}'",
                 source_val=src_images, target_val=tgt_images,
+                direction="mismatch", **ctx,
             ))
 
     # Replica comparison
@@ -539,16 +640,18 @@ def _compare_single_resource(
         if src.get("replicas") != tgt.get("replicas"):
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
-                f"{resource_type} '{name}' replica count differs",
+                f"{resource_type} '{name}' replica count differs between '{src_env}' and '{tgt_env}'",
                 source_val=src.get("replicas"), target_val=tgt.get("replicas"),
+                direction="mismatch", **ctx,
             ))
 
     if "ready_replicas" in src and "ready_replicas" in tgt:
         if src.get("ready_replicas") != tgt.get("ready_replicas"):
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
-                f"{resource_type} '{name}' ready replica count differs",
+                f"{resource_type} '{name}' ready replica count differs between '{src_env}' and '{tgt_env}'",
                 source_val=src.get("ready_replicas"), target_val=tgt.get("ready_replicas"),
+                direction="mismatch", **ctx,
             ))
 
     # Endpoint comparison
@@ -558,14 +661,16 @@ def _compare_single_resource(
         if src_ready > 0 and tgt_ready == 0:
             diffs.append(_diff_entry(
                 SEVERITY_CRITICAL, resource_type,
-                f"{resource_type} '{name}' has ready addresses in source but none in target",
+                f"{resource_type} '{name}' has ready addresses in source '{src_env}' but none in target '{tgt_env}'",
                 source_val=src_ready, target_val=tgt_ready,
+                direction="mismatch", **ctx,
             ))
         elif src_ready != tgt_ready:
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
-                f"{resource_type} '{name}' ready address count differs",
+                f"{resource_type} '{name}' ready address count differs between '{src_env}' and '{tgt_env}'",
                 source_val=src_ready, target_val=tgt_ready,
+                direction="mismatch", **ctx,
             ))
 
     # ConfigMap/Secret key comparison
@@ -577,12 +682,14 @@ def _compare_single_resource(
         if missing_keys:
             diffs.append(_diff_entry(
                 SEVERITY_CRITICAL, resource_type,
-                f"{resource_type} '{name}' has keys in source missing from target: {sorted(missing_keys)}",
+                f"{resource_type} '{name}' has keys in source '{src_env}' missing from target '{tgt_env}': {sorted(missing_keys)}",
+                direction="source-only", **ctx,
             ))
         if extra_keys:
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
-                f"{resource_type} '{name}' has extra keys in target: {sorted(extra_keys)}",
+                f"{resource_type} '{name}' has extra keys in target '{tgt_env}': {sorted(extra_keys)}",
+                direction="target-only", **ctx,
             ))
 
     # PVC comparison
@@ -590,13 +697,15 @@ def _compare_single_resource(
         if src.get("phase") == "Bound" and tgt.get("phase") != "Bound":
             diffs.append(_diff_entry(
                 SEVERITY_CRITICAL, resource_type,
-                f"{resource_type} '{name}' is Bound in source but '{tgt.get('phase')}' in target",
+                f"{resource_type} '{name}' is Bound in source '{src_env}' but '{tgt.get('phase')}' in target '{tgt_env}'",
+                direction="mismatch", **ctx,
             ))
         elif src.get("phase") != tgt.get("phase"):
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
-                f"{resource_type} '{name}' phase differs",
+                f"{resource_type} '{name}' phase differs between '{src_env}' and '{tgt_env}'",
                 source_val=src.get("phase"), target_val=tgt.get("phase"),
+                direction="mismatch", **ctx,
             ))
 
     # HPA comparison
@@ -605,8 +714,9 @@ def _compare_single_resource(
             if src.get(field) != tgt.get(field):
                 diffs.append(_diff_entry(
                     SEVERITY_WARNING, resource_type,
-                    f"{resource_type} '{name}' {field} differs",
+                    f"{resource_type} '{name}' {field} differs between '{src_env}' and '{tgt_env}'",
                     source_val=src.get(field), target_val=tgt.get(field),
+                    direction="mismatch", **ctx,
                 ))
 
     # Ingress comparison
@@ -614,14 +724,16 @@ def _compare_single_resource(
         if sorted(src.get("hosts", [])) != sorted(tgt.get("hosts", [])):
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
-                f"{resource_type} '{name}' hosts differ",
+                f"{resource_type} '{name}' hosts differ between '{src_env}' and '{tgt_env}'",
                 source_val=src.get("hosts"), target_val=tgt.get("hosts"),
+                direction="mismatch", **ctx,
             ))
         if sorted(src.get("paths", [])) != sorted(tgt.get("paths", [])):
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
-                f"{resource_type} '{name}' paths differ",
+                f"{resource_type} '{name}' paths differ between '{src_env}' and '{tgt_env}'",
                 source_val=src.get("paths"), target_val=tgt.get("paths"),
+                direction="mismatch", **ctx,
             ))
 
     # Service type/ports comparison
@@ -629,14 +741,18 @@ def _compare_single_resource(
         if src.get("type") != tgt.get("type"):
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
-                f"{resource_type} '{name}' type differs",
+                f"{resource_type} '{name}' type differs between '{src_env}' and '{tgt_env}'",
                 source_val=src.get("type"), target_val=tgt.get("type"),
+                direction="mismatch", **ctx,
             ))
 
     return diffs
 
 
-def _compare_pods(source_pods: list[dict[str, Any]], target_pods: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _compare_pods(
+    source_pods: list[dict[str, Any]], target_pods: list[dict[str, Any]],
+    *, src_env: str = "", tgt_env: str = "", component: str = "", namespace: str = "",
+) -> list[dict[str, Any]]:
     """Compare pods with awareness of running/failing states and restart counts."""
     diffs: list[dict[str, Any]] = []
 
@@ -653,12 +769,15 @@ def _compare_pods(source_pods: list[dict[str, Any]], target_pods: list[dict[str,
     for name in sorted(source_names & target_names):
         src = source_map[name]
         tgt = target_map[name]
+        ctx = dict(component=component, namespace=namespace, resource_name=name,
+                   source_environment=src_env, target_environment=tgt_env)
 
         # Phase difference
         if src["phase"] == "Running" and tgt["phase"] != "Running":
             diffs.append(_diff_entry(
                 SEVERITY_CRITICAL, "Pod",
-                f"Pod '{name}' is Running in source but '{tgt['phase']}' in target",
+                f"Pod '{name}' is Running in source '{src_env}' but '{tgt['phase']}' in target '{tgt_env}'",
+                direction="mismatch", **ctx,
             ))
 
         # Container restart counts
@@ -668,8 +787,9 @@ def _compare_pods(source_pods: list[dict[str, Any]], target_pods: list[dict[str,
             if tgt_c and tgt_c.get("restart_count", 0) > src_c.get("restart_count", 0) + 5:
                 diffs.append(_diff_entry(
                     SEVERITY_WARNING, "Pod",
-                    f"Pod '{name}' container '{src_c['name']}' has higher restart count in target",
+                    f"Pod '{name}' container '{src_c['name']}' has higher restart count in target '{tgt_env}'",
                     source_val=src_c.get("restart_count"), target_val=tgt_c.get("restart_count"),
+                    direction="mismatch", **ctx,
                 ))
 
             # Waiting/terminated reasons in target
@@ -678,14 +798,18 @@ def _compare_pods(source_pods: list[dict[str, Any]], target_pods: list[dict[str,
                 if not (src_c.get("waiting_reason") or src_c.get("terminated_reason")):
                     diffs.append(_diff_entry(
                         SEVERITY_CRITICAL, "Pod",
-                        f"Pod '{name}' container '{src_c['name']}' is unhealthy in target: {reason}",
+                        f"Pod '{name}' container '{src_c['name']}' is unhealthy in target '{tgt_env}': {reason}",
+                        direction="mismatch", **ctx,
                     ))
 
     # Info: pod count difference
     if len(source_pods) != len(target_pods):
         diffs.append(_diff_entry(
             SEVERITY_INFO, "Pod",
-            f"Pod count differs (source: {len(source_pods)}, target: {len(target_pods)})",
+            f"Pod count differs between '{src_env}' ({len(source_pods)}) and '{tgt_env}' ({len(target_pods)})",
+            direction="changed",
+            component=component, namespace=namespace, resource_name="",
+            source_environment=src_env, target_environment=tgt_env,
         ))
 
     return diffs
@@ -696,6 +820,12 @@ def compare_snapshots(source: dict[str, Any], target: dict[str, Any]) -> dict[st
     diffs: list[dict[str, Any]] = []
     src_k8s = source.get("kubernetes", {})
     tgt_k8s = target.get("kubernetes", {})
+    src_env = source.get("run", {}).get("environment", "")
+    tgt_env = target.get("run", {}).get("environment", "")
+    component = source.get("run", {}).get("component", "")
+    ns = source.get("run", {}).get("namespace", "")
+
+    ctx = dict(src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns)
 
     # Namespace comparison
     src_ns = src_k8s.get("namespace", {})
@@ -704,55 +834,62 @@ def compare_snapshots(source: dict[str, Any], target: dict[str, Any]) -> dict[st
     if src_ns.get("exists") and not tgt_ns.get("exists"):
         diffs.append(_diff_entry(
             SEVERITY_CRITICAL, "Namespace",
-            f"Namespace '{src_ns.get('name')}' exists in source but missing in target",
+            f"Namespace '{src_ns.get('name')}' exists in source '{src_env}' but missing in target '{tgt_env}'",
+            direction="source-only", component=component, namespace=ns,
+            resource_name=src_ns.get("name", ""),
+            source_environment=src_env, target_environment=tgt_env,
         ))
     elif not src_ns.get("exists") and tgt_ns.get("exists"):
         diffs.append(_diff_entry(
             SEVERITY_INFO, "Namespace",
-            f"Namespace '{tgt_ns.get('name')}' exists in target but missing in source",
+            f"Namespace '{tgt_ns.get('name')}' exists in target '{tgt_env}' but missing in source '{src_env}'",
+            direction="target-only", component=component, namespace=ns,
+            resource_name=tgt_ns.get("name", ""),
+            source_environment=src_env, target_environment=tgt_env,
         ))
 
     # Resource-level comparisons
     diffs.extend(_compare_resource_lists(
         src_k8s.get("deployments", []), tgt_k8s.get("deployments", []),
-        "Deployment", critical_if_missing=True,
+        "Deployment", critical_if_missing=True, **ctx,
     ))
     diffs.extend(_compare_resource_lists(
         src_k8s.get("statefulsets", []), tgt_k8s.get("statefulsets", []),
-        "StatefulSet", critical_if_missing=True,
+        "StatefulSet", critical_if_missing=True, **ctx,
     ))
     diffs.extend(_compare_resource_lists(
         src_k8s.get("services", []), tgt_k8s.get("services", []),
-        "Service", critical_if_missing=True,
+        "Service", critical_if_missing=True, **ctx,
     ))
     diffs.extend(_compare_resource_lists(
         src_k8s.get("endpoints", []), tgt_k8s.get("endpoints", []),
-        "Endpoint", critical_if_missing=False,
+        "Endpoint", critical_if_missing=False, **ctx,
     ))
     diffs.extend(_compare_resource_lists(
         src_k8s.get("ingresses", []), tgt_k8s.get("ingresses", []),
-        "Ingress", critical_if_missing=False,
+        "Ingress", critical_if_missing=False, **ctx,
     ))
     diffs.extend(_compare_resource_lists(
         src_k8s.get("configmaps", []), tgt_k8s.get("configmaps", []),
-        "ConfigMap", critical_if_missing=False,
+        "ConfigMap", critical_if_missing=False, **ctx,
     ))
     diffs.extend(_compare_resource_lists(
         src_k8s.get("secrets", []), tgt_k8s.get("secrets", []),
-        "Secret", critical_if_missing=False,
+        "Secret", critical_if_missing=False, **ctx,
     ))
     diffs.extend(_compare_resource_lists(
         src_k8s.get("hpa", []), tgt_k8s.get("hpa", []),
-        "HPA", critical_if_missing=False,
+        "HPA", critical_if_missing=False, **ctx,
     ))
     diffs.extend(_compare_resource_lists(
         src_k8s.get("pvc", []), tgt_k8s.get("pvc", []),
-        "PVC", critical_if_missing=False,
+        "PVC", critical_if_missing=False, **ctx,
     ))
 
     # Pod comparison (special handling)
     diffs.extend(_compare_pods(
         src_k8s.get("pods", []), tgt_k8s.get("pods", []),
+        src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
     ))
 
     # Classify
@@ -965,8 +1102,43 @@ def resolve_namespace(component: str, namespace_override: str | None = None) -> 
     return COMPONENT_NAMESPACE_MAP.get(component, component)
 
 
+def resolve_namespaces_for_all(
+    include_namespaces: str | None = None,
+    exclude_namespaces: str | None = None,
+) -> list[str]:
+    """Discover and filter namespaces for 'all' mode.
+
+    - If include_namespaces is provided, use only those.
+    - Otherwise, discover all namespaces and exclude system/noisy ones.
+    - Additional exclusions can be appended via exclude_namespaces.
+    """
+    if include_namespaces:
+        # User-specified allowlist
+        return sorted([ns.strip() for ns in include_namespaces.split(",") if ns.strip()])
+
+    # Discover from cluster
+    all_ns = discover_namespaces()
+    if not all_ns:
+        print("WARNING: Could not discover namespaces from cluster.")
+        return []
+
+    # Build exclusion set
+    exclusions = set(DEFAULT_EXCLUDED_NAMESPACES)
+    if exclude_namespaces:
+        for ns in exclude_namespaces.split(","):
+            ns = ns.strip()
+            if ns:
+                exclusions.add(ns)
+
+    filtered = sorted([ns for ns in all_ns if ns not in exclusions])
+    return filtered
+
+
 def cmd_snapshot(args: argparse.Namespace) -> int:
     """Handle the 'snapshot' subcommand."""
+    if args.component == "all":
+        return cmd_snapshot_all(args)
+
     namespace = resolve_namespace(args.component, args.namespace)
     print(f"Collecting snapshot for environment={args.environment}, component={args.component}, namespace={namespace}")
 
@@ -992,12 +1164,86 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_snapshot_all(args: argparse.Namespace) -> int:
+    """Handle snapshot for component='all' — collect all relevant namespaces."""
+    namespaces = resolve_namespaces_for_all(
+        include_namespaces=getattr(args, "include_namespaces", None),
+        exclude_namespaces=getattr(args, "exclude_namespaces", None),
+    )
+
+    print(f"Collecting ALL snapshots for environment={args.environment}")
+    print(f"  Namespaces to collect: {len(namespaces)}")
+    if namespaces:
+        print(f"  Namespaces: {', '.join(namespaces)}")
+
+    all_snapshots: dict[str, Any] = {
+        "run": {
+            "environment": args.environment,
+            "cloud": "aws",
+            "component": "all",
+            "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        },
+        "namespaces_collected": [],
+        "components": [],
+    }
+
+    for ns in namespaces:
+        print(f"  Collecting: {ns} ...", end=" ", flush=True)
+        try:
+            snapshot = collect_snapshot(
+                environment=args.environment,
+                component=ns,
+                namespace=ns,
+                include_secrets=args.include_secrets_metadata,
+                include_configmaps=args.include_configmaps_metadata,
+            )
+            all_snapshots["components"].append(snapshot)
+            all_snapshots["namespaces_collected"].append(ns)
+            ns_exists = snapshot["kubernetes"]["namespace"]["exists"]
+            if ns_exists:
+                pod_count = len(snapshot["kubernetes"]["pods"])
+                print(f"OK ({pod_count} pods)")
+            else:
+                print("namespace not found")
+        except Exception as e:
+            print(f"ERROR: {e}")
+            # Continue with other namespaces
+            all_snapshots["components"].append({
+                "run": {
+                    "environment": args.environment,
+                    "cloud": "aws",
+                    "component": ns,
+                    "namespace": ns,
+                    "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                },
+                "kubernetes": {"namespace": {"name": ns, "exists": False, "labels": {}},
+                               "deployments": [], "statefulsets": [], "pods": [],
+                               "services": [], "endpoints": [], "ingresses": [],
+                               "configmaps": [], "secrets": [], "hpa": [], "pvc": []},
+                "summary": {"status": "error", "critical_count": 0, "warning_count": 0, "info_count": 0},
+                "error": str(e),
+            })
+
+    with open(args.output, "w", encoding="utf-8") as f:
+        json.dump(all_snapshots, f, indent=2, default=str)
+
+    print(f"\nAll snapshots saved to {args.output}")
+    print(f"  Total namespaces collected: {len(all_snapshots['namespaces_collected'])}")
+    return 0
+
+
 def cmd_compare(args: argparse.Namespace) -> int:
     """Handle the 'compare' subcommand."""
     with open(args.source, "r", encoding="utf-8") as f:
         source = json.load(f)
     with open(args.target, "r", encoding="utf-8") as f:
         target = json.load(f)
+
+    # Detect 'all' mode: if source has 'components' key, it's an aggregate snapshot
+    is_all_mode = "components" in source and "components" in target
+
+    if is_all_mode:
+        return cmd_compare_all(args, source, target)
 
     print(f"Comparing: {source['run']['environment']} vs {target['run']['environment']}")
     print(f"Component: {source['run']['component']}")
@@ -1036,23 +1282,394 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: dict[str, Any]) -> int:
+    """Handle comparison for 'all' mode — compare each namespace independently."""
+    src_env = source.get("run", {}).get("environment", "")
+    tgt_env = target.get("run", {}).get("environment", "")
+
+    print(f"Comparing ALL: {src_env} vs {tgt_env}")
+
+    src_components = {c["run"]["namespace"]: c for c in source.get("components", [])}
+    tgt_components = {c["run"]["namespace"]: c for c in target.get("components", [])}
+
+    # Merge namespace lists
+    all_namespaces = sorted(set(list(src_components.keys()) + list(tgt_components.keys())))
+    print(f"  Total namespaces to compare: {len(all_namespaces)}")
+
+    component_results: list[dict[str, Any]] = []
+    total_critical = 0
+    total_warnings = 0
+    total_info = 0
+
+    for ns in all_namespaces:
+        src_snap = src_components.get(ns)
+        tgt_snap = tgt_components.get(ns)
+
+        if src_snap and tgt_snap:
+            # Both exist: compare
+            comparison = compare_snapshots(src_snap, tgt_snap)
+        elif src_snap and not tgt_snap:
+            # Source-only namespace
+            comparison = {
+                "source_environment": src_env,
+                "target_environment": tgt_env,
+                "component": ns,
+                "namespace": ns,
+                "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "status": "critical" if src_snap.get("kubernetes", {}).get("namespace", {}).get("exists") else "info",
+                "critical": [_diff_entry(
+                    SEVERITY_CRITICAL, "Namespace",
+                    f"Namespace '{ns}' collected in source '{src_env}' but not collected in target '{tgt_env}'",
+                    direction="source-only", component=ns, namespace=ns, resource_name=ns,
+                    source_environment=src_env, target_environment=tgt_env,
+                )] if src_snap.get("kubernetes", {}).get("namespace", {}).get("exists") else [],
+                "warnings": [],
+                "info": [],
+                "summary": {"critical_count": 1 if src_snap.get("kubernetes", {}).get("namespace", {}).get("exists") else 0,
+                            "warning_count": 0, "info_count": 0},
+            }
+        else:
+            # Target-only namespace
+            comparison = {
+                "source_environment": src_env,
+                "target_environment": tgt_env,
+                "component": ns,
+                "namespace": ns,
+                "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "status": "info",
+                "critical": [],
+                "warnings": [],
+                "info": [_diff_entry(
+                    SEVERITY_INFO, "Namespace",
+                    f"Namespace '{ns}' collected in target '{tgt_env}' but not collected in source '{src_env}'",
+                    direction="target-only", component=ns, namespace=ns, resource_name=ns,
+                    source_environment=src_env, target_environment=tgt_env,
+                )],
+                "summary": {"critical_count": 0, "warning_count": 0, "info_count": 1},
+            }
+
+        crit_count = comparison["summary"]["critical_count"]
+        warn_count = comparison["summary"]["warning_count"]
+        info_count = comparison["summary"]["info_count"]
+        total_critical += crit_count
+        total_warnings += warn_count
+        total_info += info_count
+
+        # Determine main issue for the component
+        main_issue = "No meaningful differences"
+        if comparison.get("critical"):
+            main_issue = comparison["critical"][0].get("message", "")[:80]
+        elif comparison.get("warnings"):
+            main_issue = comparison["warnings"][0].get("message", "")[:80]
+
+        component_results.append({
+            "name": ns,
+            "namespace": ns,
+            "status": comparison["status"],
+            "critical_count": crit_count,
+            "warning_count": warn_count,
+            "info_count": info_count,
+            "critical": comparison.get("critical", []),
+            "warnings": comparison.get("warnings", []),
+            "info": comparison.get("info", []),
+            "main_issue": main_issue,
+        })
+
+    # Sort: critical first, then warning, then pass
+    status_order = {"critical": 0, "warning": 1, "pass": 2, "info": 3}
+    component_results.sort(key=lambda c: (status_order.get(c["status"], 9), c["name"]))
+
+    # Compute aggregate status
+    components_with_critical = sum(1 for c in component_results if c["critical_count"] > 0)
+    components_with_warnings = sum(1 for c in component_results if c["warning_count"] > 0 and c["critical_count"] == 0)
+    components_passed = sum(1 for c in component_results if c["critical_count"] == 0 and c["warning_count"] == 0)
+
+    overall_status = "pass"
+    if total_critical > 0:
+        overall_status = "critical"
+    elif total_warnings > 0:
+        overall_status = "warning"
+
+    aggregate = {
+        "source_environment": src_env,
+        "target_environment": tgt_env,
+        "scope": "all",
+        "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "status": overall_status,
+        "summary": {
+            "components_compared": len(component_results),
+            "components_passed": components_passed,
+            "components_with_critical": components_with_critical,
+            "components_with_warnings": components_with_warnings,
+            "critical_count": total_critical,
+            "warning_count": total_warnings,
+            "info_count": total_info,
+        },
+        "components": component_results,
+    }
+
+    # Write comparison JSON
+    with open(args.output_json, "w", encoding="utf-8") as f:
+        json.dump(aggregate, f, indent=2, default=str)
+    print(f"Aggregate comparison JSON saved to {args.output_json}")
+
+    # Write comparison markdown
+    md_report = generate_all_markdown_report(aggregate)
+    with open(args.output_md, "w", encoding="utf-8") as f:
+        f.write(md_report)
+    print(f"Aggregate comparison markdown saved to {args.output_md}")
+
+    # Write step summary
+    if args.step_summary:
+        summary = generate_all_step_summary(aggregate)
+        with open(args.step_summary, "a", encoding="utf-8") as f:
+            f.write(summary)
+        print(f"Step summary appended to {args.step_summary}")
+
+    # Print summary
+    print(f"\nResult: {overall_status.upper()}")
+    print(f"  Components compared: {len(component_results)}")
+    print(f"  Components with critical: {components_with_critical}")
+    print(f"  Components with warnings: {components_with_warnings}")
+    print(f"  Components passed: {components_passed}")
+    print(f"  Total critical: {total_critical}")
+    print(f"  Total warnings: {total_warnings}")
+    print(f"  Total info: {total_info}")
+
+    if args.fail_on_critical and total_critical > 0:
+        print("\n❌ Critical differences found and --fail-on-critical is set. Exiting with error.")
+        return 1
+
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Aggregate report generation (all mode)
+# ---------------------------------------------------------------------------
+
+
+def generate_all_markdown_report(aggregate: dict[str, Any]) -> str:
+    """Generate aggregate markdown report for 'all' mode."""
+    lines: list[str] = []
+    src_env = aggregate["source_environment"]
+    tgt_env = aggregate["target_environment"]
+    status = aggregate["status"].upper()
+    summary = aggregate["summary"]
+    components = aggregate["components"]
+
+    lines.append("# Environment Comparison Report (All Components)")
+    lines.append("")
+    lines.append("## Overview")
+    lines.append("")
+    lines.append("| Field | Value |")
+    lines.append("|-------|-------|")
+    lines.append(f"| Source | **{src_env}** |")
+    lines.append(f"| Target | **{tgt_env}** |")
+    lines.append(f"| Scope | all components |")
+    lines.append(f"| Status | **{status}** |")
+    lines.append(f"| Components compared | {summary['components_compared']} |")
+    lines.append(f"| Components with critical differences | {summary['components_with_critical']} |")
+    lines.append(f"| Components with warnings | {summary['components_with_warnings']} |")
+    lines.append(f"| Components identical | {summary['components_passed']} |")
+    lines.append("")
+
+    # Component summary table
+    lines.append("## Component Summary")
+    lines.append("")
+    lines.append("| Component / Namespace | Status | Critical | Warnings | Info | Main issue |")
+    lines.append("|---|---:|---:|---:|---:|---|")
+    for comp in components:
+        comp_status = comp["status"].upper()
+        lines.append(
+            f"| {comp['name']} | {comp_status} | {comp['critical_count']} "
+            f"| {comp['warning_count']} | {comp['info_count']} | {comp.get('main_issue', '')} |"
+        )
+    lines.append("")
+
+    # Top critical differences
+    all_critical = []
+    for comp in components:
+        for d in comp.get("critical", []):
+            all_critical.append({**d, "_component": comp["name"]})
+
+    lines.append("## Top Critical Differences")
+    lines.append("")
+    if all_critical:
+        lines.append("| Component | Direction | Category | Resource | Details |")
+        lines.append("|---|---|---|---|---|")
+        for d in all_critical[:20]:
+            lines.append(
+                f"| {d.get('_component', '')} | {d.get('direction', '')} "
+                f"| {d.get('category', '')} | {d.get('resource_name', '')} "
+                f"| {d.get('message', '')[:100]} |"
+            )
+        if len(all_critical) > 20:
+            lines.append(f"| ... | | | | {len(all_critical) - 20} more critical differences |")
+    else:
+        lines.append("- None")
+    lines.append("")
+
+    # Top warnings
+    all_warnings = []
+    for comp in components:
+        for d in comp.get("warnings", []):
+            all_warnings.append({**d, "_component": comp["name"]})
+
+    lines.append("## Top Warnings")
+    lines.append("")
+    if all_warnings:
+        lines.append("| Component | Direction | Category | Resource | Details |")
+        lines.append("|---|---|---|---|---|")
+        for d in all_warnings[:20]:
+            lines.append(
+                f"| {d.get('_component', '')} | {d.get('direction', '')} "
+                f"| {d.get('category', '')} | {d.get('resource_name', '')} "
+                f"| {d.get('message', '')[:100]} |"
+            )
+        if len(all_warnings) > 20:
+            lines.append(f"| ... | | | | {len(all_warnings) - 20} more warnings |")
+    else:
+        lines.append("- None")
+    lines.append("")
+
+    # Informational summary
+    total_info = sum(comp["info_count"] for comp in components)
+    lines.append("## Informational Differences")
+    lines.append("")
+    if total_info > 0:
+        lines.append(f"Total informational differences: {total_info}")
+        lines.append("")
+        for comp in components:
+            if comp["info_count"] > 0:
+                lines.append(f"- **{comp['name']}**: {comp['info_count']} info differences")
+    else:
+        lines.append("- None")
+    lines.append("")
+
+    # Suggested next checks
+    lines.append("## Suggested Next Checks")
+    lines.append("")
+    if all_critical:
+        lines.append("- Investigate critical differences immediately")
+        lines.append("- Focus on components with missing endpoints or failing pods")
+        lines.append("- Verify Helm/ArgoCD sync status in the target environment")
+    if all_warnings:
+        lines.append("- Review image tag differences — may indicate pending deployments")
+        lines.append("- Check replica count differences for scaling issues")
+    if not all_critical and not all_warnings:
+        lines.append("- Environments appear consistent across all components")
+        lines.append("- If issues persist, check application-level logs")
+    lines.append("")
+
+    # Artifacts
+    lines.append("## Artifacts")
+    lines.append("")
+    lines.append("- source_snapshot_all.json")
+    lines.append("- target_snapshot_all.json")
+    lines.append("- comparison_all.json")
+    lines.append("- comparison_all.md")
+    lines.append("")
+
+    return "\n".join(lines)
+
+
+def generate_all_step_summary(aggregate: dict[str, Any]) -> str:
+    """Generate GitHub Step Summary for 'all' mode."""
+    lines: list[str] = []
+    src_env = aggregate["source_environment"]
+    tgt_env = aggregate["target_environment"]
+    status = aggregate["status"].upper()
+    summary = aggregate["summary"]
+    components = aggregate["components"]
+
+    lines.append("# Environment Comparison")
+    lines.append("")
+    lines.append(f"Source: **{src_env}**  ")
+    lines.append(f"Target: **{tgt_env}**  ")
+    lines.append(f"Scope: **all components**  ")
+    lines.append("")
+    lines.append(f"Status: **{status}**")
+    lines.append("")
+    lines.append(f"- Components compared: {summary['components_compared']}")
+    lines.append(f"- Components with critical differences: {summary['components_with_critical']}")
+    lines.append(f"- Components with warnings: {summary['components_with_warnings']}")
+    lines.append(f"- Components identical: {summary['components_passed']}")
+    lines.append("")
+
+    # Component table
+    lines.append("## Component Status")
+    lines.append("")
+    lines.append("| Component | Status | Critical | Warnings | Main issue |")
+    lines.append("|---|---:|---:|---:|---|")
+    for comp in components:
+        comp_status = comp["status"].upper()
+        lines.append(
+            f"| {comp['name']} | {comp_status} | {comp['critical_count']} "
+            f"| {comp['warning_count']} | {comp.get('main_issue', '')} |"
+        )
+    lines.append("")
+
+    # Top critical
+    all_critical = []
+    for comp in components:
+        for d in comp.get("critical", []):
+            all_critical.append({**d, "_component": comp["name"]})
+
+    lines.append("## Critical differences")
+    if all_critical:
+        for d in all_critical[:10]:
+            lines.append(f"- **[{d.get('_component', '')}]** {d.get('message', '')}")
+        if len(all_critical) > 10:
+            lines.append(f"- ... and {len(all_critical) - 10} more critical differences")
+    else:
+        lines.append("- None")
+    lines.append("")
+
+    # Top warnings
+    all_warnings = []
+    for comp in components:
+        for d in comp.get("warnings", []):
+            all_warnings.append({**d, "_component": comp["name"]})
+
+    lines.append("## Warnings")
+    if all_warnings:
+        for d in all_warnings[:10]:
+            lines.append(f"- **[{d.get('_component', '')}]** {d.get('message', '')}")
+        if len(all_warnings) > 10:
+            lines.append(f"- ... and {len(all_warnings) - 10} more warnings")
+    else:
+        lines.append("- None")
+    lines.append("")
+
+    lines.append("## Artifacts")
+    lines.append("- source_snapshot_all.json")
+    lines.append("- target_snapshot_all.json")
+    lines.append("- comparison_all.json")
+    lines.append("- comparison_all.md")
+    lines.append("")
+
+    return "\n".join(lines)
+
+
 def main() -> int:
     """Main entry point."""
     parser = argparse.ArgumentParser(
-        description="Environment Comparison MVP — Kubernetes snapshot and diff tool"
+        description="Environment Comparison — Kubernetes snapshot and diff tool"
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # Snapshot subcommand
     snap_parser = subparsers.add_parser("snapshot", help="Collect a Kubernetes snapshot for one environment")
     snap_parser.add_argument("--environment", required=True, help="Environment name (e.g., devops14)")
-    snap_parser.add_argument("--component", required=True, help="Component name (e.g., milvus)")
+    snap_parser.add_argument("--component", required=True, help="Component name (e.g., milvus) or 'all'")
     snap_parser.add_argument("--namespace", default=None, help="Override namespace (default: derived from component)")
     snap_parser.add_argument("--output", required=True, help="Output JSON file path")
     snap_parser.add_argument("--include-secrets-metadata", action="store_true", default=True, dest="include_secrets_metadata")
     snap_parser.add_argument("--no-secrets-metadata", action="store_false", dest="include_secrets_metadata")
     snap_parser.add_argument("--include-configmaps-metadata", action="store_true", default=True, dest="include_configmaps_metadata")
     snap_parser.add_argument("--no-configmaps-metadata", action="store_false", dest="include_configmaps_metadata")
+    snap_parser.add_argument("--include-namespaces", default=None, help="Comma-separated allowlist of namespaces (for component=all)")
+    snap_parser.add_argument("--exclude-namespaces", default=None, help="Comma-separated additional exclusions (for component=all)")
 
     # Compare subcommand
     cmp_parser = subparsers.add_parser("compare", help="Compare two snapshot JSON files")

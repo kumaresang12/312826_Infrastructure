@@ -36,6 +36,16 @@ on:
         required: false
         type: boolean
         default: true
+      include_namespaces:
+        description: 'Comma-separated allowlist of namespaces (for component=all only)'
+        required: false
+        type: string
+        default: ''
+      exclude_namespaces:
+        description: 'Comma-separated additional namespace exclusions (for component=all only)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   id-token: write
@@ -132,19 +142,39 @@ jobs:
             CONFIGMAPS_ARG="--no-configmaps-metadata"
           fi
 
+          INCLUDE_NS_ARG=""
+          if [ -n "${{ inputs.include_namespaces }}" ]; then
+            INCLUDE_NS_ARG="--include-namespaces ${{ inputs.include_namespaces }}"
+          fi
+
+          EXCLUDE_NS_ARG=""
+          if [ -n "${{ inputs.exclude_namespaces }}" ]; then
+            EXCLUDE_NS_ARG="--exclude-namespaces ${{ inputs.exclude_namespaces }}"
+          fi
+
+          # Use different output name for 'all' mode
+          OUTPUT_FILE="source_snapshot.json"
+          if [ "${{ inputs.component }}" = "all" ]; then
+            OUTPUT_FILE="source_snapshot_all.json"
+          fi
+
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.source_environment }}" \
             --component "${{ inputs.component }}" \
-            --output source_snapshot.json \
+            --output "${OUTPUT_FILE}" \
             ${NAMESPACE_ARG} \
             ${SECRETS_ARG} \
-            ${CONFIGMAPS_ARG}
+            ${CONFIGMAPS_ARG} \
+            ${INCLUDE_NS_ARG} \
+            ${EXCLUDE_NS_ARG}
 
       - name: Upload source snapshot
         uses: actions/upload-artifact@v4
         with:
           name: source-snapshot
-          path: source_snapshot.json
+          path: |
+            source_snapshot.json
+            source_snapshot_all.json
           retention-days: 30
 
       - name: Remove runner IP from EKS whitelist
@@ -228,19 +258,39 @@ jobs:
             CONFIGMAPS_ARG="--no-configmaps-metadata"
           fi
 
+          INCLUDE_NS_ARG=""
+          if [ -n "${{ inputs.include_namespaces }}" ]; then
+            INCLUDE_NS_ARG="--include-namespaces ${{ inputs.include_namespaces }}"
+          fi
+
+          EXCLUDE_NS_ARG=""
+          if [ -n "${{ inputs.exclude_namespaces }}" ]; then
+            EXCLUDE_NS_ARG="--exclude-namespaces ${{ inputs.exclude_namespaces }}"
+          fi
+
+          # Use different output name for 'all' mode
+          OUTPUT_FILE="target_snapshot.json"
+          if [ "${{ inputs.component }}" = "all" ]; then
+            OUTPUT_FILE="target_snapshot_all.json"
+          fi
+
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.target_environment }}" \
             --component "${{ inputs.component }}" \
-            --output target_snapshot.json \
+            --output "${OUTPUT_FILE}" \
             ${NAMESPACE_ARG} \
             ${SECRETS_ARG} \
-            ${CONFIGMAPS_ARG}
+            ${CONFIGMAPS_ARG} \
+            ${INCLUDE_NS_ARG} \
+            ${EXCLUDE_NS_ARG}
 
       - name: Upload target snapshot
         uses: actions/upload-artifact@v4
         with:
           name: target-snapshot
-          path: target_snapshot.json
+          path: |
+            target_snapshot.json
+            target_snapshot_all.json
           retention-days: 30
 
       - name: Remove runner IP from EKS whitelist
@@ -285,11 +335,24 @@ jobs:
             FAIL_ARG="--fail-on-critical"
           fi
 
+          # Determine file names based on mode
+          if [ "${{ inputs.component }}" = "all" ]; then
+            SOURCE_FILE="source_snapshot_all.json"
+            TARGET_FILE="target_snapshot_all.json"
+            OUTPUT_JSON="comparison_all.json"
+            OUTPUT_MD="comparison_all.md"
+          else
+            SOURCE_FILE="source_snapshot.json"
+            TARGET_FILE="target_snapshot.json"
+            OUTPUT_JSON="comparison.json"
+            OUTPUT_MD="comparison.md"
+          fi
+
           python .github/scripts/utilities/environment_compare.py compare \
-            --source source_snapshot.json \
-            --target target_snapshot.json \
-            --output-json comparison.json \
-            --output-md comparison.md \
+            --source "${SOURCE_FILE}" \
+            --target "${TARGET_FILE}" \
+            --output-json "${OUTPUT_JSON}" \
+            --output-md "${OUTPUT_MD}" \
             --step-summary "$GITHUB_STEP_SUMMARY" \
             ${FAIL_ARG}
 
@@ -301,6 +364,10 @@ jobs:
           path: |
             source_snapshot.json
             target_snapshot.json
+            source_snapshot_all.json
+            target_snapshot_all.json
             comparison.json
             comparison.md
+            comparison_all.json
+            comparison_all.md
           retention-days: 30
