@@ -63,13 +63,13 @@ resource "keycloak_group" "ump_admin" {
 resource "keycloak_group_roles" "ump_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.ump_admin.id,
     keycloak_role.ump_manager.id,
     keycloak_role.ump_backend_manager.id,
     var.canvas_web_manager_role_id,
     var.canvas_backend_manager_role_id
-  ]
+  ])
 }
 
 resource "keycloak_role" "ump_executor" {
@@ -86,13 +86,13 @@ resource "keycloak_group" "ump_executor" {
 resource "keycloak_group_roles" "ump_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_executor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.ump_executor.id,
     keycloak_role.ump_viewer.id,
     keycloak_role.ump_backend_viewer.id,
     var.canvas_web_viewer_role_id,
     var.canvas_backend_viewer_role_id
-  ]
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "ump_admin" {
