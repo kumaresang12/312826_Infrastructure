@@ -5,51 +5,17 @@ on:
   workflow_dispatch:
     inputs:
       source_environment:
-        description: 'Source environment (the "working" reference)'
+        description: 'Source environment (e.g., devops14, devops18, demo01, test01)'
         required: true
-        type: choice
-        options:
-          - devops01
-          - devops03
-          - devops11
-          - devops14
-          - devops15
-          - devops16
-          - devops17
-          - devops18
-          - dev01
-          - prod01
+        type: string
       target_environment:
-        description: 'Target environment (the one to compare against source)'
+        description: 'Target environment (e.g., devops14, devops18, demo01, test01)'
         required: true
-        type: choice
-        options:
-          - devops01
-          - devops03
-          - devops11
-          - devops14
-          - devops15
-          - devops16
-          - devops17
-          - devops18
-          - dev01
-          - prod01
+        type: string
       component:
-        description: 'Component to compare'
+        description: 'Component to compare (e.g., milvus, kafka, temporal, integration-hub)'
         required: true
-        type: choice
-        options:
-          - milvus
-          - kafka
-          - temporal
-          - integration-hub
-          - enterprise-memory
-          - keycloak
-          - litellm
-          - minio
-          - opa
-          - redis
-          - timescaledb
+        type: string
       namespace:
         description: 'Override namespace (leave empty to use component default)'
         required: false
