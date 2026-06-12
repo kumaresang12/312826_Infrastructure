@@ -50,8 +50,37 @@ variable "tags" {
   default     = {}
 }
 
+variable "codeartifact_domain_name" {
+  description = "CodeArtifact domain name. Used to scope the GetAuthorizationToken permission."
+  type        = string
+  default     = "riai"
+}
+
+variable "codeartifact_repository_name" {
+  description = "CodeArtifact npm repository name. Used to scope package read permissions."
+  type        = string
+  default     = "npm-internal"
+}
+
+variable "codeartifact_domain_owner" {
+  description = "AWS account ID that owns the CodeArtifact domain. Defaults to the current account."
+  type        = string
+  default     = null
+}
+
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
+data "aws_partition" "current" {}
+
+locals {
+  codeartifact_domain_owner = coalesce(var.codeartifact_domain_owner, data.aws_caller_identity.current.account_id)
+  codeartifact_domain_arn   = "arn:${data.aws_partition.current.partition}:codeartifact:${data.aws_region.current.name}:${local.codeartifact_domain_owner}:domain/${var.codeartifact_domain_name}"
+  codeartifact_repo_arn     = "arn:${data.aws_partition.current.partition}:codeartifact:${data.aws_region.current.name}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}"
+  codeartifact_pkg_arns = [
+    "arn:${data.aws_partition.current.partition}:codeartifact:${data.aws_region.current.name}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm/*/*",
+    "arn:${data.aws_partition.current.partition}:codeartifact:${data.aws_region.current.name}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm//*"
+  ]
+}
 
 # =============================================================================
 # GITHUB OIDC PROVIDER
@@ -127,6 +156,55 @@ resource "aws_iam_role_policy" "github_actions_ecr_push" {
           for prefix in var.ecr_repository_prefixes :
           "arn:aws:ecr:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:repository/${prefix}"
         ]
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_publish" {
+  name = "codeartifact-publish"
+  role = aws_iam_role.github_actions_ecr_push.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "CodeArtifactGetToken"
+        Effect   = "Allow"
+        Action   = ["codeartifact:GetAuthorizationToken"]
+        Resource = local.codeartifact_domain_arn
+      },
+      {
+        Sid    = "STSGetServiceBearerToken"
+        Effect = "Allow"
+        Action = ["sts:GetServiceBearerToken"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "sts:AWSServiceName" = "codeartifact.amazonaws.com"
+          }
+        }
+      },
+      {
+        Sid    = "CodeArtifactReadPackages"
+        Effect = "Allow"
+        Action = [
+          "codeartifact:GetRepositoryEndpoint",
+          "codeartifact:ReadFromRepository",
+          "codeartifact:GetPackageVersionAsset",
+          "codeartifact:GetPackageVersionReadme",
+          "codeartifact:ListPackages",
+          "codeartifact:ListPackageVersions",
+          "codeartifact:ListPackageVersionAssets",
+          "codeartifact:ListPackageVersionDependencies",
+          "codeartifact:DescribePackageVersion",
+          "codeartifact:DescribeRepository"
+          "codeartifact:PublishPackageVersion",
+          "codeartifact:PutPackageMetadata",
+          "codeartifact:PutPackageOriginConfiguration",
+          "codeartifact:UpdatePackageVersionsStatus"
+        ]
+        Resource = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
       }
     ]
   })
