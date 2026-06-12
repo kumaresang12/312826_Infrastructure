@@ -526,8 +526,8 @@ resource "aws_iam_role_policy" "github_actions_ecr_push" {
   })
 }
 
-resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_read" {
-  name = "codeartifact-read"
+resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_publish" {
+  name = "codeartifact-publish"
   role = aws_iam_role.github_actions_ecr_push.id
 
   policy = jsonencode({
@@ -551,7 +551,7 @@ resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_read" {
         }
       },
       {
-        Sid    = "CodeArtifactReadPackages"
+        Sid    = "CodeArtifactPackages"
         Effect = "Allow"
         Action = [
           "codeartifact:GetRepositoryEndpoint",
