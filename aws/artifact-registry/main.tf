@@ -693,7 +693,10 @@ resource "aws_codeartifact_repository_permissions_policy" "npm_internal" {
           "codeartifact:GetRepositoryEndpoint",
           "codeartifact:ListPackages",
           "codeartifact:ListPackageVersions",
+          "codeartifact:ListPackageVersionAssets",
+          "codeartifact:ListPackageVersionDependencies",
           "codeartifact:DescribePackageVersion",
+          "codeartifact:DescribeRepository",
           "codeartifact:GetPackageVersionAsset",
           "codeartifact:GetPackageVersionReadme"
         ]
@@ -760,7 +763,7 @@ resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_publish" {
 # Using a data source here would cause `tofu plan` to fail on first run because
 # the domain doesn't exist in AWS yet when its name input is a known constant.
 locals {
-  codeartifact_npm_endpoint = "https://${data.aws_caller_identity.current.account_id}.d.codeartifact.${data.aws_region.current.name}.amazonaws.com/npm/${var.codeartifact_domain_name}/${var.codeartifact_npm_repo_name}/"
+  codeartifact_npm_endpoint = "https://${var.codeartifact_domain_name}-${data.aws_caller_identity.current.account_id}.d.codeartifact.${data.aws_region.current.name}.amazonaws.com/npm/${var.codeartifact_npm_repo_name}/"
 
   # Package ARNs derived from the repository ARN — used to scope read permissions.
   # Two entries cover the npm scoped-package wildcard quirk (trailing slash variant).
