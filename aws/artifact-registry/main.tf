@@ -526,54 +526,6 @@ resource "aws_iam_role_policy" "github_actions_ecr_push" {
   })
 }
 
-resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_publish" {
-  name = "codeartifact-publish"
-  role = aws_iam_role.github_actions_ecr_push.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "CodeArtifactGetToken"
-        Effect   = "Allow"
-        Action   = ["codeartifact:GetAuthorizationToken"]
-        Resource = aws_codeartifact_domain.main.arn
-      },
-      {
-        Sid      = "STSGetServiceBearerToken"
-        Effect   = "Allow"
-        Action   = ["sts:GetServiceBearerToken"]
-        Resource = "*"
-        Condition = {
-          StringEquals = {
-            "sts:AWSServiceName" = "codeartifact.amazonaws.com"
-          }
-        }
-      },
-      {
-        Sid    = "CodeArtifactPackages"
-        Effect = "Allow"
-        Action = [
-          "codeartifact:GetRepositoryEndpoint",
-          "codeartifact:ReadFromRepository",
-          "codeartifact:GetPackageVersionAsset",
-          "codeartifact:GetPackageVersionReadme",
-          "codeartifact:ListPackages",
-          "codeartifact:ListPackageVersions",
-          "codeartifact:ListPackageVersionAssets",
-          "codeartifact:ListPackageVersionDependencies",
-          "codeartifact:DescribePackageVersion",
-          "codeartifact:DescribeRepository",
-          "codeartifact:PublishPackageVersion",
-          "codeartifact:PutPackageMetadata",
-          "codeartifact:PutPackageOriginConfiguration",
-          "codeartifact:UpdatePackageVersionsStatus"
-        ]
-        Resource = concat([aws_codeartifact_repository.npm_internal.arn], local.codeartifact_pkg_arns)
-      }
-    ]
-  })
-}
 
 # =============================================================================
 # IAM ROLE - GitHub Actions Deploy (for EKS deployments)
@@ -722,8 +674,6 @@ resource "aws_codeartifact_domain_permissions_policy" "main" {
   })
 }
 
-# Repository policy: grants cross-account principals read access so they can
-# install packages during their build workflows.
 resource "aws_codeartifact_repository_permissions_policy" "npm_internal" {
   count      = length(local.cross_account_ids) > 0 ? 1 : 0
   domain     = aws_codeartifact_domain.main.domain
@@ -748,6 +698,59 @@ resource "aws_codeartifact_repository_permissions_policy" "npm_internal" {
           "codeartifact:GetPackageVersionReadme"
         ]
         Resource = "*"
+      }
+    ]
+  })
+}
+
+# =============================================================================
+# IAM ROLE - GitHub Actions Deploy (for CodeArtifacts publish)
+# =============================================================================
+
+resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_publish" {
+  name = "codeartifact-publish"
+  role = aws_iam_role.github_actions_ecr_push.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "CodeArtifactGetToken"
+        Effect   = "Allow"
+        Action   = ["codeartifact:GetAuthorizationToken"]
+        Resource = aws_codeartifact_domain.main.arn
+      },
+      {
+        Sid      = "STSGetServiceBearerToken"
+        Effect   = "Allow"
+        Action   = ["sts:GetServiceBearerToken"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "sts:AWSServiceName" = "codeartifact.amazonaws.com"
+          }
+        }
+      },
+      {
+        Sid    = "CodeArtifactPackages"
+        Effect = "Allow"
+        Action = [
+          "codeartifact:GetRepositoryEndpoint",
+          "codeartifact:ReadFromRepository",
+          "codeartifact:GetPackageVersionAsset",
+          "codeartifact:GetPackageVersionReadme",
+          "codeartifact:ListPackages",
+          "codeartifact:ListPackageVersions",
+          "codeartifact:ListPackageVersionAssets",
+          "codeartifact:ListPackageVersionDependencies",
+          "codeartifact:DescribePackageVersion",
+          "codeartifact:DescribeRepository",
+          "codeartifact:PublishPackageVersion",
+          "codeartifact:PutPackageMetadata",
+          "codeartifact:PutPackageOriginConfiguration",
+          "codeartifact:UpdatePackageVersionsStatus"
+        ]
+        Resource = concat([aws_codeartifact_repository.npm_internal.arn], local.codeartifact_pkg_arns)
       }
     ]
   })
