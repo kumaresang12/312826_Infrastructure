@@ -467,6 +467,215 @@ jobs:
           echo ""
           echo "🎯 Enabled Products: ${{ needs.resolve-products.outputs.enabled_products }}"
 
+      # -------------------------------------------------------------------------
+      # Import any IH-Agents resources that were created manually before this
+      # Terraform config existed. The step is idempotent: resources already in
+      # state are skipped, and missing AWS resources are skipped gracefully.
+      # Runs before the plan so the plan file reflects the current state.
+      # -------------------------------------------------------------------------
+      - name: Import Existing IH-Agents Resources
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          set +e   # allow individual import failures without aborting the step
+
+          ENV="${{ inputs.environment }}"
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          NAME="${ENV}-ih-agents"
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          MODULE="module.integration_hub[0]"
+
+          # ── Build var args (mirrors opentofu-plan action logic) ──────────────
+          case "$ENV_TYPE" in
+            sandbox)     TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
+            development) TF_VARS_FILE="tfvars/development.tfvars" ;;
+            test)        TF_VARS_FILE="tfvars/test.tfvars" ;;
+            performance) TF_VARS_FILE="tfvars/performance.tfvars" ;;
+            production)  TF_VARS_FILE="tfvars/production.tfvars" ;;
+            *)           TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
+          esac
+
+          SAFE_ENV="$(basename -- "$ENV")"
+          VAR_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="$TF_VARS_FILE"
+          )
+          [ -f "tfvars/${SAFE_ENV}.tfvars" ] && VAR_ARGS+=(-var-file="tfvars/${SAFE_ENV}.tfvars")
+          VAR_ARGS+=(
+            -var="environment_name=${ENV}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+            -var="enable_integration_hub=true"
+            -var="enable_ih_agents=true"
+          )
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            VAR_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          fi
+          # Append the product vars built in the previous step (includes
+          # keycloak_admin_password, all enable_* flags, and optional overrides)
+          if [ -n "$ADDITIONAL_VARS" ]; then
+            while IFS= read -r var_line; do
+              [ -n "$var_line" ] && VAR_ARGS+=(-var="$var_line")
+            done <<< "$ADDITIONAL_VARS"
+          fi
+
+          # ── Helper ───────────────────────────────────────────────────────────
+          import_if_missing() {
+            local addr="$1" id="$2" label="${3:-$1}"
+            if tofu state show "$addr" > /dev/null 2>&1; then
+              echo "  ✓ already in state:  $label"
+              return 0
+            fi
+            if tofu import "${VAR_ARGS[@]}" "$addr" "$id" > /dev/null 2>&1; then
+              echo "  ✓ imported:          $label"
+            else
+              echo "  ⚠ skipped:           $label  (not found in AWS or config mismatch)"
+            fi
+          }
+
+          # ── Early exit if the cluster does not exist in AWS ──────────────────
+          CLUSTER_STATUS=$(aws ecs describe-clusters --clusters "$NAME" \
+            --query 'clusters[?status==`ACTIVE`].status' --output text 2>/dev/null)
+
+          if [ -z "$CLUSTER_STATUS" ] || [ "$CLUSTER_STATUS" == "None" ]; then
+            echo "ℹ No active ih-agents ECS cluster found for '$ENV' — nothing to import"
+            exit 0
+          fi
+
+          echo "🔄 Importing existing ih-agents resources for '$ENV'..."
+          echo ""
+
+          # ── ECS ──────────────────────────────────────────────────────────────
+          echo "  ECS"
+          import_if_missing "${MODULE}.aws_ecs_cluster.ih_agents[0]"                    "$NAME"  "cluster: $NAME"
+          import_if_missing "${MODULE}.aws_ecs_cluster_capacity_providers.ih_agents[0]" "$NAME"  "capacity providers"
+
+          # ── CloudWatch ───────────────────────────────────────────────────────
+          echo "  CloudWatch"
+          import_if_missing "${MODULE}.aws_cloudwatch_log_group.ih_agents[0]" \
+            "/aws/ecs/${ENV}/ih-agents" "log group: /aws/ecs/${ENV}/ih-agents"
+
+          # ── IAM ──────────────────────────────────────────────────────────────
+          echo "  IAM roles"
+          import_if_missing "${MODULE}.aws_iam_role.ih_agents_task_execution[0]" \
+            "${NAME}-task-exec" "role: ${NAME}-task-exec"
+          import_if_missing "${MODULE}.aws_iam_role.ih_agents_task[0]" \
+            "${NAME}-task-role" "role: ${NAME}-task-role"
+
+          echo "  IAM inline policy"
+          import_if_missing "${MODULE}.aws_iam_role_policy.ih_agents_task_execution_logs[0]" \
+            "${NAME}-task-exec:logs-write" "inline policy: logs-write"
+
+          echo "  IAM customer-managed policies"
+          POLICY_BEDROCK_ACCESS="arn:aws:iam::${ACCOUNT_ID}:policy/${NAME}-bedrock-access"
+          POLICY_BEDROCK_CREATION="arn:aws:iam::${ACCOUNT_ID}:policy/${NAME}-bedrock-creation"
+          POLICY_DEPLOYMENT="arn:aws:iam::${ACCOUNT_ID}:policy/${NAME}-deployment"
+
+          import_if_missing "${MODULE}.aws_iam_policy.ih_agents_bedrock_access[0]"   "$POLICY_BEDROCK_ACCESS"   "policy: bedrock-access"
+          import_if_missing "${MODULE}.aws_iam_policy.ih_agents_bedrock_creation[0]" "$POLICY_BEDROCK_CREATION" "policy: bedrock-creation"
+          import_if_missing "${MODULE}.aws_iam_policy.ih_agents_deployment[0]"       "$POLICY_DEPLOYMENT"       "policy: deployment"
+
+          echo "  IAM policy attachments"
+          EXEC="${NAME}-task-exec"
+          TASK="${NAME}-task-role"
+
+          import_if_missing "${MODULE}.aws_iam_role_policy_attachment.ih_agents_task_execution_managed[0]" \
+            "${EXEC}/arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy" \
+            "attachment: exec + AmazonECSTaskExecutionRolePolicy"
+          import_if_missing "${MODULE}.aws_iam_role_policy_attachment.ih_agents_bedrock_access[0]" \
+            "${TASK}/${POLICY_BEDROCK_ACCESS}" "attachment: task + bedrock-access"
+          import_if_missing "${MODULE}.aws_iam_role_policy_attachment.ih_agents_bedrock_creation[0]" \
+            "${TASK}/${POLICY_BEDROCK_CREATION}" "attachment: task + bedrock-creation"
+          import_if_missing "${MODULE}.aws_iam_role_policy_attachment.ih_agents_deployment[0]" \
+            "${TASK}/${POLICY_DEPLOYMENT}" "attachment: task + deployment"
+          import_if_missing "${MODULE}.aws_iam_role_policy_attachment.ih_agents_bedrock_limited_access[0]" \
+            "${TASK}/arn:aws:iam::aws:policy/AmazonBedrockLimitedAccess" \
+            "attachment: task + AmazonBedrockLimitedAccess"
+          import_if_missing "${MODULE}.aws_iam_role_policy_attachment.ih_agents_secrets_manager_read_only[0]" \
+            "${TASK}/arn:aws:iam::aws:policy/AWSSecretsManagerClientReadOnlyAccess" \
+            "attachment: task + AWSSecretsManagerClientReadOnlyAccess"
+
+          # ── Security groups ──────────────────────────────────────────────────
+          echo "  Security groups"
+          VPC_ID=$(aws ssm get-parameter --name "/${ENV}/riai/vpc/id" \
+            --query 'Parameter.Value' --output text 2>/dev/null || echo "")
+
+          if [ -n "$VPC_ID" ] && [ "$VPC_ID" != "None" ]; then
+
+            ALB_SG_ID=$(aws ec2 describe-security-groups \
+              --filters "Name=group-name,Values=${NAME}-alb-sg" "Name=vpc-id,Values=${VPC_ID}" \
+              --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null || echo "")
+            TASKS_SG_ID=$(aws ec2 describe-security-groups \
+              --filters "Name=group-name,Values=${NAME}-tasks-sg" "Name=vpc-id,Values=${VPC_ID}" \
+              --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null || echo "")
+
+            if [ -n "$ALB_SG_ID" ] && [ "$ALB_SG_ID" != "None" ]; then
+              import_if_missing "${MODULE}.aws_security_group.ih_agents_alb[0]" \
+                "$ALB_SG_ID" "SG: ${NAME}-alb-sg ($ALB_SG_ID)"
+
+              # Read the actual CIDRs from the existing rules to build import IDs
+              HTTPS_CIDRS=$(aws ec2 describe-security-group-rules \
+                --filters "Name=group-id,Values=${ALB_SG_ID}" \
+                --query "SecurityGroupRules[?IsEgress==\`false\` && FromPort==\`443\`].CidrIpv4" \
+                --output text 2>/dev/null | tr '\t' ',' | sed 's/,$//')
+              [ -n "$HTTPS_CIDRS" ] && [ "$HTTPS_CIDRS" != "None" ] && \
+                import_if_missing "${MODULE}.aws_security_group_rule.ih_agents_alb_https_in[0]" \
+                  "${ALB_SG_ID}_ingress_tcp_443_443_${HTTPS_CIDRS}" "SG rule: ALB HTTPS ingress"
+
+              HTTP_CIDRS=$(aws ec2 describe-security-group-rules \
+                --filters "Name=group-id,Values=${ALB_SG_ID}" \
+                --query "SecurityGroupRules[?IsEgress==\`false\` && FromPort==\`80\`].CidrIpv4" \
+                --output text 2>/dev/null | tr '\t' ',' | sed 's/,$//')
+              [ -n "$HTTP_CIDRS" ] && [ "$HTTP_CIDRS" != "None" ] && \
+                import_if_missing "${MODULE}.aws_security_group_rule.ih_agents_alb_http_in[0]" \
+                  "${ALB_SG_ID}_ingress_tcp_80_80_${HTTP_CIDRS}" "SG rule: ALB HTTP ingress"
+
+              if [ -n "$TASKS_SG_ID" ] && [ "$TASKS_SG_ID" != "None" ]; then
+                import_if_missing "${MODULE}.aws_security_group_rule.ih_agents_alb_egress_to_tasks[0]" \
+                  "${ALB_SG_ID}_egress_tcp_0_65535_${TASKS_SG_ID}" "SG rule: ALB egress → tasks"
+              fi
+            fi
+
+            if [ -n "$TASKS_SG_ID" ] && [ "$TASKS_SG_ID" != "None" ]; then
+              import_if_missing "${MODULE}.aws_security_group.ih_agents_tasks[0]" \
+                "$TASKS_SG_ID" "SG: ${NAME}-tasks-sg ($TASKS_SG_ID)"
+
+              if [ -n "$ALB_SG_ID" ] && [ "$ALB_SG_ID" != "None" ]; then
+                import_if_missing "${MODULE}.aws_security_group_rule.ih_agents_tasks_from_alb[0]" \
+                  "${TASKS_SG_ID}_ingress_tcp_0_65535_${ALB_SG_ID}" "SG rule: tasks ingress ← ALB"
+              fi
+
+              import_if_missing "${MODULE}.aws_security_group_rule.ih_agents_tasks_egress_https[0]" \
+                "${TASKS_SG_ID}_egress_tcp_443_443_0.0.0.0/0" "SG rule: tasks HTTPS egress"
+            fi
+          fi
+
+          # ── ALB + listeners ──────────────────────────────────────────────────
+          echo "  ALB"
+          ALB_ARN=$(aws elbv2 describe-load-balancers --names "${NAME}-alb" \
+            --query 'LoadBalancers[0].LoadBalancerArn' --output text 2>/dev/null || echo "")
+
+          if [ -n "$ALB_ARN" ] && [ "$ALB_ARN" != "None" ]; then
+            import_if_missing "${MODULE}.aws_lb.ih_agents[0]" \
+              "$ALB_ARN" "ALB: ${NAME}-alb"
+
+            HTTP_LISTENER=$(aws elbv2 describe-listeners --load-balancer-arn "$ALB_ARN" \
+              --query 'Listeners[?Port==`80`].ListenerArn | [0]' --output text 2>/dev/null || echo "")
+            HTTPS_LISTENER=$(aws elbv2 describe-listeners --load-balancer-arn "$ALB_ARN" \
+              --query 'Listeners[?Port==`443`].ListenerArn | [0]' --output text 2>/dev/null || echo "")
+
+            [ -n "$HTTP_LISTENER" ]  && [ "$HTTP_LISTENER"  != "None" ] && \
+              import_if_missing "${MODULE}.aws_lb_listener.ih_agents_http_redirect[0]" \
+                "$HTTP_LISTENER"  "ALB listener: HTTP→HTTPS redirect"
+            [ -n "$HTTPS_LISTENER" ] && [ "$HTTPS_LISTENER" != "None" ] && \
+              import_if_missing "${MODULE}.aws_lb_listener.ih_agents_https[0]" \
+                "$HTTPS_LISTENER" "ALB listener: HTTPS"
+          fi
+
+          echo ""
+          echo "✅ Import step complete"
+
       - name: OpenTofu Plan
         id: plan
         uses: ./.github/actions/opentofu-plan
