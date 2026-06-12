@@ -526,6 +526,55 @@ resource "aws_iam_role_policy" "github_actions_ecr_push" {
   })
 }
 
+resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_read" {
+  name = "codeartifact-read"
+  role = aws_iam_role.github_actions_ecr_push.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "CodeArtifactGetToken"
+        Effect   = "Allow"
+        Action   = ["codeartifact:GetAuthorizationToken"]
+        Resource = aws_codeartifact_domain.main.arn
+      },
+      {
+        Sid      = "STSGetServiceBearerToken"
+        Effect   = "Allow"
+        Action   = ["sts:GetServiceBearerToken"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "sts:AWSServiceName" = "codeartifact.amazonaws.com"
+          }
+        }
+      },
+      {
+        Sid    = "CodeArtifactReadPackages"
+        Effect = "Allow"
+        Action = [
+          "codeartifact:GetRepositoryEndpoint",
+          "codeartifact:ReadFromRepository",
+          "codeartifact:GetPackageVersionAsset",
+          "codeartifact:GetPackageVersionReadme",
+          "codeartifact:ListPackages",
+          "codeartifact:ListPackageVersions",
+          "codeartifact:ListPackageVersionAssets",
+          "codeartifact:ListPackageVersionDependencies",
+          "codeartifact:DescribePackageVersion",
+          "codeartifact:DescribeRepository",
+          "codeartifact:PublishPackageVersion",
+          "codeartifact:PutPackageMetadata",
+          "codeartifact:PutPackageOriginConfiguration",
+          "codeartifact:UpdatePackageVersionsStatus"
+        ]
+        Resource = concat([aws_codeartifact_repository.npm_internal.arn], local.codeartifact_pkg_arns)
+      }
+    ]
+  })
+}
+
 # =============================================================================
 # IAM ROLE - GitHub Actions Deploy (for EKS deployments)
 # =============================================================================
@@ -709,6 +758,13 @@ resource "aws_codeartifact_repository_permissions_policy" "npm_internal" {
 # the domain doesn't exist in AWS yet when its name input is a known constant.
 locals {
   codeartifact_npm_endpoint = "https://${data.aws_caller_identity.current.account_id}.d.codeartifact.${data.aws_region.current.name}.amazonaws.com/npm/${var.codeartifact_domain_name}/${var.codeartifact_npm_repo_name}/"
+
+  # Package ARNs derived from the repository ARN — used to scope read permissions.
+  # Two entries cover the npm scoped-package wildcard quirk (trailing slash variant).
+  codeartifact_pkg_arns = [
+    "${replace(aws_codeartifact_repository.npm_internal.arn, ":repository/", ":package/")}/npm/*/*",
+    "${replace(aws_codeartifact_repository.npm_internal.arn, ":repository/", ":package/")}/npm//*",
+  ]
 }
 
 # =============================================================================
