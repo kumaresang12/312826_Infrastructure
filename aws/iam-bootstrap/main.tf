@@ -1623,3 +1623,98 @@ resource "aws_iam_role_policy_attachment" "serverless_access" {
   role       = aws_iam_role.github_actions.name
   policy_arn = aws_iam_policy.serverless_access.arn
 }
+
+# =============================================================================
+# CodeArtifact Access Policy (npm Registry)
+# =============================================================================
+# Read access: authenticate and install npm packages from CodeArtifact.
+# Publish access: additionally allows publishing new package versions.
+#
+# sts:GetServiceBearerToken is required to exchange the AWS token for a
+# CodeArtifact auth token; the condition scopes it strictly to CodeArtifact
+# to prevent misuse of the bearer-token action for other services.
+
+locals {
+  codeartifact_domain_owner = coalesce(var.codeartifact_domain_owner, local.aws_account_id)
+  codeartifact_domain_arn   = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:domain/${var.codeartifact_domain_name}"
+  codeartifact_repo_arn     = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}"
+  # Two ARN patterns cover both scoped (@scope/pkg → namespace=scope) and
+  # unscoped (pkg → namespace is empty) npm packages in the repository.
+  codeartifact_pkg_arns = [
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm/*/*",
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm//*"
+  ]
+}
+
+data "aws_iam_policy_document" "codeartifact_read_access" {
+  count = var.enable_codeartifact_read_access || var.enable_codeartifact_publish_access ? 1 : 0
+
+  statement {
+    sid       = "CodeArtifactGetToken"
+    effect    = "Allow"
+    actions   = ["codeartifact:GetAuthorizationToken"]
+    resources = [local.codeartifact_domain_arn]
+  }
+
+  statement {
+    sid       = "STSGetServiceBearerToken"
+    effect    = "Allow"
+    actions   = ["sts:GetServiceBearerToken"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "sts:AWSServiceName"
+      values   = ["codeartifact.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid    = "CodeArtifactReadPackages"
+    effect = "Allow"
+    actions = [
+      "codeartifact:GetRepositoryEndpoint",
+      "codeartifact:ReadFromRepository",
+      "codeartifact:GetPackageVersionAsset",
+      "codeartifact:GetPackageVersionReadme",
+      "codeartifact:ListPackages",
+      "codeartifact:ListPackageVersions",
+      "codeartifact:ListPackageVersionAssets",
+      "codeartifact:ListPackageVersionDependencies",
+      "codeartifact:DescribePackageVersion",
+      "codeartifact:DescribeRepository"
+    ]
+    resources = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
+  }
+}
+
+resource "aws_iam_role_policy" "codeartifact_read_access" {
+  count = var.enable_codeartifact_read_access || var.enable_codeartifact_publish_access ? 1 : 0
+
+  name   = "codeartifact-read-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.codeartifact_read_access[0].json
+}
+
+data "aws_iam_policy_document" "codeartifact_publish_access" {
+  count = var.enable_codeartifact_publish_access ? 1 : 0
+
+  statement {
+    sid    = "CodeArtifactPublishPackages"
+    effect = "Allow"
+    actions = [
+      "codeartifact:PublishPackageVersion",
+      "codeartifact:PutPackageMetadata",
+      "codeartifact:PutPackageOriginConfiguration",
+      "codeartifact:UpdatePackageVersionsStatus"
+    ]
+    resources = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
+  }
+}
+
+resource "aws_iam_role_policy" "codeartifact_publish_access" {
+  count = var.enable_codeartifact_publish_access ? 1 : 0
+
+  name   = "codeartifact-publish-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.codeartifact_publish_access[0].json
+}
