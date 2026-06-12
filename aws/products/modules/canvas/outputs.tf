@@ -120,3 +120,23 @@ output "codegen_apps_base_domain" {
   description = "Resolved base domain used to compose codegen-app host names"
   value       = try(local.codegen_apps_base_domain, null)
 }
+
+output "canvas_web_manager_role_id" {
+  description = "Keycloak role ID for canvas-web-core manager"
+  value       = keycloak_role.canvas_manager.id
+}
+
+output "canvas_web_viewer_role_id" {
+  description = "Keycloak role ID for canvas-web-core viewer"
+  value       = keycloak_role.canvas_viewer.id
+}
+
+output "canvas_backend_manager_role_id" {
+  description = "Keycloak role ID for canvas-backend-core manager"
+  value       = keycloak_role.canvas_backend_manager.id
+}
+
+output "canvas_backend_viewer_role_id" {
+  description = "Keycloak role ID for canvas-backend-core viewer"
+  value       = keycloak_role.canvas_backend_viewer.id
+}
