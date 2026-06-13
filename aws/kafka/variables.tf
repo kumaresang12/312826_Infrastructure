@@ -229,7 +229,7 @@ variable "kafka_security_protocol" {
 variable "kafka_ssl_ca_location" {
   description = "Path to SSL CA certificate file for Kafka clients (optional, leave empty if not using SSL)"
   type        = string
-  default     = "N/A"
+  default     = "/etc/kafka/ssl/ca.crt"
 }
 
 # =============================================================================
