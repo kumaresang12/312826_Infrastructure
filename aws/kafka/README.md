@@ -124,7 +124,7 @@ from kafka import KafkaProducer, KafkaConsumer
 producer = KafkaProducer(
     bootstrap_servers='kafka.kafka.svc.cluster.local:9092',
     sasl_mechanism='PLAIN',
-    security_protocol='SASL_PLAINTEXT',
+    security_protocol='SASL_SSL',
     sasl_plain_username='user1',
     sasl_plain_password='<password>'
 )
@@ -135,7 +135,7 @@ consumer = KafkaConsumer(
     bootstrap_servers='kafka.kafka.svc.cluster.local:9092',
     group_id='my-group',
     sasl_mechanism='PLAIN',
-    security_protocol='SASL_PLAINTEXT',
+    security_protocol='SASL_SSL',
     sasl_plain_username='user1',
     sasl_plain_password='<password>'
 )

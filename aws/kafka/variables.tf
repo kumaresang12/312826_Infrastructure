@@ -213,7 +213,7 @@ variable "kafka_service_type" {
 variable "kafka_service_port" {
   description = "Kafka service port (plain listener)"
   type        = number
-  default     = 9092
+  default     = 9093
 }
 
 # =============================================================================
@@ -223,7 +223,7 @@ variable "kafka_service_port" {
 variable "kafka_security_protocol" {
   description = "Security protocol for Kafka clients (e.g., SASL_PLAINTEXT, SASL_SSL, SSL)"
   type        = string
-  default     = "SASL_PLAINTEXT"
+  default     = "SASL_SSL"
 }
 
 variable "kafka_ssl_ca_location" {
