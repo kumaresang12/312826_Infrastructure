@@ -10,7 +10,7 @@
 # Available products: marketplace, canvas, control_tower, ent_memory,
 #                     integration_hub, tools, connectors, ump, construct
 #
-# This workflow does NOT deploy to EKS - it only configures Keycloak clients
+# This workflow deploys to EKS (Canvas DB init) and configures Keycloak clients
 # and related resources via external APIs.
 # =============================================================================
 
@@ -47,6 +47,14 @@ on:
         description: 'Additional OpenTofu command arguments'
         required: false
         default: ''
+      database_setup:
+        description: 'Enable database setup (EKS cluster access for Canvas DB init)'
+        required: false
+        type: choice
+        options:
+          - 'no'
+          - 'yes'
+        default: 'no'
 
   # Enable calling from master workflow
   workflow_call:
@@ -64,6 +72,11 @@ on:
         required: false
         type: string
         default: ''
+      database_setup:
+        description: 'Enable database setup (EKS cluster access for Canvas DB init)'
+        required: false
+        type: string
+        default: 'no'
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -362,6 +375,7 @@ jobs:
     outputs:
       plan_summary: ${{ steps.plan.outputs.plan_summary }}
       enabled_products: ${{ needs.resolve-products.outputs.enabled_products }}
+      eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
     
     steps:
       - name: Checkout Repository
@@ -385,6 +399,31 @@ jobs:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        if: inputs.database_setup == 'yes'
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        if: inputs.database_setup == 'yes'
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        if: inputs.database_setup == 'yes'
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
@@ -490,6 +529,14 @@ jobs:
           path: ${{ env.WORKING_DIRECTORY }}
           retention-days: 5
 
+      - name: Restore cluster access (cleanup runner IP)
+        if: always() && inputs.database_setup == 'yes'
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
   # ============================================
   # JOB 3: OPENTOFU APPLY
   # ============================================
@@ -531,6 +578,29 @@ jobs:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
+
+      - name: Update kubeconfig for EKS
+        if: inputs.database_setup == 'yes'
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        if: inputs.database_setup == 'yes'
+        id: whitelist-ip-apply
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        if: inputs.database_setup == 'yes'
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Build Product Variables
         id: products
@@ -646,6 +716,14 @@ jobs:
             -m "Ref: ${{ github.ref_name }}"
           git push origin "$TAG" --force
 
+      - name: Restore cluster access (cleanup runner IP)
+        if: always() && inputs.database_setup == 'yes'
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
   # ============================================
   # JOB 4: OPENTOFU DESTROY
   # ============================================
@@ -687,6 +765,29 @@ jobs:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
+
+      - name: Update kubeconfig for EKS
+        if: inputs.database_setup == 'yes'
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        if: inputs.database_setup == 'yes'
+        id: whitelist-ip-destroy
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        if: inputs.database_setup == 'yes'
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Build Product Variables
         id: products
@@ -763,6 +864,14 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always() && inputs.database_setup == 'yes'
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
 
   # ============================================
   # JOB 5: DEPLOYMENT SUMMARY
