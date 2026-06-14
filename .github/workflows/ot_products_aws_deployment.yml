@@ -455,7 +455,8 @@ jobs:
           # Aurora admin password (required for state consistency)
           if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-
+          fi
+          
           # Product flags from resolved outputs
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
@@ -617,7 +618,8 @@ jobs:
           # Aurora admin password (required for state consistency)
           if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-          
+          fi
+
           # Product flags from resolved outputs
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
@@ -808,7 +810,8 @@ jobs:
           # Aurora admin password (required for state consistency)
           if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-          
+          fi
+
           # Product flags from resolved outputs
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=${{ needs.resolve-products.outputs.enable_marketplace }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=${{ needs.resolve-products.outputs.enable_canvas }}"$'\n'
