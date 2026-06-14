@@ -78,6 +78,26 @@ output "ssm_builder_agent_artifacts_bucket_path" {
 }
 
 # -----------------------------------------------------------------------------
+# Canvas Database SSM Parameter Paths
+# -----------------------------------------------------------------------------
+
+output "ssm_canvas_db_user_paths" {
+  description = "SSM parameter paths for canvas database usernames"
+  value       = { for k, v in aws_ssm_parameter.canvas_db_user : k => v.name }
+}
+
+output "ssm_canvas_db_password_paths" {
+  description = "SSM parameter paths for canvas database passwords"
+  value       = { for k, v in aws_ssm_parameter.canvas_db_password : k => v.name }
+  sensitive   = true
+}
+
+output "ssm_canvas_db_name_paths" {
+  description = "SSM parameter paths for canvas database names"
+  value       = { for k, v in aws_ssm_parameter.canvas_db_name : k => v.name }
+}
+
+# -----------------------------------------------------------------------------
 # Codegen-Apps Outputs (null when enable_codegen_apps = false)
 # -----------------------------------------------------------------------------
 
@@ -122,7 +142,7 @@ output "codegen_apps_base_domain" {
 }
 
 # =============================================================================
-# Canvas Database Sub-Module Outputs
+# Canvas Module Aurora Database Outputs
 # =============================================================================
 
 output "namespace" {

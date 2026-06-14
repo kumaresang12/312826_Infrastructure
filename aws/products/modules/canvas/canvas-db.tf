@@ -220,3 +220,45 @@ resource "null_resource" "wait_for_db_init" {
 
   depends_on = [kubectl_manifest.canvas_db_init_job]
 }
+
+# =============================================================================
+# SSM Parameters — Database Credentials (per database)
+# =============================================================================
+resource "aws_ssm_parameter" "canvas_db_user" {
+  for_each = local.canvas_databases_resolved
+
+  name        = "${local.ssm_prefix}/canvas/${each.value.resource_name}/db_user"
+  type        = "String"
+  value       = each.value.db_user
+  description = "Database username for canvas ${each.value.resource_name}"
+
+  tags = local.module_tags
+
+  depends_on = [null_resource.wait_for_db_init]
+}
+
+resource "aws_ssm_parameter" "canvas_db_password" {
+  for_each = local.canvas_databases_resolved
+
+  name        = "${local.ssm_prefix}/canvas/${each.value.resource_name}/db_password"
+  type        = "SecureString"
+  value       = each.value.db_password
+  description = "Database password for canvas ${each.value.resource_name}"
+
+  tags = local.module_tags
+
+  depends_on = [null_resource.wait_for_db_init]
+}
+
+resource "aws_ssm_parameter" "canvas_db_name" {
+  for_each = local.canvas_databases_resolved
+
+  name        = "${local.ssm_prefix}/canvas/${each.value.resource_name}/db_name"
+  type        = "String"
+  value       = each.value.database_name
+  description = "Database name for canvas ${each.value.resource_name}"
+
+  tags = local.module_tags
+
+  depends_on = [null_resource.wait_for_db_init]
+}
