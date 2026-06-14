@@ -50,6 +50,24 @@ variable "airid" {
   default     = "312826"
 }
 
+variable "subdomain_name" {
+  description = <<-EOT
+    Subdomain for external URLs (optional).
+    If empty, uses environment_name.
+    
+    Use this to decouple the external URL from the internal environment name:
+    - environment_name = "devops20"     (for SSM paths, AWS resources, tags)
+    - subdomain_name   = "devops20-bg"  (for external URLs only)
+    
+    Example: With subdomain_name="devops20-bg" and domain_name="reinventionai.accenture.com",
+    all external URLs become: https://devops20-bg.reinventionai.accenture.com
+    
+    This is typically set via GitHub Environment Variable: SUBDOMAIN_NAME
+  EOT
+  type        = string
+  default     = ""
+}
+
 # =============================================================================
 # Network Configuration
 # NOTE: VPC and subnet information is read from SSM Parameter Store

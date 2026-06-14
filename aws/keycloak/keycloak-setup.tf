@@ -687,6 +687,10 @@ resource "aws_ssm_parameter" "keycloak_realm_name" {
   description = "Keycloak realm name for OIDC authentication"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_realm_display_name" {
@@ -696,6 +700,10 @@ resource "aws_ssm_parameter" "keycloak_realm_display_name" {
   description = "Keycloak realm display name"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_oidc_provider" {
@@ -705,6 +713,10 @@ resource "aws_ssm_parameter" "keycloak_oidc_provider" {
   description = "External OIDC provider name for product mapper configuration"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_pkce_enabled" {
@@ -714,6 +726,10 @@ resource "aws_ssm_parameter" "keycloak_pkce_enabled" {
   description = "Whether PKCE S256 should be enforced for product clients"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # =============================================================================
@@ -729,6 +745,10 @@ resource "aws_ssm_parameter" "keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_auth_url" {
@@ -740,6 +760,10 @@ resource "aws_ssm_parameter" "keycloak_auth_url" {
   description = "Keycloak OIDC authorization endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_token_url" {
@@ -751,6 +775,10 @@ resource "aws_ssm_parameter" "keycloak_token_url" {
   description = "Keycloak OIDC token endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_jwks_url" {
@@ -762,6 +790,10 @@ resource "aws_ssm_parameter" "keycloak_jwks_url" {
   description = "Keycloak OIDC JWKS endpoint for token verification"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_logout_url" {
@@ -773,6 +805,10 @@ resource "aws_ssm_parameter" "keycloak_logout_url" {
   description = "Keycloak OIDC logout endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # =============================================================================
