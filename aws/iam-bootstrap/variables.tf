@@ -35,7 +35,7 @@ variable "account_type" {
   type        = string
 
   validation {
-    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe", "adobe", "adgp"], var.account_type)
+    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe", "adgp"], var.account_type)
     error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe, adgp."
   }
 }
