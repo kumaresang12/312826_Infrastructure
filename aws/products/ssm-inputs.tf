@@ -8,6 +8,14 @@
 # Note: ssm_prefix is defined in locals.tf
 
 # -----------------------------------------------------------------------------
+# EKS Cluster Configuration (from Foundation/EKS pipeline)
+# Required for Kubernetes provider (Canvas DB init resources)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "eks_cluster_name" {
+  name = "${local.ssm_prefix}/eks/cluster_name"
+}
+
+# -----------------------------------------------------------------------------
 # Keycloak Configuration (from Keycloak pipeline)
 # Required for creating OIDC clients in products
 # -----------------------------------------------------------------------------
@@ -55,6 +63,9 @@ data "aws_ssm_parameter" "environment_base_url" {
 # -----------------------------------------------------------------------------
 
 locals {
+  # EKS Configuration
+  eks_cluster_name = data.aws_ssm_parameter.eks_cluster_name.value
+
   # Keycloak Configuration
   # NOTE: keycloak_admin_password comes from variable (pipeline secrets)
   keycloak_external_url          = data.aws_ssm_parameter.keycloak_external_url.value
