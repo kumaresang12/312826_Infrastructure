@@ -342,3 +342,61 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+# -----------------------------------------------------------------------------
+# Canvas Database Configuration
+# -----------------------------------------------------------------------------
+
+variable "canvas_databases" {
+  description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+}
+
+variable "aurora_endpoint" {
+  description = "Aurora PostgreSQL endpoint for Canvas database initialization"
+  type        = string
+  default     = ""
+}
+
+variable "postgresql_admin_user" {
+  description = "PostgreSQL admin user for creating Canvas databases and users"
+  type        = string
+  default     = "admincoe"
+}
+
+variable "postgresql_admin_password" {
+  description = "PostgreSQL admin password for Canvas database initialization"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "postgresql_port" {
+  description = "PostgreSQL port for Canvas database initialization"
+  type        = number
+  default     = 5432
+}
+
+variable "postgresql_ssl_mode" {
+  description = "PostgreSQL SSL mode for Canvas database initialization"
+  type        = string
+  default     = "require"
+}
+
+variable "db_init_image" {
+  description = "Docker image for Canvas database initialization jobs"
+  type        = string
+  default     = "postgres:15-alpine"
+}
+
+variable "db_init_job_ttl_seconds" {
+  description = "Time to live for completed Canvas database init jobs (in seconds)"
+  type        = number
+  default     = 300
+}

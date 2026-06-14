@@ -9,3 +9,44 @@
 # Marketplace Configuration
 # =============================================================================
 
+# =============================================================================
+# Canvas Database Configuration
+# =============================================================================
+
+enable_canvas = true
+canvas_namespace = "canvas"
+
+# Shared Aurora/PostgreSQL admin connection for init jobs
+aurora_endpoint = "/${environment_name}/riai/aurora/cluster_endpoint"
+postgresql_admin_user = "admincoe"
+postgresql_port = 5432
+postgresql_ssl_mode = "require"
+
+# DB init job image/settings (non-Flyway)
+db_init_image = "postgres:15-alpine"
+db_init_job_ttl_seconds = 300
+
+# Multi-database definition for Canvas
+canvas_databases = {
+canvas_backend = {
+database_name = "canvas_backend"
+db_user = "canvas_be_user"
+db_schema = "canvas_backend"
+db_password = ""
+}
+
+canvas_em = {
+database_name = "canvas_em"
+db_user = "canvas_em_user"
+db_schema = "canvas_em"
+db_password = ""
+}
+
+notifications = {
+database_name = "notifications"
+db_user = "notifications_user"
+db_schema = "notifications"
+db_password = ""
+}
+}
+
