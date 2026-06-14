@@ -188,3 +188,51 @@ output "keycloak_url" {
   value       = local.keycloak_external_url
   sensitive   = true
 }
+
+# =============================================================================
+# Canvas Module Aurora Database Outputs
+# =============================================================================
+
+output "namespace" {
+  description = "Kubernetes namespace where Canvas is deployed"
+  value       = kubernetes_namespace.canvas.metadata[0].name
+}
+
+output "canvas_database_names" {
+  description = "Canvas database names by logical key"
+  value       = { for k, v in local.canvas_databases_resolved : k => v.database_name }
+  sensitive   = true
+}
+
+output "canvas_database_host" {
+  description = "Canvas database host (Aurora endpoint)"
+  value       = var.aurora_endpoint
+  sensitive   = true
+}
+
+output "canvas_database_port" {
+  description = "Canvas database port"
+  value       = var.postgresql_port
+  sensitive   = true
+}
+
+output "canvas_database_users" {
+  description = "Canvas database usernames by logical key"
+  value       = { for k, v in local.canvas_databases_resolved : k => v.db_user }
+  sensitive   = true
+}
+
+output "canvas_database_passwords" {
+  description = "Canvas database passwords by logical key"
+  value       = { for k, v in local.canvas_databases_resolved : k => v.db_password }
+  sensitive   = true
+}
+
+output "canvas_database_urls" {
+  description = "Canvas database connection URLs by logical key"
+  value = {
+    for k, v in local.canvas_databases_resolved :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}
