@@ -48,6 +48,7 @@ locals {
     engineering = ["dev01", "test01", "umpdev*", "test02"]    
     sandbox     = ["devops*", "umpsbx*", "sbeng*"]
     adobe       = ["adobe"]
+    adgp        = ["adgp"]
   }
 
   # Get environment patterns for the current account type
