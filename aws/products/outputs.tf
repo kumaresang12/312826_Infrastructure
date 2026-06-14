@@ -193,46 +193,34 @@ output "keycloak_url" {
 # Canvas Module Aurora Database Outputs
 # =============================================================================
 
-output "namespace" {
+output "canvas_namespace" {
   description = "Kubernetes namespace where Canvas is deployed"
-  value       = kubernetes_namespace.canvas.metadata[0].name
+  value       = var.enable_canvas ? module.canvas[0].canvas_namespace : null
 }
 
 output "canvas_database_names" {
   description = "Canvas database names by logical key"
-  value       = { for k, v in local.canvas_databases_resolved : k => v.database_name }
-  sensitive   = true
+  value       = var.enable_canvas ? module.canvas[0].ssm_canvas_db_name_paths : null
 }
 
 output "canvas_database_host" {
   description = "Canvas database host (Aurora endpoint)"
-  value       = var.aurora_endpoint
+  value       = var.enable_canvas ? local.aurora_endpoint : null
   sensitive   = true
 }
 
 output "canvas_database_port" {
   description = "Canvas database port"
-  value       = var.postgresql_port
-  sensitive   = true
+  value       = var.enable_canvas ? var.postgresql_port : null
 }
 
 output "canvas_database_users" {
-  description = "Canvas database usernames by logical key"
-  value       = { for k, v in local.canvas_databases_resolved : k => v.db_user }
-  sensitive   = true
+  description = "SSM parameter paths for canvas database usernames"
+  value       = var.enable_canvas ? module.canvas[0].ssm_canvas_db_user_paths : null
 }
 
 output "canvas_database_passwords" {
-  description = "Canvas database passwords by logical key"
-  value       = { for k, v in local.canvas_databases_resolved : k => v.db_password }
+  description = "SSM parameter paths for canvas database passwords"
+  value       = var.enable_canvas ? module.canvas[0].ssm_canvas_db_password_paths : null
   sensitive   = true
-}
-
-output "canvas_database_urls" {
-  description = "Canvas database connection URLs by logical key"
-  value = {
-    for k, v in local.canvas_databases_resolved :
-    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
-  }
-  sensitive = true
 }
