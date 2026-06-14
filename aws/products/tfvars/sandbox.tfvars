@@ -14,7 +14,7 @@
 # =============================================================================
 
 enable_canvas = true
-canvas_namespace = "canvas"
+canvas_namespace = "moduledb"
 
 # Shared Aurora/PostgreSQL admin connection for init jobs
 # aurora_endpoint is resolved via SSM lookup (/${environment_name}/riai/aurora/cluster_endpoint)
