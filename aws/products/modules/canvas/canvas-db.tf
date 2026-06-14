@@ -35,17 +35,17 @@ locals {
 # =============================================================================
 # Create the canvas Namespace
 # =============================================================================
-resource "kubernetes_namespace" "canvas" {
-  metadata {
-    name = var.canvas_namespace
-
-    labels = {
-      name        = var.canvas_namespace
-      environment = var.environment_name
-      managed-by  = "terraform"
-    }
-  }
-}
+#resource "kubernetes_namespace" "canvas" {
+#  metadata {
+#    name = var.canvas_namespace
+##
+#    labels = {
+#      name        = var.canvas_namespace
+#      environment = var.environment_name
+#      managed-by  = "terraform"
+#    }
+#  }
+#}
 
 # =============================================================================
 # Database Init Script ConfigMap
