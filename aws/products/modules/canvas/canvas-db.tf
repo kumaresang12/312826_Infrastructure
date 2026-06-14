@@ -1,5 +1,5 @@
 # =============================================================================
-# Canvas Sub-Module — Database Infrastructure
+# Canvas Sub-Module — Aurora Database Infrastructure
 # =============================================================================
 # This sub-module creates the canvas database infrastructure:
 # - Kubernetes namespace for canvas
@@ -103,7 +103,7 @@ resource "kubectl_manifest" "canvas_db_init_job" {
 
   depends_on = [
     kubernetes_namespace.canvas,
-    kubectl_manifest.canvas_db_init_script[each.key],
+    kubectl_manifest.canvas_db_init_script,
     kubectl_manifest.canvas_db_admin_secret
   ]
 }

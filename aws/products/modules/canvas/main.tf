@@ -5,18 +5,7 @@
 # for the Canvas application.
 # =============================================================================
 
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-    keycloak = {
-      source  = "keycloak/keycloak"
-      version = "~> 5.0"
-    }
-  }
-}
+# Required providers are declared in versions.tf
 
 # =============================================================================
 # Local Values
