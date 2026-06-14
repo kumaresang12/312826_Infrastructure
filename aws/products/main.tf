@@ -118,17 +118,17 @@ module "canvas" {
   codegen_apps_enable_fargate_spot     = var.codegen_apps_enable_fargate_spot
   codegen_apps_container_insights      = var.codegen_apps_container_insights
 
-  # Canvas Database Configuration
+  # Canvas Module Aurora Database Configuration
   canvas_databases = var.canvas_databases
   
-  # Aurora/PostgreSQL Configuration
-  aurora_endpoint           = var.aurora_endpoint
+  # Canvas Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
   postgresql_admin_user     = var.postgresql_admin_user
   postgresql_admin_password = var.postgresql_admin_password
   postgresql_port           = var.postgresql_port
   postgresql_ssl_mode       = var.postgresql_ssl_mode
 
-  # Database Init Job Configuration
+  # Canvas Module Aurora Database Init Job Configuration
   db_init_image           = var.db_init_image
   db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
 

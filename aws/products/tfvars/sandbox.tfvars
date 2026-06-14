@@ -10,14 +10,16 @@
 # =============================================================================
 
 # =============================================================================
-# Canvas Database Configuration
+# Canvas Module Aurora Database Configuration
 # =============================================================================
 
 enable_canvas = true
 canvas_namespace = "canvas"
 
 # Shared Aurora/PostgreSQL admin connection for init jobs
-aurora_endpoint = "/${environment_name}/riai/aurora/cluster_endpoint"
+# aurora_endpoint is resolved via SSM lookup (/${environment_name}/riai/aurora/cluster_endpoint)
+# To override, uncomment and set a literal value:
+# aurora_endpoint = "your-aurora-cluster-endpoint.rds.amazonaws.com"
 postgresql_admin_user = "admincoe"
 postgresql_port = 5432
 postgresql_ssl_mode = "require"
