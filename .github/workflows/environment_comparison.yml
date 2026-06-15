@@ -5,47 +5,18 @@ on:
   workflow_dispatch:
     inputs:
       source_environment:
-        description: 'Source environment (e.g., devops14, devops18, demo01, test01)'
+        description: "Source/reference environment, e.g. devops14"
         required: true
         type: string
       target_environment:
-        description: 'Target environment (e.g., devops14, devops18, demo01, test01)'
+        description: "Target environment to compare, e.g. devops18"
         required: true
         type: string
       component:
-        description: 'Component to compare (e.g., milvus, kafka, temporal, integration-hub)'
+        description: "Component/namespace to compare. Use minio, milvus, kafka, temporal, or all to compare all components."
         required: true
         type: string
-      namespace:
-        description: 'Override namespace (leave empty to use component default)'
-        required: false
-        type: string
-        default: ''
-      fail_on_critical:
-        description: 'Fail workflow if critical differences are found'
-        required: false
-        type: boolean
-        default: false
-      include_secrets_metadata:
-        description: 'Include secret names and key names (never values)'
-        required: false
-        type: boolean
-        default: true
-      include_configmaps_metadata:
-        description: 'Include configmap names and key names (never values)'
-        required: false
-        type: boolean
-        default: true
-      include_namespaces:
-        description: 'Comma-separated allowlist of namespaces (for component=all only)'
-        required: false
-        type: string
-        default: ''
-      exclude_namespaces:
-        description: 'Comma-separated additional namespace exclusions (for component=all only)'
-        required: false
-        type: string
-        default: ''
+        default: "all"
 
 permissions:
   id-token: write
@@ -127,31 +98,6 @@ jobs:
       - name: Collect source snapshot
         id: collect
         run: |
-          NAMESPACE_ARG=""
-          if [ -n "${{ inputs.namespace }}" ]; then
-            NAMESPACE_ARG="--namespace ${{ inputs.namespace }}"
-          fi
-
-          SECRETS_ARG=""
-          if [ "${{ inputs.include_secrets_metadata }}" = "false" ]; then
-            SECRETS_ARG="--no-secrets-metadata"
-          fi
-
-          CONFIGMAPS_ARG=""
-          if [ "${{ inputs.include_configmaps_metadata }}" = "false" ]; then
-            CONFIGMAPS_ARG="--no-configmaps-metadata"
-          fi
-
-          INCLUDE_NS_ARG=""
-          if [ -n "${{ inputs.include_namespaces }}" ]; then
-            INCLUDE_NS_ARG="--include-namespaces ${{ inputs.include_namespaces }}"
-          fi
-
-          EXCLUDE_NS_ARG=""
-          if [ -n "${{ inputs.exclude_namespaces }}" ]; then
-            EXCLUDE_NS_ARG="--exclude-namespaces ${{ inputs.exclude_namespaces }}"
-          fi
-
           # Use different output name for 'all' mode
           OUTPUT_FILE="source_snapshot.json"
           if [ "${{ inputs.component }}" = "all" ]; then
@@ -161,12 +107,7 @@ jobs:
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.source_environment }}" \
             --component "${{ inputs.component }}" \
-            --output "${OUTPUT_FILE}" \
-            ${NAMESPACE_ARG} \
-            ${SECRETS_ARG} \
-            ${CONFIGMAPS_ARG} \
-            ${INCLUDE_NS_ARG} \
-            ${EXCLUDE_NS_ARG}
+            --output "${OUTPUT_FILE}"
 
       - name: Upload source snapshot
         uses: actions/upload-artifact@v4
@@ -243,31 +184,6 @@ jobs:
       - name: Collect target snapshot
         id: collect
         run: |
-          NAMESPACE_ARG=""
-          if [ -n "${{ inputs.namespace }}" ]; then
-            NAMESPACE_ARG="--namespace ${{ inputs.namespace }}"
-          fi
-
-          SECRETS_ARG=""
-          if [ "${{ inputs.include_secrets_metadata }}" = "false" ]; then
-            SECRETS_ARG="--no-secrets-metadata"
-          fi
-
-          CONFIGMAPS_ARG=""
-          if [ "${{ inputs.include_configmaps_metadata }}" = "false" ]; then
-            CONFIGMAPS_ARG="--no-configmaps-metadata"
-          fi
-
-          INCLUDE_NS_ARG=""
-          if [ -n "${{ inputs.include_namespaces }}" ]; then
-            INCLUDE_NS_ARG="--include-namespaces ${{ inputs.include_namespaces }}"
-          fi
-
-          EXCLUDE_NS_ARG=""
-          if [ -n "${{ inputs.exclude_namespaces }}" ]; then
-            EXCLUDE_NS_ARG="--exclude-namespaces ${{ inputs.exclude_namespaces }}"
-          fi
-
           # Use different output name for 'all' mode
           OUTPUT_FILE="target_snapshot.json"
           if [ "${{ inputs.component }}" = "all" ]; then
@@ -277,12 +193,7 @@ jobs:
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.target_environment }}" \
             --component "${{ inputs.component }}" \
-            --output "${OUTPUT_FILE}" \
-            ${NAMESPACE_ARG} \
-            ${SECRETS_ARG} \
-            ${CONFIGMAPS_ARG} \
-            ${INCLUDE_NS_ARG} \
-            ${EXCLUDE_NS_ARG}
+            --output "${OUTPUT_FILE}"
 
       - name: Upload target snapshot
         uses: actions/upload-artifact@v4
@@ -330,11 +241,6 @@ jobs:
       - name: Run comparison
         id: comparison
         run: |
-          FAIL_ARG=""
-          if [ "${{ inputs.fail_on_critical }}" = "true" ]; then
-            FAIL_ARG="--fail-on-critical"
-          fi
-
           # Determine file names based on mode
           if [ "${{ inputs.component }}" = "all" ]; then
             SOURCE_FILE="source_snapshot_all.json"
@@ -353,8 +259,7 @@ jobs:
             --target "${TARGET_FILE}" \
             --output-json "${OUTPUT_JSON}" \
             --output-md "${OUTPUT_MD}" \
-            --step-summary "$GITHUB_STEP_SUMMARY" \
-            ${FAIL_ARG}
+            --step-summary "$GITHUB_STEP_SUMMARY"
 
       - name: Upload comparison artifacts
         if: always()

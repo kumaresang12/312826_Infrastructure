@@ -905,6 +905,8 @@ def compare_snapshots(source: dict[str, Any], target: dict[str, Any]) -> dict[st
         overall_status = "critical"
     elif warnings:
         overall_status = "warning"
+    elif info:
+        overall_status = "info"
 
     return {
         "source_environment": source.get("run", {}).get("environment", ""),
@@ -1291,36 +1293,75 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
 
 def _summarize_main_issue(comparison: dict[str, Any]) -> str:
-    """Return a short human-readable label for the most significant issue."""
-    if not comparison.get("critical") and not comparison.get("warnings"):
+    """Return a short human-readable label for the most significant issue.
+
+    Scans all critical and warning items to find the highest-priority label.
+    Priority order (highest first):
+      1. Target endpoints empty (critical)
+      2. Target pods not ready / unhealthy (critical)
+      3. Missing target resources (critical)
+      4. PVC not bound in target (critical)
+      5. Image tag differs (warning)
+      6. Replica count differs (warning)
+      7. Target-only resources (warning)
+      8. ConfigMap/Secret differs (warning)
+    """
+    critical_items = comparison.get("critical", [])
+    warning_items = comparison.get("warnings", [])
+
+    if not critical_items and not warning_items:
         return "No meaningful differences"
 
-    # Pick the first critical or warning message and classify it
-    items = comparison.get("critical", []) or comparison.get("warnings", [])
-    msg = items[0].get("message", "") if items else ""
-    msg_lower = msg.lower()
+    # Scan critical items for highest priority match
+    for item in critical_items:
+        msg = item.get("message", "").lower()
+        if ("ready addresses" in msg and "none in target" in msg) or \
+           ("endpoint" in msg and ("empty" in msg or "none" in msg or "0" in msg)):
+            return "Target endpoints empty"
 
-    if "image differs" in msg_lower:
-        return "Image tag differs"
-    if "not ready" in msg_lower or "not-ready" in msg_lower:
-        return "Pods not ready"
-    if "endpoint" in msg_lower and "empty" in msg_lower:
-        return "Endpoints empty"
-    if "missing in target" in msg_lower:
-        return "Resources missing in target"
-    if "missing in source" in msg_lower:
-        return "Extra resources in target"
-    if "restart" in msg_lower:
-        return "Pod restart count high"
-    if "replica" in msg_lower:
-        return "Replica count differs"
-    if "configmap" in msg_lower:
-        return "ConfigMap differs"
-    if "secret" in msg_lower:
-        return "Secret differs"
+    for item in critical_items:
+        msg = item.get("message", "").lower()
+        if "running in source" in msg or "pending" in msg or \
+           "unhealthy" in msg or "waiting" in msg or "failed" in msg:
+            return "Target pods not ready"
 
-    # Fallback: truncate the message to a short readable form
-    return msg[:60] if msg else "Differences detected"
+    for item in critical_items:
+        msg = item.get("message", "").lower()
+        if "missing in target" in msg or "but missing" in msg:
+            return "Missing target resources"
+
+    for item in critical_items:
+        msg = item.get("message", "").lower()
+        if "bound" in msg and "pvc" in msg.lower():
+            return "PVC not bound in target"
+
+    # If there are critical items that didn't match known patterns
+    if critical_items:
+        return "Critical differences detected"
+
+    # Scan warning items
+    for item in warning_items:
+        msg = item.get("message", "").lower()
+        if "image differs" in msg:
+            return "Image tag differs"
+
+    for item in warning_items:
+        msg = item.get("message", "").lower()
+        if "replica" in msg:
+            return "Replica count differs"
+
+    for item in warning_items:
+        msg = item.get("message", "").lower()
+        if "target-only" in msg or "only in target" in msg:
+            return "Target-only resources"
+
+    for item in warning_items:
+        msg = item.get("message", "").lower()
+        if "configmap" in msg or "secret" in msg or "keys" in msg:
+            return "ConfigMap/Secret differs"
+
+    # Fallback for unrecognized warnings
+    return "Differences detected"
 
 
 def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: dict[str, Any]) -> int:
@@ -1412,14 +1453,14 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
             "main_issue": main_issue,
         })
 
-    # Sort: critical first, then warning, then pass
-    status_order = {"critical": 0, "warning": 1, "pass": 2, "info": 3}
+    # Sort: critical first, then warning, then info, then pass
+    status_order = {"critical": 0, "warning": 1, "info": 2, "pass": 3}
     component_results.sort(key=lambda c: (status_order.get(c["status"], 9), c["name"]))
 
     # Compute aggregate status
     components_with_critical = sum(1 for c in component_results if c["critical_count"] > 0)
     components_with_warnings = sum(1 for c in component_results if c["warning_count"] > 0 and c["critical_count"] == 0)
-    components_passed = sum(1 for c in component_results if c["critical_count"] == 0 and c["warning_count"] == 0)
+    components_passed = sum(1 for c in component_results if c["critical_count"] == 0 and c["warning_count"] == 0 and c["info_count"] == 0)
 
     overall_status = "pass"
     if total_critical > 0:
