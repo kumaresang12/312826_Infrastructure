@@ -18,17 +18,13 @@ litellm_service_port = 4000
 # Security
 store_credentials_in_ssm = true
 
-# Database - Embedded by default (overridden to external for all environment types, kept for compatibility)
-litellm_database_mode = "embedded"
-
-# Database Name - Used when creating database in Aurora (external mode only)
+# Database Name - Used when creating the database in Aurora
 litellm_database_name = "litellm"
 
 # Database Init Job Configuration
+# TTL of 365 days prevents Terraform from recreating a completed job on every apply
+# (TTL=0 would cause Kubernetes to delete it immediately, making it look "missing")
 litellm_db_init_image           = "postgres:15-alpine"
-# TTL > Deploy-Frequenz verhindert, dass Terraform den Job bei jedem Apply neu erstellt!
-# Bei TTL=0 löscht Kubernetes den Job sofort → Terraform sieht "missing" → erstellt neu
-# 31536000 Sekunden = 365 Tage - verhindert Recreate, Completed Jobs verbrauchen keine Runtime-Ressourcen
 litellm_db_init_job_ttl_seconds = 31536000
 
 # Redis - Disabled by default (enable per environment if needed)

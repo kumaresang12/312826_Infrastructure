@@ -14,8 +14,8 @@
 #
 # Prerequisites:
 #   - EKS cluster deployed (Foundation pipeline)
-#   - SSM parameters populated by Foundation
-#   - (Optional) PostgreSQL database for persistent storage
+#   - Aurora PostgreSQL cluster deployed (Aurora pipeline)
+#   - SSM parameters populated by Foundation and Aurora pipelines
 #
 # Usage:
 #   tofu init

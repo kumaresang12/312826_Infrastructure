@@ -8,29 +8,24 @@ data "aws_ssm_parameter" "eks_cluster_name" {
   name  = "${local.ssm_prefix}/eks/cluster_name"
 }
 
-# Aurora connection details (only when using external database mode)
-# The connection URL is assembled locally from these parts - the Aurora module
-# does not need to know about LiteLLM specifically.
-# Note: needs_aurora is defined in locals.tf
+# Aurora connection details (always required - LiteLLM always uses Aurora)
+# The connection URL is assembled in locals.tf from these individual parameters
+# to avoid coupling the Aurora module to LiteLLM-specific naming.
 
 data "aws_ssm_parameter" "aurora_endpoint" {
-  count = local.needs_aurora ? 1 : 0
-  name  = "${local.ssm_prefix}/aurora/cluster_endpoint"
+  name = "${local.ssm_prefix}/aurora/cluster_endpoint"
 }
 
 data "aws_ssm_parameter" "aurora_port" {
-  count = local.needs_aurora ? 1 : 0
-  name  = "${local.ssm_prefix}/aurora/port"
+  name = "${local.ssm_prefix}/aurora/port"
 }
 
 data "aws_ssm_parameter" "aurora_master_username" {
-  count = local.needs_aurora ? 1 : 0
-  name  = "${local.ssm_prefix}/aurora/master_username"
+  name = "${local.ssm_prefix}/aurora/master_username"
 }
 
 data "aws_ssm_parameter" "aurora_master_password" {
-  count = local.needs_aurora ? 1 : 0
-  name  = "${local.ssm_prefix}/aurora/master_password"
+  name = "${local.ssm_prefix}/aurora/master_password"
 }
 
 # Note: We don't read aurora/database_name from SSM since LiteLLM uses its own database name

@@ -30,37 +30,20 @@ locals {
   litellm_port = var.litellm_service_port
   litellm_url  = "http://${local.litellm_host}:${local.litellm_port}"
 
-  # Database mode resolution (new variable takes precedence over deprecated)
-  # If litellm_database_mode is explicitly set (not "none"), use it
-  # Otherwise fall back to deprecated litellm_use_database for backward compatibility
-  effective_database_mode = var.litellm_database_mode != "none" ? var.litellm_database_mode : (
-    var.litellm_use_database ? "external" : "none"
-  )
-
-  # Determine if we need to read Aurora SSM parameters
-  # True when: external database mode AND no custom database_url provided
-  needs_aurora = (var.litellm_database_mode == "external" || var.litellm_use_database) && var.litellm_database_url == ""
-
-  # Database URL - only relevant for "external" mode (Aurora)
-  # Assembled from individual Aurora SSM parameters to avoid coupling the Aurora
-  # module to LiteLLM-specific naming.
+  # Database URL assembled from Aurora SSM parameters.
   # Username, password, and database name are URL-encoded to handle reserved
   # characters (@, :, /, #, etc.) that would otherwise break the URL.
-  _aurora_url_from_ssm = local.needs_aurora ? format(
+  # Set litellm_database_url to override with a custom connection string.
+  _aurora_url = format(
     "postgresql://%s:%s@%s:%s/%s",
-    urlencode(data.aws_ssm_parameter.aurora_master_username[0].value),
-    urlencode(data.aws_ssm_parameter.aurora_master_password[0].value),
-    data.aws_ssm_parameter.aurora_endpoint[0].value,
-    data.aws_ssm_parameter.aurora_port[0].value,
+    urlencode(data.aws_ssm_parameter.aurora_master_username.value),
+    urlencode(data.aws_ssm_parameter.aurora_master_password.value),
+    data.aws_ssm_parameter.aurora_endpoint.value,
+    data.aws_ssm_parameter.aurora_port.value,
     urlencode(var.litellm_database_name)
-  ) : ""
+  )
 
-  database_url = local.effective_database_mode == "external" ? (
-    var.litellm_database_url != "" ? var.litellm_database_url : local._aurora_url_from_ssm
-  ) : ""
-
-  # Embedded PostgreSQL - enabled only for "embedded" mode
-  use_embedded_postgresql = local.effective_database_mode == "embedded"
+  database_url = var.litellm_database_url != "" ? var.litellm_database_url : local._aurora_url
 
   # Image configuration
   # If custom repository is provided, use it; otherwise use official ghcr.io image

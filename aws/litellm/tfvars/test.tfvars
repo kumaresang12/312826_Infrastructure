@@ -25,28 +25,6 @@ litellm_resources = {
   }
 }
 
-# Database - External Aurora PostgreSQL
-# Required for teams/keys persistence
-# Credentials and URLs are read from SSM parameters created by the Aurora pipeline:
-#   /{environment_name}/riai/aurora/cluster_endpoint
-#   /{environment_name}/riai/aurora/port
-#   /{environment_name}/riai/aurora/master_username
-#   /{environment_name}/riai/aurora/master_password
-litellm_database_mode = "external"
-
-# Embedded PostgreSQL Resources - Not needed for external mode
-# litellm_pg_resources = {
-#   requests = {
-#     memory = "256Mi"
-#     cpu    = "50m"
-#   }
-#   limits = {
-#     memory = "384Mi"
-#     cpu    = "50m"
-#   }
-# }
-
-
 # Redis - Disabled for test
 litellm_use_redis = false
 # litellm_redis_url = "redis://:password@redis-host:6379"
