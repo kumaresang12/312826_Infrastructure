@@ -97,11 +97,16 @@ DO $$
 BEGIN
     IF EXISTS (
         SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'evidence_audit_trail'
+        WHERE table_schema = '${audit_db_schema}'
+          AND table_name = 'evidence_audit_trail'
           AND column_name = 'actor_roles'
     ) THEN
         UPDATE ${audit_db_schema}.evidence_audit_trail
             SET actor_role = COALESCE(actor_roles ->> 0, 'unknown')
+            WHERE actor_role IS NULL;
+    ELSE
+        UPDATE ${audit_db_schema}.evidence_audit_trail
+            SET actor_role = 'unknown'
             WHERE actor_role IS NULL;
     END IF;
 END $$;
