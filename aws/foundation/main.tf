@@ -422,143 +422,15 @@ module "prisma" {
 }
 
 # =============================================================================
-# Dynatrace Operator Module
+# S3 Bucket EventBridge Notification (for ALB access logs)
 # =============================================================================
-# Deploys Dynatrace Operator and DynKube CR for full-stack EKS observability.
-# Credentials are provided via GitHub Secrets (DYNATRACE_API_TOKEN,
-# DYNATRACE_DATA_INGEST_TOKEN).
+# Enables EventBridge notifications on the ALB logs bucket.
+# Used by the downstream aws/dynatrace product (S3 log forwarder).
 # =============================================================================
-module "dynatrace" {
-  count  = var.enable_dynatrace ? 1 : 0
-  source = "./modules/dynatrace"
-
-  enable_dynakube             = var.enable_dynakube
-  dynakube_name               = "${var.environment_name}-${lower(var.client_id)}-eks"
-  dynatrace_api_url           = var.dynatrace_api_url
-  dynatrace_api_token         = var.dynatrace_api_token
-  dynatrace_data_ingest_token = var.dynatrace_data_ingest_token
-  operator_chart_version      = var.dynatrace_operator_chart_version
-
-  # ActiveGate
-  activegate_resources = var.dynatrace_activegate_resources
-  activegate_replicas  = var.dynatrace_activegate_replicas
-
-  # Telemetry Ingest
-  enable_telemetry_ingest    = var.dynatrace_enable_telemetry_ingest
-  telemetry_ingest_protocols = var.dynatrace_telemetry_ingest_protocols
-
-  # OTel Collector
-  enable_otel_collector = var.dynatrace_enable_otel_collector
-  otel_collector_image  = var.dynatrace_otel_collector_image
-
-  # Log Monitoring
-  enable_log_monitoring = var.dynatrace_enable_log_monitoring
-  log_monitoring_image  = var.dynatrace_log_monitoring_image
-
-  # Host Group
-  host_group = var.environment_name
-
-  depends_on = [module.eks]
-}
-
-# =============================================================================
-# Dynatrace RUM Agent - ALB Listener Rules
-# =============================================================================
-# Routes Dynatrace RUM JS agent requests (/ruxitagentjs_*, /rb_*) to the
-# correct application path based on the Referer header.
-# Uses 302 redirect (compatible with AWS provider ~> 5.0).
-# =============================================================================
-resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
-  count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
-  listener_arn = module.alb[0].https_listener_arn
-  priority     = 210
-
-  action {
-    type = "redirect"
-    redirect {
-      path        = "/riai/marketplace-ui/#{path}"
-      status_code = "HTTP_302"
-    }
-  }
-
-  condition {
-    path_pattern {
-      values = ["/ruxitagentjs_*", "/rb_*"]
-    }
-  }
-
-  condition {
-    http_header {
-      http_header_name = "Referer"
-      values           = ["*marketplace-ui*"]
-    }
-  }
-
-  tags = merge(local.common_tags, {
-    Name = "${local.name_prefix}-dt-rum-marketplace"
-  })
-}
-
-resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
-  count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
-  listener_arn = module.alb[0].https_listener_arn
-  priority     = 211
-
-  action {
-    type = "redirect"
-    redirect {
-      path        = "/riai/canvas-web/#{path}"
-      status_code = "HTTP_302"
-    }
-  }
-
-  condition {
-    path_pattern {
-      values = ["/ruxitagentjs_*", "/rb_*"]
-    }
-  }
-
-  condition {
-    http_header {
-      http_header_name = "Referer"
-      values           = ["*canvas-web*"]
-    }
-  }
-
-  tags = merge(local.common_tags, {
-    Name = "${local.name_prefix}-dt-rum-canvas"
-  })
-}
-
-# =============================================================================
-# Dynatrace S3 Log Forwarder
-# =============================================================================
-# Forwards ALB access logs from S3 to Dynatrace for analysis.
-# Requires: ALB access logs enabled + forwarder container image in ECR.
-# =============================================================================
-
-# Enable EventBridge notifications on the ALB logs bucket
 resource "aws_s3_bucket_notification" "alb_logs_eventbridge" {
-  count  = var.alb_enable && var.alb_enable_access_logs && var.enable_dynatrace_s3_log_forwarder ? 1 : 0
+  count  = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
   bucket = aws_s3_bucket.alb_logs[0].id
 
   eventbridge = true
 }
 
-module "dynatrace_s3_log_forwarder" {
-  count  = var.alb_enable && var.alb_enable_access_logs && var.enable_dynatrace_s3_log_forwarder ? 1 : 0
-  source = "./modules/dynatrace/s3-log-forwarder"
-
-  environment_name           = var.environment_name
-  client_id                  = var.client_id
-  alb_logs_bucket_name       = aws_s3_bucket.alb_logs[0].id
-  alb_logs_bucket_arn        = aws_s3_bucket.alb_logs[0].arn
-  dynatrace_api_url          = var.dynatrace_api_url
-  dynatrace_log_ingest_token = var.dynatrace_data_ingest_token
-  forwarder_image_tag        = var.dynatrace_s3_forwarder_image_tag
-  memory_size                = var.dynatrace_s3_forwarder_memory_size
-  max_concurrency            = var.dynatrace_s3_forwarder_max_concurrency
-  tags                       = local.common_tags
-
-  depends_on = [aws_s3_bucket.alb_logs, aws_s3_bucket_notification.alb_logs_eventbridge]
-}
