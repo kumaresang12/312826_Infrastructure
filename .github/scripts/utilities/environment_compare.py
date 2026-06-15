@@ -65,6 +65,8 @@ DEFAULT_EXCLUDED_NAMESPACES: Final[set[str]] = {
     "amazon-guardduty",
     "aws-for-fluent-bit",
     "gatekeeper-system",
+    "dynatrace",
+    "twistlock",
 }
 
 # ---------------------------------------------------------------------------
@@ -624,12 +626,13 @@ def _compare_single_resource(
                source_environment=src_env, target_environment=tgt_env)
 
     # Image comparison (deployments, statefulsets)
+    # Image tag drift alone is WARNING — only readiness/endpoint issues are CRITICAL
     if "images" in src and "images" in tgt:
         src_images = sorted(src.get("images", []))
         tgt_images = sorted(tgt.get("images", []))
         if src_images != tgt_images:
             diffs.append(_diff_entry(
-                SEVERITY_CRITICAL, resource_type,
+                SEVERITY_WARNING, resource_type,
                 f"{resource_type} '{name}' image differs between '{src_env}' and '{tgt_env}'",
                 source_val=src_images, target_val=tgt_images,
                 direction="mismatch", **ctx,
@@ -1282,6 +1285,44 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# Summary helpers
+# ---------------------------------------------------------------------------
+
+
+def _summarize_main_issue(comparison: dict[str, Any]) -> str:
+    """Return a short human-readable label for the most significant issue."""
+    if not comparison.get("critical") and not comparison.get("warnings"):
+        return "No meaningful differences"
+
+    # Pick the first critical or warning message and classify it
+    items = comparison.get("critical", []) or comparison.get("warnings", [])
+    msg = items[0].get("message", "") if items else ""
+    msg_lower = msg.lower()
+
+    if "image differs" in msg_lower:
+        return "Image tag differs"
+    if "not ready" in msg_lower or "not-ready" in msg_lower:
+        return "Pods not ready"
+    if "endpoint" in msg_lower and "empty" in msg_lower:
+        return "Endpoints empty"
+    if "missing in target" in msg_lower:
+        return "Resources missing in target"
+    if "missing in source" in msg_lower:
+        return "Extra resources in target"
+    if "restart" in msg_lower:
+        return "Pod restart count high"
+    if "replica" in msg_lower:
+        return "Replica count differs"
+    if "configmap" in msg_lower:
+        return "ConfigMap differs"
+    if "secret" in msg_lower:
+        return "Secret differs"
+
+    # Fallback: truncate the message to a short readable form
+    return msg[:60] if msg else "Differences detected"
+
+
 def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: dict[str, Any]) -> int:
     """Handle comparison for 'all' mode — compare each namespace independently."""
     src_env = source.get("run", {}).get("environment", "")
@@ -1355,12 +1396,8 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
         total_warnings += warn_count
         total_info += info_count
 
-        # Determine main issue for the component
-        main_issue = "No meaningful differences"
-        if comparison.get("critical"):
-            main_issue = comparison["critical"][0].get("message", "")[:80]
-        elif comparison.get("warnings"):
-            main_issue = comparison["warnings"][0].get("message", "")[:80]
+        # Determine main issue for the component (short human-readable label)
+        main_issue = _summarize_main_issue(comparison)
 
         component_results.append({
             "name": ns,
