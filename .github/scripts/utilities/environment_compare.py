@@ -1308,8 +1308,11 @@ def _summarize_main_issue(comparison: dict[str, Any]) -> str:
     """
     critical_items = comparison.get("critical", [])
     warning_items = comparison.get("warnings", [])
+    info_items = comparison.get("info", [])
 
     if not critical_items and not warning_items:
+        if info_items:
+            return "Informational metadata differences only"
         return "No meaningful differences"
 
     # Scan critical items for highest priority match
@@ -1460,6 +1463,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
     # Compute aggregate status
     components_with_critical = sum(1 for c in component_results if c["critical_count"] > 0)
     components_with_warnings = sum(1 for c in component_results if c["warning_count"] > 0 and c["critical_count"] == 0)
+    components_info_only = sum(1 for c in component_results if c["critical_count"] == 0 and c["warning_count"] == 0 and c["info_count"] > 0)
     components_passed = sum(1 for c in component_results if c["critical_count"] == 0 and c["warning_count"] == 0 and c["info_count"] == 0)
 
     overall_status = "pass"
@@ -1477,6 +1481,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
         "summary": {
             "components_compared": len(component_results),
             "components_passed": components_passed,
+            "components_info_only": components_info_only,
             "components_with_critical": components_with_critical,
             "components_with_warnings": components_with_warnings,
             "critical_count": total_critical,
@@ -1509,7 +1514,8 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
     print(f"  Components compared: {len(component_results)}")
     print(f"  Components with critical: {components_with_critical}")
     print(f"  Components with warnings: {components_with_warnings}")
-    print(f"  Components passed: {components_passed}")
+    print(f"  Components with info-only differences: {components_info_only}")
+    print(f"  Components with no differences: {components_passed}")
     print(f"  Total critical: {total_critical}")
     print(f"  Total warnings: {total_warnings}")
     print(f"  Total info: {total_info}")
@@ -1548,7 +1554,8 @@ def generate_all_markdown_report(aggregate: dict[str, Any]) -> str:
     lines.append(f"| Components compared | {summary['components_compared']} |")
     lines.append(f"| Components with critical differences | {summary['components_with_critical']} |")
     lines.append(f"| Components with warnings | {summary['components_with_warnings']} |")
-    lines.append(f"| Components identical | {summary['components_passed']} |")
+    lines.append(f"| Components with info-only differences | {summary.get('components_info_only', 0)} |")
+    lines.append(f"| Components with no differences | {summary['components_passed']} |")
     lines.append("")
 
     # Component summary table
@@ -1671,7 +1678,8 @@ def generate_all_step_summary(aggregate: dict[str, Any]) -> str:
     lines.append(f"- Components compared: {summary['components_compared']}")
     lines.append(f"- Components with critical differences: {summary['components_with_critical']}")
     lines.append(f"- Components with warnings: {summary['components_with_warnings']}")
-    lines.append(f"- Components identical: {summary['components_passed']}")
+    lines.append(f"- Components with info-only differences: {summary.get('components_info_only', 0)}")
+    lines.append(f"- Components with no differences: {summary['components_passed']}")
     lines.append("")
 
     # Component table
