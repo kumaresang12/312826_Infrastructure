@@ -6,6 +6,13 @@
 # - Database initialization job (creates database, user)
 # =============================================================================
 
+locals {
+  # Module-specific tags
+  tools_tags = merge(var.tags, {
+    Application = "tools"
+  })
+}
+
 # =============================================================================
 # Generate Random Password for Tools DB User (if not provided)
 # =============================================================================
@@ -36,6 +43,7 @@ locals {
 # Create the Tools Namespace
 # =============================================================================
 resource "kubernetes_namespace" "tools" {
+  count       = var.enable_tools ? 1 : 0
   metadata {
     name = var.tools_namespace
 
@@ -54,7 +62,7 @@ resource "kubectl_manifest" "tools_db_init_script" {
   for_each = local.tools_databases_resolved
 
   yaml_body = templatefile("${path.module}/tools-config/tools-db-init-script.yaml", {
-    namespace          = kubernetes_namespace.tools.metadata[0].name
+    namespace          = kubernetes_namespace.tools[0].metadata[0].name
     resource_name      = each.value.resource_name
     database_name      = each.value.database_name
     tools_db_user     = each.value.db_user
@@ -69,11 +77,13 @@ resource "kubectl_manifest" "tools_db_init_script" {
 # Database Init Job Secret (Admin Credentials)
 # =============================================================================
 resource "kubectl_manifest" "tools_db_admin_secret" {
+  count = var.enable_tools ? 1 : 0
+  
   yaml_body = templatefile("${path.module}/tools-config/tools-db-admin-secret.yaml", {
-    namespace              = kubernetes_namespace.tools.metadata[0].name
+    namespace              = kubernetes_namespace.tools[0].metadata[0].name
     postgresql_admin_user  = base64encode(var.postgresql_admin_user)
     postgresql_admin_pass  = base64encode(var.postgresql_admin_password)
-    aurora_endpoint        = base64encode(var.aurora_endpoint)
+    aurora_endpoint        = base64encode(local.aurora_endpoint)
     postgresql_port        = base64encode(tostring(var.postgresql_port))
   })
 
@@ -92,7 +102,7 @@ resource "kubectl_manifest" "tools_db_init_job" {
   for_each = local.tools_databases_resolved
 
   yaml_body = templatefile("${path.module}/tools-config/tools-db-init-job.yaml", {
-    namespace               = kubernetes_namespace.tools.metadata[0].name
+    namespace               = kubernetes_namespace.tools[0].metadata[0].name
     resource_name           = each.value.resource_name
     database_name           = each.value.database_name
     db_init_image           = var.db_init_image
@@ -111,8 +121,8 @@ resource "kubectl_manifest" "tools_db_init_job" {
 # =============================================================================
 # Wait for Job Completion
 # =============================================================================
-resource "null_resource" "wait_for_db_init" {
-  for_each = local.tools_databases_resolved
+resource "null_resource" "wait_for_tools_db_init" {
+  for_each = var.enable_tools ? local.tools_databases_resolved : {}
 
   triggers = {
     job_id    = kubectl_manifest.tools_db_init_job[each.key].id
@@ -232,9 +242,9 @@ resource "aws_ssm_parameter" "tools_db_user" {
   value       = each.value.db_user
   description = "Database username for tools ${each.value.database_name}"
 
-  tags = local.module_tags
+  tags = local.tools_tags
 
-  depends_on = [null_resource.wait_for_db_init]
+  depends_on = [null_resource.wait_for_tools_db_init]
 }
 
 resource "aws_ssm_parameter" "tools_db_password" {
@@ -245,9 +255,9 @@ resource "aws_ssm_parameter" "tools_db_password" {
   value       = each.value.db_password
   description = "Database password for tools ${each.value.database_name}"
 
-  tags = local.module_tags
+  tags = local.tools_tags
 
-  depends_on = [null_resource.wait_for_db_init]
+  depends_on = [null_resource.wait_for_tools_db_init]
 }
 
 resource "aws_ssm_parameter" "tools_db_name" {
@@ -258,7 +268,7 @@ resource "aws_ssm_parameter" "tools_db_name" {
   value       = each.value.database_name
   description = "Database name for tools ${each.value.database_name}"
 
-  tags = local.module_tags
+  tags = local.tools_tags
 
-  depends_on = [null_resource.wait_for_db_init]
+  depends_on = [null_resource.wait_for_tools_db_init]
 }

@@ -111,7 +111,7 @@ resource "kubectl_manifest" "integrationhub_db_init_job" {
 # =============================================================================
 # Wait for Job Completion
 # =============================================================================
-resource "null_resource" "wait_for_db_init" {
+resource "null_resource" "wait_for_integrationhub_db_init" {
   for_each = local.integrationhub_databases_resolved
 
   triggers = {
@@ -234,7 +234,7 @@ resource "aws_ssm_parameter" "integrationhub_db_user" {
 
   tags = local.module_tags
 
-  depends_on = [null_resource.wait_for_db_init]
+  depends_on = [null_resource.wait_for_integrationhub_db_init]
 }
 
 resource "aws_ssm_parameter" "integrationhub_db_password" {
@@ -247,7 +247,7 @@ resource "aws_ssm_parameter" "integrationhub_db_password" {
 
   tags = local.module_tags
 
-  depends_on = [null_resource.wait_for_db_init]
+  depends_on = [null_resource.wait_for_integrationhub_db_init]
 }
 
 resource "aws_ssm_parameter" "integrationhub_db_name" {
@@ -260,5 +260,5 @@ resource "aws_ssm_parameter" "integrationhub_db_name" {
 
   tags = local.module_tags
 
-  depends_on = [null_resource.wait_for_db_init]
+  depends_on = [null_resource.wait_for_integrationhub_db_init]
 }

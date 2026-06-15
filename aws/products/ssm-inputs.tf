@@ -90,7 +90,7 @@ locals {
 # -----------------------------------------------------------------------------
 
 data "aws_ssm_parameter" "aurora_cluster_endpoint" {
-  count = var.enable_canvas ? 1 : 0
+  count = (var.enable_canvas || var.enable_control_tower || var.enable_enterprise_memory || var.enable_integration_hub || var.enable_tools) ? 1 : 0
   name  = "${local.ssm_prefix}/aurora/cluster_endpoint"
 }
 

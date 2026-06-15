@@ -419,6 +419,11 @@ variable "postgresql_admin_password" {
   type        = string
   default     = ""
   sensitive   = true
+
+  validation {
+    condition     = !((var.enable_canvas || var.enable_tools || var.enable_control_tower || var.enable_enterprise_memory || var.enable_integration_hub) && var.postgresql_admin_password == "")
+    error_message = "postgresql_admin_password must be set when any database-enabled module is active."
+  }
 }
 
 variable "postgresql_port" {

@@ -20,6 +20,9 @@ resource "random_password" "canvas_db_passwords" {
   override_special = "!#$%&*()-_=+[]{}:?"
 }
 
+# SSM paths use database_name (underscores) for consistency with PostgreSQL naming.
+# Kubernetes resource names use hyphens (resource_name) per K8s conventions.
+
 locals {
   canvas_databases_resolved = {
     for k, v in var.canvas_databases : k => {
