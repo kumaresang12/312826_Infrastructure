@@ -121,20 +121,13 @@ resource "helm_release" "litellm" {
             MCP_TOOL_PREFIX_SEPARATOR          = "_-_"
             LITELLM_MCP_STDIO_EXTRA_COMMANDS   = "skillz"
           },
-          local.effective_database_mode == "external" && local.database_url != "" ? merge(
-            {
-              DATABASE_URL = local.database_url
-            },
-            # Override Helm Chart's default DATABASE_HOST (which points to PostgreSQL)
-            # This ensures migrations/provision jobs connect to Aurora, not PostgreSQL
-            # Only set these if we're using Aurora SSM parameters (not custom database_url)
-            local.needs_aurora ? {
-              DATABASE_HOST = data.aws_ssm_parameter.aurora_endpoint[0].value
-              DATABASE_PORT = data.aws_ssm_parameter.aurora_port[0].value
-              DATABASE_NAME = var.litellm_database_name
-              DATABASE_USER = data.aws_ssm_parameter.aurora_master_username[0].value
-            } : {}
-          ) : {},
+          # DATABASE_URL is safe to set here (it's not a chart default)
+          local.effective_database_mode == "external" && local.database_url != "" ? {
+            DATABASE_URL = local.database_url
+          } : {},
+          # NOTE: DATABASE_HOST, DATABASE_PORT, DATABASE_NAME, DATABASE_USER are set
+          # via explicit set blocks below to properly override Helm chart defaults
+          # and avoid duplicate env var entries that break Kubernetes patching.
           var.litellm_use_redis ? {
             REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
           } : {},
@@ -216,6 +209,44 @@ resource "helm_release" "litellm" {
     content {
       name  = "postgresql.primary.resources.limits.memory"
       value = var.litellm_pg_resources.limits.memory
+    }
+  }
+
+  # ==========================================================================
+  # External Database Configuration (Aurora)
+  # Using explicit set blocks to properly OVERRIDE Helm chart defaults.
+  # The chart defaults DATABASE_HOST to "litellm-postgresql" which conflicts
+  # when using external database. Set blocks replace rather than merge.
+  # ==========================================================================
+  dynamic "set" {
+    for_each = local.needs_aurora ? [1] : []
+    content {
+      name  = "envVars.DATABASE_HOST"
+      value = data.aws_ssm_parameter.aurora_endpoint[0].value
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.needs_aurora ? [1] : []
+    content {
+      name  = "envVars.DATABASE_PORT"
+      value = data.aws_ssm_parameter.aurora_port[0].value
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.needs_aurora ? [1] : []
+    content {
+      name  = "envVars.DATABASE_NAME"
+      value = var.litellm_database_name
+    }
+  }
+
+  dynamic "set" {
+    for_each = local.needs_aurora ? [1] : []
+    content {
+      name  = "envVars.DATABASE_USER"
+      value = data.aws_ssm_parameter.aurora_master_username[0].value
     }
   }
 
