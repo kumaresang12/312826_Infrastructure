@@ -238,7 +238,7 @@ module "enterprise_memory" {
   # Enterprise Memory Module Aurora Database Configuration
   enterprisememory_databases = var.enterprisememory_databases
   
-  # Entperprise Memory Module Aurora/PostgreSQL Configuration
+  # Enterprise Memory Module Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
   postgresql_admin_user     = var.postgresql_admin_user
   postgresql_admin_password = var.postgresql_admin_password
