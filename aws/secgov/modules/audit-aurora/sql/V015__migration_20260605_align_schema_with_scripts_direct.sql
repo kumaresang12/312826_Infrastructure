@@ -50,6 +50,9 @@ ALTER TABLE ${audit_db_schema}.evidence_packs
 
 -- Restore time-window future guard (matches scripts-direct)
 ALTER TABLE ${audit_db_schema}.evidence_packs
+    DROP CONSTRAINT IF EXISTS chk_time_window_not_future;
+
+ALTER TABLE ${audit_db_schema}.evidence_packs
     ADD CONSTRAINT chk_time_window_not_future
         CHECK (time_window_end <= NOW());
 
@@ -88,9 +91,25 @@ ALTER TABLE ${audit_db_schema}.evidence_audit_trail
 ALTER TABLE ${audit_db_schema}.evidence_audit_trail
     ADD COLUMN IF NOT EXISTS actor_role VARCHAR(100);
 
-UPDATE ${audit_db_schema}.evidence_audit_trail
-    SET actor_role = COALESCE(actor_roles ->> 0, 'unknown')
-    WHERE actor_role IS NULL;
+-- Only backfill from actor_roles if the old column still exists.
+-- Environments already migrated will have actor_roles dropped; skip safely.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = '${audit_db_schema}'
+          AND table_name = 'evidence_audit_trail'
+          AND column_name = 'actor_roles'
+    ) THEN
+        UPDATE ${audit_db_schema}.evidence_audit_trail
+            SET actor_role = COALESCE(actor_roles ->> 0, 'unknown')
+            WHERE actor_role IS NULL;
+    ELSE
+        UPDATE ${audit_db_schema}.evidence_audit_trail
+            SET actor_role = 'unknown'
+            WHERE actor_role IS NULL;
+    END IF;
+END $$;
 
 ALTER TABLE ${audit_db_schema}.evidence_audit_trail
     ALTER COLUMN actor_role SET NOT NULL;
