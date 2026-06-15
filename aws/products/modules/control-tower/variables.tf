@@ -95,6 +95,66 @@ variable "environment_base_url" {
   default     = ""
 }
 
+# =============================================================================
+# Control Tower Module Aurora Database Configuration
+# =============================================================================
+
+variable "controltower_databases" {
+  description = "Control Tower databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+}
+
+variable "aurora_endpoint" {
+  description = "Aurora PostgreSQL endpoint"
+  type        = string
+}
+
+variable "postgresql_admin_user" {
+  description = "PostgreSQL admin user for creating databases and users"
+  type        = string
+  default     = "admincoe"
+}
+
+variable "postgresql_admin_password" {
+  description = "PostgreSQL admin password"
+  type        = string
+  sensitive   = true
+}
+
+variable "postgresql_port" {
+  description = "PostgreSQL port"
+  type        = number
+  default     = 5432
+}
+
+variable "postgresql_ssl_mode" {
+  description = "PostgreSQL SSL mode (disable, require, verify-ca, verify-full)"
+  type        = string
+  default     = "require"
+}
+
+# =============================================================================
+# Database Init Job Configuration
+# =============================================================================
+
+variable "db_init_image" {
+  description = "Docker image for database initialization (psql client for DB/user setup)"
+  type        = string
+  default     = "postgres:15-alpine"
+}
+
+variable "db_init_job_ttl_seconds" {
+  description = "Time to live for completed jobs (in seconds)"
+  type        = number
+  default     = 300
+}
+
 # -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------

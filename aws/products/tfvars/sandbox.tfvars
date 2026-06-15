@@ -52,3 +52,38 @@ db_password = ""
 }
 }
 
+controltower_databases = {
+controltower = {
+database_name = "controltower"
+db_user = "controltower_user"
+db_schema = "controltower"
+db_password = ""
+}
+}
+
+enterprisememory_databases = {
+enterprisememory = {
+database_name = "enterprisememory"
+db_user = "enterprisememory_user"
+db_schema = "enterprisememory"
+db_password = ""
+}
+}
+
+integrationhub_databases = {
+integrationhub = {
+database_name = "integrationhub"
+db_user = "integrationhub_user"
+db_schema = "integrationhub"
+db_password = ""
+}
+}
+
+tools_databases = {
+tools = {
+database_name = "tools"
+db_user = "tools_user"
+db_schema = "tools"
+db_password = ""
+}
+}

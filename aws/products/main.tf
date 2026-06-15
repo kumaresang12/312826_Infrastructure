@@ -211,6 +211,20 @@ module "control_tower" {
   control_tower_path   = var.control_tower_path
   environment_base_url = local.environment_base_url
 
+  # Control Tower Module Aurora Database Configuration
+  controltower_databases = var.controltower_databases
+  
+  # Control Tower Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Control Tower Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
   # Tags
   tags = local.common_tags
 }
@@ -241,6 +255,20 @@ module "enterprise_memory" {
   domain_name            = var.domain_name
   enterprise_memory_path = var.enterprise_memory_path
   environment_base_url   = local.environment_base_url
+
+  # Enterprise Memory Module Aurora Database Configuration
+  enterprisememory_databases = var.enterprisememory_databases
+  
+  # Entperprise Memory Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Enterprise Memory Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
 
   # Tags
   tags = local.common_tags
@@ -274,6 +302,21 @@ module "integration_hub" {
   environment_base_url = local.environment_base_url
 
   ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
+
+  # Integration Hub Module Aurora Database Configuration
+  integrationhub_databases = var.integrationhub_databases
+  
+  # Integration Hub Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Integration Hub Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
   # Tags
   tags = local.common_tags
 }

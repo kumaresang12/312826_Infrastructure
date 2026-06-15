@@ -224,3 +224,193 @@ output "canvas_database_passwords" {
   value       = var.enable_canvas ? module.canvas[0].ssm_canvas_db_password_paths : null
   sensitive   = true
 }
+
+output "canvas_database_urls" {
+  description = "Canvas database connection URLs by logical key"
+  value = {
+    for k, v in var.canvas_databases :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}
+
+
+# =============================================================================
+# Control Tower Aurora Database Outputs
+# =============================================================================
+
+output "controltower_namespace" {
+  description = "Kubernetes namespace where Control Tower is deployed"
+  value       = var.enable_controltower ? module.controltower[0].controltower_namespace : null
+}
+
+output "controltower_database_names" {
+  description = "Control Tower database names by logical key"
+  value       = var.enable_controltower ? module.controltower[0].ssm_controltower_db_name_paths : null
+}
+
+output "controltower_database_host" {
+  description = "Control Tower database host (Aurora endpoint)"
+  value       = var.enable_controltower ? local.aurora_endpoint : null
+  sensitive   = true
+}
+
+output "controltower_database_port" {
+  description = "Control Tower database port"
+  value       = var.enable_controltower ? var.postgresql_port : null
+}
+
+output "controltower_database_users" {
+  description = "SSM parameter paths for Control Tower database usernames"
+  value       = var.enable_controltower ? module.controltower[0].ssm_controltower_db_user_paths : null
+}
+
+output "controltower_database_passwords" {
+  description = "SSM parameter paths for Control Tower database passwords"
+  value       = var.enable_controltower ? module.controltower[0].ssm_controltower_db_password_paths : null
+  sensitive   = true
+}
+
+output "controltower_database_urls" {
+  description = "Control Tower database connection URLs by logical key"
+  value = {
+    for k, v in var.controltower_databases :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}
+
+# =============================================================================
+# Enterprise Memory Aurora Database Outputs
+# =============================================================================
+
+output "enterprisememory_namespace" {
+  description = "Kubernetes namespace where Enterprise Memory is deployed"
+  value       = var.enable_enterprisememory ? module.enterprisememory[0].enterprisememory_namespace : null
+}
+
+output "enterprisememory_database_names" {
+  description = "Enterprise Memory database names by logical key"
+  value       = var.enable_enterprisememory ? module.enterprisememory[0].ssm_enterprisememory_db_name_paths : null
+}
+
+output "enterprisememory_database_host" {
+  description = "Enterprise Memory database host (Aurora endpoint)"
+  value       = var.enable_enterprisememory ? local.aurora_endpoint : null
+  sensitive   = true
+}
+
+output "enterprisememory_database_port" {
+  description = "Enterprise Memory database port"
+  value       = var.enable_enterprisememory ? var.postgresql_port : null
+}
+
+output "enterprisememory_database_users" {
+  description = "SSM parameter paths for Enterprise Memory database usernames"
+  value       = var.enable_enterprisememory ? module.enterprisememory[0].ssm_enterprisememory_db_user_paths : null
+}
+
+output "enterprisememory_database_passwords" {
+  description = "SSM parameter paths for Enterprise Memory database passwords"
+  value       = var.enable_enterprisememory ? module.enterprisememory[0].ssm_enterprisememory_db_password_paths : null
+  sensitive   = true
+}
+
+output "enterprisememory_database_urls" {
+  description = "Enterprise Memory database connection URLs by logical key"
+  value = {
+    for k, v in var.enterprisememory_databases :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}
+
+# =============================================================================
+# Integration Hub Aurora Database Outputs
+# =============================================================================
+
+output "integrationhub_namespace" {
+  description = "Kubernetes namespace where Integration Hub is deployed"
+  value       = var.enable_integrationhub ? module.integrationhub[0].integrationhub_namespace : null
+}
+
+output "integrationhub_database_names" {
+  description = "Integration Hub database names by logical key"
+  value       = var.enable_integrationhub ? module.integrationhub[0].ssm_integrationhub_db_name_paths : null
+}
+
+output "integrationhub_database_host" {
+  description = "Integration Hub database host (Aurora endpoint)"
+  value       = var.enable_integrationhub ? local.aurora_endpoint : null
+  sensitive   = true
+}
+
+output "integrationhub_database_port" {
+  description = "Integration Hub database port"
+  value       = var.enable_integrationhub ? var.postgresql_port : null
+}
+
+output "integrationhub_database_users" {
+  description = "SSM parameter paths for Integration Hub database usernames"
+  value       = var.enable_integrationhub ? module.integrationhub[0].ssm_integrationhub_db_user_paths : null
+}
+
+output "integrationhub_database_passwords" {
+  description = "SSM parameter paths for Integration Hub database passwords"
+  value       = var.enable_integrationhub ? module.integrationhub[0].ssm_integrationhub_db_password_paths : null
+  sensitive   = true
+}
+
+output "integrationhub_database_urls" {
+  description = "Integration Hub database connection URLs by logical key"
+  value = {
+    for k, v in var.integrationhub_databases :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}
+
+# =============================================================================
+# Tools Aurora Database Outputs
+# =============================================================================
+
+output "tools_namespace" {
+  description = "Kubernetes namespace where Tools is deployed"
+  value       = var.enable_tools ? kubernetes_namespace.tools.metadata[0].name : null
+}
+
+output "tools_database_names" {
+  description = "SSM parameter paths for Tools database names"
+  value       = var.enable_tools ? { for k, v in aws_ssm_parameter.tools_db_name : k => v.name } : null
+}
+
+output "tools_database_host" {
+  description = "Tools database host (Aurora endpoint)"
+  value       = var.enable_tools ? local.aurora_endpoint : null
+  sensitive   = true
+}
+
+output "tools_database_port" {
+  description = "Tools database port"
+  value       = var.enable_tools ? var.postgresql_port : null
+}
+
+output "tools_database_users" {
+  description = "SSM parameter paths for Tools database usernames"
+  value       = var.enable_tools ? { for k, v in aws_ssm_parameter.tools_db_user : k => v.name } : null
+}
+
+output "tools_database_passwords" {
+  description = "SSM parameter paths for Tools database passwords"
+  value       = var.enable_tools ? { for k, v in aws_ssm_parameter.tools_db_password : k => v.name } : null
+  sensitive   = true
+}
+
+output "tools_database_urls" {
+  description = "Tools database connection URLs by logical key"
+  value = var.enable_tools ? {
+    for k, v in var.tools_databases :
+    k => "postgresql://${v.db_user}:${(try(v.db_password, "") != "" ? v.db_password : random_password.tools_db_passwords[k].result)}@${local.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  } : null
+  sensitive = true
+}

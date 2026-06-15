@@ -55,3 +55,50 @@ output "keycloak_backend_client_id" {
   value       = keycloak_openid_client.enterprise_memory_backend.client_id
 }
 
+# =============================================================================
+# Enterprise Memory Module Aurora Database Outputs
+# =============================================================================
+
+output "namespace" {
+  description = "Kubernetes namespace where Enterprise Memory is deployed"
+  value       = kubernetes_namespace.enterprisememory.metadata[0].name
+}
+
+output "enterprisememory_database_names" {
+  description = "Enterprise Memory database names by logical key"
+  value       = { for k, v in local.enterprisememory_databases_resolved : k => v.database_name }
+  sensitive   = true
+}
+
+output "enterprisememory_database_host" {
+  description = "Enterprise Memory database host (Aurora endpoint)"
+  value       = var.aurora_endpoint
+  sensitive   = true
+}
+
+output "enterprisememory_database_port" {
+  description = "Enterprise Memory database port"
+  value       = var.postgresql_port
+  sensitive   = true
+}
+
+output "enterprisememory_database_users" {
+  description = "Enterprise Memory database usernames by logical key"
+  value       = { for k, v in local.enterprisememory_databases_resolved : k => v.db_user }
+  sensitive   = true
+}
+
+output "enterprisememory_database_passwords" {
+  description = "Enterprise Memory database passwords by logical key"
+  value       = { for k, v in local.enterprisememory_databases_resolved : k => v.db_password }
+  sensitive   = true
+}
+
+output "enterprisememory_database_urls" {
+  description = "Enterprise Memory database connection URLs by logical key"
+  value = {
+    for k, v in local.enterprisememory_databases_resolved :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}

@@ -1,0 +1,102 @@
+# =============================================================================
+# Enterprise Memory Module Aurora Database Init Job
+# =============================================================================
+# Kubernetes Job that:
+# 1. Ensures target database exists
+# 2. Runs initialization SQL for user/schema/grants
+# =============================================================================
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: enterprisememory-db-init-${resource_name}
+  namespace: ${namespace}
+  labels:
+    app: enterprise-memory
+    component: db-init
+spec:
+  ttlSecondsAfterFinished: ${ttl_seconds}
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: enterprise-memory
+        component: db-init
+    spec:
+      # Never: each failure creates a new pod retained in Failed state for diagnostics.
+      restartPolicy: Never
+      containers:
+        - name: db-setup
+          image: ${db_init_image}
+          env:
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: enterprisememory-db-admin-secret
+                  key: PGUSER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: enterprisememory-db-admin-secret
+                  key: PGPASSWORD
+            - name: PGHOST
+              valueFrom:
+                secretKeyRef:
+                  name: enterprisememory-db-admin-secret
+                  key: PGHOST
+            - name: PGPORT
+              valueFrom:
+                secretKeyRef:
+                  name: enterprisememory-db-admin-secret
+                  key: PGPORT
+            - name: PGSSLMODE
+              value: "${postgresql_ssl_mode}"
+            - name: ENTERPRISEMEMORY_DB_NAME
+              value: "${database_name}"
+            - name: ENTERPRISEMEMORY_DB_SCHEMA
+              value: "${enterprisememory_db_schema}"
+          volumeMounts:
+            - name: init-script
+              mountPath: /scripts
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              echo "=========================================="
+              echo "Enterprise Memory DB setup"
+              echo "=========================================="
+              echo "Host: $PGHOST"
+              echo "Port: $PGPORT"
+              echo "SSL Mode: $PGSSLMODE"
+
+              echo "Waiting for PostgreSQL to become available..."
+              MAX_RETRIES=30
+              RETRY_COUNT=0
+              while [ $RETRY_COUNT -lt $MAX_RETRIES ]; do
+                if pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" > /dev/null 2>&1; then
+                  echo "PostgreSQL is available"
+                  break
+                fi
+                echo "Waiting for PostgreSQL... ($((RETRY_COUNT + 1))/$MAX_RETRIES)"
+                RETRY_COUNT=$((RETRY_COUNT + 1))
+                sleep 2
+              done
+
+              if [ $RETRY_COUNT -eq $MAX_RETRIES ]; then
+                echo "ERROR: PostgreSQL not available after $MAX_RETRIES attempts"
+                exit 1
+              fi
+
+              echo "Ensuring database '$ENTERPRISEMEMORY_DB_NAME' exists..."
+              psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -tc \
+                "SELECT 1 FROM pg_database WHERE datname = '$ENTERPRISEMEMORY_DB_NAME'" | grep -q 1 || \
+                psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -c "CREATE DATABASE $ENTERPRISEMEMORY_DB_NAME"
+
+              echo "Running initialization SQL..."
+              psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$ENTERPRISEMEMORY_DB_NAME" -f /scripts/init.sql
+
+              echo "Enterprise Memory DB setup completed"
+      volumes:
+        - name: init-script
+          configMap:
+            name: enterprisememory-db-init-script-${resource_name}

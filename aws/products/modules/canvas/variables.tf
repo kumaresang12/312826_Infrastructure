@@ -125,7 +125,7 @@ variable "canvas_service_account_name" {
 }
 
 # =============================================================================
-# Canvas Database Configuration
+# Canvas Module Aurora Database Configuration
 # =============================================================================
 
 variable "canvas_databases" {

@@ -49,3 +49,51 @@ output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Control Tower Keycloak URL"
   value       = aws_ssm_parameter.control_tower_keycloak_url.name
 }
+
+# =============================================================================
+# Control Tower Module Aurora Database Outputs
+# =============================================================================
+
+output "namespace" {
+  description = "Kubernetes namespace where Control Tower is deployed"
+  value       = kubernetes_namespace.controltower.metadata[0].name
+}
+
+output "controltower_database_names" {
+  description = "Control Tower database names by logical key"
+  value       = { for k, v in local.controltower_databases_resolved : k => v.database_name }
+  sensitive   = true
+}
+
+output "controltower_database_host" {
+  description = "Control Tower database host (Aurora endpoint)"
+  value       = var.aurora_endpoint
+  sensitive   = true
+}
+
+output "controltower_database_port" {
+  description = "Control Tower database port"
+  value       = var.postgresql_port
+  sensitive   = true
+}
+
+output "controltower_database_users" {
+  description = "Control Tower database usernames by logical key"
+  value       = { for k, v in local.controltower_databases_resolved : k => v.db_user }
+  sensitive   = true
+}
+
+output "controltower_database_passwords" {
+  description = "Control Tower database passwords by logical key"
+  value       = { for k, v in local.controltower_databases_resolved : k => v.db_password }
+  sensitive   = true
+}
+
+output "controltower_database_urls" {
+  description = "Control Tower database connection URLs by logical key"
+  value = {
+    for k, v in local.controltower_databases_resolved :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}
