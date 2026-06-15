@@ -69,6 +69,8 @@ litellm_model_secrets = {
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-openai", secret_key = "endpoint" }
   AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/perf/azure-foundry-openai-eastus2", secret_key = "api_key" }
   AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-foundry-openai-eastus2", secret_key = "endpoint" }
+  AZURE_FOUNDRY_API_KEY = { secret_name = "riai/perf/azure-foundry", secret_key = "api_key" }
+  AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/perf/azure-foundry", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/perf/gcp-vertex", secret_key = "type" }
   VERTEX_AI_PROJECT_ID = { secret_name = "riai/perf/gcp-vertex", secret_key = "project_id" }
   VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/perf/gcp-vertex", secret_key = "private_key_id" }
@@ -93,6 +95,14 @@ litellm_model_list = [
       api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
       api_version = "2024-02-01"
+    }
+  },
+  {
+    model_name = "azure-claude-sonnet-4-6"
+    litellm_params = {
+      model       = "azure_ai/claude-sonnet-4-6"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
     }
   },
   {
