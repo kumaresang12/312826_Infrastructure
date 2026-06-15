@@ -18,10 +18,10 @@ litellm_replicas = 2
 litellm_resources = {
   requests = {
     memory = "2Gi"
-    cpu    = "500m"
+    cpu    = "250m"
   }
   limits = {
-    memory = "16Gi"
+    memory = "4Gi"
     cpu    = "2"
   }
 }

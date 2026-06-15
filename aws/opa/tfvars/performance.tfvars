@@ -16,7 +16,7 @@ environment_type = "performance"
 opa_sync_interval_seconds = 30
 
 # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
-opa_requests_cpu    = "50m"
-opa_requests_memory = "320Mi"
-opa_limits_cpu      = "100m"
-opa_limits_memory   = "384Mi"
+opa_requests_cpu    = "250m"
+opa_requests_memory = "512Mi"
+opa_limits_cpu      = "500m"
+opa_limits_memory   = "1024Mi"
