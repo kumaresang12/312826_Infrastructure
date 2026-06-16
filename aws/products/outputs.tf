@@ -358,7 +358,7 @@ output "integrationhub_database_passwords" {
 
 output "tools_namespace" {
   description = "Kubernetes namespace where Tools is deployed"
-  value       = var.enable_tools ? kubernetes_namespace.tools.metadata[0].name : null
+  value       = var.enable_tools ? kubernetes_namespace.tools[0].metadata[0].name : null
 }
 
 output "tools_database_names" {

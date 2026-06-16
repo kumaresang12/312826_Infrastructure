@@ -164,3 +164,10 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+
+variable "enterprisememory_namespace" {
+  description = "Kubernetes namespace for Enterprise Memory"
+  type        = string
+  default     = "enterprise-memory"
+}

@@ -54,9 +54,25 @@ output "ssm_keycloak_url_path" {
 # Control Tower Module Aurora Database Outputs
 # =============================================================================
 
-output "namespace" {
+output "controltower_namespace" {
   description = "Kubernetes namespace where Control Tower is deployed"
   value       = kubernetes_namespace.controltower.metadata[0].name
+}
+
+output "ssm_controltower_db_user_paths" {
+  description = "SSM parameter paths for Control Tower database usernames (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.controltower_db_user : k => v.name }
+}
+
+output "ssm_controltower_db_password_paths" {
+  description = "SSM parameter paths for Control Tower database passwords (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.controltower_db_password : k => v.name }
+  sensitive   = true
+}
+
+output "ssm_controltower_db_name_paths" {
+  description = "SSM parameter paths for Control Tower database names (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.controltower_db_name : k => v.name }
 }
 
 output "controltower_database_names" {

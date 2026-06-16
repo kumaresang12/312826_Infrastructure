@@ -122,6 +122,12 @@ variable "enterprisememory_namespace" {
   default     = "enterprise-memory"
 }
 
+variable "integration_hub_namespace" {
+  description = "Kubernetes namespace for Integration Hub"
+  type        = string
+  default     = "integration-hub"
+}
+
 
 # -----------------------------------------------------------------------------
 # URL Configuration

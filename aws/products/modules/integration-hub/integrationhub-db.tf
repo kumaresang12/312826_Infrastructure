@@ -37,7 +37,7 @@ locals {
 # =============================================================================
 resource "kubernetes_namespace" "integrationhub" {
   metadata {
-    name = var.integrationhub_namespace
+    name = var.integration_hub_namespace
 
     labels = {
       name        = var.integration_hub_namespace
@@ -117,7 +117,7 @@ resource "null_resource" "wait_for_integrationhub_db_init" {
   triggers = {
     job_id    = kubectl_manifest.integrationhub_db_init_job[each.key].id
     job_name  = "integrationhub-db-init-${each.value.resource_name}"
-    namespace = var.integrationhub_namespace
+    namespace = var.integration_hub_namespace
   }
 
   provisioner "local-exec" {

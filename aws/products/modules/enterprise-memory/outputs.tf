@@ -59,9 +59,25 @@ output "keycloak_backend_client_id" {
 # Enterprise Memory Module Aurora Database Outputs
 # =============================================================================
 
-output "namespace" {
+output "enterprisememory_namespace" {
   description = "Kubernetes namespace where Enterprise Memory is deployed"
   value       = kubernetes_namespace.enterprisememory.metadata[0].name
+}
+
+output "ssm_enterprisememory_db_user_paths" {
+  description = "SSM parameter paths for Enterprise Memory database usernames (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.enterprisememory_db_user : k => v.name }
+}
+
+output "ssm_enterprisememory_db_password_paths" {
+  description = "SSM parameter paths for Enterprise Memory database passwords (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.enterprisememory_db_password : k => v.name }
+  sensitive   = true
+}
+
+output "ssm_enterprisememory_db_name_paths" {
+  description = "SSM parameter paths for Enterprise Memory database names (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.enterprisememory_db_name : k => v.name }
 }
 
 output "enterprisememory_database_names" {

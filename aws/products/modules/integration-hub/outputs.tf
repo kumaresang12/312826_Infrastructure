@@ -134,9 +134,25 @@ output "ih_agents_log_group_name" {
 # Integration Hub Module Aurora Database Outputs
 # =============================================================================
 
-output "namespace" {
+output "integrationhub_namespace" {
   description = "Kubernetes namespace where Integration Hub is deployed"
   value       = kubernetes_namespace.integrationhub.metadata[0].name
+}
+
+output "ssm_integrationhub_db_user_paths" {
+  description = "SSM parameter paths for Integration Hub database usernames (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.integrationhub_db_user : k => v.name }
+}
+
+output "ssm_integrationhub_db_password_paths" {
+  description = "SSM parameter paths for Integration Hub database passwords (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.integrationhub_db_password : k => v.name }
+  sensitive   = true
+}
+
+output "ssm_integrationhub_db_name_paths" {
+  description = "SSM parameter paths for Integration Hub database names (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.integrationhub_db_name : k => v.name }
 }
 
 output "integrationhub_database_names" {

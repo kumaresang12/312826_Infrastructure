@@ -164,3 +164,10 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+
+variable "controltower_namespace" {
+  description = "Kubernetes namespace for Control Tower"
+  type        = string
+  default     = "control-tower"
+}

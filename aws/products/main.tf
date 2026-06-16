@@ -190,6 +190,9 @@ module "control_tower" {
   control_tower_path   = var.control_tower_path
   environment_base_url = local.environment_base_url
 
+  # Kubernetes namespace
+  controltower_namespace = var.controltower_namespace
+
   # Control Tower Module Aurora Database Configuration
   controltower_databases = var.controltower_databases
   
@@ -234,6 +237,9 @@ module "enterprise_memory" {
   domain_name            = var.domain_name
   enterprise_memory_path = var.enterprise_memory_path
   environment_base_url   = local.environment_base_url
+
+  # Kubernetes namespace
+  enterprisememory_namespace = var.enterprisememory_namespace
 
   # Enterprise Memory Module Aurora Database Configuration
   enterprisememory_databases = var.enterprisememory_databases
@@ -281,6 +287,9 @@ module "integration_hub" {
   environment_base_url = local.environment_base_url
 
   ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
+
+  # Kubernetes namespace
+  integration_hub_namespace = var.integration_hub_namespace
 
   # Integration Hub Module Aurora Database Configuration
   integrationhub_databases = var.integrationhub_databases

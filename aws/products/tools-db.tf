@@ -17,10 +17,10 @@ locals {
 # Generate Random Password for Tools DB User (if not provided)
 # =============================================================================
 resource "random_password" "tools_db_passwords" {
-  for_each = {
+  for_each = var.enable_tools ? {
     for k, v in var.tools_databases : k => v
     if try(v.db_password, "") == ""
-  }
+  } : {}
 
   length           = 24
   special          = true
@@ -28,7 +28,7 @@ resource "random_password" "tools_db_passwords" {
 }
 
 locals {
-  tools_databases_resolved = {
+  tools_databases_resolved = var.enable_tools ? {
     for k, v in var.tools_databases : k => {
       database_name = v.database_name
       db_user       = v.db_user
@@ -36,7 +36,7 @@ locals {
       db_password   = try(v.db_password, "") != "" ? v.db_password : random_password.tools_db_passwords[k].result
       resource_name = replace(k, "_", "-")
     }
-  }
+  } : {}
 }
 
 # =============================================================================
@@ -78,7 +78,7 @@ resource "kubectl_manifest" "tools_db_init_script" {
 # =============================================================================
 resource "kubectl_manifest" "tools_db_admin_secret" {
   count = var.enable_tools ? 1 : 0
-  
+
   yaml_body = templatefile("${path.module}/tools-config/tools-db-admin-secret.yaml", {
     namespace              = kubernetes_namespace.tools[0].metadata[0].name
     postgresql_admin_user  = base64encode(var.postgresql_admin_user)

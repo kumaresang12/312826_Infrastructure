@@ -150,11 +150,6 @@ output "codegen_apps_base_domain" {
 # Canvas Module Aurora Database Outputs
 # =============================================================================
 
-output "namespace" {
-  description = "Kubernetes namespace where Canvas is deployed"
-  value       = kubernetes_namespace.canvas.metadata[0].name
-}
-
 output "canvas_database_names" {
   description = "Canvas database names by logical key"
   value       = { for k, v in local.canvas_databases_resolved : k => v.database_name }
