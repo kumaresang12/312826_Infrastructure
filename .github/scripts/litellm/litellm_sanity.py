@@ -336,6 +336,96 @@ def check_health(
         )
 
 
+def check_auth_required_endpoint_reachability(
+    endpoint_url: str,
+    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+    test_case: str = "TC-PUB-LITELLM-003",
+) -> None:
+    """Validate a LiteLLM protected endpoint is reachable and requires authentication (HTTP 401)."""
+    function_name: Final[str] = f"{component_name_friendly} [Connectivity Check]"
+
+    run_logger.info(
+        "===> [%s] Checking %s connectivity at %s (expecting HTTP 401) <===",
+        test_case,
+        component_name_friendly,
+        endpoint_url,
+    )
+    request_started_at: float = perf_counter()
+
+    try:
+        req = Request(endpoint_url, method="GET")
+        with urlopen(req, timeout=timeout_seconds) as response:
+            status_code: int = response.status
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+
+        # NOTE: urllib.request.urlopen raises HTTPError for 401 responses, which is handled in the except block below.
+        # If we receive a 200 here, it means the endpoint is publicly accessible without authentication, which is a
+        # security issue.
+        if status_code == 200:
+            run_results.add_failed(
+                function_name,
+                (
+                    f"endpoint={endpoint_url}; expected HTTP 401, got HTTP 200 "
+                    "(security breach: protected endpoint is publicly accessible)"
+                ),
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        run_results.add_failed(
+            function_name,
+            f"endpoint={endpoint_url}; expected HTTP 401, got HTTP {status_code}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+
+        if e.code == 401:
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint_url}, HTTP status={e.code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        # NOTE: HTTPError is only raised for non-2xx responses; a 200 status will not reach this branch.
+        run_results.add_failed(
+            function_name,
+            f"endpoint={endpoint_url}; expected HTTP 401, got HTTPError {e.code}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        run_logger.debug("Traceback details:", exc_info=True)
+
+    except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(
+            function_name,
+            f"endpoint={endpoint_url}; URLError: {e.reason}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        run_logger.debug("Traceback details:", exc_info=True)
+
+    except (OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(
+            function_name,
+            f"endpoint={endpoint_url}; {type(e).__name__}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        run_logger.debug("Traceback details:", exc_info=True)
+
+
 def check_models_endpoint(
         litellm_endpoint: str = LITELLM_ENDPOINT,
         litellm_api_key: str = LITELLM_API_KEY,

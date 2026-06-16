@@ -132,6 +132,29 @@ jobs:
     needs: check-all
     if: github.event_name == 'workflow_dispatch'
     steps:
+      - name: Validate component selection
+        # This step ensures that at least one DevOps/ App component is selected before proceeding with the workflow.
+        # If no components are selected at all, it will exit with an error and prompt the user to select at least one component.
+        run: |
+          if [ "${{ inputs.check_aurora }}" != "true" ] && \
+             [ "${{ inputs.check_dynatrace }}" != "true" ] && \
+             [ "${{ inputs.run_eks_diagnostics }}" != "true" ] && \
+             [ "${{ inputs.check_kafka }}" != "true" ] && \
+             [ "${{ inputs.check_keycloak }}" != "true" ] && \
+             [ "${{ inputs.check_litellm }}" != "true" ] && \
+             [ "${{ inputs.check_milvus }}" != "true" ] && \
+             [ "${{ inputs.check_minio }}" != "true" ] && \
+             [ "${{ inputs.check_opa }}" != "true" ] && \
+             [ "${{ inputs.check_redis }}" != "true" ] && \
+             [ "${{ inputs.check_secgov_audit_consumers }}" != "true" ] && \
+             [ "${{ inputs.check_temporal }}" != "true" ] && \
+             [ "${{ inputs.check_timescaledb }}" != "true" ]; then
+            echo "❌ No DevOps/ App component selected. Select at least one DevOps/ App component to run this workflow."
+            exit 1
+          fi
+
+          echo "✅ DevOps/ App component selection is valid."
+
       - name: Checkout Repository
         uses: actions/checkout@v6
 
