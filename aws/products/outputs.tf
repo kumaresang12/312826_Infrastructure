@@ -227,14 +227,8 @@ output "canvas_database_passwords" {
 
 output "canvas_database_urls" {
   description = "Canvas database connection URLs by logical key"
-  value = {
-    for k, v in var.canvas_databases :
-    k => "postgresql://${v.db_user}:${(try(v.db_password, "") != "" ? v.db_password : random_password.tools_db_passwords[k].result)}@${local.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
-  }
-  sensitive = true
-}
-
-
+  value       = var.enable_canvas ? module.canvas[0].canvas_database_urls : null
+  sensitive  
 # =============================================================================
 # Control Tower Aurora Database Outputs
 # =============================================================================
