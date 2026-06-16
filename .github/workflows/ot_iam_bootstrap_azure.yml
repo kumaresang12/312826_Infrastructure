@@ -16,7 +16,8 @@
 #   AZURE_BOOTSTRAP_CLIENT_SECRET_<ACCOUNT>
 #   AZURE_BOOTSTRAP_TENANT_ID_<ACCOUNT>
 #   AZURE_BOOTSTRAP_SUBSCRIPTION_ID_<ACCOUNT>
-# and repository variable GITHUB_REPOS (comma-separated repo names).
+# and repository variable OIDC_GITHUB_REPOS (comma-separated repo names).
+# (GitHub reserves the GITHUB_ prefix, so the variable cannot be named GITHUB_REPOS.)
 #
 # Account type mapping (mirrors the AWS module):
 #   SANDBOX -> sandbox | ENGINEERING -> engineering | STAGING -> staging | PRODUCTION -> production
@@ -89,10 +90,10 @@ jobs:
         run: |
           ACCOUNT_TYPE=$(echo "${{ inputs.account }}" | tr '[:upper:]' '[:lower:]')
 
-          # github_repos: comma-separated GITHUB_REPOS var -> HCL list.
-          REPOS_CSV="${{ vars.GITHUB_REPOS }}"
+          # github_repos: comma-separated OIDC_GITHUB_REPOS var -> HCL list.
+          REPOS_CSV="${{ vars.OIDC_GITHUB_REPOS }}"
           if [ -z "$REPOS_CSV" ]; then
-            echo "❌ ERROR: GITHUB_REPOS repository variable is required (comma-separated repo names)"
+            echo "❌ ERROR: OIDC_GITHUB_REPOS repository variable is required (comma-separated repo names)"
             exit 1
           fi
           REPOS_HCL=$(echo "$REPOS_CSV" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | awk 'NF{printf "\"%s\", ", $0}')
