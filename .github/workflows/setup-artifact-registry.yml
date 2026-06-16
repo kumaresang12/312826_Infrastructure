@@ -42,6 +42,7 @@ on:
         required: false
         type: boolean
         default: false
+
       project_name:
         description: 'Project name for resource naming'
         required: false
@@ -78,6 +79,7 @@ env:
   HEALTHSTATUS_ECR_REPO: 'sre-devops/riai-healthstatus'
   HEALTHSTATUS_BUILD_CONTEXT: 'aws/artifact-registry/healthstatus'
   HEALTHSTATUS_DOCKERFILE: 'aws/artifact-registry/healthstatus/deploy/Dockerfile'
+  WIKI_IMAGE: 'ghcr.io/llamojha/wiki-llm:v0.2.0'
 
 jobs:
   # ===========================================================================
@@ -492,6 +494,13 @@ jobs:
           healthstatus_image_repository = "${{ needs.build-healthstatus-image.outputs.image_repository || needs.resolve-image-tags.outputs.healthstatus_repo }}"
           healthstatus_image_tag        = "${{ needs.build-healthstatus-image.outputs.image_tag || needs.resolve-image-tags.outputs.healthstatus_tag }}"
 
+          wiki_image_repository = "ghcr.io/llamojha/wiki-llm"
+          wiki_image_tag        = "v0.2.0"
+          wiki_vault_prefix     = "${{ vars.WIKI_VAULT_PREFIX || 'wiki' }}"
+          wiki_vault_region     = "${{ vars.WIKI_VAULT_REGION }}"
+          wiki_vault_id         = "${{ vars.WIKI_VAULT_ID }}"
+          wiki_enable_bedrock   = ${{ vars.WIKI_ENABLE_BEDROCK || 'false' }}
+
           # Shared SRE ECS Infrastructure
           sre_ecs_acm_certificate_arn = "${{ inputs.dashboard_acm_certificate_arn }}"
 
@@ -681,6 +690,8 @@ jobs:
           else
             echo "| Healthstatus image | — | ❌ ${{ needs.build-healthstatus-image.result }} |" >> $GITHUB_STEP_SUMMARY
           fi
+
+          echo "| Wiki image | ${{ env.WIKI_IMAGE }} | ✅ GHCR (prebuilt) |" >> $GITHUB_STEP_SUMMARY
 
           if [ "${{ needs.deploy-master.result }}" == "success" ]; then
             echo "| Master | ${{ needs.prepare.outputs.master_alias }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
