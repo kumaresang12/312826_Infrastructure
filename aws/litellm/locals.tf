@@ -12,6 +12,13 @@ locals {
   # Domain name from variable or SSM
   domain_name = var.domain_name != "" ? var.domain_name : try(data.aws_ssm_parameter.domain_name[0].value, "")
 
+  # URL subdomain for external access
+  # Priority: 1) url_subdomain variable, 2) SSM subdomain_name (from Foundation), 3) environment_name
+  url_subdomain = (
+    var.url_subdomain != "" ? var.url_subdomain : 
+    try(data.aws_ssm_parameter.subdomain_name.value, var.environment_name)
+  )
+
   # Common tags for all resources
   common_tags = merge(
     {
