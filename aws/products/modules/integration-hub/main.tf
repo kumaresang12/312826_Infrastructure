@@ -33,6 +33,12 @@ data "keycloak_role" "broker_read_token" {
   name      = "read-token"
 }
 
+# authorized_accenture_eso role lookup (temporary — JIRA: Granular Environment IDP Login Flow)
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = var.keycloak_realm_name
+  name     = "authorized_accenture_eso"
+}
+
 # =============================================================================
 # Local Values
 # =============================================================================
@@ -93,7 +99,8 @@ resource "keycloak_group_roles" "integration_hub_admin" {
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
     keycloak_role.integration_hub_backend_manager.id,
-    data.keycloak_role.broker_read_token.id
+    data.keycloak_role.broker_read_token.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -115,7 +122,8 @@ resource "keycloak_group_roles" "integration_hub_executor" {
     keycloak_role.integration_hub_executor.id,
     keycloak_role.integration_hub_viewer.id,
     keycloak_role.integration_hub_backend_viewer.id,
-    data.keycloak_role.broker_read_token.id
+    data.keycloak_role.broker_read_token.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 

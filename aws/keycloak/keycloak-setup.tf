@@ -502,8 +502,9 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
   disable_user_info             = true
   disable_type_claim_check      = true
   backchannel_supported         = false
-  first_broker_login_flow_alias = keycloak_authentication_flow.riai_first_broker_login.alias
-  sync_mode                     = var.oidc_identity_provider_sync_mode
+  first_broker_login_flow_alias  = keycloak_authentication_flow.riai_first_broker_login.alias
+  post_broker_login_flow_alias   = keycloak_authentication_flow.deny_if_no_env_access.alias
+  sync_mode                      = var.oidc_identity_provider_sync_mode
   default_scopes                = "openid api://${var.oidc_identity_provider_client_id}/${var.oidc_identity_provider_scopes}"
   extra_config = {
     clientAuthMethod    = var.oidc_identity_provider_client_auth_method

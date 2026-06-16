@@ -22,6 +22,12 @@ terraform {
 # Local Values
 # =============================================================================
 
+# authorized_accenture_eso role lookup (temporary — JIRA: Granular Environment IDP Login Flow)
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = var.keycloak_realm_name
+  name     = "authorized_accenture_eso"
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
@@ -61,7 +67,8 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
   role_ids = [
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
-    keycloak_role.canvas_backend_manager.id
+    keycloak_role.canvas_backend_manager.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 

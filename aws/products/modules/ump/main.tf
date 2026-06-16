@@ -25,6 +25,12 @@ terraform {
 # canvas_backend_manager_role_id / canvas_backend_viewer_role_id.
 # No Keycloak API lookups are performed here.
 
+# authorized_accenture_eso role lookup (temporary — JIRA: Granular Environment IDP Login Flow)
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = var.keycloak_realm_name
+  name     = "authorized_accenture_eso"
+}
+
 # =============================================================================
 # Local Values
 # =============================================================================
@@ -68,7 +74,8 @@ resource "keycloak_group_roles" "ump_admin" {
     keycloak_role.ump_manager.id,
     keycloak_role.ump_backend_manager.id,
     var.canvas_web_manager_role_id,
-    var.canvas_backend_manager_role_id
+    var.canvas_backend_manager_role_id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ])
 }
 
@@ -91,7 +98,8 @@ resource "keycloak_group_roles" "ump_executor" {
     keycloak_role.ump_viewer.id,
     keycloak_role.ump_backend_viewer.id,
     var.canvas_web_viewer_role_id,
-    var.canvas_backend_viewer_role_id
+    var.canvas_backend_viewer_role_id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ])
 }
 

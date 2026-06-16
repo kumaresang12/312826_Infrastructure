@@ -28,7 +28,8 @@ resource "keycloak_group_roles" "tools_admin" {
   group_id = keycloak_group.tools_admin[0].id
   role_ids = [
     keycloak_role.tools_admin[0].id,
-    keycloak_role.tools_backend_manager[0].id
+    keycloak_role.tools_backend_manager[0].id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -75,7 +76,8 @@ resource "keycloak_group_roles" "tools_executor" {
   group_id = keycloak_group.tools_executor[0].id
   role_ids = [
     keycloak_role.tools_executor[0].id,
-    keycloak_role.tools_backend_viewer[0].id
+    keycloak_role.tools_backend_viewer[0].id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 

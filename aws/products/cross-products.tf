@@ -68,3 +68,15 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
   client_id = module.ump[0].keycloak_backend_client_uuid
   role_id   = module.canvas[0].canvas_backend_viewer_role_id
 }
+
+# -----------------------------------------------------------------------------
+# authorized_accenture_eso role lookup (defined in keycloak module)
+# Used by tools.tf and connectors.tf to temporarily grant the role to all
+# pre-existing product groups while the per-group Entra mappers are in place.
+# JIRA: [DevOps] Granular Environment IDP Login Flow
+# -----------------------------------------------------------------------------
+
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = local.keycloak_realm_name
+  name     = "authorized_accenture_eso"
+}
