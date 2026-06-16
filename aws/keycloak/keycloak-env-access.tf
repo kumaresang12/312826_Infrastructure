@@ -1,7 +1,5 @@
 # =============================================================================
 # Granular Environment IDP Login Flow
-# JIRA: [DevOps] Granular Environment IDP Login Flow
-# POC Reference: RIAI-5173
 # =============================================================================
 # This file implements the Accenture ESO access control gate:
 #
@@ -27,7 +25,7 @@
 resource "keycloak_role" "authorized_accenture_eso" {
   realm_id    = keycloak_realm.riai.id
   name        = "authorized_accenture_eso"
-  description = "RIAI-5173: Grants access through the Accenture ESO IDP post-login flow. Users must have this role to log in via the Accenture OIDC identity provider."
+  description = "Grants access through the Accenture ESO IDP post-login flow. Users must have this role to log in via the Accenture OIDC identity provider."
 }
 
 # -----------------------------------------------------------------------------
@@ -50,7 +48,7 @@ resource "keycloak_role" "authorized_accenture_eso" {
 resource "keycloak_authentication_flow" "deny_if_no_env_access" {
   realm_id    = keycloak_realm.riai.id
   alias       = "deny if no env access"
-  description = "RIAI-5173: Post-login flow that denies access to users who do not have the authorized_accenture_eso realm role."
+  description = "Post-login flow that denies access to users who do not have the authorized_accenture_eso realm role."
   provider_id = "basic-flow"
 }
 

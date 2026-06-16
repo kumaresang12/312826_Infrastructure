@@ -19,7 +19,7 @@ terraform {
 }
 
 # =============================================================================
-# authorized_accenture_eso role lookup (temporary — JIRA: Granular Environment IDP Login Flow)
+# authorized_accenture_eso role lookup (temporary)
 # =============================================================================
 
 data "keycloak_role" "authorized_accenture_eso" {

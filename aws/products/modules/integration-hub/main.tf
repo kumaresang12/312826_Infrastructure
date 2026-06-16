@@ -33,7 +33,7 @@ data "keycloak_role" "broker_read_token" {
   name      = "read-token"
 }
 
-# authorized_accenture_eso role lookup (temporary — JIRA: Granular Environment IDP Login Flow)
+# authorized_accenture_eso role lookup (temporary)
 data "keycloak_role" "authorized_accenture_eso" {
   realm_id = var.keycloak_realm_name
   name     = "authorized_accenture_eso"

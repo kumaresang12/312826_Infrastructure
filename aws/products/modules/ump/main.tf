@@ -25,7 +25,7 @@ terraform {
 # canvas_backend_manager_role_id / canvas_backend_viewer_role_id.
 # No Keycloak API lookups are performed here.
 
-# authorized_accenture_eso role lookup (temporary — JIRA: Granular Environment IDP Login Flow)
+# authorized_accenture_eso role lookup (temporary)
 data "keycloak_role" "authorized_accenture_eso" {
   realm_id = var.keycloak_realm_name
   name     = "authorized_accenture_eso"

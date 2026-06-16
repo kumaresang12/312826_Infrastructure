@@ -73,7 +73,6 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
 # authorized_accenture_eso role lookup (defined in keycloak module)
 # Used by tools.tf and connectors.tf to temporarily grant the role to all
 # pre-existing product groups while the per-group Entra mappers are in place.
-# JIRA: [DevOps] Granular Environment IDP Login Flow
 # -----------------------------------------------------------------------------
 
 data "keycloak_role" "authorized_accenture_eso" {
