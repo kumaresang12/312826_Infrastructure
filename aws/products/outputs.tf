@@ -228,7 +228,9 @@ output "canvas_database_passwords" {
 output "canvas_database_urls" {
   description = "Canvas database connection URLs by logical key"
   value       = var.enable_canvas ? module.canvas[0].canvas_database_urls : null
-  sensitive  
+  sensitive   = true
+}
+
 # =============================================================================
 # Control Tower Aurora Database Outputs
 # =============================================================================
