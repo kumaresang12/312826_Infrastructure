@@ -10,15 +10,15 @@
 # =============================================================================
 
 # =============================================================================
-# Canvas Module Aurora Database Configuration
+# Module Specific Aurora Database Configuration
 # =============================================================================
 
 enable_canvas = true
-canvas_namespace = "moduledb"
-tools_namespace = "moduledb"
-controltower_namespace = "moduledb"
-enterprisememory_namespace = "moduledb"
-integration_hub_namespace = "moduledb"
+canvas_namespace = "canvasdb"
+tools_namespace = "toolsdb"
+controltower_namespace = "controltowerdb"
+enterprisememory_namespace = "enterprisememorydb"
+integration_hub_namespace = "integrationhubdb"
 
 # Shared Aurora/PostgreSQL admin connection for init jobs
 # aurora_endpoint is resolved via SSM lookup (/${environment_name}/riai/aurora/cluster_endpoint)
