@@ -40,6 +40,35 @@ jobs:
           echo "✅ Comparing ${{ inputs.source_environment }} (source) vs ${{ inputs.target_environment }} (target)"
           echo "   Component: ${{ inputs.component }}"
 
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate component input
+        run: |
+          python -c "
+          import sys
+          sys.path.insert(0, '.github/scripts/utilities')
+          from environment_compare import parse_component_input, validate_selected_components
+          raw = '${{ inputs.component }}'
+          selected = parse_component_input(raw)
+          if not selected:
+              print('❌ No component specified.')
+              sys.exit(1)
+          if selected == ['all']:
+              print('✅ Scope: all components')
+              sys.exit(0)
+          is_valid, err = validate_selected_components(selected)
+          if not is_valid:
+              print(f'❌ {err}')
+              sys.exit(1)
+          print(f'✅ Scope: {\", \".join(selected)}')
+          "
+
   # ============================================
   # JOB: Collect source environment snapshot
   # ============================================
@@ -98,15 +127,16 @@ jobs:
       - name: Collect source snapshot
         id: collect
         run: |
-          # Use different output name for 'all' mode
+          # Determine output file: 'all' or multi-component uses aggregate format
+          COMPONENT_INPUT="${{ inputs.component }}"
           OUTPUT_FILE="source_snapshot.json"
-          if [ "${{ inputs.component }}" = "all" ]; then
+          if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
             OUTPUT_FILE="source_snapshot_all.json"
           fi
 
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.source_environment }}" \
-            --component "${{ inputs.component }}" \
+            --component "$COMPONENT_INPUT" \
             --output "${OUTPUT_FILE}"
 
       - name: Upload source snapshot
@@ -184,9 +214,10 @@ jobs:
       - name: Collect target snapshot
         id: collect
         run: |
-          # Use different output name for 'all' mode
+          # Determine output file: 'all' or multi-component uses aggregate format
+          COMPONENT_INPUT="${{ inputs.component }}"
           OUTPUT_FILE="target_snapshot.json"
-          if [ "${{ inputs.component }}" = "all" ]; then
+          if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
             OUTPUT_FILE="target_snapshot_all.json"
           fi
 
@@ -242,7 +273,9 @@ jobs:
         id: comparison
         run: |
           # Determine file names based on mode
-          if [ "${{ inputs.component }}" = "all" ]; then
+          # 'all' or multi-component (comma-separated) uses aggregate format
+          COMPONENT_INPUT="${{ inputs.component }}"
+          if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
             SOURCE_FILE="source_snapshot_all.json"
             TARGET_FILE="target_snapshot_all.json"
             OUTPUT_JSON="comparison_all.json"
