@@ -162,11 +162,24 @@ def build_kubectl_inspection_command(
     """Build a safe kubectl command to inspect the resource.
 
     For secrets: only show key names, never values.
+    When resource_name is empty (count-level diffs), returns a list command.
     """
     kubectl_resource = _CATEGORY_TO_KUBECTL_RESOURCE.get(resource_type, resource_type.lower())
 
-    if not resource_name or not namespace:
+    if not namespace:
         return ""
+
+    # Fallback: list all resources of that type when no specific name is given
+    if not resource_name:
+        if kubectl_resource == "namespace":
+            return "kubectl get namespaces"
+        if kubectl_resource == "secret":
+            return f"kubectl get secrets -n {namespace}"
+        if kubectl_resource == "pod":
+            return f"kubectl get pods -n {namespace} -o wide"
+        # Generic list command for deployments, statefulsets, services, etc.
+        plural = kubectl_resource + "s" if not kubectl_resource.endswith("s") else kubectl_resource
+        return f"kubectl get {plural} -n {namespace}"
 
     if kubectl_resource == "namespace":
         return f"kubectl get namespace {resource_name} -o yaml"
@@ -224,17 +237,13 @@ def enrich_difference_with_inspection_metadata(
         category, resource_name, namespace, key_name=key_name
     )
 
-    # Add context info (which cluster to point at) if we have environment names
-    if how_to_check_source and source_environment:
-        how_to_check_source = f"# Context: {source_environment}\n{how_to_check_source}"
-    if how_to_check_target and target_environment:
-        how_to_check_target = f"# Context: {target_environment}\n{how_to_check_target}"
-
     diff["source_type"] = "Kubernetes"
     diff["resource_type"] = _CATEGORY_TO_KUBECTL_RESOURCE.get(category, category.lower())
     diff["difference_location"] = location
     diff["how_to_check_source"] = how_to_check_source
     diff["how_to_check_target"] = how_to_check_target
+    diff["source_environment"] = source_environment
+    diff["target_environment"] = target_environment
     if key_name:
         diff["key_name"] = key_name
 
