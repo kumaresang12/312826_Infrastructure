@@ -122,3 +122,14 @@ output "node_group_autoscaling_group_name" {
   value       = aws_eks_node_group.main.resources[0].autoscaling_groups[0].name
 }
 
+# Launch Template Outputs
+output "launch_template_id" {
+  description = "ID of the launch template used for EKS nodes"
+  value       = aws_launch_template.eks_nodes.id
+}
+
+output "launch_template_latest_version" {
+  description = "Latest version of the launch template"
+  value       = aws_launch_template.eks_nodes.latest_version
+}
+
