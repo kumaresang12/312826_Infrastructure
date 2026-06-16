@@ -104,6 +104,25 @@ variable "enable_construct" {
   default     = false
 }
 
+variable "tools_namespace" {
+  description = "Kubernetes namespace for Tools"
+  type        = string
+  default     = "tools"
+}
+
+variable "controltower_namespace" {
+  description = "Kubernetes namespace for Control Tower"
+  type        = string
+  default     = "control-tower"
+}
+
+variable "enterprisememory_namespace" {
+  description = "Kubernetes namespace for Enterprise Memory"
+  type        = string
+  default     = "enterprise-memory"
+}
+
+
 # -----------------------------------------------------------------------------
 # URL Configuration
 # -----------------------------------------------------------------------------

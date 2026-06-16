@@ -40,7 +40,7 @@ resource "kubernetes_namespace" "integrationhub" {
     name = var.integrationhub_namespace
 
     labels = {
-      name        = var.integrationhub_namespace
+      name        = var.integration_hub_namespace
       environment = var.environment_name
       managed-by  = "terraform"
     }
