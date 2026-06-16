@@ -69,6 +69,8 @@ litellm_model_secrets = {
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry", secret_key = "endpoint" }
+  AZURE_FOUNDRY_ANTHROPIC_API_KEY = { secret_name = "riai/sandbox/azure-foundry/anthropic", secret_key = "api_key" }
+  AZURE_FOUNDRY_ANTHROPIC_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry/anthropic", secret_key = "endpoint" }
   BEDROCK_MANTLE_OPENAI_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "api_key" }
   BEDROCK_MANTLE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "endpoint" }
   BEDROCK_MANTLE_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "api_key" }
@@ -100,6 +102,15 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "azure-blackforest-flux-2-pro"
+    litellm_params = {
+      model       = "azure_ai/flux.2-pro"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
     model_name = "azure-openai-text-embedding-3-large"
     litellm_params = {
       model       = "azure/text-embedding-3-large"
@@ -112,8 +123,8 @@ litellm_model_list = [
     model_name = "azure-claude-opus-4-7"
     litellm_params = {
       model       = "azure_ai/claude-opus-4-7"
-      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
-      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+      api_key     = "os.environ/AZURE_FOUNDRY_ANTHROPIC_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ANTHROPIC_ENDPOINT"
     }
   },
   {
@@ -128,16 +139,16 @@ litellm_model_list = [
     model_name = "azure-claude-sonnet-4-5"
     litellm_params = {
       model       = "azure_ai/claude-sonnet-4-5"
-      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
-      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+      api_key     = "os.environ/AZURE_FOUNDRY_ANTHROPIC_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ANTHROPIC_ENDPOINT"
     }
   },
   {
     model_name = "azure-claude-sonnet-4-6"
     litellm_params = {
       model       = "azure_ai/claude-sonnet-4-6"
-      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
-      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+      api_key     = "os.environ/AZURE_FOUNDRY_ANTHROPIC_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ANTHROPIC_ENDPOINT"
     }
   },
   {
@@ -316,6 +327,27 @@ litellm_model_list = [
     model_name = "vertex-gemini-3-pro-image"
     litellm_params = {
       model       = "vertex_ai/gemini-3-pro-image"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
+    }
+  },
+  {
+    model_name = "vertex-gemini-3-1-flash-image-preview"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3.1-flash-image-preview"
       vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
       vertex_location    = "global"
       vertex_credentials = {
