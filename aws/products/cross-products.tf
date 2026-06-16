@@ -52,6 +52,20 @@ resource "keycloak_openid_audience_protocol_mapper" "canvas_web_ump_backend_audi
   add_to_id_token          = false
 }
 
+# Canvas Backend <-> Control Tower Backend Integration
+# Adds an audience mapper to Canvas Backend so access tokens include control-tower-backend-core in aud.
+
+resource "keycloak_openid_audience_protocol_mapper" "canvas_backend_control_tower_backend_audience" {
+  count                    = var.enable_canvas && var.enable_control_tower ? 1 : 0
+  realm_id                 = local.keycloak_realm_name
+  client_id                = module.canvas[0].keycloak_backend_client_uuid
+  name                     = "control-tower-backend-core-audience"
+
+  included_client_audience = module.control_tower[0].keycloak_backend_client_id
+  add_to_access_token      = true
+  add_to_id_token          = false
+}
+
 # Canvas Backend <-> UMP Backend Integration
 # Adds Canvas Backend client roles to UMP Backend client scope.
 
