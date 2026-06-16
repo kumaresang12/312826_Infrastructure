@@ -87,6 +87,7 @@ jobs:
             /${{ inputs.environment }}/riai/eks/oidc_provider_arn
             /${{ inputs.environment }}/riai/eks/oidc_provider_url
             /${{ inputs.environment }}/riai/vpc/id
+            /${{ inputs.environment }}/riai/opa/bearer_token
 
 
 
