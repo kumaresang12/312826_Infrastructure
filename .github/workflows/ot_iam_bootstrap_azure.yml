@@ -119,7 +119,19 @@ jobs:
           cat terraform.tfvars
 
       - name: OpenTofu Init (local state)
-        run: tofu init
+        run: |
+          # This bootstrap runs BEFORE the azurerm state backend exists (it is
+          # the thing that creates the OIDC identity used by every other
+          # workflow). The module declares `backend "azurerm" {}` in
+          # rai_specific.tf for the optional manual/remote path, so here we drop
+          # an override file to force LOCAL state and keep `tofu init`
+          # non-interactive on the runner.
+          cat > backend_override.tf <<'EOF'
+          terraform {
+            backend "local" {}
+          }
+          EOF
+          tofu init
 
       - name: OpenTofu Plan
         if: inputs.stage == 'plan'
