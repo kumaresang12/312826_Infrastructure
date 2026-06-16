@@ -6,18 +6,27 @@
 # Federated Identity Credentials (GitHub OIDC) + RBAC role assignments that all
 # other Azure workflows then use (azure/iam-bootstrap).
 #
-# Chicken-and-egg: this workflow CANNOT use the github-actions-deploy OIDC
-# identity (it is the thing being created) and CANNOT use the azurerm state
-# backend (created later, step 2). It therefore authenticates with a bootstrap
-# Service Principal SECRET and uses LOCAL state.
+# Chicken-and-egg (identity only): this workflow CANNOT use the
+# github-actions-deploy OIDC identity (it is the thing being created). It
+# therefore authenticates with a bootstrap Service Principal SECRET. State,
+# however, is stored in the azurerm remote backend provisioned in step 2
+# (azure/remote-state-backend) so that incremental changes (adding
+# environments/repos later) persist across runs.
 #
 # Prerequisites — per-account repository secrets:
 #   AZURE_BOOTSTRAP_CLIENT_ID_<ACCOUNT>
 #   AZURE_BOOTSTRAP_CLIENT_SECRET_<ACCOUNT>
 #   AZURE_BOOTSTRAP_TENANT_ID_<ACCOUNT>
 #   AZURE_BOOTSTRAP_SUBSCRIPTION_ID_<ACCOUNT>
+# per-account repository variables (from azure/remote-state-backend):
+#   OT_BACKEND_STORAGE_ACCOUNT_<ACCOUNT>
+#   OT_BACKEND_CONTAINER_<ACCOUNT>
+#   OT_BACKEND_RG_<ACCOUNT>
 # and repository variable OIDC_GITHUB_REPOS (comma-separated repo names).
 # (GitHub reserves the GITHUB_ prefix, so the variable cannot be named GITHUB_REPOS.)
+#
+# NOTE: the bootstrap Service Principal must hold 'Storage Blob Data
+# Contributor' on the state Storage Account (it is keyless / Entra ID auth).
 #
 # Account type mapping (mirrors the AWS module):
 #   SANDBOX -> sandbox | ENGINEERING -> engineering | STAGING -> staging | PRODUCTION -> production
@@ -118,20 +127,34 @@ jobs:
           echo "📝 Generated terraform.tfvars:"
           cat terraform.tfvars
 
-      - name: OpenTofu Init (local state)
+      - name: OpenTofu Init (azurerm remote backend)
+        env:
+          # The azurerm backend authenticates to the state Storage Account via
+          # Entra ID using the bootstrap SP creds already in the job env
+          # (ARM_CLIENT_ID / ARM_CLIENT_SECRET / ARM_TENANT_ID). No storage keys.
+          ARM_USE_AZUREAD: 'true'
         run: |
-          # This bootstrap runs BEFORE the azurerm state backend exists (it is
-          # the thing that creates the OIDC identity used by every other
-          # workflow). The module declares `backend "azurerm" {}` in
-          # rai_specific.tf for the optional manual/remote path, so here we drop
-          # an override file to force LOCAL state and keep `tofu init`
-          # non-interactive on the runner.
-          cat > backend_override.tf <<'EOF'
-          terraform {
-            backend "local" {}
-          }
-          EOF
-          tofu init
+          ACCOUNT_TYPE=$(echo "${{ inputs.account }}" | tr '[:upper:]' '[:lower:]')
+
+          SA="${{ vars[format('OT_BACKEND_STORAGE_ACCOUNT_{0}', inputs.account)] }}"
+          CONTAINER="${{ vars[format('OT_BACKEND_CONTAINER_{0}', inputs.account)] }}"
+          RG="${{ vars[format('OT_BACKEND_RG_{0}', inputs.account)] }}"
+
+          if [ -z "$SA" ] || [ -z "$CONTAINER" ] || [ -z "$RG" ]; then
+            echo "❌ ERROR: Missing backend variables. Set OT_BACKEND_STORAGE_ACCOUNT_${{ inputs.account }}, OT_BACKEND_CONTAINER_${{ inputs.account }}, OT_BACKEND_RG_${{ inputs.account }}"
+            exit 1
+          fi
+
+          # Remove any stale local-state override left by earlier bootstrap runs.
+          rm -f backend_override.tf
+
+          # State key is per-subscription (this module is subscription-scoped).
+          tofu init \
+            -backend-config="resource_group_name=${RG}" \
+            -backend-config="storage_account_name=${SA}" \
+            -backend-config="container_name=${CONTAINER}" \
+            -backend-config="key=iam-bootstrap_${ACCOUNT_TYPE}.tfstate" \
+            -backend-config="use_azuread_auth=true"
 
       - name: OpenTofu Plan
         if: inputs.stage == 'plan'
