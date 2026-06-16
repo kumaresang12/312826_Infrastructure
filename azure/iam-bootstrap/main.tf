@@ -42,10 +42,10 @@ locals {
   # GitHub Environment protection rules, not via the FIC subject.
 
   environment_patterns = {
-    production  = ["prod01"]
-    staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo"]
-    engineering = ["dev01", "test01"]
-    sandbox     = ["devops01", "devops03", "devops11", "devops14", "devops15", "devops16", "devops17", "devops18"]
+    production  = ["azprod01"]
+    staging     = ["azuat01", "azdemo01", "azdemo02"]
+    engineering = ["azdev01", "aztest01"]
+    sandbox     = ["azdevops01", "azdevops02", "azdevops03"]
   }
 
   base_environments    = local.environment_patterns[var.account_type]
