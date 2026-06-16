@@ -81,12 +81,12 @@ resource "keycloak_authentication_execution_config" "check_env_access_condition"
   execution_id = keycloak_authentication_execution.check_env_access_condition.id
   alias        = "check env access condition config"
   config = {
-    roles  = keycloak_role.authorized_accenture_eso.name
+    condUserRole  = keycloak_role.authorized_accenture_eso.name
     negate = "true"
   }
 }
 
-# Execution 2: Deny access — inside the CONDITIONAL subflow
+# Execution 2: Deny access — inside the CONDITIONAL
 resource "keycloak_authentication_execution" "check_env_access_deny" {
   realm_id          = keycloak_realm.riai.id
   parent_flow_alias = keycloak_authentication_subflow.check_env_access.alias
