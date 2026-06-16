@@ -1,0 +1,193 @@
+# =============================================================================
+# Master Orchestration Workflow (ot_riai_all_azure)
+# =============================================================================
+# Azure equivalent of ot_riai_all.yml. Orchestrates the MIGRATED Azure
+# components in dependency order:
+#
+#   Phase 0: Network (VNet, Subnets, NAT Gateway)
+#   Phase 1 (parallel, after Network): Foundation (AKS/AppGw/Files/WI) + Aurora (PostgreSQL)
+#   Manual Approval: DNS configuration for the Application Gateway
+#   Phase 2: downstream services (keycloak, temporal, milvus, ...) — NOT YET
+#            MIGRATED. Toggles + placeholders are kept so this orchestrator
+#            extends cleanly as each service workflow is ported.
+# =============================================================================
+
+name: Reinvention.AI - Azure Component Deployment
+run-name: "Reinvention.AI - Azure Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options: [plan, apply, destroy]
+        default: 'plan'
+      deploy_network:
+        description: 'Network (VNet, Subnets, NAT Gateway)'
+        required: false
+        type: boolean
+        default: false
+      deploy_foundation:
+        description: 'Foundation (AKS, App Gateway, Azure Files, Workload Identity)'
+        required: false
+        type: boolean
+        default: true
+      deploy_aurora:
+        description: 'Aurora (PostgreSQL Flexible Server)'
+        required: false
+        type: boolean
+        default: true
+      require_dns_approval:
+        description: 'DNS Approval (Manual step after App Gateway)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
+jobs:
+  init:
+    name: Initialize Deployment
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      start_time: ${{ steps.init.outputs.start_time }}
+    steps:
+      - name: Initialize
+        id: init
+        run: |
+          echo "start_time=$(date -u +%s)" >> $GITHUB_OUTPUT
+          echo "🚀 Starting RIAI Azure Infrastructure Deployment"
+          echo "  Environment: ${{ inputs.environment }}"
+          echo "  Stage:       ${{ inputs.stage }}"
+          echo "  Network:     ${{ inputs.deploy_network }}"
+          echo "  Foundation:  ${{ inputs.deploy_foundation }}"
+          echo "  Aurora:      ${{ inputs.deploy_aurora }}"
+
+  # ==========================================================================
+  # PHASE 0: NETWORK
+  # ==========================================================================
+  network:
+    name: Network
+    needs: init
+    if: inputs.deploy_network && inputs.stage != 'destroy'
+    uses: ./.github/workflows/ot_network_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # PHASE 1: FOUNDATION + AURORA (parallel, after Network)
+  # ==========================================================================
+  foundation:
+    name: Foundation
+    needs: [init, network]
+    if: |
+      always() &&
+      inputs.deploy_foundation &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped')
+    uses: ./.github/workflows/ot_foundation_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  aurora:
+    name: Aurora
+    needs: [init, network]
+    if: |
+      always() &&
+      inputs.deploy_aurora &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped')
+    uses: ./.github/workflows/ot_aurora_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # MANUAL APPROVAL: DNS configuration for the Application Gateway
+  # ==========================================================================
+  dns-approval:
+    name: DNS Configuration Approval
+    needs: [foundation, aurora]
+    if: |
+      always() &&
+      inputs.require_dns_approval &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      inputs.stage != 'destroy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: dns-approval
+    steps:
+      - name: DNS Configuration Required
+        run: |
+          echo "🔔 Manual Approval Required"
+          echo "Foundation deployed. Point DNS records at the Application Gateway public IP,"
+          echo "verify propagation, then approve to continue to Phase 2 (downstream services)."
+          echo "Environment: ${{ inputs.environment }} | Stage: ${{ inputs.stage }}"
+
+  # ==========================================================================
+  # PHASE 2: DOWNSTREAM SERVICES (NOT YET MIGRATED)
+  # ==========================================================================
+  # As each service is ported (keycloak, temporal, milvus, opa, minio, redis,
+  # litellm, kafka, secgov, timescaledb, products), add a job here calling its
+  # ot_<service>_azure_deployment.yml, gated on foundation/aurora/dns-approval,
+  # mirroring ot_riai_all.yml.
+  downstream-placeholder:
+    name: Downstream Services (pending migration)
+    needs: [foundation, aurora, dns-approval]
+    if: always() && inputs.stage != 'destroy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Notice
+        run: |
+          echo "ℹ️ Downstream services (keycloak, temporal, milvus, opa, minio, redis,"
+          echo "   litellm, kafka, secgov, timescaledb, products) are not yet migrated to Azure."
+          echo "   This orchestrator currently covers Network + Foundation + Aurora."
+
+  # ==========================================================================
+  # SUMMARY
+  # ==========================================================================
+  summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: [init, network, foundation, aurora, dns-approval]
+    if: always()
+    steps:
+      - name: Generate Summary
+        run: |
+          echo "# 🚀 RIAI Azure Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | \`${{ inputs.environment }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Stage | \`${{ inputs.stage }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Network (VNet) | ${{ needs.network.result }} | - |" >> $GITHUB_STEP_SUMMARY
+          FOUNDATION_PLAN="${{ needs.foundation.outputs.plan_summary }}"; [ -z "$FOUNDATION_PLAN" ] && FOUNDATION_PLAN="-"
+          AURORA_PLAN="${{ needs.aurora.outputs.plan_summary }}"; [ -z "$AURORA_PLAN" ] && AURORA_PLAN="-"
+          echo "| Foundation (AKS) | ${{ needs.foundation.result }} | $FOUNDATION_PLAN |" >> $GITHUB_STEP_SUMMARY
+          echo "| Aurora (PostgreSQL) | ${{ needs.aurora.result }} | $AURORA_PLAN |" >> $GITHUB_STEP_SUMMARY
+          echo "| DNS Approval | ${{ needs.dns-approval.result }} | - |" >> $GITHUB_STEP_SUMMARY
