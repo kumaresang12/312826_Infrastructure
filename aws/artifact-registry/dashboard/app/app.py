@@ -29,6 +29,14 @@ import requests
 import streamlit as st
 from botocore.exceptions import BotoCoreError, ClientError
 
+from auth import (
+    AuthenticatedUser,
+    get_current_user,
+    get_user_role_display,
+    is_oidc_enabled,
+    is_privileged_user,
+)
+
 BUCKET = "312826-riai-deployment-artifacts"
 DEFAULT_REGION = "us-east-1"
 
@@ -466,6 +474,35 @@ def load_technical_components_diagnostics() -> dict[str, Any]:
 
 # ---------- UI helpers --------------------------------------------------------
 
+def render_user_info(user: AuthenticatedUser | None) -> None:
+    """Render user information in the sidebar."""
+    if not is_oidc_enabled():
+        st.caption("🔓 Authentication disabled")
+        return
+
+    if user is None:
+        st.warning("⚠️ Not authenticated")
+        return
+
+    st.markdown(f"**👤 {user.display_name}**")
+    if user.email:
+        st.caption(f"📧 {user.email}")
+
+    # Show role badge
+    role_display = get_user_role_display(user)
+    st.caption(f"Role: {role_display}")
+
+    if user.roles:
+        with st.expander("🎭 All Roles", expanded=False):
+            for role in sorted(user.roles):
+                st.caption(f"• {role}")
+
+    if user.groups:
+        with st.expander("👥 Groups", expanded=False):
+            for group in sorted(user.groups):
+                st.caption(f"• {group}")
+
+
 ENV_TYPE_COLORS = {
     "development": "#3b82f6",
     "test": "#8b5cf6",
@@ -883,17 +920,34 @@ def main() -> None:
     st.title("RIAI Deployment Dashboard")
     st.caption(f"Source: `s3://{BUCKET}` — refreshed every 60s (cache)")
 
+    # Get authenticated user (if OIDC is enabled)
+    current_user = get_current_user()
+
     with st.sidebar:
+        # User info section (at the top of sidebar)
+        st.markdown("### User")
+        render_user_info(current_user)
+        st.markdown("---")
+
         st.markdown("### Navigation")
-        view = st.radio(
-            "View",
-            [
-                "Overview",
-                "Per application",
-                "Per environment",
+
+        # Build navigation options based on user role
+        # Viewers can only see Overview, Per application, Per environment
+        # Admins and Power Users can see all pages
+        nav_options = [
+            "Overview",
+            "Per application",
+            "Per environment",
+        ]
+        if is_privileged_user(current_user):
+            nav_options.extend([
                 "Technical components",
                 "Activity",
-            ],
+            ])
+
+        view = st.radio(
+            "View",
+            nav_options,
             label_visibility="collapsed",
         )
         st.markdown("---")

@@ -933,9 +933,29 @@ def check_bootstrap_connectivity(test_case: str = "TC-PRIVATE-KAFKA-006") -> boo
             if result.returncode == 0:
                 _state["inpod_bootstrap"] = candidate
                 logger.debug("Using in-pod bootstrap: %s", candidate)
+
+                # Query actual registered broker count from Kafka cluster
+                broker_api_cmd = _state.get("kafka_bin", "") + "/kafka-broker-api-versions.sh"
+                try:
+                    broker_api_result = _exec_in_broker_pod(
+                        f"{broker_api_cmd} --bootstrap-server '{candidate}' 2>/dev/null",
+                        timeout=DEFAULT_TIMEOUT_SECONDS,
+                        check=False,
+                    )
+                    broker_api_stdout = (broker_api_result.stdout or "").strip()
+                    broker_ids = set(re.findall(r"\(id:\s*([0-9]+)\s+rack:", broker_api_stdout))
+                    registered_count = len(broker_ids)
+                    if registered_count > 0:
+                        _state["broker_count"] = registered_count
+                        logger.debug("Registered broker count from Kafka cluster: %d", registered_count)
+                    else:
+                        logger.debug("Could not determine registered broker count; keeping pod-based count: %d", _state["broker_count"])
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
+                    logger.debug("Failed to query registered broker count; keeping pod-based count: %d", _state["broker_count"])
+
                 response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
                 logger.debug("--> %s bootstrap connectivity check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
-                results.add_passed(function_name, f"working bootstrap={candidate}", response_time_ms, test_case=test_case)
+                results.add_passed(function_name, f"working bootstrap={candidate}, registered_brokers={_state['broker_count']}", response_time_ms, test_case=test_case)
                 return True
         except (subprocess.TimeoutExpired, OSError):
             continue

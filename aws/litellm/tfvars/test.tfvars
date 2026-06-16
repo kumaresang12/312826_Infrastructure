@@ -7,6 +7,9 @@
 # Environment Type
 environment_type = "test"
 
+# Wait for deployment - disabled for test troubleshooting
+litellm_wait_for_deployment = false
+
 # Replicas - 2 for HA testing
 litellm_replicas = 2
 
@@ -22,21 +25,27 @@ litellm_resources = {
   }
 }
 
-# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Database - External Aurora PostgreSQL
 # Required for teams/keys persistence
-litellm_database_mode = "embedded"
+# Credentials and URLs are read from SSM parameters created by the Aurora pipeline:
+#   /{environment_name}/riai/aurora/cluster_endpoint
+#   /{environment_name}/riai/aurora/port
+#   /{environment_name}/riai/aurora/master_username
+#   /{environment_name}/riai/aurora/master_password
+litellm_database_mode = "external"
 
-# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
-litellm_pg_resources = {
-  requests = {
-    memory = "256Mi"
-    cpu    = "50m"
-  }
-  limits = {
-    memory = "384Mi"
-    cpu    = "50m"
-  }
-}
+# Embedded PostgreSQL Resources - Not needed for external mode
+# litellm_pg_resources = {
+#   requests = {
+#     memory = "256Mi"
+#     cpu    = "50m"
+#   }
+#   limits = {
+#     memory = "384Mi"
+#     cpu    = "50m"
+#   }
+# }
+
 
 # Redis - Disabled for test
 litellm_use_redis = false

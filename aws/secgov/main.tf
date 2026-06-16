@@ -173,7 +173,7 @@ resource "kubernetes_manifest" "secgov_kafka_user" {
   count = var.enable_kafka_topics && var.enable_kafka_user ? 1 : 0
 
   manifest = {
-    apiVersion = "kafka.strimzi.io/v1beta2"
+    apiVersion = "kafka.strimzi.io/v1"
     kind       = "KafkaUser"
     metadata = {
       name      = var.kafka_sasl_username

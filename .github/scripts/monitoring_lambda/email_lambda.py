@@ -4,7 +4,6 @@ import logging
 import os
 import sys
 from typing import Dict, Any
-from http import HTTPStatus
 import uuid
 import boto3
 import re
@@ -134,6 +133,40 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             reply_to_emails,
         )
 
+        # Check SES sending quota before attempting to send
+        quota_response = ses.get_send_quota()
+        sent_last_24h = quota_response['SentLast24Hours']
+        max_24h_send = quota_response['Max24HourSend']
+
+        if sent_last_24h >= max_24h_send:
+            logger.warning(
+                'SES daily quota exceeded: sent %.0f of %.0f emails in last 24h',
+                sent_last_24h,
+                max_24h_send,
+            )
+            quota_body = {
+                'TEXT': {
+                    'body': (
+                        f'Email not sent: daily quota limit reached. '
+                        f'Sent last 24h: {int(sent_last_24h)}, '
+                        f'Daily quota limit: {int(max_24h_send)}.'
+                    )
+                }
+            }
+            return {
+                'response': {
+                    'actionGroup': action_group,
+                    'function': function,
+                    'functionResponse': {
+                        'responseBody': quota_body
+                    }
+                },
+                'messageVersion': message_version,
+            }
+
+        # Debug message for SES quota
+        logger.debug('SES sending quota: SentLast24Hours=%.0f, Max24HourSend=%.0f', sent_last_24h, max_24h_send)
+
         # Send via SES (or SNS as you did before)
         # refer to: https://docs.aws.amazon.com/bedrock/latest/userguide/agents-lambda.html
         ses_response = ses.send_email(
@@ -175,13 +208,35 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
 
     except KeyError as e:
         logger.error('Missing required field: %s', str(e))
+        error_body = {
+            'TEXT': {
+                'body': f'Error: missing required parameter {str(e)}'
+            }
+        }
         return {
-            'statusCode': HTTPStatus.BAD_REQUEST,
-            'body': f'Error: {str(e)}'
+            'response': {
+                'actionGroup': event.get('actionGroup', 'unknown'),
+                'function': event.get('function', 'unknown'),
+                'functionResponse': {
+                    'responseBody': error_body
+                }
+            },
+            'messageVersion': event.get('messageVersion', 1),
         }
     except Exception as e:
         logger.error('Unexpected error: %s', str(e))
+        error_body = {
+            'TEXT': {
+                'body': f'Internal server error: {str(e)}'
+            }
+        }
         return {
-            'statusCode': HTTPStatus.INTERNAL_SERVER_ERROR,
-            'body': 'Internal server error'
+            'response': {
+                'actionGroup': event.get('actionGroup', 'unknown'),
+                'function': event.get('function', 'unknown'),
+                'functionResponse': {
+                    'responseBody': error_body
+                }
+            },
+            'messageVersion': event.get('messageVersion', 1),
         }
