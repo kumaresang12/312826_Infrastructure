@@ -38,11 +38,11 @@ resource "keycloak_role" "authorized_accenture_eso" {
 #   [Flow] deny if no env access           (basic-flow)
 #     ├── [Subflow] check env access       (CONDITIONAL)
 #     │     ├── condition-user-role        (REQUIRED) — negate=true, role=authorized_accenture_eso
-#     │     └── deny-access               (REQUIRED)
-#     └── allow-access                     (REQUIRED)
+#     │     └── deny-access-authenticator  (REQUIRED)
+#     └── allow-access-authenticator       (REQUIRED)
 #
 # Semantics: if the user does NOT have `authorized_accenture_eso`, the condition
-# passes (negate=true), the subflow executes, and deny-access fires (terminal).
+# passes (negate=true), the subflow executes, and deny-access fires.
 # If the user DOES have the role, the condition fails, the subflow is skipped,
 # and allow-access at the top level completes the flow normally.
 # -----------------------------------------------------------------------------
@@ -88,22 +88,22 @@ resource "keycloak_authentication_execution_config" "check_env_access_condition"
   }
 }
 
-# Execution 2: Deny access
+# Execution 2: Deny access — inside the CONDITIONAL subflow
 resource "keycloak_authentication_execution" "check_env_access_deny" {
   realm_id          = keycloak_realm.riai.id
   parent_flow_alias = keycloak_authentication_subflow.check_env_access.alias
-  authenticator     = "deny-access"
+  authenticator     = "deny-access-authenticator"
   requirement       = "REQUIRED"
   priority          = 20
 
   depends_on = [keycloak_authentication_execution.check_env_access_condition]
 }
 
-# Execution 3: Allow access (top-level — sibling of the subflow, not inside it)
+# Execution 3: Allow access — top-level, sibling of the subflow
 resource "keycloak_authentication_execution" "check_env_access_allow" {
   realm_id          = keycloak_realm.riai.id
   parent_flow_alias = keycloak_authentication_flow.deny_if_no_env_access.alias
-  authenticator     = "allow-access"
+  authenticator     = "allow-access-authenticator"
   requirement       = "REQUIRED"
   priority          = 20
 
