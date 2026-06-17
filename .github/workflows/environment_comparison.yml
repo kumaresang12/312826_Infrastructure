@@ -139,7 +139,8 @@ jobs:
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.source_environment }}" \
             --component "$COMPONENT_INPUT" \
-            --output "${OUTPUT_FILE}"
+            --output "${OUTPUT_FILE}" \
+            --include-safe-value-metadata
 
       - name: Upload source snapshot
         uses: actions/upload-artifact@v4
@@ -226,7 +227,8 @@ jobs:
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.target_environment }}" \
             --component "${{ inputs.component }}" \
-            --output "${OUTPUT_FILE}"
+            --output "${OUTPUT_FILE}" \
+            --include-safe-value-metadata
 
       - name: Upload target snapshot
         uses: actions/upload-artifact@v4

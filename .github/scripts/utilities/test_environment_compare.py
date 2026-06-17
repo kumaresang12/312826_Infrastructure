@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import sys
 import os
+import unittest.mock
 
 # Ensure the utilities module is importable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pytest
+import environment_compare as ec
 
 from environment_compare import (
     parse_component_input,
@@ -3386,6 +3388,715 @@ class TestBackwardCompatibility:
         # KEY_C: normal (no schema override)
         key_c = [d for d in result["all_differences"] if d.get("key") == "KEY_C"]
         assert len(key_c) == 1
+
+
+# ===========================================================================
+# Safe Value Metadata Tests
+# ===========================================================================
+
+
+class TestBuildSafeValueEntry:
+    """Tests for _build_safe_value_entry helper."""
+
+    def test_plain_value_not_sensitive(self):
+        entry = ec._build_safe_value_entry("MY_CONFIG", "hello-world", resource_name="cm1")
+        assert entry["value_type"] == "plain"
+        assert entry["value"] == "hello-world"
+        assert entry["value_hash"].startswith("sha256:")
+        assert entry["value_truncated"] is False
+        assert entry["value_redacted"] is False
+        assert entry["redaction_reason"] is None
+
+    def test_sensitive_key_fingerprinted(self):
+        entry = ec._build_safe_value_entry("DB_PASSWORD", "SuperSecret123!", resource_name="cm1")
+        assert entry["value_type"] == "fingerprint"
+        assert "fingerprint" in entry
+        fp = entry["fingerprint"]
+        assert fp["_type"] == "secret_fingerprint"
+        assert fp["length"] == 15
+        assert fp["classes"]["upper"] is True
+        assert fp["classes"]["lower"] is True
+        assert fp["classes"]["digit"] is True
+        assert fp["classes"]["special"] is True
+        assert entry["value_redacted"] is True
+        assert "value" not in entry  # raw value never stored
+
+    def test_long_value_truncated(self):
+        long_val = "x" * 600
+        entry = ec._build_safe_value_entry("LONG_CONFIG", long_val)
+        assert entry["value_truncated"] is True
+        assert len(entry["value"]) == ec._MAX_SAFE_VALUE_LEN
+        assert entry["value_hash"].startswith("sha256:")
+
+    def test_empty_value(self):
+        entry = ec._build_safe_value_entry("EMPTY_KEY", "")
+        assert entry["value_type"] == "plain"
+        assert entry["value"] == ""
+        assert entry["value_truncated"] is False
+
+    def test_key_with_token_is_sensitive(self):
+        entry = ec._build_safe_value_entry("AUTH_TOKEN", "abc123")
+        assert entry["value_type"] == "fingerprint"
+        assert entry["value_redacted"] is True
+
+    def test_key_with_secret_is_sensitive(self):
+        entry = ec._build_safe_value_entry("CLIENT_SECRET", "mysecret")
+        assert entry["value_type"] == "fingerprint"
+        assert entry["value_redacted"] is True
+
+    def test_hash_consistency(self):
+        e1 = ec._build_safe_value_entry("K", "same-value")
+        e2 = ec._build_safe_value_entry("K", "same-value")
+        assert e1["value_hash"] == e2["value_hash"]
+
+    def test_hash_differs_for_different_values(self):
+        e1 = ec._build_safe_value_entry("K", "value-a")
+        e2 = ec._build_safe_value_entry("K", "value-b")
+        assert e1["value_hash"] != e2["value_hash"]
+
+
+class TestUnwrapSafeValue:
+    """Tests for _unwrap_safe_value helper."""
+
+    def test_unwrap_safe_value_dict(self):
+        sv = {"_type": "safe_value", "value": "hello", "value_hash": "sha256:abc"}
+        val, h = ec._unwrap_safe_value(sv)
+        assert val == "hello"
+        assert h == "sha256:abc"
+
+    def test_unwrap_plain_string(self):
+        val, h = ec._unwrap_safe_value("plain-text")
+        assert val == "plain-text"
+        assert h is None
+
+    def test_unwrap_fingerprint_untouched(self):
+        fp = {"_type": "secret_fingerprint", "length": 10, "classes": {}}
+        val, h = ec._unwrap_safe_value(fp)
+        assert val == fp
+        assert h is None
+
+    def test_unwrap_none(self):
+        val, h = ec._unwrap_safe_value(None)
+        assert val is None
+        assert h is None
+
+
+class TestCompareExactWithSafeValues:
+    """Tests for compare_exact with safe_value entries."""
+
+    def _sv(self, value):
+        import hashlib
+        h = hashlib.sha256(value.encode("utf-8")).hexdigest()
+        return {"_type": "safe_value", "value": value, "value_hash": f"sha256:{h}"}
+
+    def test_same_safe_values_pass(self):
+        sv = self._sv("hello")
+        result = ec.compare_exact(sv, sv, {}, key="K")
+        assert result["difference_type"] == "pass"
+
+    def test_different_safe_values_mismatch(self):
+        sv1 = self._sv("hello")
+        sv2 = self._sv("world")
+        result = ec.compare_exact(sv1, sv2, {}, key="K")
+        assert result["difference_type"] == "exact_mismatch"
+        assert "source_value_hash" in result
+        assert "target_value_hash" in result
+
+    def test_truncated_values_use_hash(self):
+        """Even if value is truncated, hash comparison works correctly."""
+        import hashlib
+        full_val = "x" * 1000
+        h = hashlib.sha256(full_val.encode()).hexdigest()
+        sv = {"_type": "safe_value", "value": full_val[:500], "value_hash": f"sha256:{h}", "value_truncated": True}
+        result = ec.compare_exact(sv, sv, {}, key="K")
+        assert result["difference_type"] == "pass"
+
+
+class TestCompareTemplateWithSafeValues:
+    """Tests for compare_template with safe_value entries."""
+
+    def _sv(self, value):
+        import hashlib
+        h = hashlib.sha256(value.encode("utf-8")).hexdigest()
+        return {"_type": "safe_value", "value": value, "value_hash": f"sha256:{h}"}
+
+    def test_template_unwraps_safe_value(self):
+        schema = {"env_tokens": [{"pattern": r"devops\d+", "placeholder": "{ENV}"}]}
+        sv1 = self._sv("jdbc:postgresql://db-devops14.example.com/mydb")
+        sv2 = self._sv("jdbc:postgresql://db-devops18.example.com/mydb")
+        result = ec.compare_template(sv1, sv2, schema, key="DB_URL")
+        assert result["difference_type"] == "pass"
+
+
+class TestComparePatternWithSafeValues:
+    """Tests for compare_pattern with safe_value entries."""
+
+    def _sv(self, value):
+        import hashlib
+        h = hashlib.sha256(value.encode("utf-8")).hexdigest()
+        return {"_type": "safe_value", "value": value, "value_hash": f"sha256:{h}"}
+
+    def test_pattern_unwraps_safe_value(self):
+        schema = {"pattern": r"^(DEBUG|INFO|WARN|ERROR)$"}
+        sv = self._sv("INFO")
+        result = ec.compare_pattern(sv, sv, schema, key="LOG_LEVEL")
+        assert result["difference_type"] == "pass"
+
+    def test_pattern_fails_on_bad_safe_value(self):
+        schema = {"pattern": r"^(DEBUG|INFO|WARN|ERROR)$"}
+        sv = self._sv("VERBOSE")
+        result = ec.compare_pattern(sv, sv, schema, key="LOG_LEVEL")
+        assert result["difference_type"] == "pattern_mismatch"
+
+
+class TestConfigMapSafeValueComparison:
+    """Tests for ConfigMap value comparison with safe_value entries in snapshots."""
+
+    def _make_snapshot(self, env, cm_values):
+        import hashlib
+        values = {}
+        for k, v in cm_values.items():
+            if ec._is_sensitive_key(k):
+                values[k] = ec.fingerprint_secret(v)
+            else:
+                h = hashlib.sha256(v.encode("utf-8")).hexdigest()
+                values[k] = {
+                    "_type": "safe_value",
+                    "value": v[:500],
+                    "value_hash": f"sha256:{h}",
+                    "value_truncated": len(v) > 500,
+                    "length": len(v),
+                }
+        return {
+            "run": {"environment": env, "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"exists": True, "name": "test"},
+                "deployments": [], "statefulsets": [], "pods": [],
+                "services": [], "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "test-cm", "keys": sorted(cm_values.keys()), "values": values}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+
+    def test_same_values_no_diff(self):
+        s = self._make_snapshot("dev", {"KEY_A": "hello", "KEY_B": "world"})
+        t = self._make_snapshot("prod", {"KEY_A": "hello", "KEY_B": "world"})
+        result = ec.compare_snapshots(s, t)
+        value_diffs = [d for d in result["all_differences"] if d.get("difference_type") == "value_mismatch"]
+        assert len(value_diffs) == 0
+
+    def test_different_values_produce_diff(self):
+        s = self._make_snapshot("dev", {"KEY_A": "hello"})
+        t = self._make_snapshot("prod", {"KEY_A": "world"})
+        result = ec.compare_snapshots(s, t)
+        value_diffs = [d for d in result["all_differences"] if d.get("difference_type") == "value_mismatch"]
+        assert len(value_diffs) == 1
+        assert value_diffs[0]["key"] == "KEY_A"
+
+    def test_diff_includes_value_hash(self):
+        s = self._make_snapshot("dev", {"KEY_A": "hello"})
+        t = self._make_snapshot("prod", {"KEY_A": "world"})
+        result = ec.compare_snapshots(s, t)
+        value_diffs = [d for d in result["all_differences"] if d.get("difference_type") == "value_mismatch"]
+        assert len(value_diffs) == 1
+        assert "source_value_hash" in value_diffs[0]
+        assert "target_value_hash" in value_diffs[0]
+
+    def test_sensitive_key_value_redacted(self):
+        s = self._make_snapshot("dev", {"DB_PASSWORD": "secret1"})
+        t = self._make_snapshot("prod", {"DB_PASSWORD": "secret2"})
+        result = ec.compare_snapshots(s, t)
+        # Sensitive keys produce fingerprint entries, compared differently
+        diffs = result["all_differences"]
+        for d in diffs:
+            assert "secret1" not in str(d)
+            assert "secret2" not in str(d)
+
+
+class TestSecretFingerprintComparison:
+    """Tests for Secret fingerprint comparison in snapshots."""
+
+    def _make_snapshot_with_fps(self, env, secret_fps):
+        return {
+            "run": {"environment": env, "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"exists": True, "name": "test"},
+                "deployments": [], "statefulsets": [], "pods": [],
+                "services": [], "endpoints": [], "ingresses": [],
+                "configmaps": [],
+                "secrets": [{
+                    "name": "test-secret", "type": "Opaque",
+                    "keys": sorted(secret_fps.keys()),
+                    "fingerprints": secret_fps,
+                }],
+                "hpa": [], "pvc": [],
+            },
+        }
+
+    def test_same_fingerprints_no_diff(self):
+        fp = ec.fingerprint_secret("MyP@ssw0rd!")
+        s = self._make_snapshot_with_fps("dev", {"password": fp})
+        t = self._make_snapshot_with_fps("prod", {"password": fp})
+        result = ec.compare_snapshots(s, t)
+        fp_diffs = [d for d in result["all_differences"] if d.get("difference_type") == "fingerprint_mismatch"]
+        assert len(fp_diffs) == 0
+
+    def test_different_fingerprints_produce_diff(self):
+        fp1 = ec.fingerprint_secret("MyP@ssw0rd!")
+        fp2 = ec.fingerprint_secret("short")
+        s = self._make_snapshot_with_fps("dev", {"password": fp1})
+        t = self._make_snapshot_with_fps("prod", {"password": fp2})
+        result = ec.compare_snapshots(s, t)
+        fp_diffs = [d for d in result["all_differences"] if d.get("difference_type") == "fingerprint_mismatch"]
+        assert len(fp_diffs) == 1
+        assert fp_diffs[0]["key"] == "password"
+        assert "source_fingerprint" in fp_diffs[0]
+        assert "target_fingerprint" in fp_diffs[0]
+
+    def test_no_raw_values_in_output(self):
+        fp = ec.fingerprint_secret("MyP@ssw0rd!")
+        s = self._make_snapshot_with_fps("dev", {"password": fp})
+        t = self._make_snapshot_with_fps("prod", {"password": fp})
+        result = ec.compare_snapshots(s, t)
+        result_str = str(result)
+        assert "MyP@ssw0rd!" not in result_str
+
+
+class TestSchemaBootstrapWithSafeValues:
+    """Tests for generate_schema_bootstrap with safe value metadata."""
+
+    def test_bootstrap_uses_safe_value_data(self):
+        import hashlib
+        h = hashlib.sha256("INFO".encode()).hexdigest()
+        snapshot = {
+            "run": {"environment": "dev01", "component": "keycloak"},
+            "kubernetes": {
+                "configmaps": [{
+                    "name": "kc-config", "keys": ["LOG_LEVEL"],
+                    "values": {"LOG_LEVEL": {
+                        "_type": "safe_value", "value": "INFO",
+                        "value_hash": f"sha256:{h}", "value_truncated": False, "length": 4,
+                    }},
+                }],
+                "secrets": [],
+            },
+        }
+        result = ec.generate_schema_bootstrap([snapshot], component="keycloak")
+        keys = result["keys"]
+        assert len(keys) == 1
+        assert keys[0]["value"] == "INFO"
+        assert keys[0]["value_hash"] == f"sha256:{h}"
+
+    def test_bootstrap_uses_real_secret_fingerprints(self):
+        fp = ec.fingerprint_secret("SuperSecret123!")
+        snapshot = {
+            "run": {"environment": "dev01", "component": "keycloak"},
+            "kubernetes": {
+                "configmaps": [],
+                "secrets": [{
+                    "name": "kc-secret", "keys": ["password"],
+                    "fingerprints": {"password": fp},
+                }],
+            },
+        }
+        result = ec.generate_schema_bootstrap([snapshot], component="keycloak")
+        secret_keys = [k for k in result["keys"] if k["resource_type"] == "Secret"]
+        assert len(secret_keys) == 1
+        assert secret_keys[0]["fingerprint"] == fp
+        assert secret_keys[0]["fingerprint"]["length"] == 15
+
+    def test_bootstrap_fallback_when_no_fingerprints(self):
+        snapshot = {
+            "run": {"environment": "dev01", "component": "keycloak"},
+            "kubernetes": {
+                "configmaps": [],
+                "secrets": [{"name": "kc-secret", "keys": ["password"]}],
+            },
+        }
+        result = ec.generate_schema_bootstrap([snapshot], component="keycloak")
+        secret_keys = [k for k in result["keys"] if k["resource_type"] == "Secret"]
+        assert len(secret_keys) == 1
+        assert secret_keys[0]["fingerprint"]["length"] == 0  # fallback
+
+
+class TestAgentPromptWithSafeValues:
+    """Tests for generate_agent_prompt with value_hash fields."""
+
+    def test_prompt_includes_hash_for_plain_values(self):
+        import hashlib
+        h = hashlib.sha256("INFO".encode()).hexdigest()
+        bootstrap = {
+            "keys": [{
+                "key": "LOG_LEVEL", "resource_type": "ConfigMap",
+                "resource_name": "cm1", "value_type": "plain",
+                "value": "INFO", "value_hash": f"sha256:{h}",
+            }],
+        }
+        prompt = ec.generate_agent_prompt("test", bootstrap)
+        assert f"sha256:{h}" in prompt
+        assert "Hash:" in prompt
+
+    def test_prompt_shows_real_fingerprint(self):
+        fp = ec.fingerprint_secret("RealPass123!")
+        bootstrap = {
+            "keys": [{
+                "key": "password", "resource_type": "Secret",
+                "resource_name": "s1", "value_type": "secret_fingerprint",
+                "fingerprint": fp,
+            }],
+        }
+        prompt = ec.generate_agent_prompt("test", bootstrap)
+        assert f"length={fp['length']}" in prompt
+
+
+# ===========================================================================
+# Safe Value Metadata Tests
+# ===========================================================================
+
+
+class TestBuildSafeValueEntry:
+    """Tests for _build_safe_value_entry helper."""
+
+    def test_non_sensitive_key_stores_value(self):
+        entry = ec._build_safe_value_entry("LOG_LEVEL", "info", resource_name="cm1")
+        assert entry["value_type"] == "plain"
+        assert entry["value"] == "info"
+        assert entry["value_hash"].startswith("sha256:")
+        assert entry["value_truncated"] is False
+        assert entry["value_redacted"] is False
+        assert entry["redaction_reason"] is None
+
+    def test_sensitive_key_fingerprints(self):
+        entry = ec._build_safe_value_entry("DB_PASSWORD", "SuperSecret123!", resource_name="cm1")
+        assert entry["value_type"] == "fingerprint"
+        assert entry["value_redacted"] is True
+        assert entry["redaction_reason"] == "sensitive key name"
+        assert "fingerprint" in entry
+        fp = entry["fingerprint"]
+        assert fp["_type"] == "secret_fingerprint"
+        assert fp["length"] == 15
+        assert fp["classes"]["upper"] is True
+        assert fp["classes"]["special"] is True
+
+    def test_long_value_truncated(self):
+        long_val = "x" * 1000
+        entry = ec._build_safe_value_entry("CONFIG_DATA", long_val, resource_name="cm1")
+        assert entry["value_truncated"] is True
+        assert len(entry["value"]) == ec._MAX_SAFE_VALUE_LEN
+        # Hash is of full value, not truncated
+        import hashlib
+        expected_hash = "sha256:" + hashlib.sha256(long_val.encode()).hexdigest()
+        assert entry["value_hash"] == expected_hash
+
+    def test_empty_value(self):
+        entry = ec._build_safe_value_entry("EMPTY_KEY", "", resource_name="cm1")
+        assert entry["value"] == ""
+        assert entry["value_truncated"] is False
+
+    def test_key_pattern_matches(self):
+        """Ensure all SENSITIVE_KEY_PATTERNS are caught."""
+        for key in ["API_KEY", "SECRET_TOKEN", "CLIENT_SECRET", "PRIVATE_KEY", "ACCESS_KEY"]:
+            entry = ec._build_safe_value_entry(key, "val123", resource_name="cm1")
+            assert entry["value_type"] == "fingerprint", f"Expected {key} to be sensitive"
+
+
+class TestUnwrapSafeValue:
+    """Tests for _unwrap_safe_value helper."""
+
+    def test_unwrap_safe_value_dict(self):
+        sv = {"_type": "safe_value", "value": "hello", "value_hash": "sha256:abc"}
+        raw, h = ec._unwrap_safe_value(sv)
+        assert raw == "hello"
+        assert h == "sha256:abc"
+
+    def test_unwrap_plain_string(self):
+        raw, h = ec._unwrap_safe_value("plain_string")
+        assert raw == "plain_string"
+        assert h is None
+
+    def test_unwrap_fingerprint_not_affected(self):
+        fp = {"_type": "secret_fingerprint", "length": 10, "classes": {}}
+        raw, h = ec._unwrap_safe_value(fp)
+        assert raw == fp  # returned as-is
+        assert h is None
+
+    def test_unwrap_none(self):
+        raw, h = ec._unwrap_safe_value(None)
+        assert raw is None
+        assert h is None
+
+
+class TestCompareModesWithSafeValues:
+    """Tests for compare modes handling safe_value entries."""
+
+    def _make_safe_value(self, val: str) -> dict:
+        import hashlib
+        h = hashlib.sha256(val.encode()).hexdigest()
+        return {"_type": "safe_value", "value": val, "value_hash": f"sha256:{h}", "value_truncated": False, "length": len(val)}
+
+    def test_exact_same_safe_values_pass(self):
+        sv = self._make_safe_value("same_value")
+        result = ec.compare_exact(sv, sv, {}, key="k1")
+        assert result["difference_type"] == "pass"
+
+    def test_exact_different_safe_values_mismatch(self):
+        sv1 = self._make_safe_value("value_a")
+        sv2 = self._make_safe_value("value_b")
+        result = ec.compare_exact(sv1, sv2, {}, key="k1")
+        assert result["difference_type"] == "exact_mismatch"
+        assert "source_value_hash" in result
+        assert "target_value_hash" in result
+
+    def test_template_unwraps_safe_values(self):
+        sv1 = self._make_safe_value("https://devops14.example.com/db")
+        sv2 = self._make_safe_value("https://devops18.example.com/db")
+        schema_entry = {"env_tokens": [{"pattern": r"devops\d+", "placeholder": "{ENV}"}]}
+        result = ec.compare_template(sv1, sv2, schema_entry, key="DB_URL")
+        assert result["difference_type"] == "pass"
+
+    def test_pattern_unwraps_safe_values(self):
+        sv = self._make_safe_value("DEBUG")
+        schema_entry = {"pattern": r"^(DEBUG|INFO|WARN|ERROR)$"}
+        result = ec.compare_pattern(sv, sv, schema_entry, key="LOG_LEVEL")
+        assert result["difference_type"] == "pass"
+
+    def test_pattern_fails_on_invalid_safe_value(self):
+        sv1 = self._make_safe_value("DEBUG")
+        sv2 = self._make_safe_value("INVALID_LEVEL")
+        schema_entry = {"pattern": r"^(DEBUG|INFO|WARN|ERROR)$"}
+        result = ec.compare_pattern(sv1, sv2, schema_entry, key="LOG_LEVEL")
+        assert result["difference_type"] == "pattern_mismatch"
+
+
+class TestCollectConfigmapsSafe:
+    """Tests for collect_configmaps_safe function."""
+
+    def test_returns_empty_when_no_data(self):
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=None):
+            result = ec.collect_configmaps_safe("ns1")
+            assert result == []
+
+    def test_collects_non_sensitive_values(self):
+        mock_data = {"items": [{
+            "metadata": {"name": "my-config"},
+            "data": {"LOG_LEVEL": "INFO", "TIMEOUT": "30"},
+        }]}
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
+            result = ec.collect_configmaps_safe("ns1")
+            assert len(result) == 1
+            cm = result[0]
+            assert cm["name"] == "my-config"
+            assert "values" in cm
+            v = cm["values"]["LOG_LEVEL"]
+            assert v["_type"] == "safe_value"
+            assert v["value"] == "INFO"
+            assert v["value_hash"].startswith("sha256:")
+            assert v["value_truncated"] is False
+
+    def test_fingerprints_sensitive_keys(self):
+        mock_data = {"items": [{
+            "metadata": {"name": "my-config"},
+            "data": {"DB_PASSWORD": "secret123"},
+        }]}
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
+            result = ec.collect_configmaps_safe("ns1")
+            cm = result[0]
+            v = cm["values"]["DB_PASSWORD"]
+            assert v["_type"] == "secret_fingerprint"
+            assert v["length"] == 9
+            assert "value" not in v  # raw value NOT stored
+
+
+class TestCollectSecretsWithFingerprints:
+    """Tests for collect_secrets_with_fingerprints function."""
+
+    def test_returns_empty_when_no_data(self):
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=None):
+            result = ec.collect_secrets_with_fingerprints("ns1")
+            assert result == []
+
+    def test_fingerprints_decoded_values(self):
+        import base64
+        encoded = base64.b64encode(b"MyP@ssw0rd!").decode()
+        mock_data = {"items": [{
+            "metadata": {"name": "my-secret"},
+            "type": "Opaque",
+            "data": {"password": encoded},
+        }]}
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
+            result = ec.collect_secrets_with_fingerprints("ns1")
+            assert len(result) == 1
+            s = result[0]
+            assert s["name"] == "my-secret"
+            assert "fingerprints" in s
+            fp = s["fingerprints"]["password"]
+            assert fp["_type"] == "secret_fingerprint"
+            assert fp["length"] == 11  # len("MyP@ssw0rd!")
+            assert fp["classes"]["upper"] is True
+            assert fp["classes"]["lower"] is True
+            assert fp["classes"]["digit"] is True
+            assert fp["classes"]["special"] is True
+            # Raw value never stored anywhere in the result
+            assert "MyP@ssw0rd!" not in str(result)
+
+    def test_handles_invalid_base64(self):
+        mock_data = {"items": [{
+            "metadata": {"name": "bad-secret"},
+            "type": "Opaque",
+            "data": {"key1": "!!!not-base64!!!"},
+        }]}
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
+            result = ec.collect_secrets_with_fingerprints("ns1")
+            # Should not crash — fingerprints the decoded (possibly garbled) result
+            assert len(result) == 1
+            assert "fingerprints" in result[0]
+
+
+class TestSecretFingerprintComparison:
+    """Tests for Secret fingerprint comparison in _compare_single_resource."""
+
+    def _make_secret(self, name, keys, fingerprints):
+        return {"name": name, "type": "Opaque", "keys": keys, "fingerprints": fingerprints}
+
+    def test_same_fingerprints_no_diff(self):
+        fp = {"_type": "secret_fingerprint", "length": 20, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
+        src = self._make_secret("s1", ["pass"], {"pass": fp})
+        tgt = self._make_secret("s1", ["pass"], {"pass": fp})
+        diffs = ec._compare_single_resource(src, tgt, "Secret", "s1", "env1", "env2", "comp", "ns")
+        fp_diffs = [d for d in diffs if d.get("difference_type") == "fingerprint_mismatch"]
+        assert fp_diffs == []
+
+    def test_different_fingerprints_reported(self):
+        fp1 = {"_type": "secret_fingerprint", "length": 20, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
+        fp2 = {"_type": "secret_fingerprint", "length": 32, "classes": {"upper": True, "lower": True, "digit": True, "special": True}}
+        src = self._make_secret("s1", ["pass"], {"pass": fp1})
+        tgt = self._make_secret("s1", ["pass"], {"pass": fp2})
+        diffs = ec._compare_single_resource(src, tgt, "Secret", "s1", "env1", "env2", "comp", "ns")
+        fp_diffs = [d for d in diffs if d.get("difference_type") == "fingerprint_mismatch"]
+        assert len(fp_diffs) == 1
+        assert fp_diffs[0]["source_fingerprint"] == fp1
+        assert fp_diffs[0]["target_fingerprint"] == fp2
+
+
+class TestConfigmapSafeValueComparison:
+    """Tests for ConfigMap safe_value comparison in _compare_single_resource."""
+
+    def _make_cm(self, name, keys, values):
+        return {"name": name, "keys": keys, "values": values}
+
+    def _sv(self, val):
+        import hashlib
+        h = hashlib.sha256(val.encode()).hexdigest()
+        return {"_type": "safe_value", "value": val, "value_hash": f"sha256:{h}", "value_truncated": False, "length": len(val)}
+
+    def test_same_safe_values_no_diff(self):
+        sv = self._sv("hello")
+        src = self._make_cm("cm1", ["k1"], {"k1": sv})
+        tgt = self._make_cm("cm1", ["k1"], {"k1": sv})
+        diffs = ec._compare_single_resource(src, tgt, "ConfigMap", "cm1", "e1", "e2", "c", "ns")
+        val_diffs = [d for d in diffs if d.get("difference_type") == "value_mismatch"]
+        assert val_diffs == []
+
+    def test_different_safe_values_reported(self):
+        sv1 = self._sv("value_a")
+        sv2 = self._sv("value_b")
+        src = self._make_cm("cm1", ["k1"], {"k1": sv1})
+        tgt = self._make_cm("cm1", ["k1"], {"k1": sv2})
+        diffs = ec._compare_single_resource(src, tgt, "ConfigMap", "cm1", "e1", "e2", "c", "ns")
+        val_diffs = [d for d in diffs if d.get("difference_type") == "value_mismatch"]
+        assert len(val_diffs) == 1
+        assert "source_value_hash" in val_diffs[0]
+        assert "target_value_hash" in val_diffs[0]
+
+
+class TestSchemaBootstrapWithSafeMetadata:
+    """Tests for generate_schema_bootstrap with safe value metadata."""
+
+    def test_uses_real_fingerprints_from_secrets(self):
+        fp = {"_type": "secret_fingerprint", "length": 24, "classes": {"upper": True, "lower": True, "digit": True, "special": True}}
+        snapshot = {
+            "run": {"environment": "dev01", "component": "keycloak"},
+            "kubernetes": {
+                "configmaps": [],
+                "secrets": [{"name": "kc-secret", "keys": ["password"], "fingerprints": {"password": fp}}],
+            },
+        }
+        result = ec.generate_schema_bootstrap([snapshot], "keycloak")
+        secret_keys = [k for k in result["keys"] if k["resource_type"] == "Secret"]
+        assert len(secret_keys) == 1
+        assert secret_keys[0]["fingerprint"] == fp
+        assert secret_keys[0]["fingerprint"]["length"] == 24
+
+    def test_uses_safe_value_from_configmaps(self):
+        sv = {"_type": "safe_value", "value": "INFO", "value_hash": "sha256:abc123", "value_truncated": False, "length": 4}
+        snapshot = {
+            "run": {"environment": "dev01", "component": "keycloak"},
+            "kubernetes": {
+                "configmaps": [{"name": "kc-config", "keys": ["LOG_LEVEL"], "values": {"LOG_LEVEL": sv}}],
+                "secrets": [],
+            },
+        }
+        result = ec.generate_schema_bootstrap([snapshot], "keycloak")
+        cm_keys = [k for k in result["keys"] if k["resource_type"] == "ConfigMap"]
+        assert len(cm_keys) == 1
+        assert cm_keys[0]["value_type"] == "plain"
+        assert cm_keys[0]["value"] == "INFO"
+        assert cm_keys[0]["value_hash"] == "sha256:abc123"
+
+    def test_sensitive_cm_key_redacted(self):
+        sv = {"_type": "secret_fingerprint", "length": 12, "classes": {"upper": True, "lower": True, "digit": False, "special": False}}
+        snapshot = {
+            "run": {"environment": "dev01", "component": "keycloak"},
+            "kubernetes": {
+                "configmaps": [{"name": "kc-config", "keys": ["DB_PASSWORD"], "values": {"DB_PASSWORD": sv}}],
+                "secrets": [],
+            },
+        }
+        result = ec.generate_schema_bootstrap([snapshot], "keycloak")
+        cm_keys = [k for k in result["keys"] if k["key"] == "DB_PASSWORD"]
+        assert len(cm_keys) == 1
+        # _is_sensitive_key should catch it first
+        assert cm_keys[0]["value_type"] in ("redacted", "secret_fingerprint")
+
+
+class TestCollectSnapshotSafeMetadataFlag:
+    """Tests for collect_snapshot with include_safe_value_metadata flag."""
+
+    def test_flag_calls_safe_collectors(self):
+        """When flag is True, collect_configmaps_safe and collect_secrets_with_fingerprints are used."""
+        with unittest.mock.patch.object(ec, "collect_namespace_info", return_value={"exists": True, "name": "ns1"}), \
+             unittest.mock.patch.object(ec, "collect_deployments", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_statefulsets", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_pods", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_services", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_endpoints", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_ingresses", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_configmaps_safe", return_value=[{"name": "cm1", "keys": ["k1"], "values": {}}]) as mock_cm, \
+             unittest.mock.patch.object(ec, "collect_secrets_with_fingerprints", return_value=[{"name": "s1", "keys": ["p1"], "fingerprints": {}}]) as mock_sec, \
+             unittest.mock.patch.object(ec, "collect_hpa", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_pvcs", return_value=[]):
+            snap = ec.collect_snapshot("dev01", "keycloak", "ns1", include_safe_value_metadata=True)
+            mock_cm.assert_called_once_with("ns1")
+            mock_sec.assert_called_once_with("ns1")
+            assert snap["kubernetes"]["configmaps"][0]["name"] == "cm1"
+            assert snap["kubernetes"]["secrets"][0]["name"] == "s1"
+
+    def test_flag_false_uses_standard_collectors(self):
+        """When flag is False (default), standard collectors are used."""
+        with unittest.mock.patch.object(ec, "collect_namespace_info", return_value={"exists": True, "name": "ns1"}), \
+             unittest.mock.patch.object(ec, "collect_deployments", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_statefulsets", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_pods", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_services", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_endpoints", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_ingresses", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_configmaps", return_value=[{"name": "cm1", "keys": ["k1"]}]) as mock_cm, \
+             unittest.mock.patch.object(ec, "collect_secrets", return_value=[{"name": "s1", "keys": ["p1"]}]) as mock_sec, \
+             unittest.mock.patch.object(ec, "collect_hpa", return_value=[]), \
+             unittest.mock.patch.object(ec, "collect_pvcs", return_value=[]):
+            snap = ec.collect_snapshot("dev01", "keycloak", "ns1", include_safe_value_metadata=False)
+            mock_cm.assert_called_once_with("ns1")
+            mock_sec.assert_called_once_with("ns1")
 
 
 # ===========================================================================

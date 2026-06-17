@@ -215,6 +215,41 @@ def _safe_value_preview(value: str, max_len: int = 200) -> str:
     return f"{value[:max_len]}... ({len(value)} chars) [sha256:{h}]"
 
 
+_MAX_SAFE_VALUE_LEN: Final[int] = 500
+
+
+def _build_safe_value_entry(key: str, value: str, *, resource_type: str = "ConfigMap",
+                            resource_name: str = "") -> dict[str, Any]:
+    """Build a structured safe-value metadata entry for a single key.
+
+    For sensitive keys: fingerprint only, never raw value.
+    For non-sensitive keys: value + hash + truncation metadata.
+    """
+    entry: dict[str, Any] = {
+        "key": key,
+        "resource_type": resource_type,
+        "resource_name": resource_name,
+    }
+
+    if _is_sensitive_key(key):
+        fp = fingerprint_secret(value)
+        entry["value_type"] = "fingerprint"
+        entry["fingerprint"] = fp
+        entry["value_redacted"] = True
+        entry["redaction_reason"] = "sensitive key name"
+    else:
+        h = hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()
+        truncated = len(value) > _MAX_SAFE_VALUE_LEN
+        entry["value_type"] = "plain"
+        entry["value"] = value[:_MAX_SAFE_VALUE_LEN] if truncated else value
+        entry["value_hash"] = f"sha256:{h}"
+        entry["value_truncated"] = truncated
+        entry["value_redacted"] = False
+        entry["redaction_reason"] = None
+
+    return entry
+
+
 # ---------------------------------------------------------------------------
 # Component Input Parsing
 # ---------------------------------------------------------------------------
@@ -630,6 +665,80 @@ def collect_secrets(namespace: str) -> list[dict[str, Any]]:
     return result
 
 
+def collect_configmaps_safe(namespace: str) -> list[dict[str, Any]]:
+    """Collect ConfigMaps with safe value metadata for ALL keys.
+
+    Non-sensitive keys: value + sha256 hash + truncation flag.
+    Sensitive keys: fingerprint only — raw value never stored.
+    No external rules/validation module required.
+    """
+    data = _kubectl_json(["get", "configmaps", "-n", namespace])
+    if not data or "items" not in data:
+        return []
+    result = []
+    for item in data["items"]:
+        metadata = item.get("metadata", {})
+        cm_name = metadata.get("name", "")
+        raw_data = item.get("data") or {}
+        binary_keys = list((item.get("binaryData") or {}).keys())
+        keys = sorted(list(raw_data.keys()) + binary_keys)
+        values: dict[str, Any] = {}
+        for k, v in raw_data.items():
+            if _is_sensitive_key(k):
+                values[k] = fingerprint_secret(v)
+            else:
+                h = hashlib.sha256(v.encode("utf-8", errors="replace")).hexdigest()
+                truncated = len(v) > _MAX_SAFE_VALUE_LEN
+                values[k] = {
+                    "_type": "safe_value",
+                    "value": v[:_MAX_SAFE_VALUE_LEN] if truncated else v,
+                    "value_hash": f"sha256:{h}",
+                    "value_truncated": truncated,
+                    "length": len(v),
+                }
+        entry: dict[str, Any] = {"name": cm_name, "keys": keys}
+        if values:
+            entry["values"] = values
+        result.append(entry)
+    return result
+
+
+def collect_secrets_with_fingerprints(namespace: str) -> list[dict[str, Any]]:
+    """Collect Secrets with real fingerprints — base64 decode in memory, fingerprint, discard.
+
+    Raw decoded values are NEVER stored, logged, printed, or returned.
+    Only the fingerprint metadata is kept.
+    """
+    import base64 as _b64
+    data = _kubectl_json(["get", "secrets", "-n", namespace])
+    if not data or "items" not in data:
+        return []
+    result = []
+    for item in data["items"]:
+        metadata = item.get("metadata", {})
+        secret_type = item.get("type", "")
+        raw_data = item.get("data") or {}
+        keys = sorted(raw_data.keys())
+        fingerprints: dict[str, Any] = {}
+        for k, encoded_val in raw_data.items():
+            try:
+                decoded = _b64.b64decode(encoded_val).decode("utf-8", errors="replace")
+            except Exception:
+                decoded = ""
+            fingerprints[k] = fingerprint_secret(decoded)
+            # Immediately discard decoded value — never stored
+            del decoded
+        entry: dict[str, Any] = {
+            "name": metadata.get("name", ""),
+            "type": secret_type,
+            "keys": keys,
+        }
+        if fingerprints:
+            entry["fingerprints"] = fingerprints
+        result.append(entry)
+    return result
+
+
 def collect_hpa(namespace: str) -> list[dict[str, Any]]:
     """Collect HPA metadata."""
     data = _kubectl_json(["get", "hpa", "-n", namespace])
@@ -709,6 +818,7 @@ def collect_snapshot(
     environment: str, component: str, namespace: str, *,
     include_secrets: bool = True, include_configmaps: bool = True,
     include_configmap_values: bool = False, validation_rules: dict[str, Any] | None = None,
+    include_safe_value_metadata: bool = False,
 ) -> dict[str, Any]:
     """Collect a full Kubernetes snapshot for one environment/component."""
     ns_info = collect_namespace_info(namespace)
@@ -728,7 +838,9 @@ def collect_snapshot(
     kubernetes["endpoints"] = collect_endpoints(namespace)
     kubernetes["ingresses"] = collect_ingresses(namespace)
     if include_configmaps:
-        if include_configmap_values:
+        if include_safe_value_metadata:
+            kubernetes["configmaps"] = collect_configmaps_safe(namespace)
+        elif include_configmap_values:
             kubernetes["configmaps"] = collect_configmaps_with_values(
                 namespace, component=component, rules=validation_rules,
             )
@@ -736,7 +848,13 @@ def collect_snapshot(
             kubernetes["configmaps"] = collect_configmaps(namespace)
     else:
         kubernetes["configmaps"] = []
-    kubernetes["secrets"] = collect_secrets(namespace) if include_secrets else []
+    if include_secrets:
+        if include_safe_value_metadata:
+            kubernetes["secrets"] = collect_secrets_with_fingerprints(namespace)
+        else:
+            kubernetes["secrets"] = collect_secrets(namespace)
+    else:
+        kubernetes["secrets"] = []
     kubernetes["hpa"] = collect_hpa(namespace)
     kubernetes["pvc"] = collect_pvcs(namespace)
     return _build_snapshot(environment, component, namespace, kubernetes)
@@ -855,6 +973,16 @@ def _apply_env_tokens(value: str, env_tokens: list[dict[str, str]]) -> str:
     return result
 
 
+def _unwrap_safe_value(val: Any) -> tuple[Any, str | None]:
+    """Unwrap a safe_value dict to (raw_value, value_hash).
+
+    Returns the original val and None hash if not a safe_value wrapper.
+    """
+    if isinstance(val, dict) and val.get("_type") == "safe_value":
+        return val.get("value", ""), val.get("value_hash")
+    return val, None
+
+
 def compare_exact(
     source_val: Any, target_val: Any, schema_entry: dict[str, Any],
     *, src_env: str = "", tgt_env: str = "", key: str = "",
@@ -876,9 +1004,24 @@ def compare_exact(
             "redaction_reason": "secret_fingerprint",
         }
 
+    # Unwrap safe_value entries
+    s_raw, s_hash = _unwrap_safe_value(source_val)
+    t_raw, t_hash = _unwrap_safe_value(target_val)
+
+    # If both have hashes, use hash comparison (handles truncated values correctly)
+    if s_hash and t_hash:
+        if s_hash == t_hash:
+            return {"difference_type": "pass"}
+        return {
+            "difference_type": "exact_mismatch",
+            "message": f"Key '{key}' value differs between '{src_env}' and '{tgt_env}'",
+            "source_value_hash": s_hash,
+            "target_value_hash": t_hash,
+        }
+
     # Normalize to string for comparison
-    s_str = str(source_val) if source_val is not None else ""
-    t_str = str(target_val) if target_val is not None else ""
+    s_str = str(s_raw) if s_raw is not None else ""
+    t_str = str(t_raw) if t_raw is not None else ""
 
     if s_str == t_str:
         return {"difference_type": "pass"}
@@ -906,8 +1049,12 @@ def compare_template(
             "redaction_reason": "secret_fingerprint",
         }
 
-    s_str = str(source_val) if source_val is not None else ""
-    t_str = str(target_val) if target_val is not None else ""
+    # Unwrap safe_value entries
+    s_raw, _ = _unwrap_safe_value(source_val)
+    t_raw, _ = _unwrap_safe_value(target_val)
+
+    s_str = str(s_raw) if s_raw is not None else ""
+    t_str = str(t_raw) if t_raw is not None else ""
 
     s_normalized = _apply_env_tokens(s_str, env_tokens)
     t_normalized = _apply_env_tokens(t_str, env_tokens)
@@ -943,13 +1090,17 @@ def compare_pattern(
             "redaction_reason": "secret_fingerprint",
         }
 
+    # Unwrap safe_value entries
+    s_raw, _ = _unwrap_safe_value(source_val)
+    t_raw, _ = _unwrap_safe_value(target_val)
+
     try:
         pat = re.compile(pattern)
     except re.error:
         return {"difference_type": "pass"}  # invalid regex, skip
 
-    s_str = str(source_val) if source_val is not None else ""
-    t_str = str(target_val) if target_val is not None else ""
+    s_str = str(s_raw) if s_raw is not None else ""
+    t_str = str(t_raw) if t_raw is not None else ""
 
     src_ok = bool(pat.search(s_str)) if s_str else True
     tgt_ok = bool(pat.search(t_str)) if t_str else True
@@ -1261,6 +1412,8 @@ def _compare_single_resource(
                     src_preview = "***REDACTED***"
                     is_redacted = True
                     redact_reason = "sensitive key (fingerprinted)"
+                elif isinstance(raw_val, dict) and raw_val.get("_type") == "safe_value":
+                    src_preview = _safe_value_preview(raw_val.get("value", ""))
                 elif raw_val and _is_sensitive_key(k):
                     src_preview = "***REDACTED***"
                     is_redacted = True
@@ -1302,6 +1455,8 @@ def _compare_single_resource(
                     tgt_preview = "***REDACTED***"
                     is_redacted = True
                     redact_reason = "sensitive key (fingerprinted)"
+                elif isinstance(raw_val, dict) and raw_val.get("_type") == "safe_value":
+                    tgt_preview = _safe_value_preview(raw_val.get("value", ""))
                 elif raw_val and _is_sensitive_key(k):
                     tgt_preview = "***REDACTED***"
                     is_redacted = True
@@ -1331,23 +1486,41 @@ def _compare_single_resource(
                 t_val = tgt_values.get(k)
                 if s_val is None or t_val is None:
                     continue
-                if s_val == t_val:
+
+                # Use value_hash for safe_value entries to compare correctly
+                s_is_sv = isinstance(s_val, dict) and s_val.get("_type") == "safe_value"
+                t_is_sv = isinstance(t_val, dict) and t_val.get("_type") == "safe_value"
+                if s_is_sv and t_is_sv:
+                    if s_val.get("value_hash") == t_val.get("value_hash"):
+                        continue
+                elif s_val == t_val:
                     continue
 
                 is_redacted_v = _is_sensitive_key(k)
                 s_is_fp = isinstance(s_val, dict) and s_val.get("_type") == "secret_fingerprint"
                 t_is_fp = isinstance(t_val, dict) and t_val.get("_type") == "secret_fingerprint"
 
+                extra_fields: dict[str, Any] = {}
                 if is_redacted_v or s_is_fp or t_is_fp:
                     s_display = "***REDACTED***"
                     t_display = "***REDACTED***"
                     redact_r = "sensitive key name" if is_redacted_v else "secret_fingerprint"
+                elif s_is_sv or t_is_sv:
+                    s_raw = s_val.get("value", "") if s_is_sv else str(s_val)
+                    t_raw = t_val.get("value", "") if t_is_sv else str(t_val)
+                    s_display = _safe_value_preview(s_raw)
+                    t_display = _safe_value_preview(t_raw)
+                    redact_r = ""
+                    if s_is_sv:
+                        extra_fields["source_value_hash"] = s_val.get("value_hash", "")
+                    if t_is_sv:
+                        extra_fields["target_value_hash"] = t_val.get("value_hash", "")
                 else:
                     s_display = _safe_value_preview(str(s_val))
                     t_display = _safe_value_preview(str(t_val))
                     redact_r = ""
 
-                diffs.append(_diff_entry(
+                entry = _diff_entry(
                     SEVERITY_WARNING, resource_type,
                     f"Value for key '{k}' in {resource_type} '{name}' differs between source and target",
                     source_val=s_display, target_val=t_display,
@@ -1356,7 +1529,33 @@ def _compare_single_resource(
                     classification_reason="Value mismatch; may be valid per environment",
                     value_redacted=is_redacted_v or s_is_fp or t_is_fp,
                     redaction_reason=redact_r, **ctx,
-                ))
+                )
+                entry.update(extra_fields)
+                diffs.append(entry)
+
+        # Secret fingerprint comparison (common keys)
+        if is_secret and "fingerprints" in src and "fingerprints" in tgt:
+            src_fps = src.get("fingerprints", {})
+            tgt_fps = tgt.get("fingerprints", {})
+            for k in sorted(src_keys & tgt_keys):
+                s_fp = src_fps.get(k)
+                t_fp = tgt_fps.get(k)
+                if s_fp is None or t_fp is None:
+                    continue
+                if s_fp == t_fp:
+                    continue
+                fp_entry = _diff_entry(
+                    SEVERITY_WARNING, resource_type,
+                    f"Secret '{name}' key '{k}' fingerprint differs between '{src_env}' and '{tgt_env}'",
+                    direction="mismatch", area=AREA_SECRET_KEYS, key_path=k,
+                    difference_type="fingerprint_mismatch",
+                    classification_reason="Secret fingerprint mismatch; may be expected per environment",
+                    value_redacted=True, redaction_reason="secret fingerprint comparison only",
+                    **ctx,
+                )
+                fp_entry["source_fingerprint"] = s_fp
+                fp_entry["target_fingerprint"] = t_fp
+                diffs.append(fp_entry)
 
     # HPA comparison
     if resource_type == "HPA":
@@ -2299,6 +2498,11 @@ def generate_schema_bootstrap(
                     if isinstance(val, dict) and val.get("_type") == "secret_fingerprint":
                         entry["value_type"] = "secret_fingerprint"
                         entry["fingerprint"] = val
+                    elif isinstance(val, dict) and val.get("_type") == "safe_value":
+                        entry["value_type"] = "plain"
+                        entry["value"] = str(val.get("value", ""))[:200]
+                        entry["value_hash"] = val.get("value_hash", "")
+                        entry["value_truncated"] = val.get("value_truncated", False)
                     elif val is not None:
                         entry["value"] = str(val)[:200]
                         entry["value_truncated"] = len(str(val)) > 200
@@ -2306,12 +2510,14 @@ def generate_schema_bootstrap(
 
         for secret in k8s.get("secrets", []):
             s_name = secret.get("name", "")
+            secret_fingerprints = secret.get("fingerprints", {})
             for key in secret.get("keys", []):
+                fp = secret_fingerprints.get(key, {"_type": "secret_fingerprint", "length": 0, "classes": {}})
                 keys_data.append({
                     "component": comp, "environment": env,
                     "resource_type": "Secret", "resource_name": s_name,
                     "key": key, "value_type": "secret_fingerprint",
-                    "fingerprint": {"_type": "secret_fingerprint", "length": 0, "classes": {}},
+                    "fingerprint": fp,
                 })
 
     return {
@@ -2322,7 +2528,9 @@ def generate_schema_bootstrap(
         "instructions": (
             "Use this file as input for a GenAI agent to generate a schema file. "
             "The agent should classify each key with severity, compare_mode, and notes. "
-            "Raw secret values are never included."
+            "Raw secret values are never included. ConfigMap values include safe metadata "
+            "(value, hash, truncation flag). Secret values include real fingerprints "
+            "(length, character classes) for policy validation."
         ),
     }
 
@@ -2346,7 +2554,8 @@ def generate_agent_prompt(component: str, bootstrap: dict[str, Any]) -> str:
         "## Rules",
         "",
         "- NEVER output raw secrets",
-        "- Use fingerprints for secret policy validation",
+        "- Use fingerprints for secret policy validation (real length and character classes are provided)",
+        "- value_hash fields use SHA-256 for exact comparison across environments",
         "- Unknown or uncertain fields must use review_needed: true",
         "- Prefer conservative severity unless operational impact is clear",
         "- Descriptions/metadata usually become info or ignore",
@@ -2366,6 +2575,8 @@ def generate_agent_prompt(component: str, bootstrap: dict[str, Any]) -> str:
         lines.append(f"- **{key}** (resource: {entry.get('resource_type', '')}/{entry.get('resource_name', '')}, type: {entry.get('value_type', 'plain')})")
         if entry.get("value") and entry.get("value_type") == "plain":
             lines.append(f"  Example value: `{entry['value'][:80]}`")
+            if entry.get("value_hash"):
+                lines.append(f"  Hash: {entry['value_hash']}")
         elif entry.get("fingerprint"):
             fp = entry["fingerprint"]
             lines.append(f"  Fingerprint: length={fp.get('length', '?')}, classes={fp.get('classes', {})}")
@@ -2439,11 +2650,14 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
             print("WARNING: environment_compare_validation module not found; value validation disabled")
             enable_validation = False
 
+    include_safe_metadata = getattr(args, "include_safe_value_metadata", False)
+
     snapshot = collect_snapshot(
         environment=args.environment, component=component, namespace=namespace,
         include_secrets=args.include_secrets_metadata,
         include_configmaps=args.include_configmaps_metadata,
         include_configmap_values=enable_validation, validation_rules=validation_rules,
+        include_safe_value_metadata=include_safe_metadata,
     )
 
     with open(args.output, "w", encoding="utf-8") as f:
@@ -3006,6 +3220,8 @@ def main() -> int:
     snap_parser.add_argument("--include-namespaces", default=None)
     snap_parser.add_argument("--exclude-namespaces", default=None)
     snap_parser.add_argument("--enable-value-validation", action="store_true", default=False, dest="enable_value_validation")
+    snap_parser.add_argument("--include-safe-value-metadata", action="store_true", default=False, dest="include_safe_value_metadata",
+                             help="Collect safe value metadata: non-sensitive values with hashes, sensitive values fingerprinted")
     snap_parser.add_argument("--rules-file", default=None, dest="rules_file")
 
     # Compare subcommand
