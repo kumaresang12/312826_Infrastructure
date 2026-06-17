@@ -19,10 +19,6 @@ timescaledb_memory_limit   = "1Gi"
 timescaledb_storage_size   = "10Gi"
 
 # PostgreSQL Tuning - Tuned for performance testing
-timescaledb_max_connections        = 200
-timescaledb_shared_buffers         = "2GB"
-timescaledb_work_mem               = "64MB"
-timescaledb_maintenance_work_mem   = "1GB"
 timescaledb_max_connections        = 50
 timescaledb_shared_buffers         = "128MB"
 timescaledb_work_mem               = "8MB"
