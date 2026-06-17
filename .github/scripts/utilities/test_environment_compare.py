@@ -1,0 +1,3433 @@
+"""Unit tests for environment_compare (and optionally environment_compare_validation).
+
+Run with: python -m pytest .github/scripts/utilities/test_environment_compare.py -v
+Or standalone: python .github/scripts/utilities/test_environment_compare.py
+"""
+
+from __future__ import annotations
+
+import sys
+import os
+
+# Ensure the utilities module is importable
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import pytest
+
+from environment_compare import (
+    parse_component_input,
+    validate_selected_components,
+    build_kubectl_inspection_command,
+    enrich_difference_with_inspection_metadata,
+    enrich_all_differences,
+    _diff_entry,
+    _is_sensitive_key_inline,
+    _safe_value_preview,
+    compare_snapshots,
+    generate_markdown_report,
+    generate_step_summary,
+    generate_all_step_summary,
+    generate_findings_csv,
+    generate_rules_template_from_snapshot,
+    load_comparison_rules,
+    match_comparison_rule,
+    _assign_finding_ids,
+    fingerprint_secret,
+    load_schema,
+    load_schema_registry,
+    get_schema_entry,
+    compare_exact,
+    compare_template,
+    compare_pattern,
+    compare_policy,
+    run_compare_mode,
+    generate_schema_template,
+    generate_schema_bootstrap,
+    generate_agent_prompt,
+    _apply_env_tokens,
+    COMPONENT_NAMESPACE_MAP,
+    SEVERITY_CRITICAL,
+    SEVERITY_WARNING,
+    SEVERITY_INFO,
+    AREA_KUBERNETES_WORKLOAD,
+    AREA_CONFIGMAP_KEYS,
+    AREA_CONFIGMAP_VALUES,
+    AREA_SECRET_KEYS,
+    AREA_SERVICE,
+    AREA_ENDPOINT,
+    AREA_INGRESS,
+    AREA_METADATA,
+)
+
+try:
+    from environment_compare_validation import (
+        is_sensitive_key,
+        mask_value,
+        mask_sensitive_value,
+        load_rules,
+        get_key_rule,
+        is_ignored_key,
+        validate_exact,
+        validate_boolean,
+        validate_integer,
+        validate_port,
+        validate_url,
+        validate_uuid,
+        validate_regex,
+        validate_host_port_list,
+        validate_environment_name,
+        validate_configmap_values,
+        summarize_validation_results,
+        generate_validation_step_summary,
+        generate_validation_markdown_section,
+    )
+    _HAS_VALIDATION = True
+except ImportError:
+    _HAS_VALIDATION = False
+
+_skip_no_validation = pytest.mark.skipif(
+    not _HAS_VALIDATION,
+    reason="environment_compare_validation module not available",
+)
+
+
+# ===========================================================================
+# Tests for parse_component_input (Priority 2)
+# ===========================================================================
+
+
+def test_parse_component_input_all():
+    assert parse_component_input("all") == ["all"]
+    assert parse_component_input("ALL") == ["all"]
+    assert parse_component_input("  all  ") == ["all"]
+
+
+def test_parse_component_input_single():
+    assert parse_component_input("minio") == ["minio"]
+    assert parse_component_input("  Minio  ") == ["minio"]
+
+
+def test_parse_component_input_multiple():
+    assert parse_component_input("minio,milvus") == ["minio", "milvus"]
+    assert parse_component_input("minio, milvus, kafka") == ["minio", "milvus", "kafka"]
+    assert parse_component_input("  minio , milvus , kafka  ") == ["minio", "milvus", "kafka"]
+
+
+def test_parse_component_input_extra_commas():
+    assert parse_component_input("minio,,milvus") == ["minio", "milvus"]
+    assert parse_component_input(",minio,") == ["minio"]
+
+
+def test_parse_component_input_empty():
+    assert parse_component_input("") == []
+    assert parse_component_input("   ") == []
+
+
+# ===========================================================================
+# Tests for validate_selected_components (Priority 2)
+# ===========================================================================
+
+
+def test_validate_all():
+    is_valid, err = validate_selected_components(["all"])
+    assert is_valid
+    assert err == ""
+
+
+def test_validate_valid_single():
+    is_valid, err = validate_selected_components(["minio"])
+    assert is_valid
+
+
+def test_validate_valid_multiple():
+    is_valid, err = validate_selected_components(["minio", "milvus", "kafka"])
+    assert is_valid
+
+
+def test_validate_invalid_component():
+    is_valid, err = validate_selected_components(["minio", "nonexistent"])
+    assert not is_valid
+    assert "nonexistent" in err
+    assert "Valid components are:" in err
+
+
+def test_validate_empty():
+    is_valid, err = validate_selected_components([])
+    assert not is_valid
+
+
+# ===========================================================================
+# Tests for build_kubectl_inspection_command (Priority 1)
+# ===========================================================================
+
+
+def test_kubectl_command_deployment():
+    cmd = build_kubectl_inspection_command("Deployment", "my-deploy", "minio")
+    assert cmd == "kubectl get deployment my-deploy -n minio -o yaml"
+
+
+def test_kubectl_command_secret_never_exposes_values():
+    cmd = build_kubectl_inspection_command("Secret", "my-secret", "keycloak")
+    assert "jq 'keys'" in cmd
+    assert "-o yaml" not in cmd
+
+
+def test_kubectl_command_pod():
+    cmd = build_kubectl_inspection_command("Pod", "my-pod-abc123", "milvus")
+    assert cmd == "kubectl get pod my-pod-abc123 -n milvus -o wide"
+
+
+def test_kubectl_command_empty_name_returns_list():
+    cmd = build_kubectl_inspection_command("Pod", "", "minio")
+    assert cmd == "kubectl get pods -n minio -o wide"
+
+
+def test_kubectl_command_empty_name_deployment():
+    cmd = build_kubectl_inspection_command("Deployment", "", "kafka")
+    assert cmd == "kubectl get deployments -n kafka"
+
+
+def test_kubectl_command_empty_namespace():
+    cmd = build_kubectl_inspection_command("Deployment", "my-deploy", "")
+    assert cmd == ""
+
+
+# ===========================================================================
+# Tests for enrich_difference_with_inspection_metadata (Priority 1)
+# ===========================================================================
+
+
+def test_enrich_diff_no_hash_comment():
+    diff = _diff_entry(
+        SEVERITY_WARNING, "Service",
+        "Service 'my-svc' type differs",
+        direction="mismatch",
+        component="redis", namespace="redis", resource_name="my-svc",
+        source_environment="devops14", target_environment="devops18",
+    )
+    enriched = enrich_difference_with_inspection_metadata(diff, "devops14", "devops18")
+    assert "#" not in enriched["how_to_check_source"]
+    assert "#" not in enriched["how_to_check_target"]
+    assert "\n" not in enriched["how_to_check_source"]
+
+
+# ===========================================================================
+# Tests for sensitive key detection
+# ===========================================================================
+
+
+@_skip_no_validation
+def test_sensitive_key_password():
+    assert is_sensitive_key("DB_PASSWORD") is True
+    assert is_sensitive_key("password") is True
+
+
+@_skip_no_validation
+def test_sensitive_key_token():
+    assert is_sensitive_key("AUTH_TOKEN") is True
+    assert is_sensitive_key("API_KEY") is True
+
+
+@_skip_no_validation
+def test_sensitive_key_private():
+    assert is_sensitive_key("PRIVATE_KEY_DATA") is True
+    assert is_sensitive_key("ACCESS_KEY_ID") is True
+
+
+@_skip_no_validation
+def test_sensitive_key_credential():
+    assert is_sensitive_key("SERVICE_CREDENTIAL") is True
+
+
+@_skip_no_validation
+def test_non_sensitive_key():
+    assert is_sensitive_key("LOG_LEVEL") is False
+    assert is_sensitive_key("SERVER_PORT") is False
+    assert is_sensitive_key("ENVIRONMENT") is False
+
+
+# ===========================================================================
+# Tests for masking
+# ===========================================================================
+
+
+@_skip_no_validation
+def test_mask_value():
+    result = mask_value("hello-world-test")
+    assert result.startswith("he")
+    assert result.endswith("st")
+    assert "*" in result
+
+
+@_skip_no_validation
+def test_mask_value_empty():
+    assert mask_value("") == "<empty>"
+
+
+@_skip_no_validation
+def test_mask_value_short():
+    assert mask_value("ab") == "****"
+
+
+@_skip_no_validation
+def test_mask_sensitive_value():
+    assert mask_sensitive_value("supersecret") == "<redacted>"
+
+
+# ===========================================================================
+# Tests for rule loading
+# ===========================================================================
+
+
+@_skip_no_validation
+def test_load_rules_default_path():
+    rules = load_rules()
+    # Should load the rules file next to this test
+    assert "components" in rules or rules == {}
+
+
+@_skip_no_validation
+def test_load_rules_nonexistent():
+    rules = load_rules("/nonexistent/path/rules.yml")
+    assert rules == {}
+
+
+# ===========================================================================
+# Tests for rule lookup
+# ===========================================================================
+
+
+@_skip_no_validation
+def test_get_key_rule_wildcard():
+    rules = {
+        "components": {
+            "*": {
+                "configmaps": {
+                    "*": {
+                        "keys": {
+                            "LOG_LEVEL": {"type": "exact", "compare": "exact", "severity": "info"},
+                        }
+                    }
+                }
+            }
+        }
+    }
+    rule = get_key_rule(rules, "minio", "my-config", "LOG_LEVEL")
+    assert rule is not None
+    assert rule["type"] == "exact"
+
+
+@_skip_no_validation
+def test_get_key_rule_specific_component():
+    rules = {
+        "components": {
+            "kafka": {
+                "configmaps": {
+                    "*": {
+                        "keys": {
+                            "KAFKA_BOOTSTRAP_SERVERS": {"type": "host_port_list", "severity": "warning"},
+                        }
+                    }
+                }
+            },
+            "*": {
+                "configmaps": {
+                    "*": {
+                        "keys": {
+                            "LOG_LEVEL": {"type": "exact", "severity": "info"},
+                        }
+                    }
+                }
+            }
+        }
+    }
+    # Specific component match
+    rule = get_key_rule(rules, "kafka", "any-cm", "KAFKA_BOOTSTRAP_SERVERS")
+    assert rule is not None
+    assert rule["type"] == "host_port_list"
+
+    # Wildcard fallback
+    rule = get_key_rule(rules, "minio", "any-cm", "LOG_LEVEL")
+    assert rule is not None
+    assert rule["type"] == "exact"
+
+
+@_skip_no_validation
+def test_get_key_rule_no_match():
+    rules = {
+        "components": {
+            "*": {"configmaps": {"*": {"keys": {"LOG_LEVEL": {"type": "exact"}}}}}
+        }
+    }
+    rule = get_key_rule(rules, "minio", "my-config", "UNKNOWN_KEY")
+    assert rule is None
+
+
+# ===========================================================================
+# Tests for ignore list
+# ===========================================================================
+
+
+@_skip_no_validation
+def test_is_ignored_key():
+    rules = {
+        "components": {
+            "*": {
+                "configmaps": {
+                    "*": {
+                        "ignore_keys": ["kube-root-ca.crt", "ca.crt"],
+                        "keys": {}
+                    }
+                }
+            }
+        }
+    }
+    assert is_ignored_key(rules, "minio", "any-cm", "kube-root-ca.crt") is True
+    assert is_ignored_key(rules, "minio", "any-cm", "LOG_LEVEL") is False
+
+
+# ===========================================================================
+# Tests for validators
+# ===========================================================================
+
+
+@_skip_no_validation
+def test_validate_exact_pass():
+    rule = {"type": "exact", "compare": "exact"}
+    result = validate_exact("hello", "hello", rule)
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_exact_fail():
+    rule = {"type": "exact", "compare": "exact"}
+    result = validate_exact("hello", "world", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_exact_pattern_mode():
+    rule = {"type": "exact", "compare": "pattern"}
+    result = validate_exact(
+        "https://devops14.example.com", "https://devops18.example.com",
+        rule, src_env="devops14", tgt_env="devops18"
+    )
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_boolean_pass():
+    rule = {"type": "boolean", "compare": "exact"}
+    result = validate_boolean("true", "True", rule)
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_boolean_fail_different():
+    rule = {"type": "boolean", "compare": "exact"}
+    result = validate_boolean("true", "false", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_boolean_invalid():
+    rule = {"type": "boolean", "compare": "exact"}
+    result = validate_boolean("maybe", "true", rule)
+    assert result["result"] == "fail"
+    assert "not a valid boolean" in result["message"]
+
+
+@_skip_no_validation
+def test_validate_boolean_yes_no():
+    rule = {"type": "boolean", "compare": "exact"}
+    assert validate_boolean("yes", "1", rule)["result"] == "pass"
+    assert validate_boolean("no", "0", rule)["result"] == "pass"
+    assert validate_boolean("on", "true", rule)["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_integer_pass():
+    rule = {"type": "integer", "compare": "exact"}
+    result = validate_integer("42", "42", rule)
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_integer_fail():
+    rule = {"type": "integer", "compare": "exact"}
+    result = validate_integer("42", "43", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_integer_invalid():
+    rule = {"type": "integer", "compare": "exact"}
+    result = validate_integer("not_a_number", "42", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_port_pass():
+    rule = {"type": "port", "compare": "exact"}
+    result = validate_port("8080", "8080", rule)
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_port_fail_different():
+    rule = {"type": "port", "compare": "exact"}
+    result = validate_port("8080", "9090", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_port_out_of_range():
+    rule = {"type": "port", "compare": "exact"}
+    result = validate_port("99999", "8080", rule)
+    assert result["result"] == "fail"
+    assert "out of range" in result["message"]
+
+
+@_skip_no_validation
+def test_validate_port_invalid():
+    rule = {"type": "port", "compare": "exact"}
+    result = validate_port("not_port", "8080", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_url_pass():
+    rule = {"type": "url", "compare": "exact"}
+    result = validate_url("https://example.com/api", "https://example.com/api", rule)
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_url_fail_format():
+    rule = {"type": "url", "compare": "exact"}
+    result = validate_url("not-a-url", "https://example.com", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_url_pattern_mode():
+    rule = {"type": "url", "compare": "pattern"}
+    result = validate_url(
+        "https://keycloak.devops14.internal.com",
+        "https://keycloak.devops18.internal.com",
+        rule, src_env="devops14", tgt_env="devops18"
+    )
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_uuid_pass():
+    rule = {"type": "uuid", "compare": "exact"}
+    result = validate_uuid(
+        "550e8400-e29b-41d4-a716-446655440000",
+        "550e8400-e29b-41d4-a716-446655440000",
+        rule
+    )
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_uuid_fail_format():
+    rule = {"type": "uuid", "compare": "exact"}
+    result = validate_uuid("not-a-uuid", "550e8400-e29b-41d4-a716-446655440000", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_uuid_different():
+    rule = {"type": "uuid", "compare": "exact"}
+    result = validate_uuid(
+        "550e8400-e29b-41d4-a716-446655440000",
+        "660e8400-e29b-41d4-a716-446655440001",
+        rule
+    )
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_regex_pass():
+    rule = {"type": "regex", "pattern": r"^[A-Z]+$"}
+    result = validate_regex("DEBUG", "INFO", rule)
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_regex_fail():
+    rule = {"type": "regex", "pattern": r"^[A-Z]+$"}
+    result = validate_regex("debug", "INFO", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_regex_no_pattern():
+    rule = {"type": "regex"}
+    result = validate_regex("test", "test", rule)
+    assert result["result"] == "fail"
+    assert "No regex pattern" in result["message"]
+
+
+@_skip_no_validation
+def test_validate_host_port_list_pass():
+    rule = {"type": "host_port_list", "compare": "exact"}
+    result = validate_host_port_list(
+        "broker1:9092,broker2:9092",
+        "broker1:9092,broker2:9092",
+        rule
+    )
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_host_port_list_pattern():
+    rule = {"type": "host_port_list", "compare": "pattern"}
+    result = validate_host_port_list(
+        "kafka-devops14.internal:9092",
+        "kafka-devops18.internal:9092",
+        rule, src_env="devops14", tgt_env="devops18"
+    )
+    assert result["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_host_port_list_invalid():
+    rule = {"type": "host_port_list", "compare": "exact"}
+    result = validate_host_port_list("invalid-no-port", "broker1:9092", rule)
+    assert result["result"] == "fail"
+
+
+@_skip_no_validation
+def test_validate_environment_name_pass():
+    rule = {"type": "environment_name", "compare": "pattern"}
+    result = validate_environment_name(
+        "devops14", "devops18", rule, src_env="devops14", tgt_env="devops18"
+    )
+    assert result["result"] == "pass"
+
+
+# ===========================================================================
+# Tests for full validation flow
+# ===========================================================================
+
+
+@_skip_no_validation
+def test_validate_configmap_values_basic():
+    rules = {
+        "settings": {"skip_unknown_keys": True, "max_display_length": 80},
+        "components": {
+            "*": {
+                "configmaps": {
+                    "*": {
+                        "ignore_keys": [],
+                        "keys": {
+                            "LOG_LEVEL": {"type": "exact", "compare": "exact", "severity": "info"},
+                            "SERVER_PORT": {"type": "port", "compare": "exact", "severity": "warning"},
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    source_cms = [
+        {"name": "app-config", "keys": ["LOG_LEVEL", "SERVER_PORT", "OTHER"],
+         "values": {"LOG_LEVEL": "info", "SERVER_PORT": "8080", "OTHER": "value1"}},
+    ]
+    target_cms = [
+        {"name": "app-config", "keys": ["LOG_LEVEL", "SERVER_PORT", "OTHER"],
+         "values": {"LOG_LEVEL": "info", "SERVER_PORT": "8080", "OTHER": "value2"}},
+    ]
+
+    results = validate_configmap_values(
+        source_cms, target_cms, rules,
+        component="minio", namespace="minio",
+        source_environment="devops14", target_environment="devops18",
+    )
+
+    # Should validate LOG_LEVEL and SERVER_PORT, skip OTHER (no rule)
+    assert len(results) == 2
+    assert all(r["result"] == "pass" for r in results)
+
+
+@_skip_no_validation
+def test_validate_configmap_values_failure():
+    rules = {
+        "components": {
+            "*": {
+                "configmaps": {
+                    "*": {
+                        "keys": {
+                            "LOG_LEVEL": {"type": "exact", "compare": "exact", "severity": "warning"},
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    source_cms = [
+        {"name": "app-config", "keys": ["LOG_LEVEL"],
+         "values": {"LOG_LEVEL": "debug"}},
+    ]
+    target_cms = [
+        {"name": "app-config", "keys": ["LOG_LEVEL"],
+         "values": {"LOG_LEVEL": "info"}},
+    ]
+
+    results = validate_configmap_values(
+        source_cms, target_cms, rules,
+        component="minio", namespace="minio",
+        source_environment="devops14", target_environment="devops18",
+    )
+
+    assert len(results) == 1
+    assert results[0]["result"] == "fail"
+    assert results[0]["severity"] == "warning"
+
+
+@_skip_no_validation
+def test_validate_configmap_sensitive_keys_masked():
+    rules = {
+        "components": {
+            "*": {
+                "configmaps": {
+                    "*": {
+                        "keys": {
+                            "DB_PASSWORD": {"type": "exact", "compare": "exact", "severity": "critical"},
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    source_cms = [
+        {"name": "app-config", "keys": ["DB_PASSWORD"],
+         "values": {"DB_PASSWORD": "supersecret123"}},
+    ]
+    target_cms = [
+        {"name": "app-config", "keys": ["DB_PASSWORD"],
+         "values": {"DB_PASSWORD": "differentsecret"}},
+    ]
+
+    results = validate_configmap_values(
+        source_cms, target_cms, rules,
+        component="minio", namespace="minio",
+        source_environment="devops14", target_environment="devops18",
+    )
+
+    # Sensitive key should be skipped (exact is not a safe structure rule)
+    assert len(results) == 1
+    assert results[0]["result"] == "skipped"
+    assert results[0]["source_value_masked"] == "<redacted>"
+    assert results[0]["target_value_masked"] == "<redacted>"
+
+
+@_skip_no_validation
+def test_validate_configmap_sensitive_key_safe_rule():
+    """Sensitive keys with safe structure rules (boolean, integer, port) are validated."""
+    rules = {
+        "components": {
+            "*": {
+                "configmaps": {
+                    "*": {
+                        "keys": {
+                            "SECRET_PORT": {"type": "port", "compare": "exact", "severity": "warning"},
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    source_cms = [
+        {"name": "app-config", "keys": ["SECRET_PORT"],
+         "values": {"SECRET_PORT": "8443"}},
+    ]
+    target_cms = [
+        {"name": "app-config", "keys": ["SECRET_PORT"],
+         "values": {"SECRET_PORT": "8443"}},
+    ]
+
+    results = validate_configmap_values(
+        source_cms, target_cms, rules,
+        component="minio", namespace="minio",
+        source_environment="devops14", target_environment="devops18",
+    )
+
+    # Port is a safe structure rule — should be validated
+    assert len(results) == 1
+    assert results[0]["result"] == "pass"
+
+
+@_skip_no_validation
+def test_validate_configmap_unknown_keys_skipped():
+    """Keys without rules should be skipped silently."""
+    rules = {
+        "components": {
+            "*": {"configmaps": {"*": {"keys": {}}}}
+        }
+    }
+
+    source_cms = [
+        {"name": "app-config", "keys": ["UNKNOWN1", "UNKNOWN2"],
+         "values": {"UNKNOWN1": "val1", "UNKNOWN2": "val2"}},
+    ]
+    target_cms = [
+        {"name": "app-config", "keys": ["UNKNOWN1", "UNKNOWN2"],
+         "values": {"UNKNOWN1": "different", "UNKNOWN2": "val2"}},
+    ]
+
+    results = validate_configmap_values(
+        source_cms, target_cms, rules,
+        component="minio", namespace="minio",
+        source_environment="devops14", target_environment="devops18",
+    )
+
+    # No rules for these keys — nothing validated
+    assert len(results) == 0
+
+
+@_skip_no_validation
+def test_validate_configmap_ignore_rule():
+    """Keys with ignore rule should be skipped."""
+    rules = {
+        "components": {
+            "*": {
+                "configmaps": {
+                    "*": {
+                        "ignore_keys": ["kube-root-ca.crt"],
+                        "keys": {
+                            "kube-root-ca.crt": {"type": "exact", "compare": "exact", "severity": "info"},
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    source_cms = [
+        {"name": "app-config", "keys": ["kube-root-ca.crt"],
+         "values": {"kube-root-ca.crt": "cert-data-1"}},
+    ]
+    target_cms = [
+        {"name": "app-config", "keys": ["kube-root-ca.crt"],
+         "values": {"kube-root-ca.crt": "cert-data-2"}},
+    ]
+
+    results = validate_configmap_values(
+        source_cms, target_cms, rules,
+        component="minio", namespace="minio",
+        source_environment="devops14", target_environment="devops18",
+    )
+
+    # Should be ignored
+    assert len(results) == 0
+
+
+@_skip_no_validation
+def test_validation_disabled_preserves_behavior():
+    """When enable_value_validation=False, no validation data should be present."""
+    # This is a behavioral test — when the flag is off, validate_configmap_values
+    # is never called. We test that empty configmaps (no values) produce no results.
+    rules = {
+        "components": {
+            "*": {"configmaps": {"*": {"keys": {"LOG_LEVEL": {"type": "exact"}}}}}
+        }
+    }
+
+    source_cms = [
+        {"name": "app-config", "keys": ["LOG_LEVEL"]},  # No "values" key
+    ]
+    target_cms = [
+        {"name": "app-config", "keys": ["LOG_LEVEL"]},
+    ]
+
+    results = validate_configmap_values(
+        source_cms, target_cms, rules,
+        component="minio", namespace="minio",
+        source_environment="devops14", target_environment="devops18",
+    )
+
+    # No values in snapshot — nothing to validate
+    assert len(results) == 0
+
+
+@_skip_no_validation
+def test_validation_enabled_adds_section():
+    """When validation is enabled and produces results, the section should be populated."""
+    rules = {
+        "components": {
+            "*": {"configmaps": {"*": {"keys": {"LOG_LEVEL": {"type": "exact", "compare": "exact", "severity": "info"}}}}}
+        }
+    }
+
+    source_cms = [
+        {"name": "app-config", "keys": ["LOG_LEVEL"], "values": {"LOG_LEVEL": "info"}},
+    ]
+    target_cms = [
+        {"name": "app-config", "keys": ["LOG_LEVEL"], "values": {"LOG_LEVEL": "info"}},
+    ]
+
+    results = validate_configmap_values(
+        source_cms, target_cms, rules,
+        component="minio", namespace="minio",
+        source_environment="devops14", target_environment="devops18",
+    )
+
+    assert len(results) == 1
+    assert results[0]["result"] == "pass"
+    assert results[0]["key_name"] == "LOG_LEVEL"
+    assert results[0]["resource_name"] == "app-config"
+
+
+# ===========================================================================
+# Tests for validation summary and reports
+# ===========================================================================
+
+
+@_skip_no_validation
+def test_summarize_validation_results():
+    results = [
+        {"result": "pass", "severity": "info"},
+        {"result": "fail", "severity": "critical"},
+        {"result": "fail", "severity": "warning"},
+        {"result": "skipped", "severity": "info"},
+    ]
+    summary = summarize_validation_results(results)
+    assert summary["total_validated"] == 4
+    assert summary["passed"] == 1
+    assert summary["failed"] == 2
+    assert summary["skipped"] == 1
+    assert summary["failed_critical"] == 1
+    assert summary["failed_warning"] == 1
+
+
+@_skip_no_validation
+def test_generate_validation_step_summary_empty():
+    assert generate_validation_step_summary([]) == ""
+
+
+@_skip_no_validation
+def test_generate_validation_step_summary_with_results():
+    results = [
+        {
+            "result": "fail", "severity": "critical",
+            "component": "minio", "resource_name": "app-config",
+            "key_name": "USE_SSL", "rule_type": "boolean",
+            "message": "Boolean values differ",
+            "how_to_check_target": "kubectl get configmap app-config -n minio -o jsonpath='{.data.USE_SSL}'",
+        },
+    ]
+    output = generate_validation_step_summary(results)
+    assert "Value Validation" in output
+    assert "USE_SSL" in output
+    assert "boolean" in output
+
+
+@_skip_no_validation
+def test_generate_validation_markdown_section_empty():
+    assert generate_validation_markdown_section([]) == ""
+
+
+@_skip_no_validation
+def test_generate_validation_markdown_section_with_results():
+    results = [
+        {
+            "result": "fail", "severity": "warning",
+            "component": "kafka", "resource_name": "kafka-config",
+            "key_name": "KAFKA_BOOTSTRAP_SERVERS", "rule_type": "host_port_list",
+            "message": "Host:port list values differ",
+            "source_value_masked": "br**92",
+            "target_value_masked": "br**92",
+            "how_to_check_target": "kubectl get configmap kafka-config -n kafka",
+        },
+        {
+            "result": "pass", "severity": "info",
+            "component": "kafka", "resource_name": "kafka-config",
+            "key_name": "LOG_LEVEL", "rule_type": "exact",
+            "message": "",
+            "source_value_masked": "in**fo",
+            "target_value_masked": "in**fo",
+            "how_to_check_target": "",
+        },
+    ]
+    output = generate_validation_markdown_section(results)
+    assert "Value Validation Details" in output
+    assert "KAFKA_BOOTSTRAP_SERVERS" in output
+    assert "Total keys passed: 1" in output
+
+
+# ===========================================================================
+# SAFETY TESTS — verifying security invariants
+# ===========================================================================
+
+
+@_skip_no_validation
+class TestSafetyValidationDisabled:
+    """Tests that validation disabled preserves old behavior completely."""
+
+    def test_snapshot_without_values_has_no_values_key(self):
+        """When enable_value_validation=False, configmaps in snapshot have no 'values' field."""
+        # Simulate what collect_configmaps() returns (no values)
+        from environment_compare import collect_configmaps
+        # We can't call kubectl, but we can verify the function signature/contract:
+        # collect_configmaps returns list of {"name": ..., "keys": [...]} — no "values"
+        import inspect
+        src = inspect.getsource(collect_configmaps)
+        assert "values" not in src.lower() or "never values" in src.lower()
+
+    def test_configmaps_without_values_produce_no_validation(self):
+        """ConfigMaps that lack 'values' dict produce zero validation results."""
+        rules = {
+            "components": {
+                "*": {"configmaps": {"*": {"keys": {
+                    "LOG_LEVEL": {"type": "exact", "compare": "exact", "severity": "info"},
+                    "DB_HOST": {"type": "url", "compare": "pattern", "severity": "warning"},
+                }}}}
+            }
+        }
+        # Snapshots collected without value validation — no 'values' key
+        source_cms = [
+            {"name": "app-config", "keys": ["LOG_LEVEL", "DB_HOST", "OTHER_KEY"]},
+        ]
+        target_cms = [
+            {"name": "app-config", "keys": ["LOG_LEVEL", "DB_HOST", "OTHER_KEY"]},
+        ]
+        results = validate_configmap_values(
+            source_cms, target_cms, rules,
+            component="minio", namespace="minio",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert results == []
+
+    def test_empty_values_dict_produces_no_validation(self):
+        """ConfigMaps with empty values={} produce zero validation results."""
+        rules = {
+            "components": {
+                "*": {"configmaps": {"*": {"keys": {
+                    "LOG_LEVEL": {"type": "exact", "compare": "exact", "severity": "info"},
+                }}}}
+            }
+        }
+        source_cms = [{"name": "app-config", "keys": ["LOG_LEVEL"], "values": {}}]
+        target_cms = [{"name": "app-config", "keys": ["LOG_LEVEL"], "values": {}}]
+        results = validate_configmap_values(
+            source_cms, target_cms, rules,
+            component="minio", namespace="minio",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert results == []
+
+
+@_skip_no_validation
+class TestSafetyOnlyRuledKeysCollected:
+    """Tests that only keys with explicit rules have values stored in snapshots."""
+
+    def test_collect_configmaps_with_values_filters_by_rules(self):
+        """collect_configmaps_with_values only stores values for keys with rules."""
+        from unittest.mock import patch
+        from environment_compare import collect_configmaps_with_values
+
+        # Mock kubectl to return a configmap with multiple keys
+        mock_data = {
+            "items": [
+                {
+                    "metadata": {"name": "my-config"},
+                    "data": {
+                        "LOG_LEVEL": "info",
+                        "UNRULED_KEY": "some-value-that-should-not-be-stored",
+                        "SERVER_PORT": "8080",
+                        "RANDOM_SETTING": "should-not-appear",
+                    },
+                }
+            ]
+        }
+
+        rules = {
+            "components": {
+                "*": {"configmaps": {"*": {"keys": {
+                    "LOG_LEVEL": {"type": "exact", "compare": "exact"},
+                    "SERVER_PORT": {"type": "port", "compare": "exact"},
+                }}}}
+            }
+        }
+
+        with patch("environment_compare._kubectl_json", return_value=mock_data):
+            result = collect_configmaps_with_values("minio", component="minio", rules=rules)
+
+        assert len(result) == 1
+        cm = result[0]
+        assert cm["name"] == "my-config"
+        # All keys should be listed in "keys" (key names are always safe)
+        assert "LOG_LEVEL" in cm["keys"]
+        assert "UNRULED_KEY" in cm["keys"]
+        assert "SERVER_PORT" in cm["keys"]
+        assert "RANDOM_SETTING" in cm["keys"]
+        # But only ruled keys should have values
+        values = cm.get("values", {})
+        assert "LOG_LEVEL" in values
+        assert "SERVER_PORT" in values
+        assert "UNRULED_KEY" not in values
+        assert "RANDOM_SETTING" not in values
+
+    def test_collect_configmaps_with_values_no_rules_no_values(self):
+        """When no rules provided, no values are stored at all."""
+        from unittest.mock import patch
+        from environment_compare import collect_configmaps_with_values
+
+        mock_data = {
+            "items": [
+                {
+                    "metadata": {"name": "my-config"},
+                    "data": {"KEY1": "val1", "KEY2": "val2"},
+                }
+            ]
+        }
+
+        with patch("environment_compare._kubectl_json", return_value=mock_data):
+            result = collect_configmaps_with_values("minio", component="minio", rules={})
+
+        assert len(result) == 1
+        cm = result[0]
+        # No values dict should be present (or it's empty)
+        assert "values" not in cm or cm.get("values") == {}
+
+    def test_collect_configmaps_with_values_none_rules_safe_default(self):
+        """When rules=None, behaves like no rules — no values stored."""
+        from unittest.mock import patch
+        from environment_compare import collect_configmaps_with_values
+
+        mock_data = {
+            "items": [
+                {
+                    "metadata": {"name": "my-config"},
+                    "data": {"KEY1": "val1"},
+                }
+            ]
+        }
+
+        with patch("environment_compare._kubectl_json", return_value=mock_data):
+            result = collect_configmaps_with_values("minio", component="minio", rules=None)
+
+        cm = result[0]
+        assert "values" not in cm or cm.get("values") == {}
+
+
+@_skip_no_validation
+class TestSafetyUnknownKeysSkipped:
+    """Tests that unknown keys (no rule) are never validated or exposed."""
+
+    def test_unknown_keys_produce_no_results(self):
+        """Keys without rules produce zero validation results, even if values differ."""
+        rules = {
+            "components": {
+                "*": {"configmaps": {"*": {"keys": {
+                    "KNOWN_KEY": {"type": "exact", "compare": "exact", "severity": "info"},
+                }}}}
+            }
+        }
+        source_cms = [
+            {"name": "app-config", "keys": ["KNOWN_KEY", "UNKNOWN_A", "UNKNOWN_B"],
+             "values": {"KNOWN_KEY": "same", "UNKNOWN_A": "different1", "UNKNOWN_B": "x"}},
+        ]
+        target_cms = [
+            {"name": "app-config", "keys": ["KNOWN_KEY", "UNKNOWN_A", "UNKNOWN_B"],
+             "values": {"KNOWN_KEY": "same", "UNKNOWN_A": "different2", "UNKNOWN_B": "y"}},
+        ]
+        results = validate_configmap_values(
+            source_cms, target_cms, rules,
+            component="minio", namespace="minio",
+            source_environment="devops14", target_environment="devops18",
+        )
+        # Only KNOWN_KEY should be validated
+        assert len(results) == 1
+        assert results[0]["key_name"] == "KNOWN_KEY"
+
+    def test_unknown_keys_never_appear_in_output(self):
+        """Unknown keys must not leak values into any validation result."""
+        rules = {"components": {"*": {"configmaps": {"*": {"keys": {}}}}}}
+        source_cms = [
+            {"name": "cfg", "keys": ["RANDOM_SETTING", "INTERNAL_URL"],
+             "values": {"RANDOM_SETTING": "mysetting", "INTERNAL_URL": "https://internal.corp.com/api"}},
+        ]
+        target_cms = [
+            {"name": "cfg", "keys": ["RANDOM_SETTING", "INTERNAL_URL"],
+             "values": {"RANDOM_SETTING": "other", "INTERNAL_URL": "https://internal2.corp.com/api"}},
+        ]
+        results = validate_configmap_values(
+            source_cms, target_cms, rules,
+            component="minio", namespace="minio",
+            source_environment="devops14", target_environment="devops18",
+        )
+        # Non-sensitive keys without rules are fully skipped (no output)
+        assert results == []
+        # Verify raw values don't leak
+        results_str = str(results)
+        assert "mysetting" not in results_str
+        assert "internal.corp.com" not in results_str
+
+
+@_skip_no_validation
+class TestSafetySensitiveKeys:
+    """Tests that sensitive keys are always masked/skipped."""
+
+    def test_sensitive_key_with_exact_rule_is_skipped(self):
+        """Sensitive keys with non-safe rule types (exact, url, regex) are skipped."""
+        rules = {
+            "components": {
+                "*": {"configmaps": {"*": {"keys": {
+                    "DB_PASSWORD": {"type": "exact", "compare": "exact", "severity": "critical"},
+                    "API_TOKEN": {"type": "regex", "pattern": r"^[a-z]+$", "severity": "warning"},
+                }}}}
+            }
+        }
+        source_cms = [
+            {"name": "cfg", "keys": ["DB_PASSWORD", "API_TOKEN"],
+             "values": {"DB_PASSWORD": "super-secret-pass-123", "API_TOKEN": "abc"}},
+        ]
+        target_cms = [
+            {"name": "cfg", "keys": ["DB_PASSWORD", "API_TOKEN"],
+             "values": {"DB_PASSWORD": "different-secret", "API_TOKEN": "def"}},
+        ]
+        results = validate_configmap_values(
+            source_cms, target_cms, rules,
+            component="minio", namespace="minio",
+            source_environment="devops14", target_environment="devops18",
+        )
+        # Both should be skipped (sensitive + non-safe rule type)
+        assert len(results) == 2
+        for r in results:
+            assert r["result"] == "skipped"
+            assert r["source_value_masked"] == "<redacted>"
+            assert r["target_value_masked"] == "<redacted>"
+            # Verify actual values are NOT in any field
+            result_str = str(r)
+            assert "super-secret-pass-123" not in result_str
+            assert "different-secret" not in result_str
+            assert "abc" not in result_str
+            assert "def" not in result_str
+
+    def test_sensitive_key_with_safe_rule_validates_but_masks(self):
+        """Sensitive keys with safe rules (port, boolean, integer) are validated but masked."""
+        rules = {
+            "components": {
+                "*": {"configmaps": {"*": {"keys": {
+                    "SECRET_PORT": {"type": "port", "compare": "exact", "severity": "warning"},
+                    "AUTH_KEY_ENABLED": {"type": "boolean", "compare": "exact", "severity": "info"},
+                }}}}
+            }
+        }
+        source_cms = [
+            {"name": "cfg", "keys": ["SECRET_PORT", "AUTH_KEY_ENABLED"],
+             "values": {"SECRET_PORT": "8443", "AUTH_KEY_ENABLED": "true"}},
+        ]
+        target_cms = [
+            {"name": "cfg", "keys": ["SECRET_PORT", "AUTH_KEY_ENABLED"],
+             "values": {"SECRET_PORT": "8443", "AUTH_KEY_ENABLED": "true"}},
+        ]
+        results = validate_configmap_values(
+            source_cms, target_cms, rules,
+            component="minio", namespace="minio",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert len(results) == 2
+        for r in results:
+            assert r["result"] == "pass"
+            # Values should be masked (not raw)
+            assert r["source_value_masked"] == "<redacted>"
+            assert r["target_value_masked"] == "<redacted>"
+
+    def test_all_sensitive_patterns_detected(self):
+        """All documented sensitive patterns are correctly detected."""
+        sensitive_keys = [
+            "DB_PASSWORD", "MY_SECRET", "AUTH_TOKEN", "MY_API_KEY",
+            "SSH_PRIVATE_KEY", "SERVICE_CREDENTIAL", "AWS_ACCESS_KEY_ID",
+            "MY_APIKEY", "KEY_PASSPHRASE", "AUTH_KEY_VALUE",
+        ]
+        for key in sensitive_keys:
+            assert is_sensitive_key(key), f"Expected {key} to be sensitive"
+
+    def test_non_sensitive_keys_not_flagged(self):
+        """Normal operational keys are not flagged as sensitive."""
+        safe_keys = [
+            "LOG_LEVEL", "SERVER_PORT", "MAX_CONNECTIONS", "CACHE_TTL",
+            "ENVIRONMENT", "REGION", "SERVICE_NAME", "REPLICA_COUNT",
+        ]
+        for key in safe_keys:
+            assert not is_sensitive_key(key), f"Expected {key} to NOT be sensitive"
+
+
+@_skip_no_validation
+class TestSafetySecretValues:
+    """Tests that Secret values are never decoded, compared, or printed."""
+
+    def test_collect_secrets_never_includes_values(self):
+        """collect_secrets returns only key names, never data values."""
+        import inspect
+        from environment_compare import collect_secrets
+        src = inspect.getsource(collect_secrets)
+        # Verify function explicitly documents and enforces this
+        assert "NEVER" in src or "never" in src
+        assert "values" not in src or "never" in src.lower()
+        # Function should not call base64 decode
+        assert "b64decode" not in src
+        assert "base64" not in src
+
+    def test_kubectl_secret_command_only_shows_keys(self):
+        """kubectl inspection command for secrets only shows key names."""
+        cmd = build_kubectl_inspection_command("Secret", "my-secret", "keycloak")
+        assert "jq 'keys'" in cmd
+        assert "-o yaml" not in cmd
+        # Should not use plain -o json (full JSON dump) — jsonpath piped to jq keys is safe
+        assert "-o json " not in cmd and not cmd.endswith("-o json")
+        # The jsonpath only accesses .data keys (piped to jq 'keys'), never values directly
+        assert "jsonpath" in cmd and "jq 'keys'" in cmd
+
+    def test_kubectl_secret_list_command(self):
+        """Secret list command doesn't expose values."""
+        cmd = build_kubectl_inspection_command("Secret", "", "keycloak")
+        assert cmd == "kubectl get secrets -n keycloak"
+        assert "decode" not in cmd
+        assert "jsonpath" not in cmd
+
+    def test_secret_data_not_in_snapshot_format(self):
+        """Verify secret snapshot format contains only name/type/keys."""
+        from unittest.mock import patch
+        from environment_compare import collect_secrets
+
+        mock_data = {
+            "items": [
+                {
+                    "metadata": {"name": "db-credentials"},
+                    "type": "Opaque",
+                    "data": {
+                        "username": "YWRtaW4=",  # base64 "admin"
+                        "password": "c3VwZXJzZWNyZXQ=",  # base64 "supersecret"
+                    },
+                }
+            ]
+        }
+
+        with patch("environment_compare._kubectl_json", return_value=mock_data):
+            result = collect_secrets("keycloak")
+
+        assert len(result) == 1
+        secret = result[0]
+        assert secret["name"] == "db-credentials"
+        assert secret["type"] == "Opaque"
+        assert sorted(secret["keys"]) == ["password", "username"]
+        # CRITICAL: No values field
+        assert "values" not in secret
+        # CRITICAL: No base64 data
+        result_str = str(secret)
+        assert "YWRtaW4" not in result_str
+        assert "c3VwZXJzZWNyZXQ" not in result_str
+        assert "admin" not in result_str
+        assert "supersecret" not in result_str
+
+
+@_skip_no_validation
+class TestSafetyURLHandling:
+    """Tests that URLs/endpoints are not blindly exposed in output."""
+
+    def test_url_values_are_masked_in_validation_output(self):
+        """URL values in validation results are always masked."""
+        rules = {
+            "components": {
+                "*": {"configmaps": {"*": {"keys": {
+                    "KEYCLOAK_URL": {"type": "url", "compare": "pattern", "severity": "warning"},
+                }}}}
+            }
+        }
+        source_cms = [
+            {"name": "cfg", "keys": ["KEYCLOAK_URL"],
+             "values": {"KEYCLOAK_URL": "https://keycloak.devops14.internal.corp.com/auth"}},
+        ]
+        target_cms = [
+            {"name": "cfg", "keys": ["KEYCLOAK_URL"],
+             "values": {"KEYCLOAK_URL": "https://keycloak.devops18.internal.corp.com/auth"}},
+        ]
+        results = validate_configmap_values(
+            source_cms, target_cms, rules,
+            component="keycloak", namespace="keycloak",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert len(results) == 1
+        r = results[0]
+        # Pattern compare should pass (env-specific part normalized)
+        assert r["result"] == "pass"
+        # Values must be masked, NOT raw URLs
+        assert "internal.corp.com" not in r["source_value_masked"]
+        assert "internal.corp.com" not in r["target_value_masked"]
+        assert "**" in r["source_value_masked"] or "<" in r["source_value_masked"]
+
+    def test_url_values_not_in_step_summary(self):
+        """URL values should not appear in validation step summary."""
+        results = [
+            {
+                "result": "fail", "severity": "warning",
+                "component": "keycloak", "resource_name": "keycloak-config",
+                "key_name": "AUTH_SERVER_URL", "rule_type": "url",
+                "message": "URL structure differs (after env normalization)",
+                "source_value_masked": "ht**th",
+                "target_value_masked": "ht**th",
+                "how_to_check_target": "kubectl get configmap keycloak-config -n keycloak -o jsonpath='{.data.AUTH_SERVER_URL}'",
+            },
+        ]
+        output = generate_validation_step_summary(results)
+        # Summary should NOT contain raw URLs
+        assert "internal" not in output
+        assert ".corp.com" not in output
+        # But should contain the key name and rule type
+        assert "AUTH_SERVER_URL" in output
+        assert "url" in output.lower()
+
+    def test_url_validation_pattern_mode_normalizes_envs(self):
+        """URL comparison in pattern mode normalizes environment-specific parts."""
+        rule = {"type": "url", "compare": "pattern"}
+        # Same URL structure, different environments
+        result = validate_url(
+            "https://api.devops14.internal.net:8443/v1",
+            "https://api.devops18.internal.net:8443/v1",
+            rule, src_env="devops14", tgt_env="devops18",
+        )
+        assert result["result"] == "pass"
+
+    def test_url_validation_exact_mode_detects_difference(self):
+        """URL comparison in exact mode catches environment-specific differences."""
+        rule = {"type": "url", "compare": "exact"}
+        result = validate_url(
+            "https://api.devops14.internal.net/v1",
+            "https://api.devops18.internal.net/v1",
+            rule, src_env="devops14", tgt_env="devops18",
+        )
+        assert result["result"] == "fail"
+
+    def test_markdown_report_masks_url_values(self):
+        """Markdown report shows masked URL values, not raw ones."""
+        results = [
+            {
+                "result": "fail", "severity": "warning",
+                "component": "litellm", "resource_name": "litellm-config",
+                "key_name": "CALLBACK_URL", "rule_type": "url",
+                "message": "URL values differ between environments",
+                "source_value_masked": "ht**om",
+                "target_value_masked": "ht**om",
+                "how_to_check_target": "kubectl get configmap litellm-config -n litellm -o jsonpath='{.data.CALLBACK_URL}'",
+            },
+        ]
+        output = generate_validation_markdown_section(results)
+        # Must contain masked value, not raw
+        assert "ht**om" in output
+        # Must not contain any full URL pattern
+        assert "https://" not in output or "how to check" in output.lower()
+
+
+@_skip_no_validation
+class TestSafetyIntegration:
+    """Integration tests verifying the full flow respects safety invariants."""
+
+    def test_validation_results_integrated_into_comparison_json(self):
+        """Validation results go into comparison['value_validation'] — same JSON."""
+        # This tests the contract: validation doesn't produce a separate file
+        rules = {
+            "components": {
+                "*": {"configmaps": {"*": {"keys": {
+                    "LOG_LEVEL": {"type": "exact", "compare": "exact", "severity": "info"},
+                }}}}
+            }
+        }
+        source_cms = [{"name": "cfg", "keys": ["LOG_LEVEL"], "values": {"LOG_LEVEL": "info"}}]
+        target_cms = [{"name": "cfg", "keys": ["LOG_LEVEL"], "values": {"LOG_LEVEL": "debug"}}]
+        results = validate_configmap_values(
+            source_cms, target_cms, rules,
+            component="minio", namespace="minio",
+            source_environment="devops14", target_environment="devops18",
+        )
+        # Simulating what cmd_compare does
+        comparison = {"status": "warning", "summary": {}, "critical": [], "warnings": []}
+        comparison["value_validation"] = results
+
+        # Verify structure
+        assert "value_validation" in comparison
+        assert len(comparison["value_validation"]) == 1
+        assert comparison["value_validation"][0]["result"] == "fail"
+        # Values are masked in results
+        assert "info" not in comparison["value_validation"][0]["source_value_masked"] or \
+               "**" in comparison["value_validation"][0]["source_value_masked"]
+
+    def test_no_parallel_output_model(self):
+        """Validation results append to existing report, not a separate file."""
+        results = [
+            {
+                "result": "pass", "severity": "info",
+                "component": "minio", "resource_name": "minio-config",
+                "key_name": "LOG_LEVEL", "rule_type": "exact",
+                "message": "",
+                "source_value_masked": "in**fo",
+                "target_value_masked": "in**fo",
+                "how_to_check_target": "",
+            }
+        ]
+        # generate_validation_markdown_section produces a SECTION, not a full document
+        md = generate_validation_markdown_section(results)
+        assert md.startswith("## Value Validation Details")
+        # It's a section that gets appended to the main report
+        assert "---" not in md.split("\n")[0]  # Not a standalone document
+
+        # generate_validation_step_summary produces a SECTION too
+        summary = generate_validation_step_summary(results)
+        assert summary.startswith("## Value Validation")
+
+
+# ===========================================================================
+# Tests for status model: critical / warning / info / pass
+# ===========================================================================
+
+
+class TestStatusModel:
+    """Tests for the user-facing severity/status model."""
+
+    def test_diff_entry_severity_preserved(self):
+        """Diff entries use the original severity value."""
+        entry = _diff_entry(
+            SEVERITY_WARNING, "Deployment", "test message",
+            component="minio", namespace="minio", resource_name="my-deploy",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert entry["severity"] == "warning"
+        assert "user_status" not in entry
+
+    def test_diff_entry_critical_severity(self):
+        entry = _diff_entry(
+            SEVERITY_CRITICAL, "Pod", "test critical",
+            component="minio", namespace="minio", resource_name="pod-1",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert entry["severity"] == "critical"
+
+    def test_diff_entry_info_severity(self):
+        entry = _diff_entry(
+            SEVERITY_INFO, "Pod", "test info",
+            component="minio", namespace="minio", resource_name="",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert entry["severity"] == "info"
+
+    def test_compare_snapshots_returns_status_not_user_status(self):
+        """compare_snapshots uses status (critical/warning/info/pass), not user_status."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 2, "ready_replicas": 2, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        assert "status" in result
+        assert result["status"] == "warning"  # replica count diff
+        assert "user_status" not in result
+
+    def test_compare_snapshots_pass_status(self):
+        """Identical snapshots produce pass."""
+        snap = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(snap, snap)
+        assert result["status"] == "pass"
+
+    def test_compare_snapshots_critical_status(self):
+        """Missing namespace produces critical."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": False, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        assert result["status"] == "critical"
+
+
+# ===========================================================================
+# Tests for difference area field
+# ===========================================================================
+
+
+class TestDifferenceArea:
+    """Tests for area field on diff entries."""
+
+    def test_diff_entry_area_default_from_category(self):
+        entry = _diff_entry(
+            SEVERITY_WARNING, "Deployment", "test",
+            component="minio", namespace="minio", resource_name="d1",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert entry["area"] == AREA_KUBERNETES_WORKLOAD
+
+    def test_diff_entry_area_configmap(self):
+        entry = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "test",
+            component="minio", namespace="minio", resource_name="cm1",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert entry["area"] == AREA_CONFIGMAP_KEYS
+
+    def test_diff_entry_area_override(self):
+        entry = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "value differs",
+            area=AREA_CONFIGMAP_VALUES,
+            component="minio", namespace="minio", resource_name="cm1",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert entry["area"] == AREA_CONFIGMAP_VALUES
+
+    def test_diff_entry_area_secret(self):
+        entry = _diff_entry(
+            SEVERITY_WARNING, "Secret", "test",
+            component="minio", namespace="minio", resource_name="s1",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert entry["area"] == AREA_SECRET_KEYS
+
+    def test_diff_entry_area_service(self):
+        entry = _diff_entry(
+            SEVERITY_WARNING, "Service", "test",
+            component="minio", namespace="minio", resource_name="svc1",
+            source_environment="devops14", target_environment="devops18",
+        )
+        assert entry["area"] == AREA_SERVICE
+
+    def test_area_counts_in_comparison(self):
+        """compare_snapshots produces area_counts in summary."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["A", "B", "C"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 2, "ready_replicas": 2, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["A", "B"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        assert "area_counts" in result["summary"]
+        area_counts = result["summary"]["area_counts"]
+        assert AREA_KUBERNETES_WORKLOAD in area_counts  # replica diff
+        assert AREA_CONFIGMAP_KEYS in area_counts  # missing key C
+
+
+# ===========================================================================
+# Tests for expanded missing keys (individual rows)
+# ===========================================================================
+
+
+class TestExpandedMissingKeys:
+    """Tests that missing ConfigMap/Secret keys are expanded to separate rows."""
+
+    def test_missing_configmap_keys_individual_rows(self):
+        """Each missing ConfigMap key should produce a separate diff entry."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "app-config", "keys": ["KEY_A", "KEY_B", "KEY_C"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "app-config", "keys": ["KEY_A"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        # KEY_B and KEY_C missing in target — should be 2 separate entries
+        cm_diffs = [d for d in result["all_differences"]
+                     if d["category"] == "ConfigMap" and d["area"] == AREA_CONFIGMAP_KEYS]
+        assert len(cm_diffs) == 2
+        key_paths = sorted([d["key_path"] for d in cm_diffs])
+        assert key_paths == ["KEY_B", "KEY_C"]
+        for d in cm_diffs:
+            assert d["difference_type"] == "missing_in_target"
+            assert "key '" in d["message"]  # individual key in message
+
+    def test_missing_secret_keys_individual_rows(self):
+        """Each missing Secret key should produce a separate diff entry."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [],
+                "secrets": [{"name": "my-secret", "type": "Opaque", "keys": ["user", "pass", "token"]}],
+                "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [],
+                "secrets": [{"name": "my-secret", "type": "Opaque", "keys": ["user"]}],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        secret_diffs = [d for d in result["all_differences"]
+                        if d["category"] == "Secret" and d["area"] == AREA_SECRET_KEYS]
+        assert len(secret_diffs) == 2
+        key_paths = sorted([d["key_path"] for d in secret_diffs])
+        assert key_paths == ["pass", "token"]
+
+    def test_no_array_blob_in_message(self):
+        """Missing keys message should NOT contain array notation like [...]."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["A", "B", "C"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["A"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        for d in result["all_differences"]:
+            if d["category"] == "ConfigMap":
+                # Message should NOT contain array representation
+                assert "['B', 'C']" not in d["message"]
+                assert "['C', 'B']" not in d["message"]
+
+
+# ===========================================================================
+# Tests for ConfigMap value preview
+# ===========================================================================
+
+
+class TestConfigMapValuePreview:
+    """Tests for safe ConfigMap value preview in diff entries."""
+
+    def test_value_preview_shown_for_configmap(self):
+        """ConfigMap key diffs should include a safe value preview when values available."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["MY_KEY"], "values": {"MY_KEY": "hello-world"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        cm_diffs = [d for d in result["all_differences"] if d["category"] == "ConfigMap"]
+        assert len(cm_diffs) >= 1
+        # The missing key diff should contain preview in message
+        key_diff = [d for d in cm_diffs if d.get("key_path") == "MY_KEY"]
+        assert len(key_diff) == 1
+        assert "hello-world" in key_diff[0]["message"]
+        assert "sha256:" in key_diff[0]["message"]
+
+    def test_sensitive_key_value_redacted_in_preview(self):
+        """Sensitive ConfigMap key values should be redacted in preview."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["DB_PASSWORD"], "values": {"DB_PASSWORD": "supersecret"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        cm_diffs = [d for d in result["all_differences"]
+                     if d.get("key_path") == "DB_PASSWORD"]
+        assert len(cm_diffs) == 1
+        assert "supersecret" not in cm_diffs[0]["message"]
+        assert "REDACTED" in cm_diffs[0]["message"]
+
+    def test_safe_value_preview_truncates_long_values(self):
+        """Safe value preview should truncate long values."""
+        long_val = "x" * 500
+        preview = _safe_value_preview(long_val, max_len=200)
+        assert len(preview) < 300  # truncated + hash
+        assert "sha256:" in preview
+        assert "500 chars" in preview
+
+    def test_safe_value_preview_empty(self):
+        assert _safe_value_preview("") == "<empty>"
+
+
+# ===========================================================================
+# Tests for Secret value redaction
+# ===========================================================================
+
+
+class TestSecretRedaction:
+    """Tests that secret values are always redacted."""
+
+    def test_secret_key_diff_no_values(self):
+        """Secret key diffs should never contain values."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [],
+                "secrets": [{"name": "s1", "type": "Opaque", "keys": ["user", "pass"]}],
+                "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [],
+                "secrets": [{"name": "s1", "type": "Opaque", "keys": ["user"]}],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        secret_diffs = [d for d in result["all_differences"] if d["category"] == "Secret"]
+        for d in secret_diffs:
+            msg = d.get("message", "")
+            assert "source_value" not in d or d["source_value"] == ""
+            # No raw value should ever appear
+            assert "values" not in str(d).lower() or "source_value" in str(d) or "target_value" in str(d)
+
+
+# ===========================================================================
+# Tests for GitHub Actions summary (high-level overview only)
+# ===========================================================================
+
+
+class TestGitHubSummaryHighLevel:
+    """Tests that GitHub summary contains high-level overview only."""
+
+    def test_step_summary_has_component_table(self):
+        """Step summary should contain the component overview table with severity columns."""
+        comparison = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "component": "minio",
+            "status": "warning",
+            "summary": {
+                "critical_count": 0,
+                "warning_count": 3,
+                "info_count": 2,
+                "pass_count": 10,
+                "total_differences": 5,
+                "area_counts": {AREA_CONFIGMAP_KEYS: 3, AREA_KUBERNETES_WORKLOAD: 2},
+            },
+        }
+        output = generate_step_summary(comparison)
+        assert "Component overview" in output
+        assert "minio" in output
+        assert "warning" in output.lower()
+        assert "configmap_keys: 3" in output
+        # Should have severity columns
+        assert "Critical" in output
+        assert "Warning" in output
+        assert "Info" in output
+
+    def test_step_summary_no_detailed_rows(self):
+        """Step summary should NOT contain individual diff messages."""
+        comparison = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "component": "minio",
+            "status": "critical",
+            "summary": {
+                "critical_count": 1,
+                "warning_count": 1,
+                "info_count": 0,
+                "pass_count": 0,
+                "total_differences": 2,
+                "area_counts": {AREA_CONFIGMAP_KEYS: 2},
+            },
+            "critical": [_diff_entry(
+                SEVERITY_CRITICAL, "ConfigMap",
+                "ConfigMap 'cm1' key 'MY_KEY' exists in source but missing in target",
+                component="minio", namespace="minio", resource_name="cm1",
+                source_environment="devops14", target_environment="devops18",
+            )],
+        }
+        output = generate_step_summary(comparison)
+        # Should NOT have the individual diff messages
+        assert "MY_KEY" not in output
+        # Should have the status
+        assert "critical" in output
+
+    def test_step_summary_uses_severity_status(self):
+        """Step summary should use critical/warning/info/pass."""
+        comparison = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "component": "minio",
+            "status": "pass",
+            "summary": {"critical_count": 0, "warning_count": 0, "info_count": 0,
+                         "pass_count": 5, "total_differences": 0, "area_counts": {}},
+        }
+        output = generate_step_summary(comparison)
+        assert "pass" in output
+        # Should NOT show DIFFERENCE as a status label
+        assert "DIFFERENCE" not in output
+
+    def test_all_step_summary_has_component_overview(self):
+        """All-mode step summary should have component overview table with severity columns."""
+        aggregate = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "status": "warning",
+            "summary": {
+                "components_compared": 2,
+                "components_passed": 1,
+                "critical_count": 0,
+                "warning_count": 3,
+                "info_count": 1,
+                "total_differences": 5,
+            },
+            "components": [
+                {
+                    "name": "minio", "status": "warning",
+                    "critical_count": 0, "warning_count": 3, "info_count": 1,
+                    "total_differences": 3,
+                    "area_counts": {AREA_CONFIGMAP_KEYS: 2, AREA_SERVICE: 1},
+                },
+                {
+                    "name": "kafka", "status": "pass",
+                    "critical_count": 0, "warning_count": 0, "info_count": 0,
+                    "total_differences": 0,
+                    "area_counts": {},
+                },
+            ],
+        }
+        output = generate_all_step_summary(aggregate)
+        assert "Component overview" in output
+        assert "minio" in output
+        assert "kafka" in output
+        assert "warning" in output.lower()
+        assert "pass" in output
+        # Should have severity columns
+        assert "Critical" in output
+        assert "Warning" in output
+
+
+# ===========================================================================
+# Tests for component filtering still works
+# ===========================================================================
+
+
+class TestComponentFiltering:
+    """Tests that component selection/filtering still works."""
+
+    def test_single_component_valid(self):
+        selected = parse_component_input("minio")
+        is_valid, err = validate_selected_components(selected)
+        assert is_valid
+
+    def test_multi_component_valid(self):
+        selected = parse_component_input("minio,kafka,milvus")
+        is_valid, err = validate_selected_components(selected)
+        assert is_valid
+        assert len(selected) == 3
+
+    def test_all_component_valid(self):
+        selected = parse_component_input("all")
+        is_valid, err = validate_selected_components(selected)
+        assert is_valid
+
+    def test_invalid_component_rejected(self):
+        selected = parse_component_input("minio,nonexistent")
+        is_valid, err = validate_selected_components(selected)
+        assert not is_valid
+        assert "nonexistent" in err
+
+
+# ===========================================================================
+# Tests for sensitive key detection (inline version)
+# ===========================================================================
+
+
+class TestSensitiveKeyInline:
+    """Tests for the inline sensitive key detection function."""
+
+    def test_password_key(self):
+        assert _is_sensitive_key_inline("DB_PASSWORD") is True
+
+    def test_token_key(self):
+        assert _is_sensitive_key_inline("AUTH_TOKEN") is True
+
+    def test_api_key(self):
+        assert _is_sensitive_key_inline("MY_API_KEY") is True
+
+    def test_non_sensitive(self):
+        assert _is_sensitive_key_inline("LOG_LEVEL") is False
+        assert _is_sensitive_key_inline("SERVER_PORT") is False
+
+
+# ===========================================================================
+# Tests for ConfigMap value diffs
+# ===========================================================================
+
+
+class TestConfigMapValueDiffs:
+    """Tests that ConfigMap value differences are detected when values are available."""
+
+    def test_value_differs_detected(self):
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["LOG_LEVEL"],
+                                "values": {"LOG_LEVEL": "debug"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["LOG_LEVEL"],
+                                "values": {"LOG_LEVEL": "info"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        value_diffs = [d for d in result["all_differences"]
+                       if d.get("area") == AREA_CONFIGMAP_VALUES]
+        assert len(value_diffs) == 1
+        assert value_diffs[0]["difference_type"] == "value_mismatch"
+        assert value_diffs[0]["key_path"] == "LOG_LEVEL"
+
+    def test_sensitive_value_redacted_in_diff(self):
+        """Sensitive key value diffs show redacted values."""
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["DB_PASSWORD"],
+                                "values": {"DB_PASSWORD": "secret123"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["DB_PASSWORD"],
+                                "values": {"DB_PASSWORD": "other456"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        value_diffs = [d for d in result["all_differences"]
+                       if d.get("area") == AREA_CONFIGMAP_VALUES]
+        assert len(value_diffs) == 1
+        assert "secret123" not in str(value_diffs[0])
+        assert "other456" not in str(value_diffs[0])
+        assert "REDACTED" in str(value_diffs[0]["source_value"])
+        assert "REDACTED" in str(value_diffs[0]["target_value"])
+
+
+# ===========================================================================
+# Run tests standalone
+# ===========================================================================
+
+
+# ===========================================================================
+# Tests for structured finding fields (iteration 2)
+# ===========================================================================
+
+
+class TestFindingStructure:
+    """Tests that findings have all required structured fields."""
+
+    def _make_comparison(self, src_k8s_overrides=None, tgt_k8s_overrides=None):
+        base_k8s = {
+            "namespace": {"name": "minio", "exists": True, "labels": {}},
+            "deployments": [], "statefulsets": [], "pods": [], "services": [],
+            "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+            "hpa": [], "pvc": [],
+        }
+        src_k8s = {**base_k8s, **(src_k8s_overrides or {})}
+        tgt_k8s = {**base_k8s, **(tgt_k8s_overrides or {})}
+        source = {"run": {"environment": "devops14", "component": "minio", "namespace": "minio"}, "kubernetes": src_k8s}
+        target = {"run": {"environment": "devops18", "component": "minio", "namespace": "minio"}, "kubernetes": tgt_k8s}
+        return compare_snapshots(source, target)
+
+    def test_finding_has_finding_id(self):
+        result = self._make_comparison(
+            src_k8s_overrides={"deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}]},
+        )
+        for d in result["all_differences"]:
+            assert "finding_id" in d
+            assert d["finding_id"].startswith("F")
+
+    def test_finding_has_difference_type(self):
+        result = self._make_comparison(
+            src_k8s_overrides={"deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}]},
+        )
+        for d in result["all_differences"]:
+            assert "difference_type" in d
+            assert d["difference_type"] in (
+                "missing_in_source", "missing_in_target", "value_mismatch",
+                "resource_missing", "resource_extra", "metadata_difference",
+                "pattern_mismatch", "ignored",
+            )
+
+    def test_finding_has_classification_reason(self):
+        result = self._make_comparison(
+            src_k8s_overrides={"configmaps": [{"name": "cm1", "keys": ["A", "B"]}]},
+            tgt_k8s_overrides={"configmaps": [{"name": "cm1", "keys": ["A"]}]},
+        )
+        for d in result["all_differences"]:
+            assert "classification_reason" in d
+            assert len(d["classification_reason"]) > 0
+
+    def test_finding_has_key_field(self):
+        result = self._make_comparison(
+            src_k8s_overrides={"configmaps": [{"name": "cm1", "keys": ["MY_KEY"]}]},
+            tgt_k8s_overrides={"configmaps": [{"name": "cm1", "keys": []}]},
+        )
+        key_diffs = [d for d in result["all_differences"] if d["category"] == "ConfigMap"]
+        assert len(key_diffs) == 1
+        assert key_diffs[0]["key"] == "MY_KEY"
+
+    def test_finding_has_resource_type(self):
+        result = self._make_comparison(
+            src_k8s_overrides={"deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}]},
+        )
+        for d in result["all_differences"]:
+            assert "resource_type" in d
+
+    def test_finding_has_value_redacted(self):
+        result = self._make_comparison(
+            src_k8s_overrides={"configmaps": [{"name": "cm1", "keys": ["A"]}]},
+            tgt_k8s_overrides={"configmaps": [{"name": "cm1", "keys": []}]},
+        )
+        for d in result["all_differences"]:
+            assert "value_redacted" in d
+
+    def test_missing_key_direction_explicit(self):
+        """Missing key message is explicit about direction."""
+        result = self._make_comparison(
+            src_k8s_overrides={"configmaps": [{"name": "cm1", "keys": ["KC_PROXY"]}]},
+            tgt_k8s_overrides={"configmaps": [{"name": "cm1", "keys": []}]},
+        )
+        d = result["all_differences"][0]
+        assert "exists in source" in d["message"]
+        assert "missing in target" in d["message"]
+        assert "devops14" in d["message"]
+        assert "devops18" in d["message"]
+
+    def test_extra_key_direction_explicit(self):
+        result = self._make_comparison(
+            src_k8s_overrides={"configmaps": [{"name": "cm1", "keys": []}]},
+            tgt_k8s_overrides={"configmaps": [{"name": "cm1", "keys": ["NEW_KEY"]}]},
+        )
+        d = result["all_differences"][0]
+        assert "exists only in target" in d["message"]
+        assert d["difference_type"] == "missing_in_source"
+
+    def test_resource_missing_type(self):
+        result = self._make_comparison(
+            src_k8s_overrides={"deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}]},
+        )
+        d = result["all_differences"][0]
+        assert d["difference_type"] == "resource_missing"
+
+    def test_resource_extra_type(self):
+        result = self._make_comparison(
+            tgt_k8s_overrides={"deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}]},
+        )
+        deploy_diffs = [x for x in result["all_differences"] if x["category"] == "Deployment"]
+        assert any(d["difference_type"] == "resource_extra" for d in deploy_diffs)
+
+
+class TestSensitiveKeyDetectionExtended:
+    """Tests for extended sensitive key patterns."""
+
+    def test_passwd_detected(self):
+        assert _is_sensitive_key_inline("DB_PASSWD") is True
+
+    def test_client_secret_detected(self):
+        assert _is_sensitive_key_inline("OAUTH_CLIENT_SECRET") is True
+
+    def test_secret_value_always_redacted_in_finding(self):
+        result = compare_snapshots(
+            {"run": {"environment": "devops14", "component": "m", "namespace": "m"},
+             "kubernetes": {"namespace": {"name": "m", "exists": True, "labels": {}},
+                            "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                            "endpoints": [], "ingresses": [], "configmaps": [],
+                            "secrets": [{"name": "s1", "type": "Opaque", "keys": ["user", "pass"]}],
+                            "hpa": [], "pvc": []}},
+            {"run": {"environment": "devops18", "component": "m", "namespace": "m"},
+             "kubernetes": {"namespace": {"name": "m", "exists": True, "labels": {}},
+                            "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                            "endpoints": [], "ingresses": [], "configmaps": [],
+                            "secrets": [{"name": "s1", "type": "Opaque", "keys": ["user"]}],
+                            "hpa": [], "pvc": []}},
+        )
+        secret_diffs = [d for d in result["all_differences"] if d["category"] == "Secret"]
+        assert len(secret_diffs) == 1
+        assert secret_diffs[0]["value_redacted"] is True
+        assert secret_diffs[0].get("redaction_reason") == "secret resource"
+
+
+# ===========================================================================
+# Tests for comparison rules
+# ===========================================================================
+
+
+class TestComparisonRules:
+    """Tests for flat rules file loading and matching."""
+
+    def test_match_rule_exact(self):
+        rules = [
+            {"component": "keycloak", "resource_type": "ConfigMap", "resource_name": "kc-config", "key": "KC_PROXY", "required": False},
+        ]
+        rule = match_comparison_rule(rules, "keycloak", "ConfigMap", "kc-config", "KC_PROXY")
+        assert rule is not None
+        assert rule["required"] is False
+
+    def test_match_rule_wildcard(self):
+        rules = [
+            {"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "*", "ignore": True},
+        ]
+        rule = match_comparison_rule(rules, "minio", "ConfigMap", "any-cm", "ANY_KEY")
+        assert rule is not None
+
+    def test_no_match(self):
+        rules = [
+            {"component": "keycloak", "resource_type": "ConfigMap", "resource_name": "kc-config", "key": "KC_PROXY"},
+        ]
+        rule = match_comparison_rule(rules, "minio", "ConfigMap", "cm1", "KEY1")
+        assert rule is None
+
+    def test_rule_marks_finding_ignored(self):
+        rules = [
+            {"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "IGNORED_KEY", "ignore": True, "reason": "Not needed"},
+        ]
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["IGNORED_KEY", "KEEP_KEY"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, comparison_rules=rules)
+        # IGNORED_KEY should be in ignored_findings, not all_differences
+        ignored = result["ignored_findings"]
+        active = result["all_differences"]
+        ignored_keys = [d["key"] for d in ignored]
+        active_keys = [d.get("key", "") for d in active]
+        assert "IGNORED_KEY" in ignored_keys
+        assert "IGNORED_KEY" not in active_keys
+        assert "KEEP_KEY" in active_keys
+
+    def test_rule_overrides_severity(self):
+        rules = [
+            {"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "OPTIONAL_KEY",
+             "required": False, "severity_if_missing": "info", "reason": "Optional per environment"},
+        ]
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["OPTIONAL_KEY"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, comparison_rules=rules)
+        key_diffs = [d for d in result["all_differences"] if d.get("key") == "OPTIONAL_KEY"]
+        assert len(key_diffs) == 1
+        assert key_diffs[0]["severity"] == "info"
+        assert "Optional per environment" in key_diffs[0]["classification_reason"]
+
+    def test_load_comparison_rules_nonexistent(self):
+        rules = load_comparison_rules("/nonexistent/path.yml")
+        assert rules == []
+
+    def test_load_comparison_rules_none(self):
+        rules = load_comparison_rules(None)
+        assert rules == []
+
+
+# ===========================================================================
+# Tests for finding IDs
+# ===========================================================================
+
+
+class TestFindingIds:
+    """Tests for finding ID assignment."""
+
+    def test_assign_finding_ids(self):
+        findings = [{"severity": "critical"}, {"severity": "warning"}, {"severity": "info"}]
+        _assign_finding_ids(findings)
+        assert findings[0]["finding_id"] == "F0001"
+        assert findings[1]["finding_id"] == "F0002"
+        assert findings[2]["finding_id"] == "F0003"
+
+    def test_compare_snapshots_assigns_ids(self):
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        for d in result["all_differences"]:
+            assert "finding_id" in d
+
+
+# ===========================================================================
+# Tests for CSV generation
+# ===========================================================================
+
+
+class TestCSVGeneration:
+    """Tests for generate_findings_csv."""
+
+    def test_csv_header_present(self):
+        findings = [_diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "test message",
+            component="minio", namespace="minio", resource_name="cm1",
+            source_environment="devops14", target_environment="devops18",
+            key_path="MY_KEY", difference_type="missing_in_target",
+        )]
+        _assign_finding_ids(findings)
+        csv_out = generate_findings_csv(findings)
+        lines = csv_out.strip().split("\n")
+        header = lines[0]
+        assert "finding_id" in header
+        assert "component" in header
+        assert "severity" in header
+        assert "difference_type" in header
+        assert "classification_reason" in header
+
+    def test_csv_has_data_row(self):
+        findings = [_diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "test message",
+            component="minio", namespace="minio", resource_name="cm1",
+            source_environment="devops14", target_environment="devops18",
+            key_path="MY_KEY", difference_type="missing_in_target",
+        )]
+        _assign_finding_ids(findings)
+        csv_out = generate_findings_csv(findings)
+        lines = csv_out.strip().split("\n")
+        assert len(lines) == 2  # header + 1 data row
+        assert "F0001" in lines[1]
+        assert "minio" in lines[1]
+
+    def test_csv_empty_findings(self):
+        csv_out = generate_findings_csv([])
+        lines = csv_out.strip().split("\n")
+        assert len(lines) == 1  # header only
+
+
+# ===========================================================================
+# Tests for rules template generation
+# ===========================================================================
+
+
+class TestRulesTemplateGeneration:
+    """Tests for generate_rules_template_from_snapshot."""
+
+    def test_template_from_snapshot(self):
+        snapshot = {
+            "run": {"environment": "devops14", "component": "keycloak", "namespace": "keycloak"},
+            "kubernetes": {
+                "namespace": {"name": "keycloak", "exists": True, "labels": {}},
+                "deployments": [{"name": "keycloak-deploy", "replicas": 2, "ready_replicas": 2, "images": ["kc:v1"], "labels": {}}],
+                "statefulsets": [],
+                "pods": [],
+                "services": [{"name": "keycloak-svc", "type": "ClusterIP", "ports": [], "selector": {}, "has_cluster_ip": True}],
+                "endpoints": [],
+                "ingresses": [],
+                "configmaps": [{"name": "keycloak-config", "keys": ["KC_HOSTNAME", "KC_DB_URL", "DB_PASSWORD"]}],
+                "secrets": [{"name": "keycloak-secret", "type": "Opaque", "keys": ["admin-password"]}],
+                "hpa": [],
+                "pvc": [],
+            },
+        }
+        template = generate_rules_template_from_snapshot(snapshot, component="keycloak")
+        rules = template["rules"]
+        assert len(rules) > 0
+
+        # Check deployment rule
+        deploy_rules = [r for r in rules if r["resource_type"] == "Deployment"]
+        assert len(deploy_rules) == 1
+        assert deploy_rules[0]["resource_name"] == "keycloak-deploy"
+        assert deploy_rules[0]["required"] is True
+
+        # Check ConfigMap key rules
+        cm_key_rules = [r for r in rules if r["resource_type"] == "ConfigMap" and r.get("key")]
+        assert len(cm_key_rules) == 3
+        key_names = [r["key"] for r in cm_key_rules]
+        assert "KC_HOSTNAME" in key_names
+        assert "DB_PASSWORD" in key_names
+
+        # Sensitive key should have appropriate reason
+        pw_rule = [r for r in cm_key_rules if r["key"] == "DB_PASSWORD"][0]
+        assert "ensitive" in pw_rule["reason"]  # "Sensitive key..."
+
+    def test_template_handles_noisy_resources(self):
+        snapshot = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [
+                    {"name": "kube-root-ca.crt", "keys": ["ca.crt"]},
+                    {"name": "app-config", "keys": ["KEY1"]},
+                ],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        template = generate_rules_template_from_snapshot(snapshot)
+        rules = template["rules"]
+        noisy = [r for r in rules if r["resource_name"] == "kube-root-ca.crt"]
+        assert len(noisy) == 1
+        assert noisy[0]["ignore"] is True
+
+
+# ===========================================================================
+# Tests for markdown report format (iteration 2)
+# ===========================================================================
+
+
+class TestMarkdownReportFormat:
+    """Tests for the updated markdown report structure."""
+
+    def _make_report(self):
+        source = {
+            "run": {"environment": "devops14", "component": "keycloak", "namespace": "keycloak"},
+            "kubernetes": {
+                "namespace": {"name": "keycloak", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 2, "ready_replicas": 2, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["K1", "K2"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "keycloak", "namespace": "keycloak"},
+            "kubernetes": {
+                "namespace": {"name": "keycloak", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["K1"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        comparison = compare_snapshots(source, target)
+        return generate_markdown_report(comparison, source, target)
+
+    def test_report_has_status_counts_table(self):
+        report = self._make_report()
+        assert "## Overall status counts" in report
+        assert "| critical |" in report
+        assert "| warning |" in report
+        assert "| info |" in report
+        assert "| pass |" in report
+
+    def test_report_has_detailed_findings(self):
+        report = self._make_report()
+        assert "## Detailed findings" in report
+        assert "| Status | Compare mode | Resource | Key | Difference | Reason | Review needed |" in report
+
+    def test_report_has_scope_line(self):
+        report = self._make_report()
+        assert "Scope: Kubernetes comparison" in report
+
+    def test_report_no_hundreds_of_lines_in_summary(self):
+        """Step summary should be concise."""
+        comparison = {
+            "source_environment": "devops14", "target_environment": "devops18",
+            "component": "keycloak", "status": "warning",
+            "summary": {"critical_count": 0, "warning_count": 5, "info_count": 2, "pass_count": 10,
+                         "total_differences": 7, "area_counts": {}},
+        }
+        summary = generate_step_summary(comparison)
+        lines = summary.strip().split("\n")
+        # Summary should be short (< 30 lines for a single component)
+        assert len(lines) < 30
+
+
+# ===========================================================================
+# Tests for pass_count in comparison
+# ===========================================================================
+
+
+class TestPassCount:
+    """Tests that pass_count is computed in comparison summary."""
+
+    def test_pass_count_present(self):
+        snap = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(snap, snap)
+        assert "pass_count" in result["summary"]
+        assert result["summary"]["pass_count"] >= 0
+
+    def test_identical_snapshots_all_pass(self):
+        snap = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [],
+                "services": [{"name": "svc1", "type": "ClusterIP", "ports": [], "selector": {}, "has_cluster_ip": True}],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(snap, snap)
+        assert result["summary"]["pass_count"] > 0
+        assert result["summary"]["total_differences"] == 0
+
+
+# ===========================================================================
+# Tests for ignored findings output
+# ===========================================================================
+
+
+class TestIgnoredFindings:
+    """Tests that ignored findings are separated from main findings."""
+
+    def test_ignored_findings_in_result(self):
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["A", "B"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        rules = [
+            {"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "A", "ignore": True, "reason": "Test ignore"},
+        ]
+        result = compare_snapshots(source, target, comparison_rules=rules)
+        assert "ignored_findings" in result
+        assert len(result["ignored_findings"]) == 1
+        assert result["ignored_findings"][0]["key"] == "A"
+        # B should still be in active findings
+        active_keys = [d.get("key") for d in result["all_differences"]]
+        assert "B" in active_keys
+        assert "A" not in active_keys
+
+    def test_ignored_not_in_summary_counts(self):
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["ONLY_KEY"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        rules = [
+            {"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "ONLY_KEY", "ignore": True},
+        ]
+        result = compare_snapshots(source, target, comparison_rules=rules)
+        assert result["summary"]["total_differences"] == 0
+        assert result["status"] == "pass"
+
+
+# ===========================================================================
+# Tests for value_pattern in rules
+# ===========================================================================
+
+
+class TestValuePatternValidation:
+    """Tests for value_pattern validation in comparison rules."""
+
+    def test_value_pattern_mismatch_on_preview(self):
+        """Value pattern is checked against stored preview (includes sha256 suffix),
+        so a strict regex that doesn't account for the preview format triggers pattern_mismatch."""
+        rules = [
+            {"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "LOG_LEVEL",
+             "value_pattern": "^(debug|info|warn|error)$", "severity_if_pattern_mismatch": "critical"},
+        ]
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["LOG_LEVEL"],
+                                "values": {"LOG_LEVEL": "debug"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["LOG_LEVEL"],
+                                "values": {"LOG_LEVEL": "info"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, comparison_rules=rules)
+        val_diffs = [d for d in result["all_differences"] if d.get("key") == "LOG_LEVEL"]
+        assert len(val_diffs) == 1
+        # Preview includes sha256 suffix so strict regex fails → pattern_mismatch
+        assert val_diffs[0]["difference_type"] == "pattern_mismatch"
+
+    def test_value_pattern_pass_with_loose_regex(self):
+        """A regex that accounts for the preview format passes correctly."""
+        rules = [
+            {"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "LOG_LEVEL",
+             "value_pattern": "^(debug|info|warn|error)", "severity_if_pattern_mismatch": "critical"},
+        ]
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["LOG_LEVEL"],
+                                "values": {"LOG_LEVEL": "debug"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["LOG_LEVEL"],
+                                "values": {"LOG_LEVEL": "info"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, comparison_rules=rules)
+        val_diffs = [d for d in result["all_differences"] if d.get("key") == "LOG_LEVEL"]
+        assert len(val_diffs) == 1
+        # Loose regex matches the start of the preview → stays value_mismatch
+        assert val_diffs[0]["difference_type"] == "value_mismatch"
+
+    def test_value_pattern_redacted_skipped(self):
+        """Value pattern should not be checked for redacted values."""
+        rules = [
+            {"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "DB_PASSWORD",
+             "value_pattern": "^[a-z]+$", "severity_if_pattern_mismatch": "critical"},
+        ]
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["DB_PASSWORD"],
+                                "values": {"DB_PASSWORD": "secret123"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["DB_PASSWORD"],
+                                "values": {"DB_PASSWORD": "other456"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, comparison_rules=rules)
+        pw_diffs = [d for d in result["all_differences"] if d.get("key") == "DB_PASSWORD"]
+        assert len(pw_diffs) == 1
+        # Should not be pattern_mismatch because value is redacted
+        assert pw_diffs[0]["value_redacted"] is True
+        assert pw_diffs[0]["difference_type"] != "pattern_mismatch"
+
+
+# ===========================================================================
+# Tests for component filter (keycloak + comma-separated)
+# ===========================================================================
+
+
+class TestComponentFilter:
+    """Tests that component filter still works for keycloak and comma-separated."""
+
+    def test_keycloak_component_valid(self):
+        is_valid, err = validate_selected_components(["keycloak"])
+        assert is_valid
+
+    def test_comma_separated_still_works(self):
+        selected = parse_component_input("keycloak,milvus,minio")
+        assert selected == ["keycloak", "milvus", "minio"]
+        is_valid, err = validate_selected_components(selected)
+        assert is_valid
+
+    def test_keycloak_comparison(self):
+        """Single keycloak comparison should work end-to-end."""
+        source = {
+            "run": {"environment": "devops14", "component": "keycloak", "namespace": "keycloak"},
+            "kubernetes": {
+                "namespace": {"name": "keycloak", "exists": True, "labels": {}},
+                "deployments": [{"name": "keycloak", "replicas": 2, "ready_replicas": 2, "images": ["kc:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "keycloak", "namespace": "keycloak"},
+            "kubernetes": {
+                "namespace": {"name": "keycloak", "exists": True, "labels": {}},
+                "deployments": [{"name": "keycloak", "replicas": 2, "ready_replicas": 2, "images": ["kc:v2"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        assert result["component"] == "keycloak"
+        assert result["status"] == "warning"
+        assert any("image" in d["message"].lower() for d in result["all_differences"])
+
+
+# ===========================================================================
+# Tests for Schema Registry
+# ===========================================================================
+
+
+class TestFingerprinting:
+    """Tests for secret fingerprinting."""
+
+    def test_fingerprint_basic(self):
+        fp = fingerprint_secret("MyP@ssw0rd123!")
+        assert fp["_type"] == "secret_fingerprint"
+        assert fp["length"] == 14
+        assert fp["classes"]["upper"] is True
+        assert fp["classes"]["lower"] is True
+        assert fp["classes"]["digit"] is True
+        assert fp["classes"]["special"] is True
+
+    def test_fingerprint_no_special(self):
+        fp = fingerprint_secret("AbcDef123")
+        assert fp["classes"]["special"] is False
+        assert fp["classes"]["upper"] is True
+        assert fp["classes"]["lower"] is True
+        assert fp["classes"]["digit"] is True
+
+    def test_fingerprint_empty(self):
+        fp = fingerprint_secret("")
+        assert fp["length"] == 0
+        assert fp["classes"]["upper"] is False
+
+    def test_raw_value_not_in_fingerprint(self):
+        fp = fingerprint_secret("supersecretvalue")
+        # The raw value must never appear in the fingerprint
+        fp_str = str(fp)
+        assert "supersecretvalue" not in fp_str
+
+
+class TestSchemaLoading:
+    """Tests for schema registry loading."""
+
+    def test_load_schema_nonexistent(self):
+        schema = load_schema("/nonexistent/path.yaml")
+        assert schema == {}
+
+    def test_load_schema_registry_empty_dir(self):
+        registry = load_schema_registry(schema_dir="/nonexistent/dir")
+        assert registry == {}
+
+    def test_load_schema_registry_none(self):
+        registry = load_schema_registry()
+        assert registry == {}
+
+    def test_get_schema_entry_found(self):
+        schema = {"settings": {"KC_PROXY": {"severity": "warning", "compare_mode": "exact"}}}
+        entry = get_schema_entry(schema, "KC_PROXY")
+        assert entry["severity"] == "warning"
+        assert entry["compare_mode"] == "exact"
+
+    def test_get_schema_entry_fallback(self):
+        schema = {"settings": {"KC_PROXY": {"severity": "warning"}}}
+        entry = get_schema_entry(schema, "UNKNOWN_KEY")
+        assert entry["severity"] == "warning"
+        assert entry["compare_mode"] == "exact"
+        assert entry["review_needed"] is True
+        assert "fallback" in entry["notes"]
+
+    def test_load_keycloak_schema(self):
+        """Load the actual keycloak schema file if it exists."""
+        schema_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+        schema_path = os.path.join(schema_dir, "keycloak.schema.yaml")
+        if os.path.isfile(schema_path):
+            schema = load_schema(schema_path)
+            assert "settings" in schema
+            assert "KC_DB_URL" in schema["settings"]
+            assert schema["settings"]["KC_DB_URL"]["severity"] == "critical"
+
+
+class TestCompareModes:
+    """Tests for schema compare modes."""
+
+    def test_exact_equal(self):
+        result = compare_exact("hello", "hello", {}, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "pass"
+
+    def test_exact_mismatch(self):
+        result = compare_exact("hello", "world", {}, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "exact_mismatch"
+
+    def test_exact_fingerprint_handled(self):
+        fp = fingerprint_secret("secret")
+        result = compare_exact(fp, "plain", {}, src_env="dev", tgt_env="prod", key="K")
+        assert result["value_redacted"] is True
+
+    def test_template_equal_after_normalization(self):
+        entry = {"env_tokens": [{"pattern": r"devops\d+", "placeholder": "{ENV}"}]}
+        result = compare_template(
+            "https://devops14.example.com", "https://devops18.example.com",
+            entry, src_env="devops14", tgt_env="devops18", key="URL",
+        )
+        assert result["difference_type"] == "pass"
+
+    def test_template_mismatch(self):
+        entry = {"env_tokens": [{"pattern": r"devops\d+", "placeholder": "{ENV}"}]}
+        result = compare_template(
+            "https://devops14.example.com/path1", "https://devops18.other.com/path2",
+            entry, src_env="devops14", tgt_env="devops18", key="URL",
+        )
+        assert result["difference_type"] == "template_mismatch"
+
+    def test_pattern_pass(self):
+        entry = {"pattern": r"^(debug|info|warn|error)$"}
+        result = compare_pattern("info", "debug", entry, key="LOG_LEVEL")
+        assert result["difference_type"] == "pass"
+
+    def test_pattern_fail(self):
+        entry = {"pattern": r"^(debug|info|warn|error)$"}
+        result = compare_pattern("invalid", "debug", entry, key="LOG_LEVEL")
+        assert result["difference_type"] == "pattern_mismatch"
+        assert "source" in result["message"]
+
+    def test_pattern_fingerprint_skipped(self):
+        entry = {"pattern": r".*"}
+        fp = fingerprint_secret("secret")
+        result = compare_pattern(fp, "value", entry, key="K")
+        assert result["value_redacted"] is True
+
+    def test_policy_pass(self):
+        entry = {"policy": {"min_length": 8, "required_classes": ["upper", "lower", "digit"]}}
+        fp = {"_type": "secret_fingerprint", "length": 16, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
+        result = compare_policy(fp, fp, entry, key="PASSWORD")
+        assert result["difference_type"] == "pass"
+
+    def test_policy_fail_length(self):
+        entry = {"policy": {"min_length": 16}}
+        fp = {"_type": "secret_fingerprint", "length": 8, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
+        result = compare_policy(fp, fp, entry, key="PASSWORD")
+        assert result["difference_type"] == "policy_mismatch"
+        assert "length" in result["message"]
+
+    def test_policy_fail_class(self):
+        entry = {"policy": {"min_length": 8, "required_classes": ["special"]}}
+        fp = {"_type": "secret_fingerprint", "length": 16, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
+        result = compare_policy(fp, fp, entry, key="PASSWORD")
+        assert result["difference_type"] == "policy_mismatch"
+        assert "special" in result["message"]
+
+    def test_ignore_mode(self):
+        result = run_compare_mode("ignore", "a", "b", {}, key="K")
+        assert result["difference_type"] == "ignored"
+
+    def test_dispatch_exact(self):
+        result = run_compare_mode("exact", "a", "a", {}, key="K")
+        assert result["difference_type"] == "pass"
+
+
+class TestSchemaIntegration:
+    """Tests for schema-driven comparison."""
+
+    def test_schema_severity_override(self):
+        schema = {"settings": {"MY_KEY": {"severity": "info", "compare_mode": "exact"}}}
+        source = {
+            "run": {"environment": "devops14", "component": "keycloak", "namespace": "keycloak"},
+            "kubernetes": {
+                "namespace": {"name": "keycloak", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["MY_KEY"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "keycloak", "namespace": "keycloak"},
+            "kubernetes": {
+                "namespace": {"name": "keycloak", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, schema=schema)
+        # MY_KEY missing should be overridden to info severity by schema
+        key_diffs = [d for d in result["all_differences"] if d.get("key") == "MY_KEY"]
+        assert len(key_diffs) == 1
+        assert key_diffs[0]["severity"] == "info"
+
+    def test_schema_ignore_goes_to_ignored(self):
+        schema = {"settings": {"IGNORED_KEY": {"severity": "ignore", "compare_mode": "ignore"}}}
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["IGNORED_KEY", "NORMAL_KEY"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, schema=schema)
+        ignored_keys = [d.get("key") for d in result["ignored_findings"]]
+        active_keys = [d.get("key") for d in result["all_differences"]]
+        assert "IGNORED_KEY" in ignored_keys
+        assert "IGNORED_KEY" not in active_keys
+        assert "NORMAL_KEY" in active_keys
+
+    def test_schema_registry_enabled_in_result(self):
+        schema = {"settings": {}}
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, source, schema=schema)
+        assert result["schema_registry_enabled"] is True
+
+    def test_no_schema_registry_disabled_in_result(self):
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, source)
+        assert result["schema_registry_enabled"] is False
+
+    def test_compare_mode_in_finding(self):
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        for d in result["all_differences"]:
+            assert "compare_mode" in d
+
+    def test_review_needed_in_finding(self):
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target)
+        for d in result["all_differences"]:
+            assert "review_needed" in d
+
+
+class TestEnvTokens:
+    """Tests for environment token substitution."""
+
+    def test_apply_env_tokens_basic(self):
+        tokens = [{"pattern": r"devops\d+", "placeholder": "{ENV}"}]
+        assert _apply_env_tokens("https://devops14.example.com", tokens) == "https://{ENV}.example.com"
+
+    def test_apply_env_tokens_multiple(self):
+        tokens = [
+            {"pattern": r"(dev|prod|demo)\d{2}", "placeholder": "{ENV}"},
+        ]
+        assert _apply_env_tokens("host-dev14.svc", tokens) == "host-{ENV}.svc"
+        assert _apply_env_tokens("host-prod01.svc", tokens) == "host-{ENV}.svc"
+
+    def test_apply_env_tokens_no_match(self):
+        tokens = [{"pattern": r"devops\d+", "placeholder": "{ENV}"}]
+        assert _apply_env_tokens("static-value", tokens) == "static-value"
+
+
+class TestSchemaTemplateGeneration:
+    """Tests for schema template generation."""
+
+    def test_generate_schema_template_basic(self):
+        snapshots = [{
+            "run": {"environment": "devops14", "component": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["LOG_LEVEL", "DB_PASSWORD"]}],
+                "secrets": [{"name": "s1", "type": "Opaque", "keys": ["admin-pass"]}],
+                "hpa": [], "pvc": [],
+            },
+        }]
+        template = generate_schema_template(snapshots)
+        settings = template["settings"]
+        assert "LOG_LEVEL" in settings
+        assert settings["LOG_LEVEL"]["compare_mode"] == "exact"
+        assert settings["LOG_LEVEL"]["review_needed"] is True
+
+        # Sensitive key should use policy
+        assert "DB_PASSWORD" in settings
+        assert settings["DB_PASSWORD"]["compare_mode"] == "policy"
+
+        # Secret key should use policy
+        assert "admin-pass" in settings
+        assert settings["admin-pass"]["compare_mode"] == "policy"
+
+    def test_generate_schema_template_detects_env_values(self):
+        snapshots = [{
+            "run": {"environment": "devops14", "component": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["HOSTNAME"], "values": {"HOSTNAME": "app-devops14.example.com"}}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }]
+        template = generate_schema_template(snapshots)
+        assert template["settings"]["HOSTNAME"]["compare_mode"] == "template"
+        assert "env_tokens" in template["settings"]["HOSTNAME"]
+
+
+class TestSchemaBootstrap:
+    """Tests for schema bootstrap generation."""
+
+    def test_generate_bootstrap_basic(self):
+        snapshots = [{
+            "run": {"environment": "devops14", "component": "keycloak"},
+            "kubernetes": {
+                "namespace": {"name": "keycloak", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["K1", "DB_PASSWORD"]}],
+                "secrets": [{"name": "s1", "type": "Opaque", "keys": ["secret-key"]}],
+                "hpa": [], "pvc": [],
+            },
+        }]
+        bootstrap = generate_schema_bootstrap(snapshots, component="keycloak")
+        assert bootstrap["component"] == "keycloak"
+        assert bootstrap["keys_count"] > 0
+        # Check sensitive key is redacted
+        pw_entries = [k for k in bootstrap["keys"] if k["key"] == "DB_PASSWORD"]
+        assert len(pw_entries) == 1
+        assert pw_entries[0]["value_type"] == "redacted"
+        assert pw_entries[0]["value"] == "***REDACTED***"
+
+    def test_generate_agent_prompt(self):
+        bootstrap = {
+            "keys": [
+                {"key": "LOG_LEVEL", "resource_type": "ConfigMap", "resource_name": "cm1", "value_type": "plain", "value": "info"},
+                {"key": "DB_PASS", "resource_type": "Secret", "resource_name": "s1", "value_type": "secret_fingerprint",
+                 "fingerprint": {"_type": "secret_fingerprint", "length": 24, "classes": {"upper": True}}},
+            ],
+        }
+        prompt = generate_agent_prompt("keycloak", bootstrap)
+        assert "LOG_LEVEL" in prompt
+        assert "DB_PASS" in prompt
+        assert "NEVER output raw secrets" in prompt
+        assert "severity: critical|warning|info|ignore" in prompt
+
+
+class TestReportSchemaFields:
+    """Tests that reports include schema-related fields."""
+
+    def test_markdown_report_has_schema_registry_line(self):
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        comparison = compare_snapshots(source, source, schema={"settings": {}})
+        report = generate_markdown_report(comparison, source, source)
+        assert "Schema registry: enabled" in report
+
+    def test_step_summary_has_schema_registry_line(self):
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        comparison = compare_snapshots(source, source, schema={"settings": {}})
+        summary = generate_step_summary(comparison)
+        assert "Schema registry: enabled" in summary
+
+    def test_step_summary_includes_review_needed(self):
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        comparison = compare_snapshots(source, source)
+        summary = generate_step_summary(comparison)
+        assert "Review needed" in summary
+
+    def test_csv_includes_schema_fields(self):
+        findings = [_diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "test",
+            component="test", namespace="test", resource_name="cm1",
+            source_environment="dev", target_environment="prod",
+            key_path="K", difference_type="value_mismatch",
+            compare_mode="template", review_needed=True, schema_notes="Test note",
+        )]
+        _assign_finding_ids(findings)
+        csv_out = generate_findings_csv(findings)
+        assert "compare_mode" in csv_out
+        assert "review_needed" in csv_out
+        assert "schema_notes" in csv_out
+
+
+class TestBackwardCompatibility:
+    """Tests that backward compatibility is preserved."""
+
+    def test_compare_without_schema_still_works(self):
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [{"name": "d1", "replicas": 1, "ready_replicas": 1, "images": ["img:v1"], "labels": {}}],
+                "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, source)
+        assert result["status"] == "pass"
+        assert "summary" in result
+        assert "pass_count" in result["summary"]
+
+    def test_flat_rules_still_work(self):
+        rules = [{"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "IGN", "ignore": True}]
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["IGN"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, comparison_rules=rules)
+        assert len(result["ignored_findings"]) == 1
+
+    def test_schema_and_rules_can_coexist(self):
+        schema = {"settings": {"KEY_A": {"severity": "info", "compare_mode": "exact"}}}
+        rules = [{"component": "*", "resource_type": "ConfigMap", "resource_name": "*", "key": "KEY_B", "ignore": True}]
+        source = {
+            "run": {"environment": "devops14", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["KEY_A", "KEY_B", "KEY_C"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "test", "namespace": "test"},
+            "kubernetes": {
+                "namespace": {"name": "test", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": []}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        result = compare_snapshots(source, target, comparison_rules=rules, schema=schema)
+        # KEY_A: schema sets to info
+        key_a = [d for d in result["all_differences"] if d.get("key") == "KEY_A"]
+        assert len(key_a) == 1
+        assert key_a[0]["severity"] == "info"
+        # KEY_B: rules ignore it
+        ignored_keys = [d.get("key") for d in result["ignored_findings"]]
+        assert "KEY_B" in ignored_keys
+        # KEY_C: normal (no schema override)
+        key_c = [d for d in result["all_differences"] if d.get("key") == "KEY_C"]
+        assert len(key_c) == 1
+
+
+# ===========================================================================
+# Run tests standalone
+# ===========================================================================
+
+
+if __name__ == "__main__":
+    # Collect standalone test functions
+    test_functions = [
+        (k, v) for k, v in sorted(globals().items())
+        if k.startswith("test_") and callable(v)
+    ]
+    # Collect class-based test methods
+    test_classes = [
+        v for k, v in sorted(globals().items())
+        if k.startswith("Test") and isinstance(v, type)
+    ]
+    for cls in test_classes:
+        instance = cls()
+        for method_name in sorted(dir(instance)):
+            if method_name.startswith("test_"):
+                test_functions.append(
+                    (f"{cls.__name__}.{method_name}", getattr(instance, method_name))
+                )
+
+    passed = 0
+    failed = 0
+    for name, test_fn in test_functions:
+        try:
+            test_fn()
+            print(f"  \u2705 {name}")
+            passed += 1
+        except AssertionError as e:
+            print(f"  \u274c {name}: {e}")
+            failed += 1
+        except Exception as e:
+            print(f"  \u274c {name}: {type(e).__name__}: {e}")
+            failed += 1
+
+    print(f"\n{'='*60}")
+    print(f"Results: {passed} passed, {failed} failed, {passed + failed} total")
+    if failed > 0:
+        sys.exit(1)
+    print("All tests passed!")

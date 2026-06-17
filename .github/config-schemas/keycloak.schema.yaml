@@ -1,0 +1,165 @@
+# Keycloak Configuration Schema
+# Defines severity, compare_mode, and validation rules for keycloak configuration keys.
+# Keys not listed here use the fallback: severity=warning, compare_mode=exact, review_needed=true.
+#
+# Compare modes:
+#   exact    - Literal string comparison
+#   template - Apply env_tokens substitutions before comparing
+#   pattern  - Validate each value independently against regex
+#   policy   - Validate fingerprinted/secret values against policy rules
+#   ignore   - Skip from main report; write to ignored_findings
+#
+# Severity mapping to final status:
+#   critical -> status: critical
+#   warning  -> status: warning
+#   info     -> status: info
+#   ignore   -> goes to ignored_findings artifact
+
+settings:
+  # --- Critical settings ---
+  KC_DB_URL:
+    severity: critical
+    compare_mode: template
+    env_tokens:
+      - pattern: "(dev|devops|prod|demo)\\d{2,}"
+        placeholder: "{ENV}"
+    notes: "Database URL must follow environment naming pattern"
+
+  KC_DB_USERNAME:
+    severity: critical
+    compare_mode: exact
+    notes: "Database username must match across environments"
+
+  KC_DB_PASSWORD:
+    severity: critical
+    compare_mode: policy
+    policy:
+      min_length: 16
+      required_classes: [upper, lower, digit, special]
+    notes: "Validate password strength using fingerprint only"
+
+  KEYCLOAK_ADMIN_PASSWORD:
+    severity: critical
+    compare_mode: policy
+    policy:
+      min_length: 16
+      required_classes: [upper, lower, digit, special]
+    notes: "Admin password strength validation via fingerprint"
+
+  KC_DB_DRIVER:
+    severity: critical
+    compare_mode: exact
+    notes: "Database driver must be consistent"
+
+  # --- Warning settings ---
+  KC_HOSTNAME:
+    severity: warning
+    compare_mode: template
+    env_tokens:
+      - pattern: "(dev|devops|prod|demo)\\d{2,}"
+        placeholder: "{ENV}"
+    notes: "Hostname expected to differ per environment with consistent pattern"
+
+  KC_PROXY:
+    severity: warning
+    compare_mode: exact
+    notes: "Proxy mode should match unless intentionally different per env"
+
+  KC_HTTP_ENABLED:
+    severity: warning
+    compare_mode: exact
+    notes: "HTTP enabled setting should typically match"
+
+  KC_HEALTH_ENABLED:
+    severity: warning
+    compare_mode: exact
+    notes: "Health endpoint setting should match"
+
+  KC_METRICS_ENABLED:
+    severity: warning
+    compare_mode: exact
+    notes: "Metrics setting should match"
+
+  KC_LOG_LEVEL:
+    severity: warning
+    compare_mode: pattern
+    pattern: "^(ALL|DEBUG|ERROR|FATAL|INFO|OFF|TRACE|WARN)$"
+    pattern_description: "Must be a valid Keycloak log level"
+    notes: "Log level may differ between environments but must be valid"
+
+  KC_CACHE:
+    severity: warning
+    compare_mode: exact
+    notes: "Cache mode should match in comparable environments"
+
+  KC_CACHE_STACK:
+    severity: warning
+    compare_mode: exact
+    notes: "Cache stack should be consistent"
+
+  JAVA_OPTS_APPEND:
+    severity: warning
+    compare_mode: template
+    env_tokens:
+      - pattern: "(dev|devops|prod|demo)\\d{2,}"
+        placeholder: "{ENV}"
+    review_needed: true
+    notes: "Java options may contain env-specific values; review required"
+
+  # --- Info settings ---
+  KC_SPI_THEME_DEFAULT:
+    severity: info
+    compare_mode: exact
+    notes: "Theme differences are informational"
+
+  KC_FEATURES:
+    severity: info
+    compare_mode: exact
+    review_needed: true
+    notes: "Feature flags may intentionally differ per environment"
+
+  KC_TRANSACTION_XA_ENABLED:
+    severity: info
+    compare_mode: exact
+    notes: "XA transaction setting; informational difference"
+
+  # --- Ignore settings ---
+  description:
+    severity: ignore
+    compare_mode: ignore
+    notes: "Never block on description diffs"
+
+  kubectl.kubernetes.io/last-applied-configuration:
+    severity: ignore
+    compare_mode: ignore
+    notes: "Kubernetes internal metadata; always differs"
+
+  # --- Secret keys (policy validation) ---
+  admin-password:
+    severity: critical
+    compare_mode: policy
+    policy:
+      min_length: 16
+      required_classes: [upper, lower, digit]
+    notes: "Admin secret key; validate strength via fingerprint"
+
+  tls.key:
+    severity: critical
+    compare_mode: policy
+    policy:
+      min_length: 32
+    notes: "TLS private key must meet minimum length"
+
+  tls.crt:
+    severity: warning
+    compare_mode: exact
+    review_needed: true
+    notes: "TLS certificate; presence check; may differ per environment"
+
+  # --- Feature flags potentially introduced recently ---
+  KC_OPTIMIZED:
+    severity: info
+    compare_mode: exact
+    introduced_in: "2025-06"
+    ignore_if_absent_in_source: true
+    notes: "Newer build optimization flag; may not exist in older environments"

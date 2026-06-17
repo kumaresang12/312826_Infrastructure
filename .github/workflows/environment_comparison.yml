@@ -17,6 +17,26 @@ on:
         required: true
         type: string
         default: "all"
+      enable_value_validation:
+        description: "Enable ConfigMap value validation using rules (default: false)"
+        required: false
+        type: boolean
+        default: false
+      schema_dir:
+        description: "Path to config schema registry directory"
+        required: false
+        type: string
+        default: ".github/config-schemas"
+      use_schema_registry:
+        description: "Use per-component config schema files for comparison"
+        required: false
+        type: boolean
+        default: true
+      generate_schema_bootstrap:
+        description: "Generate GenAI-ready schema bootstrap artifact"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
@@ -134,10 +154,17 @@ jobs:
             OUTPUT_FILE="source_snapshot_all.json"
           fi
 
+          # Build optional flags
+          EXTRA_FLAGS=""
+          if [ "${{ inputs.enable_value_validation }}" = "true" ]; then
+            EXTRA_FLAGS="--enable-value-validation --rules-file .github/scripts/utilities/environment_compare_rules.yml"
+          fi
+
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.source_environment }}" \
             --component "$COMPONENT_INPUT" \
-            --output "${OUTPUT_FILE}"
+            --output "${OUTPUT_FILE}" \
+            $EXTRA_FLAGS
 
       - name: Upload source snapshot
         uses: actions/upload-artifact@v4
@@ -221,10 +248,17 @@ jobs:
             OUTPUT_FILE="target_snapshot_all.json"
           fi
 
+          # Build optional flags
+          EXTRA_FLAGS=""
+          if [ "${{ inputs.enable_value_validation }}" = "true" ]; then
+            EXTRA_FLAGS="--enable-value-validation --rules-file .github/scripts/utilities/environment_compare_rules.yml"
+          fi
+
           python .github/scripts/utilities/environment_compare.py snapshot \
             --environment "${{ inputs.target_environment }}" \
             --component "${{ inputs.component }}" \
-            --output "${OUTPUT_FILE}"
+            --output "${OUTPUT_FILE}" \
+            $EXTRA_FLAGS
 
       - name: Upload target snapshot
         uses: actions/upload-artifact@v4
@@ -259,6 +293,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install dependencies
+        if: ${{ inputs.enable_value_validation }}
+        run: pip install pyyaml
+
       - name: Download source snapshot
         uses: actions/download-artifact@v4
         with:
@@ -287,12 +325,46 @@ jobs:
             OUTPUT_MD="comparison.md"
           fi
 
+          # Build optional flags
+          EXTRA_FLAGS=""
+          if [ "${{ inputs.enable_value_validation }}" = "true" ]; then
+            EXTRA_FLAGS="--enable-value-validation --rules-file .github/scripts/utilities/environment_compare_rules.yml"
+          fi
+
+          # Build comparison-rules flag if rules file exists
+          if [ -f ".github/scripts/utilities/environment_compare_rules.yml" ]; then
+            EXTRA_FLAGS="${EXTRA_FLAGS} --comparison-rules .github/scripts/utilities/environment_compare_rules.yml"
+          fi
+
+          # Schema registry
+          if [ "${{ inputs.use_schema_registry }}" = "true" ] && [ -d "${{ inputs.schema_dir }}" ]; then
+            EXTRA_FLAGS="${EXTRA_FLAGS} --schema-dir ${{ inputs.schema_dir }}"
+          fi
+
           python .github/scripts/utilities/environment_compare.py compare \
             --source "${SOURCE_FILE}" \
             --target "${TARGET_FILE}" \
             --output-json "${OUTPUT_JSON}" \
             --output-md "${OUTPUT_MD}" \
-            --step-summary "$GITHUB_STEP_SUMMARY"
+            --output-csv "comparison_findings.csv" \
+            --step-summary "$GITHUB_STEP_SUMMARY" \
+            $EXTRA_FLAGS
+
+      - name: Generate schema bootstrap
+        if: ${{ inputs.generate_schema_bootstrap == true }}
+        run: |
+          COMPONENT_INPUT="${{ inputs.component }}"
+          if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
+            SOURCE_FILE="source_snapshot_all.json"
+            TARGET_FILE="target_snapshot_all.json"
+          else
+            SOURCE_FILE="source_snapshot.json"
+            TARGET_FILE="target_snapshot.json"
+          fi
+          python .github/scripts/utilities/environment_compare.py generate-schema-bootstrap \
+            --component "$COMPONENT_INPUT" \
+            --snapshots "${SOURCE_FILE}" "${TARGET_FILE}" \
+            --output "schema_bootstrap.json"
 
       - name: Upload comparison artifacts
         if: always()
@@ -308,4 +380,8 @@ jobs:
             comparison.md
             comparison_all.json
             comparison_all.md
+            comparison_findings.csv
+            *_ignored.json
+            schema_bootstrap.json
+            *_agent_prompt.md
           retention-days: 30
