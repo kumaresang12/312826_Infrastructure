@@ -3,11 +3,11 @@
 # =============================================================================
 # This file implements the Accenture ESO access control gate:
 #
-#   1. Realm role `authorized_accenture_eso` — users must hold this role to
-#      complete the Accenture OIDC login flow.
+#   1. Realm role (name = local.authorized_idp_role_name) — users must hold this role to
+#      complete the external OIDC login flow.
 #   2. Post-login flow "deny if no env access" — a CONDITIONAL subflow that
 #      checks whether the user has the role and denies access if they do not.
-#   3. The flow is assigned to the `accenture-oidc` IDP via
+#   3. The flow is assigned to the configured IDP (var.oidc_identity_provider_alias) via
 #      `post_broker_login_flow_alias` on `keycloak_oidc_identity_provider`.
 #      (That assignment lives in keycloak-setup.tf alongside the IDP resource.)
 #
@@ -48,7 +48,7 @@ resource "keycloak_role" "authorized_accenture_eso" {
 resource "keycloak_authentication_flow" "deny_if_no_env_access" {
   realm_id    = keycloak_realm.riai.id
   alias       = "deny if no env access"
-  description = "Post-login flow that denies access to users who do not have the authorized_accenture_eso realm role."
+  description = "Post-login flow that denies access to users who do not have the ${local.authorized_idp_role_name} realm role."
   provider_id = "basic-flow"
 }
 
@@ -58,7 +58,7 @@ resource "keycloak_authentication_subflow" "check_env_access" {
   alias             = "check env access"
   parent_flow_alias = keycloak_authentication_flow.deny_if_no_env_access.alias
   provider_id       = "basic-flow"
-  description       = "Denies access if the user does not hold the authorized_accenture_eso realm role."
+  description       = "Denies access if the user does not hold the ${local.authorized_idp_role_name} realm role."
   requirement       = "CONDITIONAL"
   priority          = 10
 
