@@ -293,11 +293,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configure AWS credentials for master account
+      - name: Configure AWS credentials for master account (ENGINEERING)
+        if: needs.prepare.outputs.master_alias == 'ENGINEERING'
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
-          aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', needs.prepare.outputs.master_alias)] }}
+          aws-access-key-id: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Configure AWS credentials for master account (DEV)
+        if: needs.prepare.outputs.master_alias == 'DEV'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_DEV_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_DEV_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
 
       - name: Login to Amazon ECR
