@@ -152,7 +152,14 @@ resource "azurerm_postgresql_flexible_server_configuration" "require_secure_tran
 # -----------------------------------------------------------------------------
 # Databases — parallels Aurora database_name (+ optional extras)
 # -----------------------------------------------------------------------------
+# Azure Flexible Server auto-creates a built-in "postgres" maintenance database
+# as part of the server. Only manage a dedicated default database when a
+# different name is requested; when database_name = "postgres" we rely on the
+# auto-created system DB (avoids the "already exists" create collision). The
+# handover secret/output still publish var.database_name in both cases.
 resource "azurerm_postgresql_flexible_server_database" "default" {
+  count = var.database_name == "postgres" ? 0 : 1
+
   name      = var.database_name
   server_id = azurerm_postgresql_flexible_server.main.id
   charset   = "UTF8"
