@@ -8,7 +8,7 @@
 
 locals {
   # Module-specific tags
-  tools_tags = merge(var.tags, {
+  tools_tags = merge(local.common_tags, {
     Application = "tools"
   })
 }
