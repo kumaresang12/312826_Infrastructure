@@ -91,7 +91,7 @@ jobs:
       resolved_modules: ${{ steps.resolve.outputs.resolved_modules }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Initialize
         id: init
@@ -516,7 +516,7 @@ jobs:
     if: always()
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Calculate Duration
         id: duration

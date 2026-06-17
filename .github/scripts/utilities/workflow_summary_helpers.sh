@@ -2,12 +2,16 @@
 
 derive_status() {
   local effective="success"
+  local has_warning="false"
 
   for outcome in "$@"; do
     case "$outcome" in
-      failure)
+      failed|failure)
         echo "failure"
         return 0
+        ;;
+      warning|warned|true)
+        has_warning="true"
         ;;
       cancelled)
         [ "$effective" != "failure" ] && effective="cancelled"
@@ -18,16 +22,21 @@ derive_status() {
     esac
   done
 
+  if [ "$effective" = "success" ] && [ "$has_warning" = "true" ]; then
+    effective="warning"
+  fi
+
   echo "$effective"
 }
 
 status_badge() {
   case "$1" in
-    success)   echo "✅ PASS" ;;
-    failure)   echo "❌ FAILED" ;;
+    passed|success)   echo "✅ PASS" ;;
+    warning|warned)   echo "⚠️ PASS WITH WARNINGS" ;;
+    failed|failure)   echo "❌ FAILED" ;;
     skipped)   echo "⏭️ SKIPPED" ;;
     cancelled) echo "⚪ CANCELLED" ;;
-    *)         echo "$1" ;;
+    *)         echo "❓ UNKNOWN ($1)" ;;
   esac
 }
 

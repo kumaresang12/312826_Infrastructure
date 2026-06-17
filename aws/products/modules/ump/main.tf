@@ -18,6 +18,14 @@ terraform {
 }
 
 # =============================================================================
+# Data Sources - Canvas Client Roles (UMP Environments Only)
+# =============================================================================
+# Canvas role IDs are passed in directly from the Canvas module outputs
+# via var.canvas_web_manager_role_id / canvas_web_viewer_role_id /
+# canvas_backend_manager_role_id / canvas_backend_viewer_role_id.
+# No Keycloak API lookups are performed here.
+
+# =============================================================================
 # Local Values
 # =============================================================================
 
@@ -28,9 +36,9 @@ locals {
   ump_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.ump_path}" : ""
   # UMP Keycloak role/group names
   ump_admin_role    = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
-  ump_admin_group   = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
+  ump_admin_group   = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-platform_admin"
   ump_executor_role = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
-  ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
+  ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-marketeer"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -55,11 +63,13 @@ resource "keycloak_group" "ump_admin" {
 resource "keycloak_group_roles" "ump_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.ump_admin.id,
     keycloak_role.ump_manager.id,
-    keycloak_role.ump_backend_manager.id
-  ]
+    keycloak_role.ump_backend_manager.id,
+    var.canvas_web_manager_role_id,
+    var.canvas_backend_manager_role_id
+  ])
 }
 
 resource "keycloak_role" "ump_executor" {
@@ -76,11 +86,13 @@ resource "keycloak_group" "ump_executor" {
 resource "keycloak_group_roles" "ump_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_executor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.ump_executor.id,
     keycloak_role.ump_viewer.id,
-    keycloak_role.ump_backend_viewer.id
-  ]
+    keycloak_role.ump_backend_viewer.id,
+    var.canvas_web_viewer_role_id,
+    var.canvas_backend_viewer_role_id
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "ump_admin" {
@@ -251,6 +263,9 @@ resource "keycloak_openid_client" "ump_backend" {
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
+
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
 
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true

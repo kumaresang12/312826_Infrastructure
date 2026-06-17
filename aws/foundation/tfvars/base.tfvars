@@ -60,15 +60,14 @@ eks_enable_ebs_csi_driver = true
 eks_enable_efs_csi_driver = true
 
 # EKS Add-ons versions (DO NOT leave empty - latest versions may break app pods)
-# v5.x+ has Application Signals OTel auto-instrumentation enabled by default.
-# v5.3.1 is the current AWS-recommended default (Default=True as of April 2026).
-# v6.x is available but not yet AWS-recommended — validate before adopting.
-# NOTE: v5.x enables OTel injection by default. Python pods that previously hit
-# IMDS 403 errors with v4.x should be annotated with:
-#   instrumentation.opentelemetry.io/inject-python: "false"
-# on namespaces/deployments where OTel auto-injection is not desired.
+# The CloudWatch Observability addon auto-injects OTel into pods. Versions
+# v5+ can trigger IMDS 403 errors that crash Python apps on startup, so this
+# is pinned to the v4.x series. If upgrading, see
+# aws/secgov/modules/otel-monitoring/README.md and, where needed, opt out of
+# Python auto-injection with:
+# instrumentation.opentelemetry.io/inject-python: "false"
 eks_addons_versions = {
-  "amazon-cloudwatch-observability" = "v5.3.1-eksbuild.1"
+  "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
   "coredns"                         = "v1.12.3-eksbuild.1"
   "kube-proxy"                      = "v1.34.0-eksbuild.2"
   "vpc-cni"                         = "v1.20.4-eksbuild.2"
@@ -148,7 +147,7 @@ github_oidc_create_provider = true
 # =============================================================================
 
 nginx_ingress_enable            = true
-nginx_ingress_chart_version     = "4.10.0"
+nginx_ingress_chart_version     = "4.15.1"
 nginx_ingress_namespace         = "ingress-nginx"
 nginx_ingress_class_name        = "nginx"
 nginx_ingress_node_port_http    = 30080

@@ -9,6 +9,10 @@
 # Configure the AWS Provider
 provider "aws" {
   region = var.aws_region
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 # Get current AWS account ID for resource naming

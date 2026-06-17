@@ -74,6 +74,8 @@ backend.hcl
 tmp/
 temp/
 __aws_lambda__/
+__logs__/
+__perf_results__/
 
 # Backup files
 *.bak
@@ -103,3 +105,9 @@ __pycache__/
 .Python
 venv/
 .venv/
+
+# Local LLM perf credentials (contains secrets)
+.github/scripts/llm_perf/llm_perf_credentials.json
+
+# Instructions
+kubernetes.instructions.md

@@ -17,6 +17,7 @@ managed_by = "SRE IAC DevOps"
 enable_s3 = true
 enable_kafka_topics = true
 enable_audit = true
+enable_secgov_realm = false
 
 # Kafka defaults
 kafka_namespace     = "kafka"
@@ -37,10 +38,21 @@ kafka_topic_partitions = {
 # kafka_topic_retention_ms       = null
 # kafka_topic_min_insync_replicas = null
 
+# Security & Governance Control Plane API resource requests/limits and replica count.
+# Override in environment-specific tfvars to right-size per environment.
+control_plane_api_replicas = 2
+control_plane_api_resources = {
+  requests_cpu    = "250m"
+  requests_memory = "256Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "512Mi"
+}
+
 # Audit Configuration
-audit_namespace     = "audit"
-audit_database_name = "audit"
-audit_db_user       = "audit_user"
+audit_namespace       = "audit"
+audit_database_name   = "audit"
+audit_database_schema = "secgov_audit"
+audit_db_user         = "audit_user"
 
 # Use SSM for Aurora endpoint (set to false to use explicit aurora_endpoint)
 use_aurora_ssm = true
@@ -144,3 +156,79 @@ otel_pg_error_threshold                = 5
 
 # Alert email — override per environment or leave empty to skip subscription
 otel_alert_email = ""
+
+# Consumer resource requests/limits base configuration
+consumer_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "256Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "512Mi"
+}
+consumer_replicas     = 1
+consumer_log_level    = "DEBUG"
+
+# =============================================================================
+# SecGov PostgreSQL Connection Configuration
+# Shared by the control-plane-api and maintenance-jobs services.
+# POSTGRES_HOST is auto-derived from local.aurora_endpoint when enable_audit = true.
+# Set secgov_postgres_host to override explicitly (e.g., for non-Aurora setups).
+# secgov_postgres_password and secgov_postgres_dsn must be set per-environment
+# in environment-specific tfvars (or via TF_VAR_* env vars in CI/CD) — they
+# are sensitive and not stored in shared tfvars.
+# =============================================================================
+
+# POSTGRES_HOST / PORT / DB / USER / PASSWORD are reused from the audit module
+# SSM params (/{env}/riai/audit/database_*) — no duplicate values needed here.
+# POSTGRES_DSN is not used — Aurora infrastructure does not write a DSN param;
+# the individual audit params cover all required connection details.
+secgov_postgres_pool_min = "1"
+secgov_postgres_pool_max = "10"
+secgov_postgres_table_waivers        = "waivers"
+secgov_postgres_table_evidence_packs = "evidence_packs"
+
+# =============================================================================
+# Kafka SSL Certificate Configuration (SecGov-specific)
+# Leave empty for PLAINTEXT/SASL_PLAINTEXT environments.
+# Override per-environment when mutual TLS (mTLS) is required.
+# kafka_ssl_key_password is sensitive — set via TF_VAR_kafka_ssl_key_password.
+# =============================================================================
+
+kafka_ssl_certificate_location = ""
+kafka_ssl_key_location         = ""
+# kafka_ssl_key_password — set via TF_VAR_kafka_ssl_key_password (sensitive)
+
+# =============================================================================
+# Maintenance Jobs Configuration
+# Controls the security-maintenance-jobs deployment (waiver expiry scheduler).
+# maintenance_jobs_replicas MUST remain 1 — multiple pods would cause duplicate
+# waiver expiry processing against the same PostgreSQL/OPA state.
+# =============================================================================
+
+waiver_expiry_cron_schedule    = "0 */6 * * *"   # every 6 hours
+enable_waiver_expiry_scheduler = "true"
+maintenance_jobs_replicas      = 1
+
+maintenance_jobs_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "128Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "256Mi"
+}
+
+# =============================================================================
+# Control Plane API — Additional Application Configuration
+# Variables used by the control-plane-api but not shared with other services.
+# =============================================================================
+
+# ── Decision API ──────────────────────────────────────────────────────────────
+decision_api_url = "http://security-api.security-api.svc.cluster.local:8003"
+
+# ── Kafka Consumer ────────────────────────────────────────────────────────────
+kafka_consumer_topic                = "secgov.audit.events"
+kafka_consumer_group_id             = "audit-events-consumer-group"
+kafka_consumer_auto_offset_reset    = "earliest"
+kafka_consumer_enable_auto_commit   = "false"
+kafka_consumer_max_poll_interval_ms = "300000"
+kafka_consumer_session_timeout_ms   = "45000"
+kafka_consumer_heartbeat_interval_ms = "3000"
+kafka_consumer_poll_timeout_seconds = "1.0"

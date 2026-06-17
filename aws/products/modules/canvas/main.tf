@@ -437,4 +437,3 @@ resource "aws_ssm_parameter" "canvas_builder_agent_artifacts_bucket" {
 
   tags = local.module_tags
 }
-

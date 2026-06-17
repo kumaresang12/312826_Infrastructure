@@ -16,19 +16,20 @@ locals {
 
   # Keycloak external URL — always sourced from SSM; used for outputs and SSM writes
   # so downstream consumers receive the stable ingress URL, not a CI tunnel address.
-  keycloak_external_url = var.enable_tenant_setup ? data.aws_ssm_parameter.keycloak_external_url[0].value : ""
-  keycloak_admin_user    = var.enable_tenant_setup ? data.aws_ssm_parameter.keycloak_admin_user[0].value : ""
+  # Condition covers both tenant setup (tenant_a realm) and secgov realm (riai-sec).
+  _keycloak_enabled     = var.enable_tenant_setup || var.enable_secgov_realm
+  keycloak_external_url = local._keycloak_enabled ? data.aws_ssm_parameter.keycloak_external_url[0].value : ""
+  keycloak_admin_user   = local._keycloak_enabled ? data.aws_ssm_parameter.keycloak_admin_user[0].value : ""
 
   # URL used by the Keycloak provider and tenant module. In CI/CD the override takes
   # precedence so the runner can reach Keycloak via a kubectl port-forward tunnel.
-  keycloak_provider_url = var.enable_tenant_setup ? (
+  keycloak_provider_url = local._keycloak_enabled ? (
     var.keycloak_url_override != "" ? var.keycloak_url_override : data.aws_ssm_parameter.keycloak_external_url[0].value
   ) : ""
 
   # Common tags for all resources
   common_tags = merge(var.tags, {
     EnvironmentName = var.environment_name
-    EnvironmentType = var.environment_type
     ClientId        = var.client_id
     Product         = var.product
     Owner           = var.owner

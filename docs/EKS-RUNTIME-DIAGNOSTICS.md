@@ -4,7 +4,7 @@
 
 A reusable, **read-only** runtime diagnostics tool that inspects RIAI EKS demo environments and reports **OK / WARNING / CRITICAL** findings.
 
-Designed for `demo01` and `demo02` environments. Can be extended to any RIAI EKS cluster.
+Designed for `demo01` and `demo02` environments. Can be extended to any RIAI EKS cluster .
 
 Focuses exclusively on **Kubernetes/EKS runtime state**. External endpoint health checks, application-level tests, and monitoring/alerting are handled by other tools and are explicitly out of scope.
 

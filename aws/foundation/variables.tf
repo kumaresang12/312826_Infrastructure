@@ -224,6 +224,7 @@ variable "eks_addons_versions" {
   default     = {}
 }
 
+
 # EFS Configuration
 variable "efs_enable" {
   description = "Enable EFS filesystem"
@@ -697,102 +698,3 @@ variable "prisma_defender_install_bundle" {
   }
 }
 
-# =============================================================================
-# Dynatrace Configuration
-# =============================================================================
-# Deploys Dynatrace Operator and DynKube CR for full-stack EKS observability.
-# Requires API and data ingest tokens from Dynatrace tenant.
-# =============================================================================
-
-variable "enable_dynatrace" {
-  description = "Enable Dynatrace operator deployment (Phase 1)"
-  type        = bool
-  default     = false
-}
-
-variable "enable_dynakube" {
-  description = "Enable DynKube CR deployment (Phase 2 — requires operator to be deployed first)"
-  type        = bool
-  default     = false
-}
-
-variable "dynatrace_api_url" {
-  description = "Dynatrace tenant API URL (e.g., https://<env-id>.live.dynatrace.com/api)"
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = !var.enable_dynatrace || var.dynatrace_api_url != ""
-    error_message = "dynatrace_api_url must not be empty when enable_dynatrace is true."
-  }
-}
-
-variable "dynatrace_api_token" {
-  description = "Dynatrace API token. Passed via -var from GitHub secret DYNATRACE_API_TOKEN."
-  type        = string
-  default     = ""
-  sensitive   = true
-
-  validation {
-    condition     = !var.enable_dynatrace || var.dynatrace_api_token != ""
-    error_message = "dynatrace_api_token must not be empty when enable_dynatrace is true. Provide via -var or TF_VAR_dynatrace_api_token."
-  }
-}
-
-variable "dynatrace_data_ingest_token" {
-  description = "Dynatrace data ingest token. Passed via -var from GitHub secret DYNATRACE_DATA_INGEST_TOKEN."
-  type        = string
-  default     = ""
-  sensitive   = true
-
-  validation {
-    condition     = !var.enable_dynatrace || var.dynatrace_data_ingest_token != ""
-    error_message = "dynatrace_data_ingest_token must not be empty when enable_dynatrace is true. Provide via -var or TF_VAR_dynatrace_data_ingest_token."
-  }
-}
-
-variable "dynatrace_operator_chart_version" {
-  description = "Dynatrace Operator Helm chart version"
-  type        = string
-  default     = "1.8.1"
-}
-
-variable "dynatrace_skip_cert_check" {
-  description = "Skip TLS certificate validation for Dynatrace"
-  type        = bool
-  default     = false
-}
-
-variable "dynatrace_activegate_capabilities" {
-  description = "ActiveGate capabilities to enable"
-  type        = list(string)
-  default     = ["routing", "kubernetes-monitoring", "dynatrace-api"]
-}
-
-variable "dynatrace_activegate_resources" {
-  description = "Resource requests/limits for ActiveGate"
-  type = object({
-    requests_cpu    = string
-    requests_memory = string
-    limits_cpu      = string
-    limits_memory   = string
-  })
-  default = {
-    requests_cpu    = "500m"
-    requests_memory = "6Gi"
-    limits_cpu      = "1000m"
-    limits_memory   = "6Gi"
-  }
-}
-
-variable "dynatrace_enable_log_monitoring" {
-  description = "Enable Dynatrace log monitoring"
-  type        = bool
-  default     = true
-}
-
-variable "dynatrace_enable_metadata_enrichment" {
-  description = "Enable Dynatrace metadata enrichment"
-  type        = bool
-  default     = true
-}

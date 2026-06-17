@@ -12,7 +12,7 @@ environment_type = "development"
 # Aurora Configuration - Minimal for development
 # =============================================================================
 
-engine_version  = "16.6"
+engine_version  = "16.11"
 instance_class  = "db.t4g.medium"
 
 # Security and snapshot settings - relaxed for development

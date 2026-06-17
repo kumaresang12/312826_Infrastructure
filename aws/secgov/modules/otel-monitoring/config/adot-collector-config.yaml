@@ -114,13 +114,6 @@ processors:
     spike_limit_mib: 100
 
   # ------------------------------------------------------------------
-  # Batch — reduce API calls to CloudWatch
-  # ------------------------------------------------------------------
-  batch:
-    timeout: 30s
-    send_batch_size: 1000
-
-  # ------------------------------------------------------------------
   # Resource detection — enriches telemetry with EKS metadata
   # ------------------------------------------------------------------
   resourcedetection:
@@ -292,7 +285,6 @@ service:
         - prometheus
       processors:
         - memory_limiter
-        - batch
         - resourcedetection
         - attributes/add_environment
       exporters:
@@ -305,7 +297,6 @@ service:
         - kafka/metrics
       processors:
         - memory_limiter
-        - batch
         - attributes/add_environment
       exporters:
         - awsemf
@@ -320,7 +311,6 @@ service:
         - kafka/traces
       processors:
         - memory_limiter
-        - batch
         - resourcedetection
         - attributes/add_environment
         - resource/traces
@@ -336,7 +326,6 @@ service:
         - kafka/logs
       processors:
         - memory_limiter
-        - batch
         - attributes/add_environment
         - resource/logs
       exporters:

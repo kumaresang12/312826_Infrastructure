@@ -21,6 +21,10 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 # Configure Keycloak provider for client management
@@ -105,7 +109,34 @@ module "canvas" {
   canvas_namespace            = var.canvas_namespace
   canvas_service_account_name = var.canvas_service_account_name
 
+  # Codegen-apps (ECS Fargate substrate for user-provided apps)
+  enable_codegen_apps                  = var.enable_codegen_apps
+  codegen_apps_base_domain             = var.codegen_apps_base_domain
+  codegen_apps_acm_certificate_arn     = var.codegen_apps_acm_certificate_arn
+  codegen_apps_alb_ingress_cidr_blocks = var.codegen_apps_alb_ingress_cidr_blocks
+  codegen_apps_log_retention_days      = var.codegen_apps_log_retention_days
+  codegen_apps_enable_fargate_spot     = var.codegen_apps_enable_fargate_spot
+  codegen_apps_container_insights      = var.codegen_apps_container_insights
+
   # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Canvas IDE Module
+# =============================================================================
+
+module "canvas_ide" {
+  source = "./modules/canvas-ide"
+  count  = var.enable_canvas_ide ? 1 : 0
+
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  canvas_ide_namespace            = var.canvas_ide_namespace
+  canvas_ide_service_account_name = var.canvas_ide_service_account_name
+
   tags = local.common_tags
 }
 
@@ -198,6 +229,7 @@ module "integration_hub" {
   integration_hub_path = var.integration_hub_path
   environment_base_url = local.environment_base_url
 
+  ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
   # Tags
   tags = local.common_tags
 }
@@ -223,6 +255,13 @@ module "ump" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # Canvas integration - only applies when both Canvas is enabled AND this is a UMP environment
+  enable_canvas_integration      = var.enable_canvas && startswith(var.environment_name, "ump")
+  canvas_web_manager_role_id     = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_web_manager_role_id : null
+  canvas_web_viewer_role_id      = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_web_viewer_role_id : null
+  canvas_backend_manager_role_id = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_backend_manager_role_id : null
+  canvas_backend_viewer_role_id  = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_backend_viewer_role_id : null
 
   # URL configuration
   domain_name          = var.domain_name

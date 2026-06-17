@@ -2,6 +2,10 @@
 provider "aws" {
   region = var.aws_region
   #profile = "coe_test"
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 # Configure Helm Provider
@@ -418,96 +422,15 @@ module "prisma" {
 }
 
 # =============================================================================
-# Dynatrace Operator Module
+# S3 Bucket EventBridge Notification (for ALB access logs)
 # =============================================================================
-# Deploys Dynatrace Operator and DynKube CR for full-stack EKS observability.
-# Credentials are provided via GitHub Secrets (DYNATRACE_API_TOKEN,
-# DYNATRACE_DATA_INGEST_TOKEN).
+# Enables EventBridge notifications on the ALB logs bucket.
+# Used by the downstream aws/dynatrace product (S3 log forwarder).
 # =============================================================================
-module "dynatrace" {
-  count  = var.enable_dynatrace ? 1 : 0
-  source = "./modules/dynatrace"
+resource "aws_s3_bucket_notification" "alb_logs_eventbridge" {
+  count  = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+  bucket = aws_s3_bucket.alb_logs[0].id
 
-  enable_dynakube             = var.enable_dynakube
-  dynakube_name               = "${var.environment_name}-${lower(var.client_id)}-eks"
-  dynatrace_api_url           = var.dynatrace_api_url
-  dynatrace_api_token         = var.dynatrace_api_token
-  dynatrace_data_ingest_token = var.dynatrace_data_ingest_token
-  operator_chart_version      = var.dynatrace_operator_chart_version
-  skip_cert_check             = var.dynatrace_skip_cert_check
-  activegate_capabilities     = var.dynatrace_activegate_capabilities
-  activegate_resources        = var.dynatrace_activegate_resources
-  enable_log_monitoring       = var.dynatrace_enable_log_monitoring
-  enable_metadata_enrichment  = var.dynatrace_enable_metadata_enrichment
-
-  depends_on = [module.eks]
+  eventbridge = true
 }
 
-# =============================================================================
-# Dynatrace RUM Agent - ALB Listener Rules
-# =============================================================================
-# Routes Dynatrace RUM JS agent requests (/ruxitagentjs_*, /rb_*) to the
-# correct application path based on the Referer header.
-# Uses 302 redirect (compatible with AWS provider ~> 5.0).
-# =============================================================================
-resource "aws_lb_listener_rule" "dynatrace_rum_marketplace" {
-  count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
-  listener_arn = module.alb[0].https_listener_arn
-  priority     = 210
-
-  action {
-    type = "redirect"
-    redirect {
-      path        = "/riai/marketplace-ui/#{path}"
-      status_code = "HTTP_302"
-    }
-  }
-
-  condition {
-    path_pattern {
-      values = ["/ruxitagentjs_*", "/rb_*"]
-    }
-  }
-
-  condition {
-    http_header {
-      http_header_name = "Referer"
-      values           = ["*marketplace-ui*"]
-    }
-  }
-
-  tags = merge(local.common_tags, {
-    Name = "${local.name_prefix}-dt-rum-marketplace"
-  })
-}
-
-resource "aws_lb_listener_rule" "dynatrace_rum_canvas" {
-  count        = var.enable_dynatrace && var.alb_enable && var.nginx_ingress_enable ? 1 : 0
-  listener_arn = module.alb[0].https_listener_arn
-  priority     = 211
-
-  action {
-    type = "redirect"
-    redirect {
-      path        = "/riai/canvas-web/#{path}"
-      status_code = "HTTP_302"
-    }
-  }
-
-  condition {
-    path_pattern {
-      values = ["/ruxitagentjs_*", "/rb_*"]
-    }
-  }
-
-  condition {
-    http_header {
-      http_header_name = "Referer"
-      values           = ["*canvas-web*"]
-    }
-  }
-
-  tags = merge(local.common_tags, {
-    Name = "${local.name_prefix}-dt-rum-canvas"
-  })
-}

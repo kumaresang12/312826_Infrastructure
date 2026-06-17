@@ -55,46 +55,93 @@ locals {
   # sensitive marking, and the values are random alphanumeric strings that
   # also exist in Terraform state and SSM (SecureString).
 
+  # Build the JSON payload for each team (used by both update and create)
+  _team_payloads = {
+    for team in var.litellm_teams : team.team_id => jsonencode(merge(
+      { team_id = team.team_id },
+      team.team_alias != "" ? { team_alias = team.team_alias } : {},
+      length(team.models) > 0 ? { models = team.models } : {},
+      team.budget != null ? { max_budget = team.budget } : {}
+    ))
+  }
+
+  # Update-or-create pattern: try update first, if fails (team doesn't exist) then create
   _team_curl_cmds = [
     for team in var.litellm_teams : join("", [
-      "echo 'Creating team: ${team.team_id}...'; ",
+      "echo 'Upserting team: ${team.team_id}...'; ",
+      "if curl -sf -X POST \"$API_URL/team/update\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" ",
+      "-H \"Content-Type: application/json\" ",
+      "-d '", local._team_payloads[team.team_id], "' >/dev/null 2>&1; then ",
+      "echo '  UPDATED'; ",
+      "else ",
       "curl -sf -X POST \"$API_URL/team/new\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
-      "-d '", jsonencode(merge(
-        { team_id = team.team_id },
-        team.team_alias != "" ? { team_alias = team.team_alias } : {},
-        length(team.models) > 0 ? { models = team.models } : {},
-        team.budget != null ? { max_budget = team.budget } : {}
-      )), "' ",
-      "&& echo '  OK' || echo '  SKIP (may already exist)'; ",
+      "-d '", local._team_payloads[team.team_id], "' ",
+      "&& echo '  CREATED' || echo '  FAILED'; ",
+      "fi; ",
     ])
   ]
 
+  # Build the JSON payload for each key (used by both update and create)
+  _key_payloads = {
+    for key in var.litellm_keys : key.key_alias => jsonencode(merge(
+      {
+        key       = nonsensitive(local.litellm_api_keys[key.key_alias])
+        key_alias = key.key_alias
+      },
+      key.team_id != "" ? { team_id = key.team_id } : {},
+      key.user_id != "" ? { user_id = key.user_id } : {},
+      length(key.models) > 0 ? { models = key.models } : {},
+      key.budget != null ? { max_budget = key.budget } : {}
+    ))
+  }
+
+  # Update-or-create pattern: try update first, if fails (key doesn't exist) then create
   _key_curl_cmds = [
     for key in var.litellm_keys : join("", [
-      "echo 'Creating key: ${key.key_alias}...'; ",
+      "echo 'Upserting key: ${key.key_alias}...'; ",
+      "if curl -sf -X POST \"$API_URL/key/update\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" ",
+      "-H \"Content-Type: application/json\" ",
+      "-d '", local._key_payloads[key.key_alias], "' >/dev/null 2>&1; then ",
+      "echo '  UPDATED'; ",
+      "else ",
       "curl -sf -X POST \"$API_URL/key/generate\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
-      "-d '", jsonencode(merge(
-        {
-          key       = nonsensitive(local.litellm_api_keys[key.key_alias])
-          key_alias = key.key_alias
-        },
-        key.team_id != "" ? { team_id = key.team_id } : {},
-        length(key.models) > 0 ? { models = key.models } : {},
-        key.budget != null ? { max_budget = key.budget } : {}
-      )), "' ",
-      "&& echo '  OK' || echo '  SKIP (may already exist)'; ",
+      "-d '", local._key_payloads[key.key_alias], "' ",
+      "&& echo '  CREATED' || echo '  FAILED'; ",
+      "fi; ",
     ])
   ]
+
+  # ---------------------------------------------------------------------------
+  # Initial delay and readiness check
+  # ---------------------------------------------------------------------------
+  # When switching database modes (embedded -> external), we must wait for:
+  # 1. The deployment rollout to complete (new pods start, old pods terminate)
+  # 2. New pods to pass readiness checks (which verify DB connectivity)
+  #
+  # Using /health/readiness instead of /health/liveliness ensures the DB is
+  # connected. The initial delay gives time for the rollout to begin.
+  # ---------------------------------------------------------------------------
 
   _provision_script = join("\n", concat(
     [
       "echo '=== LiteLLM Teams & Keys Provisioner ==='",
-      "for i in $(seq 1 60); do curl -sf \"$API_URL/health/liveliness\" >/dev/null 2>&1 && break; [ \"$i\" -eq 60 ] && echo 'ERROR: LiteLLM not ready after 5 min' && exit 1; echo \"  Waiting for LiteLLM ($i/60)...\"; sleep 5; done",
-      "echo 'LiteLLM API is ready.'",
+      # Initial delay: give K8s time to start the rollout before we check health
+      "echo 'Waiting 15s for deployment rollout to initialize...'",
+      "sleep 15",
+      # Wait for /health/readiness (verifies DB connectivity, not just liveness)
+      "echo 'Checking LiteLLM readiness (includes database connectivity)...'",
+      "for i in $(seq 1 60); do curl -sf \"$API_URL/health/readiness\" >/dev/null 2>&1 && break; [ \"$i\" -eq 60 ] && echo 'ERROR: LiteLLM not ready after 5 min' && exit 1; echo \"  Waiting for LiteLLM readiness ($i/60)...\"; sleep 5; done",
+      # Additional stability check: verify readiness is stable (not a flaky pod during rollout)
+      "echo 'Verifying stable readiness (3 consecutive checks)...'",
+      "stable=0; for i in $(seq 1 10); do if curl -sf \"$API_URL/health/readiness\" >/dev/null 2>&1; then stable=$((stable+1)); [ \"$stable\" -ge 3 ] && break; else stable=0; fi; sleep 2; done",
+      "[ \"$stable\" -lt 3 ] && echo 'ERROR: LiteLLM readiness unstable' && exit 1",
+      "echo 'LiteLLM API is ready and stable.'",
     ],
     local._team_curl_cmds,
     local._key_curl_cmds,

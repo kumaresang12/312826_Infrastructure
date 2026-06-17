@@ -17,6 +17,16 @@ output "keycloak_client_uuid" {
   value       = keycloak_openid_client.integration_hub.id
 }
 
+output "keycloak_backend_client_uuid" {
+  description = "Keycloak internal UUID of the Integration Hub Backend client"
+  value       = keycloak_openid_client.integration_hub_backend.id
+}
+
+output "keycloak_backend_client_id" {
+  description = "Keycloak client ID (string) for Integration Hub Backend"
+  value       = keycloak_openid_client.integration_hub_backend.client_id
+}
+
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = var.keycloak_realm_name
@@ -48,4 +58,74 @@ output "ssm_keycloak_realm_path" {
 output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Integration Hub Keycloak URL"
   value       = aws_ssm_parameter.integration_hub_keycloak_url.name
+}
+
+# IRSA outputs
+output "irsa_role_arn" {
+  description = "IAM role ARN for Integration Hub IRSA"
+  value       = aws_iam_role.integration_hub.arn
+}
+
+output "irsa_role_name" {
+  description = "IAM role name for Integration Hub IRSA"
+  value       = aws_iam_role.integration_hub.name
+}
+
+output "ssm_irsa_role_arn_path" {
+  description = "SSM parameter path for Integration Hub IRSA role ARN"
+  value       = aws_ssm_parameter.irsa_role_arn.name
+}
+
+output "vscode_uploads_bucket" {
+  description = "S3 bucket name for VSCode uploads (created by canvas-ide module)"
+  value       = local.vscode_uploads_bucket
+}
+
+# =============================================================================
+# IH-Agents ECS Fargate Substrate Outputs
+# =============================================================================
+
+output "ih_agents_cluster_arn" {
+  description = "ARN of the ih-agents ECS cluster"
+  value       = var.enable_ih_agents ? aws_ecs_cluster.ih_agents[0].arn : null
+}
+
+output "ih_agents_cluster_name" {
+  description = "Name of the ih-agents ECS cluster"
+  value       = var.enable_ih_agents ? aws_ecs_cluster.ih_agents[0].name : null
+}
+
+output "ih_agents_task_execution_role_arn" {
+  description = "ARN of the ih-agents task execution role"
+  value       = var.enable_ih_agents ? aws_iam_role.ih_agents_task_execution[0].arn : null
+}
+
+output "ih_agents_task_role_arn" {
+  description = "ARN of the shared ih-agents task role (Bedrock, Lambda, ECR, S3, IAM permissions)"
+  value       = var.enable_ih_agents ? aws_iam_role.ih_agents_task[0].arn : null
+}
+
+output "ih_agents_alb_arn" {
+  description = "ARN of the ih-agents ALB"
+  value       = var.enable_ih_agents ? aws_lb.ih_agents[0].arn : null
+}
+
+output "ih_agents_alb_dns_name" {
+  description = "DNS name of the ih-agents ALB"
+  value       = var.enable_ih_agents ? aws_lb.ih_agents[0].dns_name : null
+}
+
+output "ih_agents_alb_https_listener_arn" {
+  description = "ARN of the HTTPS listener on the ih-agents ALB"
+  value       = var.enable_ih_agents ? aws_lb_listener.ih_agents_https[0].arn : null
+}
+
+output "ih_agents_task_security_group_id" {
+  description = "Security group ID for ih-agent tasks"
+  value       = var.enable_ih_agents ? aws_security_group.ih_agents_tasks[0].id : null
+}
+
+output "ih_agents_log_group_name" {
+  description = "CloudWatch log group name for ih-agents"
+  value       = var.enable_ih_agents ? aws_cloudwatch_log_group.ih_agents[0].name : null
 }

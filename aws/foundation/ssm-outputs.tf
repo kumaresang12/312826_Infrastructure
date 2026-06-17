@@ -98,6 +98,16 @@ resource "aws_ssm_parameter" "eks_kubernetes_version" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "eks_node_role_arn" {
+  name        = "${local.ssm_prefix}/eks/node_role_arn"
+  type        = "String"
+  value       = module.eks.node_group_iam_role_arn
+  description = "IAM role ARN for EKS node groups"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 # -----------------------------------------------------------------------------
 # Network Subnet Configuration
 # NOTE: eks_subnet_ids and gateway_subnet_ids are managed by the Network module
@@ -222,6 +232,30 @@ resource "aws_ssm_parameter" "alb_dns_name" {
   type        = "String"
   value       = module.alb[0].alb_dns_name
   description = "DNS name of the Application Load Balancer"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "alb_logs_bucket_name" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+
+  name        = "${local.ssm_prefix}/alb/logs_bucket_name"
+  type        = "String"
+  value       = aws_s3_bucket.alb_logs[0].id
+  description = "Name of the S3 bucket containing ALB access logs"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "alb_logs_bucket_arn" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+
+  name        = "${local.ssm_prefix}/alb/logs_bucket_arn"
+  type        = "String"
+  value       = aws_s3_bucket.alb_logs[0].arn
+  description = "ARN of the S3 bucket containing ALB access logs"
   overwrite   = true
 
   tags = local.common_tags
