@@ -24,7 +24,7 @@ terraform {
 
 data "keycloak_role" "authorized_accenture_eso" {
   realm_id = var.keycloak_realm_name
-  name     = "authorized_accenture_eso"
+  name     = local.authorized_idp_role_name
 }
 
 # =============================================================================
@@ -33,6 +33,9 @@ data "keycloak_role" "authorized_accenture_eso" {
 
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Marketplace external URL
   marketplace_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.marketplace_path}" : ""

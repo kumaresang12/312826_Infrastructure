@@ -25,11 +25,14 @@ terraform {
 # authorized_accenture_eso role lookup (temporary)
 data "keycloak_role" "authorized_accenture_eso" {
   realm_id = var.keycloak_realm_name
-  name     = "authorized_accenture_eso"
+  name     = local.authorized_idp_role_name
 }
 
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Control Tower external URL
   control_tower_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_tower_path}" : ""

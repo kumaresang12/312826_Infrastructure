@@ -15,7 +15,7 @@
 #   Every Entra group that should be allowed into the environment needs a
 #   corresponding Keycloak group that is assigned the `authorized_accenture_eso`
 #   role.  The pre-existing product groups are handled with a temporary
-#   assignment in the products module (cross-products-env-access.tf).
+#   assignment in the products module (cross-products.tf).
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -24,7 +24,7 @@
 
 resource "keycloak_role" "authorized_accenture_eso" {
   realm_id    = keycloak_realm.riai.id
-  name        = "authorized_accenture_eso"
+  name        = local.authorized_idp_role_name
   description = "Grants access through the Accenture ESO IDP post-login flow. Users must have this role to log in via the Accenture OIDC identity provider."
 }
 
@@ -35,7 +35,7 @@ resource "keycloak_role" "authorized_accenture_eso" {
 #
 #   [Flow] deny if no env access           (basic-flow)
 #     ├── [Subflow] check env access       (CONDITIONAL)
-#     │     ├── condition-user-role        (REQUIRED) — negate=true, role=authorized_accenture_eso
+#     │     ├── condition-user-role        (REQUIRED) — negate=true, role=local.authorized_idp_role_name
 #     │     └── deny-access-authenticator  (REQUIRED)
 #     └── allow-access-authenticator       (REQUIRED)
 #

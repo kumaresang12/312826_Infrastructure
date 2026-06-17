@@ -91,5 +91,5 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
 
 data "keycloak_role" "authorized_accenture_eso" {
   realm_id = local.keycloak_realm_name
-  name     = "authorized_accenture_eso"
+  name     = local.authorized_idp_role_name
 }
