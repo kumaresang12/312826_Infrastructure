@@ -289,7 +289,7 @@ resource "aws_iam_role_policy" "wiki_task_s3_vault" {
         Action   = ["s3:ListBucket", "s3:GetBucketLocation"]
         Resource = [aws_s3_bucket.artifacts.arn]
         Condition = {
-          StringLike = { "s3:prefix" = [local.wiki_vault_prefix_glob] }
+          StringLike = { "s3:prefix" = local.wiki_vault_prefix_glob }
         }
       },
       {
