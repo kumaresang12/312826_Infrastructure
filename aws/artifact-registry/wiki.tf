@@ -94,6 +94,19 @@ variable "wiki_enable_bedrock" {
   default     = false
 }
 
+variable "wiki_bedrock_model_arns" {
+  description = "Bedrock model/inference-profile ARNs the wiki task is allowed to invoke."
+  type        = list(string)
+  default = [
+    "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-lite-v1:0",
+    "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-6",
+    "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+    "arn:aws:bedrock:*:*:inference-profile/us.amazon.nova-2-lite-v1:0",
+    "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-sonnet-4-6",
+    "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+  ]
+}
+
 # -----------------------------------------------------------------------------
 # Locals - Wiki
 # -----------------------------------------------------------------------------
@@ -106,7 +119,7 @@ locals {
   })
   wiki_service_enabled   = var.wiki_image_tag != "" && var.wiki_image_repository != ""
   wiki_vault_bucket      = aws_s3_bucket.artifacts.id
-  wiki_vault_prefix_glob = var.wiki_vault_prefix != "" ? "${var.wiki_vault_prefix}/*" : "*"
+  wiki_vault_prefix_glob = var.wiki_vault_prefix != "" ? ["${var.wiki_vault_prefix}", "${var.wiki_vault_prefix}/*"] : ["*"]
 }
 
 # -----------------------------------------------------------------------------
@@ -283,7 +296,7 @@ resource "aws_iam_role_policy" "wiki_task_s3_vault" {
         Sid      = "VaultObjectsRead"
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:GetObjectVersion"]
-        Resource = ["${aws_s3_bucket.artifacts.arn}/${local.wiki_vault_prefix_glob}"]
+        Resource = var.wiki_vault_prefix != "" ? ["${aws_s3_bucket.artifacts.arn}/${var.wiki_vault_prefix}/*"] : ["${aws_s3_bucket.artifacts.arn}/*"]
       }
     ]
   })
@@ -301,7 +314,7 @@ resource "aws_iam_role_policy" "wiki_task_bedrock" {
       Sid      = "BedrockInvoke"
       Effect   = "Allow"
       Action   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
-      Resource = ["arn:aws:bedrock:${data.aws_region.current.name}::foundation-model/*"]
+      Resource = var.wiki_bedrock_model_arns
     }]
   })
 }
