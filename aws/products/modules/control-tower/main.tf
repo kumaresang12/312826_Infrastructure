@@ -22,8 +22,17 @@ terraform {
 # Local Values
 # =============================================================================
 
+# authorized_accenture_eso role lookup (temporary)
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Control Tower external URL
   control_tower_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_tower_path}" : ""
@@ -59,7 +68,8 @@ resource "keycloak_group_roles" "control_tower_admin" {
   role_ids = [
     keycloak_role.control_tower_admin.id,
     keycloak_role.control_tower_manager.id,
-    keycloak_role.control_tower_backend_manager.id
+    keycloak_role.control_tower_backend_manager.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -80,7 +90,8 @@ resource "keycloak_group_roles" "control_tower_executor" {
   role_ids = [
     keycloak_role.control_tower_executor.id,
     keycloak_role.control_tower_viewer.id,
-    keycloak_role.control_tower_backend_viewer.id
+    keycloak_role.control_tower_backend_viewer.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 

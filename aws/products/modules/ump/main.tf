@@ -18,12 +18,17 @@ terraform {
 }
 
 # =============================================================================
-# Data Sources - Canvas Client Roles (UMP Environments Only)
+# Data Sources
 # =============================================================================
 # Canvas role IDs are passed in directly from the Canvas module outputs
 # via var.canvas_web_manager_role_id / canvas_web_viewer_role_id /
 # canvas_backend_manager_role_id / canvas_backend_viewer_role_id.
-# No Keycloak API lookups are performed here.
+
+# authorized_accenture_eso role lookup (temporary)
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
 
 # =============================================================================
 # Local Values
@@ -31,6 +36,9 @@ terraform {
 
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # UMP external URL
   ump_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.ump_path}" : ""
@@ -68,7 +76,8 @@ resource "keycloak_group_roles" "ump_admin" {
     keycloak_role.ump_manager.id,
     keycloak_role.ump_backend_manager.id,
     var.canvas_web_manager_role_id,
-    var.canvas_backend_manager_role_id
+    var.canvas_backend_manager_role_id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ])
 }
 
@@ -91,7 +100,8 @@ resource "keycloak_group_roles" "ump_executor" {
     keycloak_role.ump_viewer.id,
     keycloak_role.ump_backend_viewer.id,
     var.canvas_web_viewer_role_id,
-    var.canvas_backend_viewer_role_id
+    var.canvas_backend_viewer_role_id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ])
 }
 

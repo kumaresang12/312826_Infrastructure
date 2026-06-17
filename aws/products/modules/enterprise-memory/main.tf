@@ -22,8 +22,17 @@ terraform {
 # Local Values
 # =============================================================================
 
+# authorized_accenture_eso role lookup (temporary)
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Enterprise Memory external URL
   enterprise_memory_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.enterprise_memory_path}" : ""
@@ -56,7 +65,8 @@ resource "keycloak_group_roles" "enterprise_memory_admin" {
   role_ids = [
     keycloak_role.enterprise_memory_admin.id,
     keycloak_role.enterprise_memory_manager.id,
-    keycloak_role.enterprise_memory_backend_manager.id
+    keycloak_role.enterprise_memory_backend_manager.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -77,7 +87,8 @@ resource "keycloak_group_roles" "enterprise_memory_executor" {
   role_ids = [
     keycloak_role.enterprise_memory_executor.id,
     keycloak_role.enterprise_memory_viewer.id,
-    keycloak_role.enterprise_memory_backend_viewer.id
+    keycloak_role.enterprise_memory_backend_viewer.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 

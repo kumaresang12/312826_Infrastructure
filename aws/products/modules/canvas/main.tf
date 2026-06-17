@@ -22,8 +22,17 @@ terraform {
 # Local Values
 # =============================================================================
 
+# authorized_accenture_eso role lookup (temporary)
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Canvas external URL
   canvas_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.canvas_path}" : ""
@@ -61,7 +70,8 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
   role_ids = [
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
-    keycloak_role.canvas_backend_manager.id
+    keycloak_role.canvas_backend_manager.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 

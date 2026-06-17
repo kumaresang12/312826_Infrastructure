@@ -33,12 +33,21 @@ data "keycloak_role" "broker_read_token" {
   name      = "read-token"
 }
 
+# authorized_accenture_eso role lookup (temporary)
+data "keycloak_role" "authorized_accenture_eso" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 # =============================================================================
 # Local Values
 # =============================================================================
 
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Integration Hub external URL
   integration_hub_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.integration_hub_path}" : ""
@@ -93,7 +102,8 @@ resource "keycloak_group_roles" "integration_hub_admin" {
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
     keycloak_role.integration_hub_backend_manager.id,
-    data.keycloak_role.broker_read_token.id
+    data.keycloak_role.broker_read_token.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -115,7 +125,8 @@ resource "keycloak_group_roles" "integration_hub_executor" {
     keycloak_role.integration_hub_executor.id,
     keycloak_role.integration_hub_viewer.id,
     keycloak_role.integration_hub_backend_viewer.id,
-    data.keycloak_role.broker_read_token.id
+    data.keycloak_role.broker_read_token.id,
+    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
