@@ -26,6 +26,7 @@ import os                                            # noqa: E402  # pylint: dis
 import re                                            # noqa: E402  # pylint: disable=wrong-import-position
 import socket                                        # noqa: E402  # pylint: disable=wrong-import-position
 import struct                                        # noqa: E402  # pylint: disable=wrong-import-position
+from enum import Enum                                # noqa: E402  # pylint: disable=wrong-import-position
 from time import perf_counter                        # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                             # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request          # noqa: E402  # pylint: disable=wrong-import-position
@@ -65,6 +66,51 @@ _base: SanityBase = SanityBase(COMPONENT_NAME, LITELLM_ENDPOINT)
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
+
+
+# ==========================================================================
+# Helper functions and classes
+# ==========================================================================
+class ModelType(Enum):
+    """Broad model-capability category used to route sanity checks to the correct endpoint."""
+    CHAT = "chat"
+    EMBEDDING = "embedding"
+    IMAGING = "imaging"
+
+
+def _classify_model(model_name: str) -> ModelType:
+    """Classify a model name into a broad capability category.
+
+    Classification is based on well-known name patterns and is intentionally
+    conservative: when no recognised marker is found the model is assumed to be
+    a CHAT model so that unclassified models are still exercised via
+    /v1/chat/completions.
+    """
+    normalized_model_name = model_name.lower()
+
+    _EMBEDDING_MARKERS = (
+        "text-embedding",
+        ".embed-",
+        "cohere.embed-",
+        "embeddings",
+    )
+    _IMAGING_MARKERS = (
+        "dall-e",
+        "dalle",
+        "stability",
+        "stable-diffusion",
+        "sdxl",
+        "imagen",
+        "flux",
+        "titan-image",
+        "midjourney",
+    )
+
+    if any(marker in normalized_model_name for marker in _EMBEDDING_MARKERS):
+        return ModelType.EMBEDDING
+    if any(marker in normalized_model_name for marker in _IMAGING_MARKERS):
+        return ModelType.IMAGING
+    return ModelType.CHAT
 
 
 # ==========================================================================
@@ -786,17 +832,122 @@ def _check_embedding_completion(
         run_results.add_failed(function_name, f"endpoint={embeddings_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
-def _is_embedding_model_name(model_name: str) -> bool:
-    """Helper: Return True when a model name is clearly an embeddings model."""
-    normalized = model_name.lower()
+def _check_imaging_completion(
+    model_name: str,
+    litellm_endpoint: str,
+    litellm_api_key: str,
+    timeout_seconds: int,
+    component_name_friendly: str,
+    run_logger: logging.Logger,
+    run_results: TestResult,
+    test_case: str,
+) -> None:
+    """Helper function: Send a minimal /v1/images/generations request for one imaging model.
 
-    embedding_markers = (
-        "text-embedding",
-        ".embed-",
-        "cohere.embed-",
-        "embeddings",
-    )
-    return any(marker in normalized for marker in embedding_markers)
+    Uses the smallest permissible prompt and n=1 to minimise token consumption.
+    A 256x256 size is requested as a hint; providers that only support larger
+    resolutions (e.g. DALL-E 3) will honour their own minimum silently.
+    Success is recorded when the response contains at least one item with either
+    a ``url`` or ``b64_json`` field, confirming the model can produce an image.
+    """
+    function_name: str = f"{component_name_friendly} [Image Generation '{model_name}']"
+    images_url: str = f"{litellm_endpoint}/v1/images/generations"
+    request_started_at: float = perf_counter()
+
+    request_payload = {
+        "model": model_name,
+        "prompt": "a single solid purple pixel",
+        "n": 1,
+        "size": "256x256",
+    }
+    payload: bytes = json.dumps(request_payload).encode("utf-8")
+
+    run_logger.info("===> Checking %s image generation at %s (model=%s) <===", component_name_friendly, images_url, model_name)
+
+    try:
+        headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {litellm_api_key}",
+        }
+        req = Request(images_url, data=payload, headers=headers, method="POST")
+        with urlopen(req, timeout=timeout_seconds) as response:
+            status_code: int = response.status
+            body: str = response.read().decode("utf-8")
+
+        if status_code != 200:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.warning(
+                "--> %s image generation check for model '%s' returned HTTP %d; recording as warning",
+                component_name_friendly,
+                model_name,
+                status_code,
+            )
+            run_results.add_warned(
+                function_name,
+                f"endpoint={images_url}; /v1/images/generations returned HTTP {status_code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        data: dict = json.loads(body)
+        items: list = data.get("data", [])
+        if not items:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={images_url}; response contained no image items",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        first_item = items[0] if isinstance(items[0], dict) else {}
+        has_image = bool(first_item.get("url") or first_item.get("b64_json"))
+        if not has_image:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={images_url}; first image item missing both url and b64_json",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_passed(
+            function_name,
+            f"endpoint={images_url}; /v1/images/generations returned {len(items)} item(s)",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        concise_http_error = _format_http_error_summary(e, response_body)
+        run_logger.warning(
+            "--> %s image generation check for model '%s' returned HTTPError; recording as warning: %s",
+            component_name_friendly,
+            model_name,
+            concise_http_error,
+        )
+        masked_body = mask_sensitive_data(response_body)
+        run_logger.debug("Response details: %s", masked_body)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_warned(function_name, f"endpoint={images_url}; {concise_http_error}", response_time_ms, test_case=test_case)
+
+    except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.error("--> %s image generation check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(function_name, f"endpoint={images_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
+
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.error("--> %s image generation check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
+        run_logger.debug("Traceback details:", exc_info=True)
+        run_results.add_failed(function_name, f"endpoint={images_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
 def check_model_accessibility(
@@ -811,9 +962,10 @@ def check_model_accessibility(
 ) -> None:
     """Validate model accessibility using model-type specific endpoints.
 
-    Routes each discovered model to either a chat-completion check
-    (/v1/chat/completions) or an embeddings check (/v1/embeddings)
-    based on the model name.
+    Routes each discovered model to the correct check based on its inferred type:
+    - CHAT    -> /v1/chat/completions
+    - EMBEDDING -> /v1/embeddings
+    - IMAGING -> /v1/images/generations
     """
     base_function_name: Final[str] = f"{component_name_friendly} [Model Accessibility]"
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
@@ -829,10 +981,22 @@ def check_model_accessibility(
         return
 
     for model_name in models_to_check:
-        is_embedding_model = _is_embedding_model_name(model_name)
+        model_type = _classify_model(model_name)
+        run_logger.debug("Model '%s' classified as %s", model_name, model_type.value)
 
-        if is_embedding_model:
+        if model_type == ModelType.EMBEDDING:
             _check_embedding_completion(
+                model_name=model_name,
+                litellm_endpoint=litellm_endpoint,
+                litellm_api_key=litellm_api_key,
+                timeout_seconds=timeout_seconds,
+                component_name_friendly=component_name_friendly,
+                run_logger=run_logger,
+                run_results=run_results,
+                test_case=test_case,
+            )
+        elif model_type == ModelType.IMAGING:
+            _check_imaging_completion(
                 model_name=model_name,
                 litellm_endpoint=litellm_endpoint,
                 litellm_api_key=litellm_api_key,

@@ -131,6 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: check-all
     if: github.event_name == 'workflow_dispatch'
+    environment: ${{ inputs.environment }}
     steps:
       - name: Validate component selection
         # This step ensures that at least one DevOps/ App component is selected before proceeding with the workflow.
@@ -154,6 +155,19 @@ jobs:
           fi
 
           echo "✅ DevOps/ App component selection is valid."
+
+      - name: Validate ENVIRONMENT_TYPE is configured
+        run: |
+          ENVIRONMENT_TYPE_RAW="${{ vars.ENVIRONMENT_TYPE }}"
+          ENVIRONMENT_TYPE=$(echo "${ENVIRONMENT_TYPE_RAW}" | xargs)
+
+          if [ -z "${ENVIRONMENT_TYPE}" ] || [ "${ENVIRONMENT_TYPE}" = "None" ] || [ "${ENVIRONMENT_TYPE}" = "null" ]; then
+            echo "❌ Missing or invalid GitHub Environment variable 'ENVIRONMENT_TYPE' for environment '${{ inputs.environment }}'"
+            echo "Please configure ENVIRONMENT_TYPE in the selected GitHub Environment before rerunning this workflow."
+            exit 1
+          fi
+
+          echo "✅ ENVIRONMENT_TYPE is configured: ${ENVIRONMENT_TYPE}"
 
       - name: Checkout Repository
         uses: actions/checkout@v6
@@ -280,6 +294,21 @@ jobs:
           echo "Listing services for environment '${{ inputs.environment }}' in region '${{ vars.AWS_REGION }}'"
           echo "EKS cluster: ${{ steps.eks-access.outputs.eks-cluster-name }}"
           kubectl get services -A
+
+      - name: Resolve environment type from GitHub Environment vars
+        id: env-type-settings
+        run: |
+          ENVIRONMENT_TYPE_RAW="${{ vars.ENVIRONMENT_TYPE }}"
+          ENVIRONMENT_TYPE=$(echo "${ENVIRONMENT_TYPE_RAW}" | xargs)
+
+          if [ -z "${ENVIRONMENT_TYPE}" ]; then
+            echo "❌ Missing GitHub Environment variable 'ENVIRONMENT_TYPE' for environment '${{ inputs.environment }}'"
+            exit 1
+          fi
+
+          echo "Using ENVIRONMENT_TYPE=${ENVIRONMENT_TYPE}"
+          echo "environment_type=${ENVIRONMENT_TYPE}" >> $GITHUB_OUTPUT
+          echo "ENVIRONMENT_TYPE=${ENVIRONMENT_TYPE}" >> $GITHUB_ENV
 
       - name: Resolve environment domain settings
         id: env-domain-settings
@@ -477,6 +506,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           AURORA_HOST: "127.0.0.1"
@@ -687,6 +717,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           DYNATRACE_ACTIVEGATE_ENDPOINT: "https://127.0.0.1:9443"
@@ -790,6 +821,7 @@ jobs:
         continue-on-error: true
         env:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           REGION_NAME: ${{ vars.AWS_REGION }}
         run: |
           START_TIME=$(date +%s)
@@ -856,6 +888,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KAFKA_BROKER_READY_TIMEOUT: "900"
@@ -981,6 +1014,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KEYCLOAK_ENDPOINT: "http://127.0.0.1:8080"
@@ -1180,6 +1214,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           LITELLM_ENDPOINT: "http://127.0.0.1:4000"
@@ -1425,6 +1460,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MILVUS_ENDPOINT: "http://127.0.0.1:19530"
@@ -1640,6 +1676,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MINIO_ENDPOINT: "http://127.0.0.1:9000"
@@ -1800,6 +1837,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           OPA_ENDPOINT: "http://127.0.0.1:8181"
@@ -1982,6 +2020,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           REDIS_HOST: "127.0.0.1"
@@ -2227,6 +2266,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
@@ -2443,6 +2483,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TIMESCALEDB_HOST: "127.0.0.1"
@@ -2576,6 +2617,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           ENTERPRISE_MEMORY_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/enterprise-memory"
@@ -2693,6 +2735,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           INTEGRATION_HUB_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/integration-hub"
@@ -2845,6 +2888,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           SECURITY_API_ENDPOINT: "http://127.0.0.1:8003"
@@ -2972,6 +3016,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TOOLS_API_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/tools"
@@ -3089,6 +3134,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MARKETPLACE_BASE_DOMAIN: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}"
