@@ -106,6 +106,46 @@ settings:
     review_needed: true
     notes: "Java options may contain env-specific values; review required"
 
+  # --- Real observed keys from keycloak-config ConfigMap ---
+  AURORA_ENDPOINT:
+    severity: warning
+    compare_mode: template
+    env_tokens:
+      - pattern: "(devops|dev|demo|prod|test)\\d{2,}"
+        placeholder: "{ENV}"
+    notes: "Aurora endpoint contains environment-specific hostname"
+
+  CLIENT_ALIAS:
+    severity: info
+    compare_mode: template
+    env_tokens:
+      - pattern: "(devops|dev|demo|prod|test)\\d{2,}"
+        placeholder: "{ENV}"
+    notes: "Client alias contains environment identifier; expected to differ"
+
+  SMTP_HOST:
+    severity: warning
+    compare_mode: exact
+    notes: "SMTP host should be consistent across comparable environments"
+
+  SMTP_PORT:
+    severity: warning
+    compare_mode: pattern
+    pattern: "^\\d+$"
+    notes: "SMTP port must be numeric"
+
+  SMTP_USER:
+    severity: info
+    compare_mode: pattern
+    pattern: "^.*$"
+    notes: "SMTP user may be empty or differ per environment; informational"
+
+  # --- Kubernetes-generated resources (noise) ---
+  ca.crt:
+    severity: ignore
+    compare_mode: ignore
+    notes: "Kubernetes cluster CA certificate (kube-root-ca.crt); cluster-generated, not application drift"
+
   # --- Info settings ---
   KC_SPI_THEME_DEFAULT:
     severity: info
@@ -134,7 +174,47 @@ settings:
     compare_mode: ignore
     notes: "Kubernetes internal metadata; always differs"
 
-  # --- Secret keys (policy validation) ---
+  # --- Secret keys (keycloak-secret) ---
+  keycloakpassword:
+    severity: warning
+    compare_mode: policy
+    policy:
+      min_length: 8
+      required_classes: [lower]
+    review_needed: true
+    notes: "Keycloak admin password; policy validation via fingerprint"
+
+  psqlpassword:
+    severity: warning
+    compare_mode: policy
+    policy:
+      min_length: 8
+      required_classes: [lower]
+    review_needed: true
+    notes: "PostgreSQL password; policy validation via fingerprint"
+
+  smtppassword:
+    severity: warning
+    compare_mode: policy
+    policy:
+      min_length: 8
+      required_classes: [lower]
+    review_needed: true
+    notes: "SMTP password; policy validation via fingerprint"
+
+  keycloakuser:
+    severity: info
+    compare_mode: pattern
+    pattern: ".+"
+    notes: "Keycloak admin username; presence check"
+
+  psqlusername:
+    severity: info
+    compare_mode: pattern
+    pattern: ".+"
+    notes: "PostgreSQL username; presence check"
+
+  # --- Legacy secret keys (policy validation) ---
   admin-password:
     severity: critical
     compare_mode: policy

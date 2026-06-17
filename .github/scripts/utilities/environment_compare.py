@@ -2586,6 +2586,455 @@ def generate_agent_prompt(component: str, bootstrap: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Heuristic Schema Suggestions
+# ---------------------------------------------------------------------------
+
+# Patterns for Kubernetes-generated / noise resources
+_KUBE_NOISE_CONFIGMAPS: Final[set[str]] = {"kube-root-ca.crt"}
+_HELM_SECRET_PATTERN: Final[str] = r"^sh\.helm\.release\.v1\."
+
+# Port-like key patterns
+_PORT_KEY_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?:_PORT|_port|PORT_)$|^port$", re.IGNORECASE)
+
+# Boolean value pattern
+_BOOLEAN_PATTERN: Final[str] = r"^(true|false)$"
+
+
+def suggest_compare_mode(
+    key: str, value: Any, *,
+    resource_type: str = "ConfigMap", resource_name: str = "",
+    src_env: str = "", tgt_env: str = "",
+    source_val: Any = None, target_val: Any = None,
+) -> dict[str, Any]:
+    """Suggest a compare_mode and severity for a key based on heuristics.
+
+    Returns a dict with: compare_mode, severity, pattern/env_tokens/policy (if applicable),
+    review_needed, reason, review_priority.
+    """
+    # Unwrap safe_value if needed
+    raw_val = value
+    if isinstance(value, dict) and value.get("_type") == "safe_value":
+        raw_val = value.get("value", "")
+    elif isinstance(value, dict) and value.get("_type") == "secret_fingerprint":
+        raw_val = None  # Can't inspect value
+
+    val_str = str(raw_val) if raw_val is not None else ""
+
+    # A. Kubernetes noise (kube-root-ca.crt, helm release secrets)
+    if resource_name in _KUBE_NOISE_CONFIGMAPS:
+        return {
+            "compare_mode": "ignore", "severity": "ignore",
+            "review_needed": False, "reason": "Kubernetes-generated resource (noise)",
+            "review_priority": "low",
+        }
+    if re.match(_HELM_SECRET_PATTERN, resource_name):
+        return {
+            "compare_mode": "ignore", "severity": "info",
+            "review_needed": False, "reason": "Helm release metadata secret",
+            "review_priority": "low",
+        }
+
+    # B. Secret keys -> policy mode
+    if resource_type == "Secret" or _is_sensitive_key(key):
+        # Username-like keys -> pattern/info
+        if re.search(r"(?:user|username)$", key, re.IGNORECASE):
+            return {
+                "compare_mode": "pattern", "severity": "info",
+                "pattern": r".+",
+                "review_needed": True, "reason": "Username key; pattern check",
+                "review_priority": "low",
+            }
+        # Password/token/key-like -> policy
+        return {
+            "compare_mode": "policy", "severity": "warning",
+            "policy": {"min_length": 8, "required_classes": ["lower"]},
+            "review_needed": True, "reason": "Sensitive key; policy validation",
+            "review_priority": "medium",
+        }
+
+    # C. Environment-specific values -> template
+    env_patterns = [r"(devops|dev|demo|test|prod)\d{2,}"]
+    if src_env:
+        env_patterns.append(re.escape(src_env))
+    if tgt_env:
+        env_patterns.append(re.escape(tgt_env))
+    for pat in env_patterns:
+        if val_str and re.search(pat, val_str, re.IGNORECASE):
+            return {
+                "compare_mode": "template", "severity": "warning",
+                "env_tokens": [{"pattern": r"(devops|dev|demo|test|prod)\d{2,}", "placeholder": "{ENV}"}],
+                "review_needed": False,
+                "reason": f"Value contains environment-specific token matching {pat}",
+                "review_priority": "medium",
+            }
+
+    # D. Numeric port keys
+    if _PORT_KEY_PATTERN.search(key):
+        return {
+            "compare_mode": "pattern", "severity": "warning",
+            "pattern": r"^\d+$",
+            "review_needed": False, "reason": "Port-like key; numeric pattern",
+            "review_priority": "low",
+        }
+
+    # E. Boolean values
+    if val_str and re.match(_BOOLEAN_PATTERN, val_str, re.IGNORECASE):
+        return {
+            "compare_mode": "pattern", "severity": "warning",
+            "pattern": _BOOLEAN_PATTERN,
+            "review_needed": False, "reason": "Boolean value pattern detected",
+            "review_priority": "low",
+        }
+
+    # F. Static equal values (if both source and target available)
+    if source_val is not None and target_val is not None:
+        s_cmp = source_val
+        t_cmp = target_val
+        if isinstance(s_cmp, dict) and s_cmp.get("_type") == "safe_value":
+            s_cmp = s_cmp.get("value_hash", "")
+        if isinstance(t_cmp, dict) and t_cmp.get("_type") == "safe_value":
+            t_cmp = t_cmp.get("value_hash", "")
+        if s_cmp == t_cmp and s_cmp:
+            return {
+                "compare_mode": "exact", "severity": "warning",
+                "review_needed": False, "reason": "Values identical across environments",
+                "review_priority": "low",
+            }
+
+    # G. Unknown / fallback
+    return {
+        "compare_mode": "exact", "severity": "warning",
+        "review_needed": True, "reason": "Generated fallback; review required.",
+        "review_priority": "medium",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Schema Gap Report
+# ---------------------------------------------------------------------------
+
+
+def generate_schema_gap_report(
+    comparison: dict[str, Any], schema_registry: dict[str, Any],
+    source: dict[str, Any], target: dict[str, Any],
+) -> dict[str, Any]:
+    """Generate a structured schema gap report from comparison results.
+
+    Identifies:
+    - Components without schema files
+    - Keys not covered by schema (using fallback)
+    - Suggested compare modes from heuristics
+    """
+    gaps: list[dict[str, Any]] = []
+    src_env = source.get("run", {}).get("environment", "")
+    tgt_env = target.get("run", {}).get("environment", "")
+    component = source.get("run", {}).get("component", "")
+
+    # Check if component has a schema
+    has_schema = component in schema_registry if component else False
+
+    # Scan all findings for fallback usage
+    all_diffs = comparison.get("all_differences", [])
+    for f in all_diffs:
+        key = f.get("key", "") or f.get("key_path", "")
+        if not key:
+            continue
+        if f.get("schema_notes") == "No schema entry found; default fallback applied" or f.get("review_needed"):
+            # Look up source/target values for heuristics
+            s_val = f.get("source_val")
+            t_val = f.get("target_val")
+            suggestion = suggest_compare_mode(
+                key, s_val,
+                resource_type=f.get("category", "ConfigMap"),
+                resource_name=f.get("resource_name", ""),
+                src_env=src_env, tgt_env=tgt_env,
+                source_val=s_val, target_val=t_val,
+            )
+            gaps.append({
+                "component": f.get("component", component),
+                "resource_type": f.get("category", ""),
+                "resource_name": f.get("resource_name", ""),
+                "key": key,
+                "current_behavior": f"fallback {f.get('severity', 'warning')} {f.get('difference_type', '')}",
+                "suggested_compare_mode": suggestion["compare_mode"],
+                "suggested_severity": suggestion["severity"],
+                "reason": suggestion["reason"],
+                "review_priority": suggestion["review_priority"],
+                "suggestion_details": {k: v for k, v in suggestion.items()
+                                       if k not in ("compare_mode", "severity", "reason", "review_priority", "review_needed")},
+            })
+
+    # Also check ignored findings for gap info
+    for f in comparison.get("ignored_findings", []):
+        key = f.get("key", "") or f.get("key_path", "")
+        if key and f.get("schema_notes") == "No schema entry found; default fallback applied":
+            gaps.append({
+                "component": f.get("component", component),
+                "resource_type": f.get("category", ""),
+                "resource_name": f.get("resource_name", ""),
+                "key": key,
+                "current_behavior": "fallback ignored",
+                "suggested_compare_mode": "ignore",
+                "suggested_severity": "ignore",
+                "reason": "Already ignored but missing schema entry",
+                "review_priority": "low",
+                "suggestion_details": {},
+            })
+
+    # Sort by review priority
+    priority_order = {"high": 0, "medium": 1, "low": 2}
+    gaps.sort(key=lambda g: (priority_order.get(g["review_priority"], 9), g["key"]))
+
+    return {
+        "component": component,
+        "has_schema": has_schema,
+        "schema_coverage": "full" if has_schema and not gaps else ("partial" if has_schema else "none"),
+        "total_gaps": len(gaps),
+        "gaps": gaps,
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+def generate_schema_gap_report_all(
+    aggregate: dict[str, Any], schema_registry: dict[str, Any],
+    source: dict[str, Any], target: dict[str, Any],
+) -> dict[str, Any]:
+    """Generate schema gap report for all-components comparison."""
+    component_gaps: list[dict[str, Any]] = []
+    src_env = source.get("run", {}).get("environment", "")
+    tgt_env = target.get("run", {}).get("environment", "")
+
+    for comp_result in aggregate.get("components", []):
+        comp_name = comp_result.get("name", "")
+        has_schema = comp_name in schema_registry
+
+        gaps: list[dict[str, Any]] = []
+        for f in comp_result.get("all_differences", []):
+            key = f.get("key", "") or f.get("key_path", "")
+            if not key:
+                continue
+            if f.get("schema_notes") == "No schema entry found; default fallback applied" or (
+                f.get("review_needed") and not has_schema
+            ):
+                suggestion = suggest_compare_mode(
+                    key, f.get("source_val"),
+                    resource_type=f.get("category", "ConfigMap"),
+                    resource_name=f.get("resource_name", ""),
+                    src_env=src_env, tgt_env=tgt_env,
+                    source_val=f.get("source_val"), target_val=f.get("target_val"),
+                )
+                gaps.append({
+                    "component": comp_name,
+                    "resource_type": f.get("category", ""),
+                    "resource_name": f.get("resource_name", ""),
+                    "key": key,
+                    "current_behavior": f"fallback {f.get('severity', 'warning')} {f.get('difference_type', '')}",
+                    "suggested_compare_mode": suggestion["compare_mode"],
+                    "suggested_severity": suggestion["severity"],
+                    "reason": suggestion["reason"],
+                    "review_priority": suggestion["review_priority"],
+                })
+
+        component_gaps.append({
+            "component": comp_name,
+            "has_schema": has_schema,
+            "gap_count": len(gaps),
+            "gaps": gaps,
+        })
+
+    total_gaps = sum(c["gap_count"] for c in component_gaps)
+    components_without_schema = [c["component"] for c in component_gaps if not c["has_schema"]]
+
+    return {
+        "scope": "all",
+        "total_components": len(component_gaps),
+        "components_without_schema": components_without_schema,
+        "total_gaps": total_gaps,
+        "components": component_gaps,
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+def generate_schema_gap_markdown(gap_report: dict[str, Any]) -> str:
+    """Generate markdown from a schema gap report."""
+    lines = ["# Schema Gap Report", ""]
+
+    if gap_report.get("scope") == "all":
+        lines.append(f"**Components analyzed:** {gap_report.get('total_components', 0)}")
+        lines.append(f"**Total gaps:** {gap_report.get('total_gaps', 0)}")
+        without = gap_report.get("components_without_schema", [])
+        if without:
+            lines.append(f"**Components without schema:** {', '.join(without[:20])}")
+        lines.append("")
+        for comp in gap_report.get("components", []):
+            if comp["gap_count"] == 0:
+                continue
+            lines.append(f"## {comp['component']} ({comp['gap_count']} gaps)")
+            lines.append("")
+            lines.append("| Key | Resource | Suggested Mode | Priority | Reason |")
+            lines.append("|-----|----------|----------------|----------|--------|")
+            for g in comp["gaps"][:50]:
+                lines.append(f"| `{g['key']}` | {g['resource_type']}/{g['resource_name']} | {g['suggested_compare_mode']} | {g['review_priority']} | {g['reason']} |")
+            lines.append("")
+    else:
+        comp = gap_report.get("component", "unknown")
+        lines.append(f"**Component:** {comp}")
+        lines.append(f"**Has schema:** {gap_report.get('has_schema', False)}")
+        lines.append(f"**Coverage:** {gap_report.get('schema_coverage', 'none')}")
+        lines.append(f"**Total gaps:** {gap_report.get('total_gaps', 0)}")
+        lines.append("")
+        if gap_report.get("gaps"):
+            lines.append("| Key | Resource | Suggested Mode | Priority | Reason |")
+            lines.append("|-----|----------|----------------|----------|--------|")
+            for g in gap_report["gaps"][:100]:
+                lines.append(f"| `{g['key']}` | {g['resource_type']}/{g['resource_name']} | {g['suggested_compare_mode']} | {g['review_priority']} | {g['reason']} |")
+            lines.append("")
+
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Auto Schema Template Generation
+# ---------------------------------------------------------------------------
+
+
+def generate_auto_schema_template(
+    snapshots: list[dict[str, Any]], component: str = "",
+    existing_schema: dict[str, Any] | None = None,
+    src_env: str = "", tgt_env: str = "",
+) -> dict[str, Any]:
+    """Generate a draft schema template from snapshots using heuristics.
+
+    Does NOT overwrite existing schema entries — only fills gaps.
+    Returns a full settings dict marked as generated draft.
+    """
+    settings: dict[str, Any] = {}
+    existing_keys = set((existing_schema or {}).get("settings", {}).keys())
+
+    # Collect all keys and values from snapshots
+    seen_values: dict[str, list[Any]] = {}  # key -> list of values seen across envs
+
+    for snapshot in snapshots:
+        k8s = snapshot.get("kubernetes", {})
+        env = snapshot.get("run", {}).get("environment", "")
+
+        for cm in k8s.get("configmaps", []):
+            cm_name = cm.get("name", "")
+            for key in cm.get("keys", []):
+                if key in existing_keys:
+                    continue
+                val = None
+                if "values" in cm:
+                    val = cm["values"].get(key)
+                suggestion = suggest_compare_mode(
+                    key, val, resource_type="ConfigMap", resource_name=cm_name,
+                    src_env=src_env, tgt_env=tgt_env,
+                )
+                if key not in settings:
+                    entry: dict[str, Any] = {
+                        "severity": suggestion["severity"],
+                        "compare_mode": suggestion["compare_mode"],
+                        "review_needed": suggestion["review_needed"],
+                        "notes": f"GENERATED: {suggestion['reason']}",
+                    }
+                    if "pattern" in suggestion:
+                        entry["pattern"] = suggestion["pattern"]
+                    if "env_tokens" in suggestion:
+                        entry["env_tokens"] = suggestion["env_tokens"]
+                    if "policy" in suggestion:
+                        entry["policy"] = suggestion["policy"]
+                    settings[key] = entry
+
+                # Track values for cross-env comparison
+                if val is not None:
+                    seen_values.setdefault(key, []).append(val)
+
+        for secret in k8s.get("secrets", []):
+            s_name = secret.get("name", "")
+            for key in secret.get("keys", []):
+                if key in existing_keys or key in settings:
+                    continue
+                suggestion = suggest_compare_mode(
+                    key, None, resource_type="Secret", resource_name=s_name,
+                    src_env=src_env, tgt_env=tgt_env,
+                )
+                entry = {
+                    "severity": suggestion["severity"],
+                    "compare_mode": suggestion["compare_mode"],
+                    "review_needed": suggestion["review_needed"],
+                    "notes": f"GENERATED: {suggestion['reason']}",
+                }
+                if "policy" in suggestion:
+                    entry["policy"] = suggestion["policy"]
+                if "pattern" in suggestion:
+                    entry["pattern"] = suggestion["pattern"]
+                settings[key] = entry
+
+    # Refine: if all values for a key are identical across snapshots -> exact
+    for key, vals in seen_values.items():
+        if key not in settings:
+            continue
+        if len(vals) >= 2:
+            # Compare value hashes if safe_value, otherwise string equality
+            normalized = []
+            for v in vals:
+                if isinstance(v, dict) and v.get("_type") == "safe_value":
+                    normalized.append(v.get("value_hash", ""))
+                else:
+                    normalized.append(str(v) if v is not None else "")
+            if len(set(normalized)) == 1 and normalized[0]:
+                settings[key]["compare_mode"] = "exact"
+                settings[key]["notes"] = "GENERATED: Values identical across environments; exact mode"
+                settings[key]["review_needed"] = False
+
+    return {
+        "_generated": True,
+        "_draft": True,
+        "_generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "settings": settings,
+    }
+
+
+def generate_auto_schema_yaml(template: dict[str, Any], component: str = "") -> str:
+    """Render a generated schema template as YAML-like text (safe output, no raw secrets)."""
+    lines = [
+        "# GENERATED DRAFT — review before committing",
+        f"# Component: {component}",
+        f"# Generated at: {template.get('_generated_at', '')}",
+        "#",
+        "# This is a draft schema template generated from observed snapshot data.",
+        "# Review each entry and adjust severity/compare_mode as needed.",
+        "",
+        "settings:",
+    ]
+    for key, entry in sorted(template.get("settings", {}).items()):
+        lines.append(f"  {key}:")
+        lines.append(f"    severity: {entry.get('severity', 'warning')}")
+        lines.append(f"    compare_mode: {entry.get('compare_mode', 'exact')}")
+        if entry.get("pattern"):
+            lines.append(f"    pattern: \"{entry['pattern']}\"")
+        if entry.get("env_tokens"):
+            lines.append("    env_tokens:")
+            for tok in entry["env_tokens"]:
+                lines.append(f"      - pattern: \"{tok.get('pattern', '')}\"")
+                lines.append(f"        placeholder: \"{tok.get('placeholder', '{ENV}')}\"")
+        if entry.get("policy"):
+            lines.append("    policy:")
+            pol = entry["policy"]
+            if "min_length" in pol:
+                lines.append(f"      min_length: {pol['min_length']}")
+            if "max_length" in pol:
+                lines.append(f"      max_length: {pol['max_length']}")
+            if "required_classes" in pol:
+                lines.append(f"      required_classes: [{', '.join(pol['required_classes'])}]")
+        lines.append(f"    review_needed: {str(entry.get('review_needed', True)).lower()}")
+        lines.append(f"    notes: \"{entry.get('notes', '')}\"")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
 # CLI Commands
 # ---------------------------------------------------------------------------
 
@@ -2692,6 +3141,8 @@ def cmd_snapshot_all(args: argparse.Namespace) -> int:
             print("WARNING: environment_compare_validation module not found; value validation disabled")
             enable_validation = False
 
+    include_safe_metadata = getattr(args, "include_safe_value_metadata", False)
+
     all_snapshots: dict[str, Any] = {
         "run": {
             "environment": args.environment, "cloud": "aws", "component": "all",
@@ -2708,6 +3159,7 @@ def cmd_snapshot_all(args: argparse.Namespace) -> int:
                 include_secrets=args.include_secrets_metadata,
                 include_configmaps=args.include_configmaps_metadata,
                 include_configmap_values=enable_validation, validation_rules=validation_rules,
+                include_safe_value_metadata=include_safe_metadata,
             )
             all_snapshots["components"].append(snapshot)
             all_snapshots["namespaces_collected"].append(ns)
@@ -2747,6 +3199,8 @@ def cmd_snapshot_selected(args: argparse.Namespace, selected_components: list[st
             print("WARNING: environment_compare_validation module not found; value validation disabled")
             enable_validation = False
 
+    include_safe_metadata = getattr(args, "include_safe_value_metadata", False)
+
     all_snapshots: dict[str, Any] = {
         "run": {
             "environment": args.environment, "cloud": "aws",
@@ -2766,6 +3220,7 @@ def cmd_snapshot_selected(args: argparse.Namespace, selected_components: list[st
                 include_secrets=args.include_secrets_metadata,
                 include_configmaps=args.include_configmaps_metadata,
                 include_configmap_values=enable_validation, validation_rules=validation_rules,
+                include_safe_value_metadata=include_safe_metadata,
             )
             all_snapshots["components"].append(snapshot)
             all_snapshots["namespaces_collected"].append(namespace)
@@ -2872,6 +3327,30 @@ def cmd_compare(args: argparse.Namespace) -> int:
         with open(args.step_summary, "a", encoding="utf-8") as f:
             f.write(summary)
         print(f"Step summary appended to {args.step_summary}")
+
+    # Generate schema gap report
+    gap_report = generate_schema_gap_report(comparison, schema_registry, source, target)
+    if gap_report["total_gaps"] > 0:
+        gap_json_path = args.output_json.replace(".json", "_schema_gap.json")
+        with open(gap_json_path, "w", encoding="utf-8") as f:
+            json.dump(gap_report, f, indent=2, default=str)
+        gap_md_path = args.output_json.replace(".json", "_schema_gap.md")
+        with open(gap_md_path, "w", encoding="utf-8") as f:
+            f.write(generate_schema_gap_markdown(gap_report))
+        print(f"Schema gap report: {gap_json_path}, {gap_md_path}")
+
+    # Generate auto schema template
+    auto_template = generate_auto_schema_template(
+        [source, target], component=component,
+        existing_schema=schema,
+        src_env=source.get("run", {}).get("environment", ""),
+        tgt_env=target.get("run", {}).get("environment", ""),
+    )
+    if auto_template.get("settings"):
+        tpl_path = args.output_json.replace(".json", f"_schema_template_{component}.yaml")
+        with open(tpl_path, "w", encoding="utf-8") as f:
+            f.write(generate_auto_schema_yaml(auto_template, component=component))
+        print(f"Schema template draft: {tpl_path}")
 
     # Print summary
     print(f"\nResult: {comparison['status'].upper()}")
@@ -3070,6 +3549,41 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
         with open(args.step_summary, "a", encoding="utf-8") as f:
             f.write(summary)
         print(f"Step summary appended to {args.step_summary}")
+
+    # Generate schema gap report for all components
+    gap_report = generate_schema_gap_report_all(aggregate, schema_registry, source, target)
+    if gap_report["total_gaps"] > 0:
+        gap_json_path = args.output_json.replace(".json", "_schema_gap.json")
+        with open(gap_json_path, "w", encoding="utf-8") as f:
+            json.dump(gap_report, f, indent=2, default=str)
+        gap_md_path = args.output_json.replace(".json", "_schema_gap.md")
+        with open(gap_md_path, "w", encoding="utf-8") as f:
+            f.write(generate_schema_gap_markdown(gap_report))
+        print(f"Schema gap report: {gap_json_path}, {gap_md_path}")
+
+    # Generate auto schema templates for each component
+    src_components_list = source.get("components", [])
+    tgt_components_list = target.get("components", [])
+    templates_all: dict[str, Any] = {}
+    for src_snap in src_components_list:
+        comp_name = src_snap.get("run", {}).get("component", "")
+        if not comp_name:
+            continue
+        tgt_snap = next((t for t in tgt_components_list if t.get("run", {}).get("component") == comp_name), None)
+        snaps = [src_snap] + ([tgt_snap] if tgt_snap else [])
+        existing = schema_registry.get(comp_name)
+        auto_tpl = generate_auto_schema_template(
+            snaps, component=comp_name, existing_schema=existing,
+            src_env=src_env, tgt_env=tgt_env,
+        )
+        if auto_tpl.get("settings"):
+            templates_all[comp_name] = auto_tpl
+
+    if templates_all:
+        tpl_json_path = args.output_json.replace(".json", "_schema_templates_all.json")
+        with open(tpl_json_path, "w", encoding="utf-8") as f:
+            json.dump(templates_all, f, indent=2, default=str)
+        print(f"Schema templates draft: {tpl_json_path} ({len(templates_all)} components)")
 
     print(f"\nResult: {overall_status.upper()}")
     print(f"  Components compared: {len(component_results)}")

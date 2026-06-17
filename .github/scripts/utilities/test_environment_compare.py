@@ -4100,6 +4100,397 @@ class TestCollectSnapshotSafeMetadataFlag:
 
 
 # ===========================================================================
+# All-Components Safe Metadata Propagation Tests
+# ===========================================================================
+
+
+class TestAllComponentsSafeMetadata:
+    """Tests for component=all snapshot path propagating include_safe_value_metadata."""
+
+    def test_cmd_snapshot_all_passes_safe_metadata(self):
+        """cmd_snapshot_all passes include_safe_value_metadata to collect_snapshot."""
+        import argparse
+        calls = []
+
+        def mock_collect(*args, **kwargs):
+            calls.append(kwargs)
+            return {
+                "run": {"environment": "dev01", "cloud": "aws", "component": kwargs.get("component", ""), "namespace": kwargs.get("namespace", ""), "timestamp_utc": "2025-01-01T00:00:00Z"},
+                "kubernetes": {"namespace": {"exists": True, "name": kwargs.get("namespace", "")}, "deployments": [], "statefulsets": [], "pods": [], "services": [], "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": []},
+                "summary": {"status": "pass", "critical_count": 0, "warning_count": 0, "info_count": 0},
+            }
+
+        args = argparse.Namespace(
+            environment="dev01", include_secrets_metadata=True, include_configmaps_metadata=True,
+            enable_value_validation=False, rules_file=None, include_safe_value_metadata=True,
+            include_namespaces="keycloak,minio", exclude_namespaces=None, output="test_out.json",
+        )
+
+        import tempfile, os
+        with unittest.mock.patch.object(ec, "collect_snapshot", side_effect=mock_collect), \
+             unittest.mock.patch.object(ec, "resolve_namespaces_for_all", return_value=["keycloak", "minio"]):
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+                args.output = f.name
+            try:
+                ec.cmd_snapshot_all(args)
+            finally:
+                os.unlink(args.output)
+
+        assert len(calls) == 2
+        for call in calls:
+            assert call["include_safe_value_metadata"] is True
+
+    def test_cmd_snapshot_selected_passes_safe_metadata(self):
+        """cmd_snapshot_selected passes include_safe_value_metadata to collect_snapshot."""
+        import argparse
+        calls = []
+
+        def mock_collect(*args, **kwargs):
+            calls.append(kwargs)
+            return {
+                "run": {"environment": "dev01", "cloud": "aws", "component": kwargs.get("component", ""), "namespace": kwargs.get("namespace", ""), "timestamp_utc": "2025-01-01T00:00:00Z"},
+                "kubernetes": {"namespace": {"exists": True, "name": kwargs.get("namespace", "")}, "deployments": [], "statefulsets": [], "pods": [], "services": [], "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": []},
+                "summary": {"status": "pass", "critical_count": 0, "warning_count": 0, "info_count": 0},
+            }
+
+        args = argparse.Namespace(
+            environment="dev01", include_secrets_metadata=True, include_configmaps_metadata=True,
+            enable_value_validation=False, rules_file=None, include_safe_value_metadata=True,
+            output="test_out.json",
+        )
+
+        import tempfile, os
+        with unittest.mock.patch.object(ec, "collect_snapshot", side_effect=mock_collect):
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+                args.output = f.name
+            try:
+                ec.cmd_snapshot_selected(args, ["keycloak", "minio"])
+            finally:
+                os.unlink(args.output)
+
+        assert len(calls) == 2
+        for call in calls:
+            assert call["include_safe_value_metadata"] is True
+
+
+# ===========================================================================
+# Schema Gap Report Tests
+# ===========================================================================
+
+
+class TestSchemaGapReport:
+    """Tests for schema gap report generation."""
+
+    def test_missing_schema_reported(self):
+        """Component without schema file produces gap entries."""
+        comparison = {
+            "all_differences": [
+                {"key": "SOME_KEY", "severity": "warning", "difference_type": "value_mismatch",
+                 "category": "ConfigMap", "resource_name": "cm1", "component": "minio",
+                 "review_needed": True, "schema_notes": "No schema entry found; default fallback applied"},
+            ],
+            "ignored_findings": [],
+        }
+        source = {"run": {"environment": "devops14", "component": "minio"}}
+        target = {"run": {"environment": "devops18", "component": "minio"}}
+        schema_registry = {}  # no schema for minio
+
+        report = ec.generate_schema_gap_report(comparison, schema_registry, source, target)
+        assert report["has_schema"] is False
+        assert report["schema_coverage"] == "none"
+        assert report["total_gaps"] >= 1
+        assert any(g["key"] == "SOME_KEY" for g in report["gaps"])
+
+    def test_fallback_keys_reported(self):
+        """Keys using fallback schema are included in gap report."""
+        comparison = {
+            "all_differences": [
+                {"key": "MY_PORT", "severity": "warning", "difference_type": "value_mismatch",
+                 "category": "ConfigMap", "resource_name": "cm1", "component": "keycloak",
+                 "review_needed": True, "schema_notes": "No schema entry found; default fallback applied",
+                 "source_val": "8080"},
+            ],
+            "ignored_findings": [],
+        }
+        source = {"run": {"environment": "devops14", "component": "keycloak"}}
+        target = {"run": {"environment": "devops18", "component": "keycloak"}}
+        schema_registry = {"keycloak": {"settings": {"KC_DB_URL": {}}}}
+
+        report = ec.generate_schema_gap_report(comparison, schema_registry, source, target)
+        assert report["has_schema"] is True
+        assert report["schema_coverage"] == "partial"
+        assert any(g["key"] == "MY_PORT" for g in report["gaps"])
+
+    def test_suggested_actions_generated(self):
+        """Gap entries include suggested compare mode and priority."""
+        comparison = {
+            "all_differences": [
+                {"key": "DB_PORT", "severity": "warning", "difference_type": "value_mismatch",
+                 "category": "ConfigMap", "resource_name": "cm1", "component": "keycloak",
+                 "review_needed": True, "schema_notes": "No schema entry found; default fallback applied",
+                 "source_val": "5432"},
+            ],
+            "ignored_findings": [],
+        }
+        source = {"run": {"environment": "devops14", "component": "keycloak"}}
+        target = {"run": {"environment": "devops18", "component": "keycloak"}}
+        schema_registry = {"keycloak": {"settings": {}}}
+
+        report = ec.generate_schema_gap_report(comparison, schema_registry, source, target)
+        gap = next(g for g in report["gaps"] if g["key"] == "DB_PORT")
+        assert gap["suggested_compare_mode"] == "pattern"
+        assert gap["review_priority"] in ("low", "medium", "high")
+
+
+# ===========================================================================
+# Schema Template Generation Tests
+# ===========================================================================
+
+
+class TestAutoSchemaTemplateGeneration:
+    """Tests for automatic schema template generation from snapshots."""
+
+    def test_generates_component_schema_draft(self):
+        snapshot = {
+            "run": {"environment": "devops14", "component": "minio"},
+            "kubernetes": {
+                "configmaps": [{"name": "minio-config", "keys": ["MINIO_PORT", "MINIO_HOST"],
+                                "values": {"MINIO_PORT": {"_type": "safe_value", "value": "9000", "value_hash": "sha256:abc", "value_truncated": False, "length": 4},
+                                           "MINIO_HOST": {"_type": "safe_value", "value": "minio.devops14.internal", "value_hash": "sha256:def", "value_truncated": False, "length": 22}}}],
+                "secrets": [{"name": "minio-secret", "keys": ["access_key"], "fingerprints": {"access_key": {"_type": "secret_fingerprint", "length": 20, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}}}],
+            },
+        }
+        template = ec.generate_auto_schema_template([snapshot], component="minio", src_env="devops14", tgt_env="devops18")
+        assert template["_generated"] is True
+        assert template["_draft"] is True
+        settings = template["settings"]
+        assert "MINIO_PORT" in settings
+        assert settings["MINIO_PORT"]["compare_mode"] == "pattern"  # port heuristic
+        assert "MINIO_HOST" in settings
+        assert settings["MINIO_HOST"]["compare_mode"] == "template"  # env-specific
+        assert "access_key" in settings
+        assert settings["access_key"]["compare_mode"] == "policy"  # sensitive key
+
+    def test_does_not_overwrite_existing_schema_keys(self):
+        snapshot = {
+            "run": {"environment": "devops14", "component": "keycloak"},
+            "kubernetes": {
+                "configmaps": [{"name": "kc-config", "keys": ["KC_DB_URL", "NEW_KEY"]}],
+                "secrets": [],
+            },
+        }
+        existing_schema = {"settings": {"KC_DB_URL": {"severity": "critical", "compare_mode": "template"}}}
+        template = ec.generate_auto_schema_template([snapshot], component="keycloak", existing_schema=existing_schema)
+        # KC_DB_URL should NOT be in generated template (already exists)
+        assert "KC_DB_URL" not in template["settings"]
+        # NEW_KEY should be generated
+        assert "NEW_KEY" in template["settings"]
+
+    def test_marks_as_draft(self):
+        snapshot = {
+            "run": {"environment": "devops14", "component": "test"},
+            "kubernetes": {"configmaps": [{"name": "cm1", "keys": ["K1"]}], "secrets": []},
+        }
+        template = ec.generate_auto_schema_template([snapshot], component="test")
+        assert template["_draft"] is True
+        yaml_out = ec.generate_auto_schema_yaml(template, component="test")
+        assert "GENERATED DRAFT" in yaml_out
+
+
+# ===========================================================================
+# Heuristic Suggestion Tests
+# ===========================================================================
+
+
+class TestHeuristicSuggestions:
+    """Tests for suggest_compare_mode heuristics."""
+
+    def test_env_specific_value_suggests_template(self):
+        suggestion = ec.suggest_compare_mode(
+            "AURORA_ENDPOINT", "postgres://devops14.db.internal:5432/kc",
+            resource_type="ConfigMap", resource_name="keycloak-config",
+            src_env="devops14", tgt_env="devops18",
+        )
+        assert suggestion["compare_mode"] == "template"
+        assert "env_tokens" in suggestion
+
+    def test_kube_root_ca_suggests_ignore(self):
+        suggestion = ec.suggest_compare_mode(
+            "ca.crt", "-----BEGIN CERTIFICATE-----...",
+            resource_type="ConfigMap", resource_name="kube-root-ca.crt",
+        )
+        assert suggestion["compare_mode"] == "ignore"
+        assert suggestion["severity"] == "ignore"
+
+    def test_helm_secret_suggests_ignore(self):
+        suggestion = ec.suggest_compare_mode(
+            "release", None,
+            resource_type="Secret", resource_name="sh.helm.release.v1.keycloak.v1",
+        )
+        assert suggestion["compare_mode"] == "ignore"
+
+    def test_password_key_suggests_policy(self):
+        suggestion = ec.suggest_compare_mode(
+            "smtppassword", None,
+            resource_type="Secret", resource_name="keycloak-secret",
+        )
+        assert suggestion["compare_mode"] == "policy"
+        assert "policy" in suggestion
+        assert suggestion["policy"]["min_length"] >= 8
+
+    def test_port_key_suggests_pattern(self):
+        suggestion = ec.suggest_compare_mode(
+            "SMTP_PORT", "587",
+            resource_type="ConfigMap", resource_name="keycloak-config",
+        )
+        assert suggestion["compare_mode"] == "pattern"
+        assert r"\d+" in suggestion["pattern"]
+
+    def test_boolean_value_suggests_pattern(self):
+        suggestion = ec.suggest_compare_mode(
+            "KC_HTTP_ENABLED", "true",
+            resource_type="ConfigMap", resource_name="keycloak-config",
+        )
+        assert suggestion["compare_mode"] == "pattern"
+        assert "true|false" in suggestion["pattern"]
+
+    def test_unknown_key_fallback(self):
+        suggestion = ec.suggest_compare_mode(
+            "OBSCURE_SETTING", "some_value",
+            resource_type="ConfigMap", resource_name="my-config",
+        )
+        assert suggestion["review_needed"] is True
+        assert suggestion["compare_mode"] == "exact"
+
+    def test_username_key_in_secret(self):
+        suggestion = ec.suggest_compare_mode(
+            "psqlusername", None,
+            resource_type="Secret", resource_name="keycloak-secret",
+        )
+        assert suggestion["compare_mode"] == "pattern"
+        assert suggestion["severity"] == "info"
+
+
+# ===========================================================================
+# Keycloak Schema Tuning Tests
+# ===========================================================================
+
+
+class TestKeycloakSchemaTuning:
+    """Tests verifying Keycloak schema covers real observed keys correctly."""
+
+    def _load_keycloak_schema(self):
+        import os
+        schema_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+        return ec.load_schema_registry(schema_dir=schema_dir, component="keycloak").get("keycloak", {})
+
+    def test_aurora_endpoint_covered(self):
+        schema = self._load_keycloak_schema()
+        entry = ec.get_schema_entry(schema, "AURORA_ENDPOINT")
+        assert entry["compare_mode"] == "template"
+        assert entry.get("env_tokens")
+
+    def test_aurora_endpoint_no_warn_on_env_diff(self):
+        """AURORA_ENDPOINT with only env token difference should pass template comparison."""
+        schema = self._load_keycloak_schema()
+        entry = ec.get_schema_entry(schema, "AURORA_ENDPOINT")
+        src = "postgres://devops14.db.internal:5432/kc"
+        tgt = "postgres://devops18.db.internal:5432/kc"
+        result = ec.compare_template(src, tgt, entry, key="AURORA_ENDPOINT", src_env="devops14", tgt_env="devops18")
+        assert result["difference_type"] == "pass"
+
+    def test_client_alias_no_warn_on_env_diff(self):
+        """CLIENT_ALIAS with only env token difference should pass."""
+        schema = self._load_keycloak_schema()
+        entry = ec.get_schema_entry(schema, "CLIENT_ALIAS")
+        src = "kc-devops14"
+        tgt = "kc-devops18"
+        result = ec.compare_template(src, tgt, entry, key="CLIENT_ALIAS", src_env="devops14", tgt_env="devops18")
+        assert result["difference_type"] == "pass"
+
+    def test_kube_root_ca_crt_ignored(self):
+        schema = self._load_keycloak_schema()
+        entry = ec.get_schema_entry(schema, "ca.crt")
+        assert entry["severity"] == "ignore"
+        assert entry["compare_mode"] == "ignore"
+
+    def test_smtppassword_uses_policy(self):
+        schema = self._load_keycloak_schema()
+        entry = ec.get_schema_entry(schema, "smtppassword")
+        assert entry["compare_mode"] == "policy"
+        assert entry.get("policy", {}).get("min_length", 0) >= 8
+
+    def test_keycloak_real_keys_no_fallback(self):
+        """All real observed Keycloak keys have explicit schema entries (not fallback)."""
+        schema = self._load_keycloak_schema()
+        real_keys = [
+            "AURORA_ENDPOINT", "CLIENT_ALIAS", "SMTP_HOST", "SMTP_PORT", "SMTP_USER",
+            "ca.crt", "keycloakpassword", "psqlpassword", "smtppassword",
+            "keycloakuser", "psqlusername",
+        ]
+        settings = schema.get("settings", {})
+        for key in real_keys:
+            assert key in settings, f"Key '{key}' not in keycloak schema"
+
+
+# ===========================================================================
+# Safety Tests - Raw Secret Never Leaks
+# ===========================================================================
+
+
+class TestSafetyNoLeakInNewArtifacts:
+    """Ensure raw secrets never appear in gap reports, schema templates, or auto-generated output."""
+
+    def test_no_leak_in_schema_gap_report(self):
+        import json
+        RAW = "DO_NOT_LEAK_987654321_SAFETY!"
+        comparison = {
+            "all_differences": [
+                {"key": "DB_PASSWORD", "severity": "warning", "difference_type": "value_mismatch",
+                 "category": "ConfigMap", "resource_name": "cm1", "component": "test",
+                 "review_needed": True, "schema_notes": "No schema entry found; default fallback applied",
+                 "source_val": RAW},
+            ],
+            "ignored_findings": [],
+        }
+        source = {"run": {"environment": "devops14", "component": "test"}}
+        target = {"run": {"environment": "devops18", "component": "test"}}
+        report = ec.generate_schema_gap_report(comparison, {}, source, target)
+        report_json = json.dumps(report)
+        assert RAW not in report_json
+
+    def test_no_leak_in_schema_template(self):
+        import json, hashlib
+        RAW = "DO_NOT_LEAK_987654321_SAFETY!"
+        h = hashlib.sha256(RAW.encode()).hexdigest()
+        snapshot = {
+            "run": {"environment": "devops14", "component": "test"},
+            "kubernetes": {
+                "configmaps": [{"name": "cm1", "keys": ["SECRET_KEY"],
+                                "values": {"SECRET_KEY": {"_type": "secret_fingerprint", "length": len(RAW), "classes": {"upper": True, "lower": True, "digit": True, "special": True}}}}],
+                "secrets": [{"name": "s1", "keys": ["password"], "fingerprints": {"password": {"_type": "secret_fingerprint", "length": len(RAW), "classes": {"upper": True, "lower": True, "digit": True, "special": True}}}}],
+            },
+        }
+        template = ec.generate_auto_schema_template([snapshot], component="test")
+        template_json = json.dumps(template)
+        assert RAW not in template_json
+        yaml_out = ec.generate_auto_schema_yaml(template, component="test")
+        assert RAW not in yaml_out
+
+    def test_no_leak_in_gap_markdown(self):
+        RAW = "DO_NOT_LEAK_987654321_SAFETY!"
+        gap_report = {
+            "component": "test", "has_schema": False, "schema_coverage": "none", "total_gaps": 1,
+            "gaps": [{"component": "test", "resource_type": "Secret", "resource_name": "s1",
+                      "key": "password", "current_behavior": "fallback",
+                      "suggested_compare_mode": "policy", "suggested_severity": "warning",
+                      "reason": "Sensitive key", "review_priority": "medium"}],
+        }
+        md = ec.generate_schema_gap_markdown(gap_report)
+        assert RAW not in md
+
+
+# ===========================================================================
 # Run tests standalone
 # ===========================================================================
 
