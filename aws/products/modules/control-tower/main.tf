@@ -42,6 +42,13 @@ locals {
   control_tower_executor_role = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_executor"
   control_tower_executor_group = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_executor"
 
+  # New groups: <clientname>-<groupname> (no env suffix)
+  # Entra Roles claim value: <clientname>-<groupname>-<environment_name>
+  control_tower_admin_new_group          = "control_tower-ct_admin"
+  control_tower_admin_new_entra_claim    = "control_tower-ct_admin-${var.environment_name}"
+  control_tower_executor_new_group       = "control_tower-ct_executor"
+  control_tower_executor_new_entra_claim = "control_tower-ct_executor-${var.environment_name}"
+
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "control_tower"
@@ -141,6 +148,76 @@ resource "keycloak_custom_identity_provider_mapper" "control_tower_executor" {
   depends_on = [
     keycloak_group.control_tower_executor
   ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access
+# Format: <clientname>-<groupname>-<environment_name>
+# Old groups are preserved. The same-name realm role is NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "control_tower_admin_new" {
+  realm_id = var.keycloak_realm_name
+  name     = local.control_tower_admin_new_group
+}
+
+resource "keycloak_group_roles" "control_tower_admin_new" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.control_tower_admin_new.id
+  role_ids = [
+    keycloak_role.control_tower_manager.id,
+    keycloak_role.control_tower_backend_manager.id,
+    data.keycloak_role.authorized_accenture_eso.id,
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "control_tower_admin_new" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.control_tower_admin_new_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.control_tower_admin_new_group}"
+    claims = jsonencode([{ key = "roles", value = local.control_tower_admin_new_entra_claim }])
+  }
+
+  depends_on = [keycloak_group.control_tower_admin_new]
+}
+
+resource "keycloak_group" "control_tower_executor_new" {
+  realm_id = var.keycloak_realm_name
+  name     = local.control_tower_executor_new_group
+}
+
+resource "keycloak_group_roles" "control_tower_executor_new" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.control_tower_executor_new.id
+  role_ids = [
+    keycloak_role.control_tower_viewer.id,
+    keycloak_role.control_tower_backend_viewer.id,
+    data.keycloak_role.authorized_accenture_eso.id,
+  ]
+}
+
+resource "keycloak_custom_identity_provider_mapper" "control_tower_executor_new" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.control_tower_executor_new_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.control_tower_executor_new_group}"
+    claims = jsonencode([{ key = "roles", value = local.control_tower_executor_new_entra_claim }])
+  }
+
+  depends_on = [keycloak_group.control_tower_executor_new]
 }
 
 # =============================================================================

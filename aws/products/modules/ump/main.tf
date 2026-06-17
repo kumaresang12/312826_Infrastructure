@@ -48,6 +48,13 @@ locals {
   ump_executor_role = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
   ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-marketeer"
 
+  # New groups: <clientname>-<groupname> (no env suffix)
+  # Entra Roles claim value: <clientname>-<groupname>-<environment_name>
+  ump_admin_new_group          = "ump-platform_admin"
+  ump_admin_new_entra_claim    = "ump-platform_admin-${var.environment_name}"
+  ump_executor_new_group       = "ump-marketeer"
+  ump_executor_new_entra_claim = "ump-marketeer-${var.environment_name}"
+
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "ump"
@@ -151,6 +158,80 @@ resource "keycloak_custom_identity_provider_mapper" "ump_executor" {
   depends_on = [
     keycloak_group.ump_executor
   ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access
+# Format: <clientname>-<groupname>-<environment_name>
+# Old groups are preserved. The same-name realm role is NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "ump_admin_new" {
+  realm_id = var.keycloak_realm_name
+  name     = local.ump_admin_new_group
+}
+
+resource "keycloak_group_roles" "ump_admin_new" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.ump_admin_new.id
+  role_ids = compact([
+    keycloak_role.ump_manager.id,
+    keycloak_role.ump_backend_manager.id,
+    var.canvas_web_manager_role_id,
+    var.canvas_backend_manager_role_id,
+    data.keycloak_role.authorized_accenture_eso.id,
+  ])
+}
+
+resource "keycloak_custom_identity_provider_mapper" "ump_admin_new" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.ump_admin_new_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.ump_admin_new_group}"
+    claims = jsonencode([{ key = "roles", value = local.ump_admin_new_entra_claim }])
+  }
+
+  depends_on = [keycloak_group.ump_admin_new]
+}
+
+resource "keycloak_group" "ump_executor_new" {
+  realm_id = var.keycloak_realm_name
+  name     = local.ump_executor_new_group
+}
+
+resource "keycloak_group_roles" "ump_executor_new" {
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.ump_executor_new.id
+  role_ids = compact([
+    keycloak_role.ump_viewer.id,
+    keycloak_role.ump_backend_viewer.id,
+    var.canvas_web_viewer_role_id,
+    var.canvas_backend_viewer_role_id,
+    data.keycloak_role.authorized_accenture_eso.id,
+  ])
+}
+
+resource "keycloak_custom_identity_provider_mapper" "ump_executor_new" {
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
+  name                     = "${local.ump_executor_new_group}-group-mapper"
+  identity_provider_alias  = var.oidc_identity_provider_alias
+  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
+
+  extra_config = {
+    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
+    "are.claim.values.regex" = "false"
+    group                    = "/${local.ump_executor_new_group}"
+    claims = jsonencode([{ key = "roles", value = local.ump_executor_new_entra_claim }])
+  }
+
+  depends_on = [keycloak_group.ump_executor_new]
 }
 
 # =============================================================================
