@@ -113,13 +113,18 @@ settings:
     env_tokens:
       - pattern: "(devops|dev|demo|prod|test)\\d{2,}"
         placeholder: "{ENV}"
-    notes: "Aurora endpoint contains environment-specific hostname"
+      - pattern: "\\b(adobe|staging|sandbox)\\b"
+        placeholder: "{ENV}"
+    review_needed: true
+    notes: "Aurora endpoint contains environment-specific hostname. If remaining structure differs (e.g. RDS cluster name), review is needed."
 
   CLIENT_ALIAS:
     severity: info
     compare_mode: template
     env_tokens:
       - pattern: "(devops|dev|demo|prod|test)\\d{2,}"
+        placeholder: "{ENV}"
+      - pattern: "\\b(adobe|staging|sandbox)\\b"
         placeholder: "{ENV}"
     notes: "Client alias contains environment identifier; expected to differ"
 
@@ -175,44 +180,49 @@ settings:
     notes: "Kubernetes internal metadata; always differs"
 
   # --- Secret keys (keycloak-secret) ---
+  # Based on Terraform/Keycloak password policy:
+  #   length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1), notUsername
+  # notUsername cannot be validated via fingerprint only (noted as limitation).
   keycloakpassword:
-    severity: warning
+    severity: critical
     compare_mode: policy
     policy:
-      min_length: 8
-      required_classes: [lower]
-    review_needed: true
-    notes: "Keycloak admin password; policy validation via fingerprint"
+      min_length: 12
+      required_classes: [upper, lower, digit, special]
+    review_needed: false
+    notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
 
   psqlpassword:
-    severity: warning
+    severity: critical
     compare_mode: policy
     policy:
-      min_length: 8
-      required_classes: [lower]
-    review_needed: true
-    notes: "PostgreSQL password; policy validation via fingerprint"
+      min_length: 12
+      required_classes: [upper, lower, digit, special]
+    review_needed: false
+    notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
 
   smtppassword:
-    severity: warning
+    severity: critical
     compare_mode: policy
     policy:
-      min_length: 8
-      required_classes: [lower]
-    review_needed: true
-    notes: "SMTP password; policy validation via fingerprint"
+      min_length: 12
+      required_classes: [upper, lower, digit, special]
+    review_needed: false
+    notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
 
   keycloakuser:
     severity: info
     compare_mode: pattern
-    pattern: ".+"
-    notes: "Keycloak admin username; presence check"
+    pattern: "^[a-zA-Z0-9._-]+$"
+    review_needed: false
+    notes: "Username format validation only; do not compare across environments."
 
   psqlusername:
     severity: info
     compare_mode: pattern
-    pattern: ".+"
-    notes: "PostgreSQL username; presence check"
+    pattern: "^[a-zA-Z0-9._-]+$"
+    review_needed: false
+    notes: "Username format validation only; do not compare across environments."
 
   # --- Legacy secret keys (policy validation) ---
   admin-password:

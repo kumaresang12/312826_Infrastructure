@@ -1124,7 +1124,11 @@ def compare_policy(
     source_val: Any, target_val: Any, schema_entry: dict[str, Any],
     *, src_env: str = "", tgt_env: str = "", key: str = "",
 ) -> dict[str, Any]:
-    """Compare in 'policy' mode — validates fingerprints against policy rules."""
+    """Compare in 'policy' mode — validates fingerprints against policy rules.
+
+    Each environment is validated independently. Fingerprints are never compared
+    for equality; only policy compliance is checked.
+    """
     policy = schema_entry.get("policy", {})
     if not policy:
         return {"difference_type": "pass"}
@@ -1133,49 +1137,70 @@ def compare_policy(
     max_length = policy.get("max_length")
     required_classes = policy.get("required_classes", [])
 
-    failures: list[str] = []
+    all_failures: list[str] = []
+    source_failures: list[str] = []
+    target_failures: list[str] = []
 
     for env_label, val in [("source", source_val), ("target", target_val)]:
         if val is None:
             continue
         fp = val if isinstance(val, dict) and val.get("_type") == "secret_fingerprint" else None
+        env_name = src_env if env_label == "source" else tgt_env
+        env_failures: list[str] = []
 
         if fp:
             length = fp.get("length", 0)
             classes = fp.get("classes", {})
-            env_name = src_env if env_label == "source" else tgt_env
 
             if min_length and length < min_length:
-                failures.append(f"{env_label} ({env_name}): length {length} < required {min_length}")
+                env_failures.append(f"{env_label} ({env_name}): length {length} < required {min_length}")
             if max_length and length > max_length:
-                failures.append(f"{env_label} ({env_name}): length {length} > max {max_length}")
+                env_failures.append(f"{env_label} ({env_name}): length {length} > max {max_length}")
             for cls in required_classes:
                 if not classes.get(cls, False):
-                    failures.append(f"{env_label} ({env_name}): missing required class '{cls}'")
+                    env_failures.append(f"{env_label} ({env_name}): missing required class '{cls}'")
         elif isinstance(val, str):
             # Non-fingerprinted value — validate directly
             length = len(val)
-            env_name = src_env if env_label == "source" else tgt_env
             if min_length and length < min_length:
-                failures.append(f"{env_label} ({env_name}): length {length} < required {min_length}")
+                env_failures.append(f"{env_label} ({env_name}): length {length} < required {min_length}")
             if max_length and length > max_length:
-                failures.append(f"{env_label} ({env_name}): length {length} > max {max_length}")
+                env_failures.append(f"{env_label} ({env_name}): length {length} > max {max_length}")
             for cls in required_classes:
                 if cls == "upper" and not any(c.isupper() for c in val):
-                    failures.append(f"{env_label} ({env_name}): missing required class 'upper'")
+                    env_failures.append(f"{env_label} ({env_name}): missing required class 'upper'")
                 elif cls == "lower" and not any(c.islower() for c in val):
-                    failures.append(f"{env_label} ({env_name}): missing required class 'lower'")
+                    env_failures.append(f"{env_label} ({env_name}): missing required class 'lower'")
                 elif cls == "digit" and not any(c.isdigit() for c in val):
-                    failures.append(f"{env_label} ({env_name}): missing required class 'digit'")
+                    env_failures.append(f"{env_label} ({env_name}): missing required class 'digit'")
                 elif cls == "special" and not any(not c.isalnum() for c in val):
-                    failures.append(f"{env_label} ({env_name}): missing required class 'special'")
+                    env_failures.append(f"{env_label} ({env_name}): missing required class 'special'")
 
-    if not failures:
+        if env_label == "source":
+            source_failures = env_failures
+        else:
+            target_failures = env_failures
+        all_failures.extend(env_failures)
+
+    if not all_failures:
         return {"difference_type": "pass"}
+
+    src_status = "fail" if source_failures else "pass"
+    tgt_status = "fail" if target_failures else "pass"
+
+    # Build descriptive message
+    failing_envs = []
+    if source_failures:
+        failing_envs.append(f"source '{src_env}'")
+    if target_failures:
+        failing_envs.append(f"target '{tgt_env}'")
 
     return {
         "difference_type": "policy_mismatch",
-        "message": f"Key '{key}' policy validation failed: {'; '.join(failures)}",
+        "message": f"Key '{key}' policy validation failed in {', '.join(failing_envs)}: {'; '.join(all_failures)}",
+        "policy_failures": all_failures,
+        "source_policy_status": src_status,
+        "target_policy_status": tgt_status,
         "value_redacted": True,
         "redaction_reason": "policy validation uses fingerprint only",
     }
@@ -1953,6 +1978,8 @@ def _apply_schema_to_findings(
     """Apply schema registry severity and compare_mode overrides to findings.
 
     Mutates findings in place.
+    For fingerprint_mismatch findings where schema specifies compare_mode=policy,
+    replaces the finding with independent policy validation per environment.
     """
     settings = schema.get("settings", {})
     if not settings:
@@ -1976,6 +2003,31 @@ def _apply_schema_to_findings(
         f["review_needed"] = entry.get("review_needed", False)
         if entry.get("notes"):
             f["schema_notes"] = entry["notes"]
+
+        # Special handling: fingerprint_mismatch + policy mode -> run policy validation
+        if f.get("difference_type") == "fingerprint_mismatch" and compare_mode == "policy":
+            src_fp = f.get("source_fingerprint")
+            tgt_fp = f.get("target_fingerprint")
+            policy_result = compare_policy(
+                src_fp, tgt_fp, entry,
+                src_env=src_env, tgt_env=tgt_env, key=key,
+            )
+            if policy_result["difference_type"] == "pass":
+                # Both pass policy — suppress the fingerprint_mismatch entirely
+                f["difference_type"] = "pass"
+                f["severity"] = schema_sev
+                f["message"] = f"Key '{key}' fingerprints differ but both satisfy policy"
+                f["classification_reason"] = "Policy validation passed for both environments"
+            else:
+                # Policy failure — replace with policy finding
+                f["difference_type"] = "policy_mismatch"
+                f["severity"] = schema_sev
+                f["message"] = policy_result.get("message", "")
+                f["policy_failures"] = policy_result.get("policy_failures", [])
+                f["source_policy_status"] = policy_result.get("source_policy_status", "pass")
+                f["target_policy_status"] = policy_result.get("target_policy_status", "pass")
+                f["classification_reason"] = policy_result.get("message", "Policy validation failed")
+            continue
 
         # Map schema severity to finding status
         if schema_sev == "ignore":

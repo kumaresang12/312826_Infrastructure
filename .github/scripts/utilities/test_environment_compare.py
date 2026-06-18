@@ -4491,6 +4491,153 @@ class TestSafetyNoLeakInNewArtifacts:
 
 
 # ===========================================================================
+# Test: Policy validation replaces fingerprint_mismatch
+# ===========================================================================
+
+
+class TestPolicyReplacesFingerprint:
+    """Verify _apply_schema_to_findings replaces fingerprint_mismatch with policy validation."""
+
+    def _make_fingerprint(self, length, upper=False, lower=False, digit=False, special=False):
+        return {
+            "_type": "secret_fingerprint",
+            "length": length,
+            "classes": {"upper": upper, "lower": lower, "digit": digit, "special": special},
+        }
+
+    def _keycloak_policy_entry(self):
+        return {
+            "severity": "critical",
+            "compare_mode": "policy",
+            "policy": {
+                "min_length": 12,
+                "required_classes": ["upper", "lower", "digit", "special"],
+            },
+            "review_needed": False,
+            "notes": "Terraform password policy",
+        }
+
+    def test_fingerprint_mismatch_replaced_with_policy_mismatch(self):
+        """When both environments fail policy, fingerprint_mismatch becomes policy_mismatch."""
+        schema = {"settings": {"smtppassword": self._keycloak_policy_entry()}}
+        findings = [{
+            "key": "smtppassword",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": self._make_fingerprint(13, lower=True, digit=True, special=True, upper=False),
+            "target_fingerprint": self._make_fingerprint(3, lower=True),
+        }]
+        ec._apply_schema_to_findings(findings, schema, src_env="devops18", tgt_env="adobe")
+        f = findings[0]
+        assert f["difference_type"] == "policy_mismatch"
+        assert f["severity"] == "critical"
+        assert f["source_policy_status"] == "fail"  # devops18 missing upper
+        assert f["target_policy_status"] == "fail"  # adobe missing upper,digit,special + too short
+        assert "policy_failures" in f
+        assert any("upper" in x for x in f["policy_failures"])
+        assert f.get("review_needed") is False
+
+    def test_fingerprint_mismatch_replaced_with_pass_when_both_comply(self):
+        """When both fingerprints satisfy policy, fingerprint_mismatch becomes pass."""
+        schema = {"settings": {"smtppassword": self._keycloak_policy_entry()}}
+        findings = [{
+            "key": "smtppassword",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": self._make_fingerprint(16, upper=True, lower=True, digit=True, special=True),
+            "target_fingerprint": self._make_fingerprint(20, upper=True, lower=True, digit=True, special=True),
+        }]
+        ec._apply_schema_to_findings(findings, schema, src_env="devops18", tgt_env="adobe")
+        f = findings[0]
+        assert f["difference_type"] == "pass"
+        assert "policy_failures" not in f or not f["policy_failures"]
+
+    def test_only_target_fails_policy(self):
+        """When only target fails policy, status reflects that."""
+        schema = {"settings": {"keycloakpassword": self._keycloak_policy_entry()}}
+        findings = [{
+            "key": "keycloakpassword",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": self._make_fingerprint(14, upper=True, lower=True, digit=True, special=True),
+            "target_fingerprint": self._make_fingerprint(3, lower=True),
+        }]
+        ec._apply_schema_to_findings(findings, schema, src_env="devops18", tgt_env="adobe")
+        f = findings[0]
+        assert f["difference_type"] == "policy_mismatch"
+        assert f["source_policy_status"] == "pass"
+        assert f["target_policy_status"] == "fail"
+        assert any("adobe" in x for x in f["policy_failures"])
+
+    def test_non_policy_fingerprint_mismatch_not_replaced(self):
+        """fingerprint_mismatch with compare_mode: exact is NOT replaced."""
+        schema = {"settings": {"somesecret": {
+            "severity": "warning",
+            "compare_mode": "exact",
+        }}}
+        findings = [{
+            "key": "somesecret",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": self._make_fingerprint(10, lower=True),
+            "target_fingerprint": self._make_fingerprint(5, lower=True),
+        }]
+        ec._apply_schema_to_findings(findings, schema, src_env="dev01", tgt_env="dev02")
+        f = findings[0]
+        assert f["difference_type"] == "fingerprint_mismatch"
+        assert f["severity"] == "warning"
+
+    def test_raw_values_never_appear_in_policy_output(self):
+        """Policy validation never exposes raw secret values."""
+        schema = {"settings": {"psqlpassword": self._keycloak_policy_entry()}}
+        raw_secret = "SuperSecret123!"
+        findings = [{
+            "key": "psqlpassword",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": self._make_fingerprint(8, lower=True, digit=True),
+            "target_fingerprint": self._make_fingerprint(3, lower=True),
+        }]
+        ec._apply_schema_to_findings(findings, schema, src_env="devops18", tgt_env="adobe")
+        serialized = str(findings)
+        assert raw_secret not in serialized
+        # Fingerprint details are ok, but raw values must not leak
+        assert "value_redacted" not in findings[0] or findings[0].get("value_redacted") is not True or \
+            raw_secret not in str(findings[0])
+
+    def test_compare_policy_structured_output(self):
+        """compare_policy returns structured per-environment status and failures list."""
+        entry = self._keycloak_policy_entry()
+        src_fp = self._make_fingerprint(13, lower=True, digit=True, special=True, upper=False)
+        tgt_fp = self._make_fingerprint(3, lower=True)
+        result = ec.compare_policy(src_fp, tgt_fp, entry, src_env="devops18", tgt_env="adobe", key="smtppassword")
+        assert result["difference_type"] == "policy_mismatch"
+        assert result["source_policy_status"] == "fail"
+        assert result["target_policy_status"] == "fail"
+        assert isinstance(result["policy_failures"], list)
+        assert len(result["policy_failures"]) >= 2
+        # Source: missing upper
+        assert any("source" in x and "upper" in x for x in result["policy_failures"])
+        # Target: too short + missing upper, digit, special
+        assert any("target" in x and "length" in x for x in result["policy_failures"])
+
+    def test_devops18_vs_adobe_smtppassword_scenario(self):
+        """Real-world scenario: devops18 (len13, lower+digit+special) vs adobe (len3, lower only)."""
+        entry = self._keycloak_policy_entry()
+        # devops18: length 13, lower=true, digit=true, special=true, upper=false
+        src_fp = self._make_fingerprint(13, lower=True, digit=True, special=True, upper=False)
+        # adobe: length 3, lower=true, all others false
+        tgt_fp = self._make_fingerprint(3, lower=True, digit=False, special=False, upper=False)
+
+        result = ec.compare_policy(src_fp, tgt_fp, entry, src_env="devops18", tgt_env="adobe", key="smtppassword")
+        assert result["difference_type"] == "policy_mismatch"
+        # devops18 fails on: missing upper
+        assert result["source_policy_status"] == "fail"
+        src_failures = [x for x in result["policy_failures"] if "source" in x]
+        assert len(src_failures) == 1
+        assert "upper" in src_failures[0]
+        # adobe fails on: too short + missing upper, digit, special
+        assert result["target_policy_status"] == "fail"
+        tgt_failures = [x for x in result["policy_failures"] if "target" in x]
+        assert len(tgt_failures) == 4  # length + upper + digit + special
+
+
+# ===========================================================================
 # Run tests standalone
 # ===========================================================================
 
