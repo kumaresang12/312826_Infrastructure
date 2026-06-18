@@ -17,6 +17,10 @@ resource "aws_ssm_parameter" "keycloak_namespace" {
   description = "Kubernetes namespace where Keycloak is deployed"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_endpoint" {
@@ -26,6 +30,10 @@ resource "aws_ssm_parameter" "keycloak_endpoint" {
   description = "Keycloak internal service endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_host" {
@@ -35,6 +43,10 @@ resource "aws_ssm_parameter" "keycloak_host" {
   description = "Keycloak internal service host"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_port" {
@@ -44,6 +56,10 @@ resource "aws_ssm_parameter" "keycloak_port" {
   description = "Keycloak service port"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -58,6 +74,10 @@ resource "aws_ssm_parameter" "keycloak_external_url" {
   description = "Keycloak external URL for provider authentication"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_realm_url" {
@@ -69,6 +89,10 @@ resource "aws_ssm_parameter" "keycloak_realm_url" {
   description = "Keycloak realm URL for OIDC configuration"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -83,6 +107,10 @@ resource "aws_ssm_parameter" "keycloak_target_group_arn" {
   description = "ARN of Keycloak ALB target group"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_listener_rule_arn" {
@@ -94,6 +122,10 @@ resource "aws_ssm_parameter" "keycloak_listener_rule_arn" {
   description = "ARN of Keycloak ALB listener rule"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------

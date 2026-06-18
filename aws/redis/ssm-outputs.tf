@@ -15,6 +15,10 @@ resource "aws_ssm_parameter" "redis_host" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Redis Headless Host (for StatefulSet access)
@@ -28,6 +32,10 @@ resource "aws_ssm_parameter" "redis_headless_host" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Redis Port
@@ -41,6 +49,10 @@ resource "aws_ssm_parameter" "redis_port" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Redis Password (SecureString)
@@ -54,6 +66,10 @@ resource "aws_ssm_parameter" "redis_password" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Redis Connection URL
@@ -67,6 +83,10 @@ resource "aws_ssm_parameter" "redis_url" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # Redis Namespace
@@ -80,4 +100,8 @@ resource "aws_ssm_parameter" "redis_namespace" {
   overwrite   = true
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
