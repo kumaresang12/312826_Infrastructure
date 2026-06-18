@@ -516,6 +516,7 @@ jobs:
           AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
           AURORA_DB_NAME: "postgres"
           AURORA_DB_NAME_LITELLM: "litellm"
+          AURORA_CHECK_LITELLM_DB: ${{ inputs.check_litellm }}
         run: |
           START_TIME=$(date +%s)
           echo "Running aurora_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
@@ -3787,6 +3788,13 @@ jobs:
             fi
           done
 
+          # Copy LiteLLM test images (produced by image generation checks) into the litellm artifact folder
+          if [ -d ".github/scripts/__logs__" ]; then
+            find .github/scripts/__logs__ -maxdepth 1 -name "*_test_image.*" | while read -r img_file; do
+              cp "$img_file" "sanity-logs-artifact/litellm/"
+            done
+          fi
+
           jq -n \
             --arg environment "${{ inputs.environment }}" \
             --arg region "${{ vars.AWS_REGION }}" \
@@ -3926,6 +3934,7 @@ jobs:
       - name: Overall Result (Quick Access)
         run: |
           HAS_WARNING="false"
+          HAS_FAILURE="false"
           for status in \
             "${{ needs.sanity-checks.outputs.aurora_status }}" \
             "${{ needs.sanity-checks.outputs.dynatrace_status }}" \
@@ -3945,15 +3954,21 @@ jobs:
             "${{ needs.sanity-checks.outputs.security_api_status }}" \
             "${{ needs.sanity-checks.outputs.tools_api_status }}" \
             "${{ needs.sanity-checks.outputs.marketplace_status }}"; do
+            if [ "$status" = "failure" ]; then
+              HAS_FAILURE="true"
+            fi
             if [ "$status" = "warning" ]; then
               HAS_WARNING="true"
-              break
             fi
           done
 
           case "${{ needs.sanity-checks.result }}" in
             success)
-              if [ "$HAS_WARNING" = "true" ]; then
+              if [ "$HAS_FAILURE" = "true" ]; then
+                OVERALL_STATUS="❌ FAILED"
+                OVERALL_NOTE="One or more checks failed; inspect component summaries"
+                OVERALL_EXIT_CODE=1
+              elif [ "$HAS_WARNING" = "true" ]; then
                 OVERALL_STATUS="⚠️ WARNING"
                 OVERALL_NOTE="Checks completed with warnings; inspect component summaries"
                 OVERALL_EXIT_CODE=0
