@@ -25,7 +25,3 @@ resource "kubernetes_storage_class" "ebs_gp3" {
     encrypted = "true"
   }
 }
-
-# NOTE: Automatic gp2 default-class patching was removed because newer EKS clusters may not have a "gp2" StorageClass.
-# If you are upgrading an older cluster that still has gp2 marked as default, remove that annotation manually to avoid multiple defaults:
-# kubectl annotate storageclass gp2 storageclass.kubernetes.io/is-default-class="false" --overwrite

@@ -1,0 +1,51 @@
+apiVersion: dynatrace.com/v1beta6
+kind: DynaKube
+metadata:
+  name: {{ .Values.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    dynatrace.com/created-by: "dynatrace.kubernetes"
+spec:
+  apiUrl: {{ .Values.apiUrl }}
+  tokens: {{ .Values.name }}
+  oneAgent:
+    hostGroup: {{ .Values.hostGroup }}
+    applicationMonitoring: {}
+  activeGate:
+    capabilities:
+      - routing
+      - debugging
+    resources:
+      requests:
+        cpu: {{ .Values.activeGate.requestsCpu }}
+        memory: {{ .Values.activeGate.requestsMemory }}
+      limits:
+        cpu: {{ .Values.activeGate.limitsCpu }}
+        memory: {{ .Values.activeGate.limitsMemory }}
+    replicas: {{ .Values.activeGate.replicas }}
+  {{- if or .Values.enableOtelCollector .Values.enableLogMonitoring }}
+  templates:
+    {{- if .Values.enableOtelCollector }}
+    otelCollector:
+      imageRef:
+        repository: {{ .Values.otelCollectorImage.repository }}
+        tag: {{ .Values.otelCollectorImage.tag | quote }}
+    {{- end }}
+    {{- if .Values.enableLogMonitoring }}
+    logMonitoring:
+      imageRef:
+        repository: {{ .Values.logMonitoringImage.repository }}
+        tag: {{ .Values.logMonitoringImage.tag | quote }}
+    {{- end }}
+  {{- end }}
+  {{- if .Values.enableLogMonitoring }}
+  logMonitoring: {}
+  {{- end }}
+  {{- if .Values.enableTelemetryIngest }}
+  telemetryIngest:
+    protocols:
+    {{- range .Values.telemetryIngestProtocols }}
+      - {{ . }}
+    {{- end }}
+    serviceName: telemetry-ingest
+  {{- end }}

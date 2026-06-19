@@ -69,6 +69,10 @@ litellm_model_secrets = {
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry", secret_key = "endpoint" }
+  BEDROCK_MANTLE_OPENAI_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "api_key" }
+  BEDROCK_MANTLE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "endpoint" }
+  BEDROCK_MANTLE_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "api_key" }
+  BEDROCK_MANTLE_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "type" }
   VERTEX_AI_PROJECT_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "project_id" }
   VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "private_key_id" }
@@ -86,6 +90,15 @@ litellm_model_secrets = {
 # Model Configuration - Minimal set for sandbox
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "gpt-image-2"
+    litellm_params = {
+      model       = "azure/gpt-image-2"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
   {
     model_name = "azure-openai-text-embedding-3-large"
     litellm_params = {
@@ -246,27 +259,63 @@ litellm_model_list = [
     model_name = "bedrock-mantle-openai.gpt-oss-120b"
     litellm_params = {
       model           = "bedrock_mantle/openai.gpt-oss-120b"
-      aws_region_name = "us-east-1"
+      api_key           = "os.environ/BEDROCK_MANTLE_API_KEY"
+      api_base          = "os.environ/BEDROCK_MANTLE_ENDPOINT"
+      aws_region_name = "us-east-2"
     }
   },
   {
     model_name = "bedrock-mantle-qwen.qwen3-next-80b-a3b-instruct"
     litellm_params = {
       model           = "bedrock_mantle/qwen.qwen3-next-80b-a3b-instruct"
-      aws_region_name = "us-east-1"
+      api_key           = "os.environ/BEDROCK_MANTLE_API_KEY"
+      api_base          = "os.environ/BEDROCK_MANTLE_ENDPOINT"
+      aws_region_name = "us-east-2"
     }
   },
   {
-    model_name = "bedrock-mantle-qwen.qwen3-235b-a22b-2507"
+    model_name = "bedrock-mantle-openai.gpt-5.4"
     litellm_params = {
-      model           = "bedrock_mantle/qwen.qwen3-235b-a22b-2507"
-      aws_region_name = "us-east-1"
+      model           = "bedrock_mantle/openai.gpt-5.4"
+      api_key           = "os.environ/BEDROCK_MANTLE_OPENAI_API_KEY"
+      api_base          = "os.environ/BEDROCK_MANTLE_OPENAI_ENDPOINT"
+      aws_region_name = "us-east-2"
+    }
+  },
+  {
+    model_name = "bedrock-mantle-openai.gpt-5.5"
+    litellm_params = {
+      model           = "bedrock_mantle/openai.gpt-5.5"
+      api_key           = "os.environ/BEDROCK_MANTLE_OPENAI_API_KEY"
+      api_base          = "os.environ/BEDROCK_MANTLE_OPENAI_ENDPOINT"
+      aws_region_name = "us-east-2"
     }
   },
   {
     model_name = "vertex-gemini-3.1-flash-lite"
     litellm_params = {
       model       = "vertex_ai/gemini-3.1-flash-lite"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
+    }
+  },
+  {
+    model_name = "vertex-gemini-3-pro-image"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3-pro-image"
       vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
       vertex_location    = "global"
       vertex_credentials = {

@@ -380,6 +380,13 @@ module "ump" {
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
 
+  # Canvas integration - only applies when both Canvas is enabled AND this is a UMP environment
+  enable_canvas_integration      = var.enable_canvas && startswith(var.environment_name, "ump")
+  canvas_web_manager_role_id     = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_web_manager_role_id : null
+  canvas_web_viewer_role_id      = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_web_viewer_role_id : null
+  canvas_backend_manager_role_id = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_backend_manager_role_id : null
+  canvas_backend_viewer_role_id  = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_backend_viewer_role_id : null
+
   # URL configuration
   domain_name          = var.domain_name
   ump_path             = var.ump_path

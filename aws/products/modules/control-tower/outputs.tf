@@ -17,6 +17,11 @@ output "keycloak_client_uuid" {
   value       = keycloak_openid_client.control_tower.id
 }
 
+output "keycloak_backend_client_id" {
+  description = "Keycloak client ID for Control Tower Backend client"
+  value       = keycloak_openid_client.control_tower_backend.client_id
+}
+
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = var.keycloak_realm_name

@@ -1,0 +1,150 @@
+# =============================================================================
+# IAM Bootstrap - Example Configuration (Azure)
+# =============================================================================
+# Copy this file to terraform.tfvars and customize for your subscription.
+#
+# This module creates a SUBSCRIPTION-LEVEL Service Principal with
+# environment-based federated identity credentials. Branch restrictions
+# are enforced via GitHub Environment protection rules + the explicit FIC
+# list created here.
+#
+#   Account Type    | FIC Environments       | GitHub Branch Restrictions
+#   ----------------|------------------------|---------------------------
+#   production      | prod01                 | main, hotfix/*
+#   staging         | uat, demo, performance | main, release/*, hotfix/*
+#   engineering     | dev01, test            | main, release/*, dev, feat/*, bugfix/*
+#   sandbox         | devops*                | all branches
+#
+# IMPORTANT: Configure branch restrictions in GitHub:
+#   Settings → Environments → [env] → Deployment branches
+# =============================================================================
+
+# =============================================================================
+# Required: Account Type
+# =============================================================================
+# Determines branch and environment restrictions automatically.
+# Valid values: "production", "staging", "engineering", "sandbox"
+
+account_type = "sandbox"
+
+# =============================================================================
+# Required: Subscription Targeting
+# =============================================================================
+# Subscription where role assignments will be created. Leave empty to use
+# the subscription configured on the provider.
+
+subscription_id = ""
+
+# =============================================================================
+# Required: GitHub Repository Information
+# =============================================================================
+# Unlike the AWS module, Azure FIC requires EXACT subject matches, so each
+# repository must be listed explicitly (no "312826_*" wildcard).
+
+github_org = "your-organization"
+
+github_repos = [
+  "312826_Infrastructure",
+  # "312826_Reinvention",
+]
+
+# =============================================================================
+# Optional: Build-only repositories (no GitHub Environment binding required)
+# =============================================================================
+
+build_only_repos    = ["312826_Infrastructure"]
+build_only_branches = ["main", "dev"]
+
+# =============================================================================
+# Optional: Release tag references (Azure FIC has NO wildcard support).
+# Enumerate explicit tags you wish to authorize.
+# =============================================================================
+
+release_tags = [
+  # "refs/tags/v1.0.0",
+]
+
+# =============================================================================
+# Optional: Extend the default environment list for this account_type
+# =============================================================================
+
+extra_environments = []
+
+# =============================================================================
+# Permission mode
+# =============================================================================
+# Set to true for a simple "Contributor + User Access Administrator" setup.
+# Set to false to use the per-service toggles below.
+
+use_simplified_owner_mode = false
+
+# =============================================================================
+# Required: Terraform State Configuration
+# =============================================================================
+# Storage Account resource IDs used for OpenTofu remote state.
+# Format: /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Storage/storageAccounts/<name>
+
+terraform_state_storage_account_ids = [
+  # "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-tfstate/providers/Microsoft.Storage/storageAccounts/riaitfstatesandbox"
+]
+
+# =============================================================================
+# Per-service permission toggles (parallels the AWS module)
+# =============================================================================
+
+# Core infrastructure permissions (usually all enabled)
+enable_aks_access        = true   # parallels enable_eks_access
+enable_appconfig_access  = true   # parallels enable_ssm_access (SSM equivalent)
+enable_acr_access        = true   # parallels enable_ecr_access
+enable_rbac_management   = true   # parallels enable_iam_access (required for AKS Workload Identity = IRSA)
+enable_network_access    = true   # parallels enable_vpc_access + enable_network_access
+enable_postgres_access   = true   # parallels enable_rds_access — set false if not using PG
+enable_files_access      = true   # parallels enable_efs_access — set false if not using Azure Files
+enable_appgw_access      = true   # parallels enable_elb_access — covered by Network Contributor if that's enabled
+
+# Supporting services
+enable_keyvault_access   = true   # parallels enable_secrets_manager_access + enable_kms_access + enable_acm_access
+enable_monitor_access    = true   # parallels enable_cloudwatch_logs_access + enable_cloudwatch_alarms_access
+enable_dns_access        = true   # parallels enable_route53_access
+
+# Serverless (rarely needed for the platform)
+enable_servicebus_access = false  # parallels enable_sns_access + SQS/EventBridge bundle
+enable_functions_access  = false  # parallels Lambda bundle
+
+# Optional: Storage Account data plane access for artifacts/backups
+enable_storage_access = false
+storage_account_ids   = []
+
+# Optional: Scope App Configuration / Key Vault access to specific resources
+# instead of the whole subscription
+appconfig_scope_ids = []
+keyvault_ids        = []
+
+# =============================================================================
+# Service Principal Configuration
+# =============================================================================
+
+sp_display_name = "github-actions-deploy"
+sp_description  = "GitHub Actions OIDC identity for infrastructure deployments."
+
+# =============================================================================
+# Optional: Additional role assignments (built-in or custom)
+# =============================================================================
+
+additional_role_assignments = {
+  # "extra-reader" = {
+  #   role_definition_name = "Reader"
+  #   scope                = "/subscriptions/00000000-0000-0000-0000-000000000000"
+  #   description          = "Read-only audit access"
+  # }
+}
+
+# =============================================================================
+# Tags
+# =============================================================================
+
+tags = {
+  Project   = "RIAI"
+  ManagedBy = "OpenTofu"
+  Purpose   = "GitHub Actions OIDC Authentication"
+}

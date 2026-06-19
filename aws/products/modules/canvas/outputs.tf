@@ -22,6 +22,11 @@ output "keycloak_client_uuid" {
   value       = keycloak_openid_client.canvas.id
 }
 
+output "keycloak_backend_client_uuid" {
+  description = "Keycloak client internal UUID for Canvas Backend client"
+  value       = keycloak_openid_client.canvas_backend.id
+}
+
 output "keycloak_backend_service_account_user_id" {
   description = "Keycloak service account user ID for Canvas Backend client"
   value       = keycloak_openid_client.canvas_backend.service_account_user_id
@@ -178,4 +183,24 @@ output "canvas_database_passwords" {
   description = "Canvas database passwords by logical key"
   value       = { for k, v in local.canvas_databases_resolved : k => v.db_password }
   sensitive   = true
+}
+
+output "canvas_web_manager_role_id" {
+  description = "Keycloak role ID for canvas-web-core manager"
+  value       = keycloak_role.canvas_manager.id
+}
+
+output "canvas_web_viewer_role_id" {
+  description = "Keycloak role ID for canvas-web-core viewer"
+  value       = keycloak_role.canvas_viewer.id
+}
+
+output "canvas_backend_manager_role_id" {
+  description = "Keycloak role ID for canvas-backend-core manager"
+  value       = keycloak_role.canvas_backend_manager.id
+}
+
+output "canvas_backend_viewer_role_id" {
+  description = "Keycloak role ID for canvas-backend-core viewer"
+  value       = keycloak_role.canvas_backend_viewer.id
 }
