@@ -260,6 +260,55 @@ module "enterprise_memory" {
 }
 
 # =============================================================================
+# Tools Module
+# =============================================================================
+
+module "tools" {
+  source = "./modules/tools"
+  count  = var.enable_tools ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+  enable_tools     = true
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # URL configuration
+  domain_name          = var.domain_name
+  tools_path           = var.tools_path
+  environment_base_url = local.environment_base_url
+
+  # Kubernetes namespace
+  tools_namespace = var.tools_namespace
+
+  # Tools Module Aurora Database Configuration
+  tools_databases = var.tools_databases
+
+  # Tools Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Tools Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
 # Integration Hub Module
 # =============================================================================
 

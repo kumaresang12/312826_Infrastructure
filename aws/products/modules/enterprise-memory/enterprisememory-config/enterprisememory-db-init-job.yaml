@@ -8,7 +8,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: enterprisememory-db-init-${resource_name}
+  name: enterprisememory-db-init-${resource_name}-${job_name_suffix}
   namespace: ${namespace}
   labels:
     app: enterprise-memory

@@ -245,6 +245,11 @@ variable "integrationhub_databases" {
     db_password   = optional(string, "")
   }))
   default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.integrationhub_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "integrationhub_databases db_password values must not contain single quotes."
+  }
 }
 
 variable "aurora_endpoint" {

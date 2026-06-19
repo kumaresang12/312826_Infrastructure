@@ -14,6 +14,14 @@
 # =============================================================================
 
 enable_canvas = true
+enable_tools = true
+enable_control_tower = true
+enable_enterprise_memory = true
+enable_integration_hub = true
+
+# These namespaces are intentional DB-init namespaces for admin secrets, configmaps,
+# and one-shot initialization jobs. They are not the runtime namespaces for the apps.
+# Application workloads still run in their own product namespaces such as canvas/tools.
 canvas_namespace = "canvasdb"
 tools_namespace = "toolsdb"
 controltower_namespace = "controltowerdb"

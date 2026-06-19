@@ -137,6 +137,11 @@ variable "canvas_databases" {
     db_password   = optional(string, "")
   }))
   default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.canvas_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "canvas_databases db_password values must not contain single quotes."
+  }
 }
 
 variable "aurora_endpoint" {

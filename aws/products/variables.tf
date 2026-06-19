@@ -319,6 +319,16 @@ variable "ump_path" {
 }
 
 # -----------------------------------------------------------------------------
+# Tools Configuration
+# -----------------------------------------------------------------------------
+
+variable "tools_path" {
+  description = "URL path for Tools (e.g., /riai/tools)"
+  type        = string
+  default     = "/riai/tools"
+}
+
+# -----------------------------------------------------------------------------
 # Construct Configuration
 # -----------------------------------------------------------------------------
 
@@ -381,6 +391,11 @@ variable "canvas_databases" {
     db_password   = optional(string, "")
   }))
   default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.canvas_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "canvas_databases db_password values must not contain single quotes."
+  }
 }
 
 variable "controltower_databases" {
@@ -392,6 +407,11 @@ variable "controltower_databases" {
     db_password   = optional(string, "")
   }))
   default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.controltower_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "controltower_databases db_password values must not contain single quotes."
+  }
 }
 
 variable "enterprisememory_databases" {
@@ -403,6 +423,11 @@ variable "enterprisememory_databases" {
     db_password   = optional(string, "")
   }))
   default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.enterprisememory_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "enterprisememory_databases db_password values must not contain single quotes."
+  }
 }
 
 variable "integrationhub_databases" {
@@ -414,6 +439,11 @@ variable "integrationhub_databases" {
     db_password   = optional(string, "")
   }))
   default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.integrationhub_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "integrationhub_databases db_password values must not contain single quotes."
+  }
 }
 
 variable "tools_databases" {
@@ -425,6 +455,11 @@ variable "tools_databases" {
     db_password   = optional(string, "")
   }))
   default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.tools_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "tools_databases db_password values must not contain single quotes."
+  }
 }
 
 variable "aurora_endpoint" {

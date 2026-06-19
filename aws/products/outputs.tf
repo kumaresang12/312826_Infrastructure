@@ -25,6 +25,7 @@ output "enabled_products" {
     var.enable_control_tower ? "control-tower" : "",
     var.enable_enterprise_memory ? "enterprise-memory" : "",
     var.enable_integration_hub ? "integration-hub" : "",
+    var.enable_tools ? "tools" : "",
     var.enable_ump ? "ump" : "",
   ])
 }
@@ -225,12 +226,6 @@ output "canvas_database_passwords" {
   sensitive   = true
 }
 
-output "canvas_database_urls" {
-  description = "Canvas database connection URLs by logical key"
-  value       = var.enable_canvas ? module.canvas[0].canvas_database_urls : null
-  sensitive   = true
-}
-
 # =============================================================================
 # Control Tower Aurora Database Outputs
 # =============================================================================
@@ -354,32 +349,32 @@ output "integrationhub_database_passwords" {
 
 output "tools_namespace" {
   description = "Kubernetes namespace where Tools is deployed"
-  value       = var.enable_tools ? kubernetes_namespace.tools[0].metadata[0].name : null
+  value       = var.enable_tools ? module.tools[0].tools_namespace : null
 }
 
 output "tools_database_names" {
   description = "SSM parameter paths for Tools database names"
-  value       = var.enable_tools ? { for k, v in aws_ssm_parameter.tools_db_name : k => v.name } : null
+  value       = var.enable_tools ? module.tools[0].ssm_tools_db_name_paths : null
 }
 
 output "tools_database_host" {
   description = "Tools database host (Aurora endpoint)"
-  value       = var.enable_tools ? local.aurora_endpoint : null
+  value       = var.enable_tools ? module.tools[0].tools_database_host : null
   sensitive   = true
 }
 
 output "tools_database_port" {
   description = "Tools database port"
-  value       = var.enable_tools ? var.postgresql_port : null
+  value       = var.enable_tools ? module.tools[0].tools_database_port : null
 }
 
 output "tools_database_users" {
   description = "SSM parameter paths for Tools database usernames"
-  value       = var.enable_tools ? { for k, v in aws_ssm_parameter.tools_db_user : k => v.name } : null
+  value       = var.enable_tools ? module.tools[0].ssm_tools_db_user_paths : null
 }
 
 output "tools_database_passwords" {
   description = "SSM parameter paths for Tools database passwords"
-  value       = var.enable_tools ? { for k, v in aws_ssm_parameter.tools_db_password : k => v.name } : null
+  value       = var.enable_tools ? module.tools[0].ssm_tools_db_password_paths : null
   sensitive   = true
 }

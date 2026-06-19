@@ -28,6 +28,15 @@ locals {
       db_schema     = v.db_schema
       db_password   = try(v.db_password, "") != "" ? v.db_password : random_password.controltower_db_passwords[k].result
       resource_name = replace(k, "_", "-")
+      job_name_suffix = substr(sha256(jsonencode({
+        database_name       = v.database_name
+        db_user             = v.db_user
+        db_schema           = v.db_schema
+        db_password         = try(v.db_password, "") != "" ? v.db_password : random_password.controltower_db_passwords[k].result
+        db_init_image       = var.db_init_image
+        ttl_seconds         = var.db_init_job_ttl_seconds
+        postgresql_ssl_mode = var.postgresql_ssl_mode
+      })), 0, 8)
     }
   }
 }
@@ -94,6 +103,7 @@ resource "kubectl_manifest" "controltower_db_init_job" {
   yaml_body = templatefile("${path.module}/controltower-config/controltower-db-init-job.yaml", {
     namespace               = kubernetes_namespace.controltower.metadata[0].name
     resource_name           = each.value.resource_name
+    job_name_suffix         = each.value.job_name_suffix
     database_name           = each.value.database_name
     db_init_image           = var.db_init_image
     ttl_seconds             = var.db_init_job_ttl_seconds
@@ -116,7 +126,7 @@ resource "null_resource" "wait_for_controltower_db_init" {
 
   triggers = {
     job_id    = kubectl_manifest.controltower_db_init_job[each.key].id
-    job_name  = "controltower-db-init-${each.value.resource_name}"
+    job_name  = "controltower-db-init-${each.value.resource_name}-${each.value.job_name_suffix}"
     namespace = var.controltower_namespace
   }
 

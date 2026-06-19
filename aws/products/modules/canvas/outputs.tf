@@ -179,12 +179,3 @@ output "canvas_database_passwords" {
   value       = { for k, v in local.canvas_databases_resolved : k => v.db_password }
   sensitive   = true
 }
-
-output "canvas_database_urls" {
-  description = "Canvas database connection URLs by logical key"
-  value = {
-    for k, v in local.canvas_databases_resolved :
-    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
-  }
-  sensitive = true
-}
