@@ -117,6 +117,23 @@ SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
 STATUS_PASS = "pass"
 
+USER_STATUS_ORDER: Final[list[str]] = [
+    SEVERITY_CRITICAL,
+    SEVERITY_WARNING,
+    SEVERITY_INFO,
+    "ignored",
+    "review_needed",
+    STATUS_PASS,
+]
+
+USER_DIFF_TYPE_ORDER: Final[list[str]] = [
+    "environment_mismatch",
+    "schema_mismatch",
+    "missing_required",
+    "source_only",
+    "target_only",
+]
+
 # Difference area constants
 AREA_KUBERNETES_WORKLOAD = "kubernetes_workload"
 AREA_CONFIGMAP_KEYS = "configmap_keys"
@@ -162,6 +179,52 @@ _DIRECTION_TO_DIFF_TYPE: Final[dict[str, str]] = {
     "mismatch": "value_mismatch",
     "changed": "metadata_difference",
 }
+
+
+def _ordered_unique(items: list[str], order: list[str]) -> list[str]:
+    """Return unique values in deterministic order."""
+    seen = set(items)
+    ordered = [x for x in order if x in seen]
+    extras = sorted([x for x in seen if x not in set(order)])
+    return ordered + extras
+
+
+def _map_internal_difference_types(finding: dict[str, Any]) -> list[str]:
+    """Map internal difference_type values to user-facing difference_types."""
+    mapped: list[str] = []
+    internal = str(finding.get("difference_type", "")).strip().lower()
+    direction = str(finding.get("direction", "")).strip().lower()
+    required = finding.get("schema_required", True)
+
+    if internal in {"value_mismatch", "exact_mismatch", "template_mismatch", "fingerprint_mismatch", "metadata_difference"}:
+        mapped.append("environment_mismatch")
+
+    if internal in {"pattern_mismatch", "policy_mismatch"}:
+        mapped.append("schema_mismatch")
+        # Policy findings come from a fingerprint mismatch path, so preserve
+        # the cross-environment signal when fingerprints differ.
+        src_fp = finding.get("source_fingerprint")
+        tgt_fp = finding.get("target_fingerprint")
+        if src_fp is not None and tgt_fp is not None and src_fp != tgt_fp:
+            mapped.append("environment_mismatch")
+
+    if internal in {"missing_in_target", "missing_in_source", "resource_missing", "resource_extra"}:
+        if direction == "source-only":
+            mapped.append("source_only")
+        elif direction == "target-only":
+            mapped.append("target_only")
+        if required is not False:
+            mapped.append("missing_required")
+
+    # Allow pre-computed entries to pass through, but keep only user-friendly values.
+    existing = finding.get("difference_types")
+    if isinstance(existing, list):
+        for d in existing:
+            d_str = str(d).strip()
+            if d_str in USER_DIFF_TYPE_ORDER:
+                mapped.append(d_str)
+
+    return _ordered_unique(mapped, USER_DIFF_TYPE_ORDER)
 
 
 def _is_noisy_resource(resource_name: str) -> bool:
@@ -868,6 +931,7 @@ def collect_snapshot(
 _SCHEMA_FALLBACK: Final[dict[str, Any]] = {
     "severity": "warning",
     "compare_mode": "exact",
+    "required": True,
     "review_needed": True,
     "notes": "No schema entry found; default fallback applied",
 }
@@ -949,6 +1013,9 @@ def get_schema_entry(
         # Ensure required fields have defaults
         entry.setdefault("severity", "warning")
         entry.setdefault("compare_mode", "exact")
+        entry.setdefault("required", True)
+        if "review_needed" not in entry and "need_review" in entry:
+            entry["review_needed"] = bool(entry.get("need_review"))
         entry.setdefault("review_needed", False)
         return entry
     return dict(_SCHEMA_FALLBACK)
@@ -1274,6 +1341,7 @@ def _diff_entry(
         entry["schema_severity"] = schema_severity
     if schema_notes:
         entry["schema_notes"] = schema_notes
+    entry["difference_types"] = _map_internal_difference_types(entry)
     return entry
 
 
@@ -1891,6 +1959,8 @@ def compare_snapshots(
     active_findings: list[dict[str, Any]] = []
     ignored_findings: list[dict[str, Any]] = []
     for d in diffs:
+        if d.get("_suppress"):
+            continue
         # Check schema ignore
         if d.get("schema_severity") == "ignore" or d.get("difference_type") == "ignored":
             ignored_findings.append(d)
@@ -1998,11 +2068,22 @@ def _apply_schema_to_findings(
 
         schema_sev = entry.get("severity", "warning")
         compare_mode = entry.get("compare_mode", "exact")
+        schema_required = entry.get("required", True)
+        review_needed = entry.get("review_needed", entry.get("need_review", False))
+
         f["schema_severity"] = schema_sev
         f["compare_mode"] = compare_mode
-        f["review_needed"] = entry.get("review_needed", False)
+        f["schema_required"] = bool(schema_required)
+        f["review_needed"] = bool(review_needed)
         if entry.get("notes"):
             f["schema_notes"] = entry["notes"]
+
+        # Optional schema keys: missing key/resource should not create a finding.
+        if schema_required is False and f.get("difference_type") in {
+            "missing_in_target", "missing_in_source", "resource_missing", "resource_extra",
+        }:
+            f["_suppress"] = True
+            continue
 
         # Special handling: fingerprint_mismatch + policy mode -> run policy validation
         if f.get("difference_type") == "fingerprint_mismatch" and compare_mode == "policy":
@@ -2027,6 +2108,7 @@ def _apply_schema_to_findings(
                 f["source_policy_status"] = policy_result.get("source_policy_status", "pass")
                 f["target_policy_status"] = policy_result.get("target_policy_status", "pass")
                 f["classification_reason"] = policy_result.get("message", "Policy validation failed")
+            f["difference_types"] = _map_internal_difference_types(f)
             continue
 
         # Map schema severity to finding status
@@ -2037,6 +2119,277 @@ def _apply_schema_to_findings(
             f["severity"] = schema_sev
             if entry.get("notes"):
                 f["classification_reason"] = entry["notes"]
+
+        f["difference_types"] = _map_internal_difference_types(f)
+
+
+# ---------------------------------------------------------------------------
+# User-Facing Comparison Serialization
+# ---------------------------------------------------------------------------
+
+
+def _empty_status_buckets() -> dict[str, list[dict[str, Any]]]:
+    return {status: [] for status in USER_STATUS_ORDER}
+
+
+def _finding_status_group(finding: dict[str, Any], forced: str | None = None) -> str:
+    if forced:
+        return forced
+    diff_type = str(finding.get("difference_type", "")).lower()
+    if diff_type == "ignored":
+        return "ignored"
+    if diff_type == "pass":
+        return STATUS_PASS
+    if finding.get("review_needed"):
+        return "review_needed"
+    sev = str(finding.get("severity", SEVERITY_WARNING)).lower()
+    if sev in (SEVERITY_CRITICAL, SEVERITY_WARNING, SEVERITY_INFO):
+        return sev
+    return SEVERITY_WARNING
+
+
+def _short_user_message(status: str, difference_types: list[str], fallback: str) -> str:
+    if status == STATUS_PASS:
+        return "Comparison passed."
+    if status == "ignored":
+        return "Ignored by schema/rules."
+    if "schema_mismatch" in difference_types and "environment_mismatch" in difference_types:
+        return "Schema and environment mismatch. Check source/target details."
+    if "schema_mismatch" in difference_types:
+        return "Schema validation mismatch. Check source/target details."
+    if "missing_required" in difference_types:
+        return "Required setting is missing."
+    if "source_only" in difference_types or "target_only" in difference_types:
+        return "Setting exists in only one environment."
+    if "environment_mismatch" in difference_types:
+        return "Environment mismatch between source and target."
+    if fallback:
+        return fallback[:140]
+    return "Difference detected."
+
+
+def _extract_schema_observations(
+    finding: dict[str, Any], src_env: str, tgt_env: str,
+) -> tuple[list[str], list[str]]:
+    """Split schema mismatch details into source/target observations."""
+    source_obs: list[str] = []
+    target_obs: list[str] = []
+
+    failures = finding.get("policy_failures", [])
+    if isinstance(failures, list):
+        for item in failures:
+            text = str(item)
+            m = re.match(r"^(source|target)\s*\([^)]*\):\s*(.*)$", text)
+            if m:
+                side = m.group(1)
+                detail = m.group(2).strip()
+                if side == "source":
+                    source_obs.append(detail)
+                else:
+                    target_obs.append(detail)
+
+    # Handle pattern mode messages if explicit policy_failures are not available.
+    message = str(finding.get("message", ""))
+    if "pattern" in message.lower() and not source_obs and not target_obs:
+        if f"source ({src_env}) fails pattern" in message:
+            source_obs.append("Pattern validation failed.")
+        if f"target ({tgt_env}) fails pattern" in message:
+            target_obs.append("Pattern validation failed.")
+
+    if finding.get("source_policy_status") == "fail" and not source_obs:
+        source_obs.append("Policy validation failed.")
+    if finding.get("target_policy_status") == "fail" and not target_obs:
+        target_obs.append("Policy validation failed.")
+
+    return source_obs, target_obs
+
+
+def _build_side_block(
+    finding: dict[str, Any], side: str, env_name: str,
+    source_obs: list[str], target_obs: list[str],
+) -> dict[str, Any]:
+    direction = str(finding.get("direction", "")).lower()
+    present = True
+    if side == "source" and direction == "target-only":
+        present = False
+    if side == "target" and direction == "source-only":
+        present = False
+
+    block: dict[str, Any] = {
+        "environment": env_name,
+        "present": present,
+        "observation": source_obs if side == "source" else target_obs,
+    }
+
+    fp_key = "source_fingerprint" if side == "source" else "target_fingerprint"
+    val_key = "source_value" if side == "source" else "target_value"
+
+    fp_val = finding.get(fp_key)
+    if isinstance(fp_val, dict) and fp_val.get("_type") == "secret_fingerprint":
+        block["fingerprint"] = fp_val
+
+    if not finding.get("value_redacted"):
+        val = finding.get(val_key)
+        if val is not None and str(val) != "":
+            block["value"] = str(val)[:200]
+
+    return block
+
+
+def _to_user_finding(finding: dict[str, Any], status: str, src_env: str, tgt_env: str) -> dict[str, Any]:
+    difference_types = _map_internal_difference_types(finding)
+    source_obs, target_obs = _extract_schema_observations(finding, src_env, tgt_env)
+
+    schema_check = {
+        "compare_mode": finding.get("compare_mode", "exact"),
+        "severity": finding.get("schema_severity", finding.get("severity", SEVERITY_WARNING)),
+        "required": bool(finding.get("schema_required", True)),
+        "review_needed": bool(finding.get("review_needed", False)),
+    }
+
+    result: dict[str, Any] = {
+        "status": status,
+        "difference_types": difference_types,
+        "message": _short_user_message(status, difference_types, str(finding.get("message", ""))),
+        "namespace": finding.get("namespace", ""),
+        "resource": {
+            "kind": finding.get("category", finding.get("resource_type", "")),
+            "name": finding.get("resource_name", ""),
+        },
+        "schema_check": schema_check,
+        "source": _build_side_block(finding, "source", src_env, source_obs, target_obs),
+        "target": _build_side_block(finding, "target", tgt_env, source_obs, target_obs),
+    }
+
+    key = finding.get("key") or finding.get("key_path")
+    if key:
+        result["key"] = key
+
+    return result
+
+
+def _add_findings_to_component_bucket(
+    component_bucket: dict[str, list[dict[str, Any]]],
+    findings: list[dict[str, Any]],
+    src_env: str,
+    tgt_env: str,
+    forced_status: str | None = None,
+) -> None:
+    for finding in findings:
+        status = _finding_status_group(finding, forced=forced_status)
+        component_bucket[status].append(_to_user_finding(finding, status, src_env, tgt_env))
+
+
+def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[str, Any]:
+    """Build simplified user-facing comparison grouped by component and status."""
+    source_env = internal_comparison.get("source_environment", "")
+    target_env = internal_comparison.get("target_environment", "")
+    schema_enabled = bool(internal_comparison.get("schema_registry_enabled", False))
+
+    components_map: dict[str, dict[str, list[dict[str, Any]]]] = {}
+
+    # Aggregate internal shape (multi-component compare)
+    if isinstance(internal_comparison.get("components"), list):
+        for comp in internal_comparison.get("components", []):
+            comp_name = str(comp.get("name") or comp.get("component") or comp.get("namespace") or "unknown")
+            bucket = _empty_status_buckets()
+            _add_findings_to_component_bucket(
+                bucket,
+                comp.get("all_differences", []),
+                source_env,
+                target_env,
+            )
+            _add_findings_to_component_bucket(
+                bucket,
+                comp.get("ignored_findings", []),
+                source_env,
+                target_env,
+                forced_status="ignored",
+            )
+            components_map[comp_name] = bucket
+    else:
+        # Single component internal shape
+        comp_name = str(internal_comparison.get("component") or internal_comparison.get("namespace") or "unknown")
+        bucket = _empty_status_buckets()
+        _add_findings_to_component_bucket(
+            bucket,
+            internal_comparison.get("all_differences", []),
+            source_env,
+            target_env,
+        )
+        _add_findings_to_component_bucket(
+            bucket,
+            internal_comparison.get("ignored_findings", []),
+            source_env,
+            target_env,
+            forced_status="ignored",
+        )
+        components_map[comp_name] = bucket
+
+    status_counts = {status: 0 for status in USER_STATUS_ORDER}
+    for comp_bucket in components_map.values():
+        for status in USER_STATUS_ORDER:
+            status_counts[status] += len(comp_bucket.get(status, []))
+
+    return {
+        "summary": {
+            "source": source_env,
+            "target": target_env,
+            "schema_registry_enabled": schema_enabled,
+            "components_compared": len(components_map),
+            "status_counts": status_counts,
+        },
+        "components": components_map,
+    }
+
+
+def generate_user_friendly_markdown(user_comparison: dict[str, Any]) -> str:
+    """Render markdown from user-facing comparison JSON."""
+    lines: list[str] = []
+    summary = user_comparison.get("summary", {})
+    components = user_comparison.get("components", {})
+
+    lines.append("# Environment Comparison Report")
+    lines.append("")
+    lines.append(f"Source: {summary.get('source', '')}  ")
+    lines.append(f"Target: {summary.get('target', '')}  ")
+    lines.append(f"Schema registry: {'enabled' if summary.get('schema_registry_enabled') else 'disabled'}  ")
+    lines.append(f"Components compared: {summary.get('components_compared', 0)}  ")
+    lines.append("")
+
+    lines.append("## Status counts")
+    lines.append("")
+    lines.append("| Status | Count |")
+    lines.append("|---|---:|")
+    counts = summary.get("status_counts", {})
+    for status in USER_STATUS_ORDER:
+        lines.append(f"| {status} | {counts.get(status, 0)} |")
+    lines.append("")
+
+    for comp_name in sorted(components.keys()):
+        lines.append(f"## Component: {comp_name}")
+        lines.append("")
+        comp_bucket = components.get(comp_name, {})
+        for status in USER_STATUS_ORDER:
+            findings = comp_bucket.get(status, [])
+            if not findings:
+                continue
+            lines.append(f"### {status} ({len(findings)})")
+            lines.append("")
+            lines.append("| Difference types | Resource | Key | Message | Source observation | Target observation |")
+            lines.append("|---|---|---|---|---|---|")
+            for finding in findings:
+                resource = finding.get("resource", {})
+                resource_label = f"{resource.get('kind', '')}/{resource.get('name', '')}"
+                key = finding.get("key", "")
+                diff_types = ", ".join(finding.get("difference_types", []))
+                message = str(finding.get("message", ""))[:120]
+                source_obs = "; ".join(finding.get("source", {}).get("observation", []))[:120]
+                target_obs = "; ".join(finding.get("target", {}).get("observation", []))[:120]
+                lines.append(f"| {diff_types} | {resource_label} | {key} | {message} | {source_obs} | {target_obs} |")
+            lines.append("")
+
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -2050,7 +2403,7 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
     fieldnames = [
         "finding_id", "component", "severity", "difference_type", "compare_mode",
         "source_env", "target_env", "namespace", "resource_type",
-        "resource_name", "key", "source_value", "target_value",
+        "resource_name", "key", "source_value", "target_value", "difference_types",
         "value_redacted", "redaction_reason", "message",
         "classification_reason", "schema_notes", "review_needed",
         "how_to_check_source", "how_to_check_target",
@@ -2072,6 +2425,9 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
             "key": f.get("key", ""),
             "source_value": str(f.get("source_value", ""))[:200],
             "target_value": str(f.get("target_value", ""))[:200],
+            "difference_types": ",".join(f.get("difference_types", []))
+            if isinstance(f.get("difference_types"), list)
+            else str(f.get("difference_types", "")),
             "value_redacted": f.get("value_redacted", False),
             "redaction_reason": f.get("redaction_reason", ""),
             "message": f.get("message", ""),
@@ -2472,6 +2828,7 @@ def generate_schema_template(
                         settings[key] = {
                             "severity": "warning",
                             "compare_mode": "policy",
+                            "required": True,
                             "policy": {"min_length": 16, "required_classes": ["upper", "lower", "digit"]},
                             "review_needed": True,
                             "notes": "Sensitive key; generated with policy mode. Review required.",
@@ -2480,6 +2837,7 @@ def generate_schema_template(
                         settings[key] = {
                             "severity": "warning",
                             "compare_mode": "exact",
+                            "required": True,
                             "review_needed": True,
                             "notes": "Generated from snapshots; review required",
                         }
@@ -2497,6 +2855,7 @@ def generate_schema_template(
                     settings[key] = {
                         "severity": "warning",
                         "compare_mode": "policy",
+                        "required": True,
                         "policy": {"min_length": 16, "required_classes": ["upper", "lower", "digit"]},
                         "review_needed": True,
                         "notes": "Secret key; policy mode enforced. Review required.",
@@ -2676,12 +3035,14 @@ def suggest_compare_mode(
     if resource_name in _KUBE_NOISE_CONFIGMAPS:
         return {
             "compare_mode": "ignore", "severity": "ignore",
+            "required": True,
             "review_needed": False, "reason": "Kubernetes-generated resource (noise)",
             "review_priority": "low",
         }
     if re.match(_HELM_SECRET_PATTERN, resource_name):
         return {
             "compare_mode": "ignore", "severity": "info",
+            "required": True,
             "review_needed": False, "reason": "Helm release metadata secret",
             "review_priority": "low",
         }
@@ -2692,6 +3053,7 @@ def suggest_compare_mode(
         if re.search(r"(?:user|username)$", key, re.IGNORECASE):
             return {
                 "compare_mode": "pattern", "severity": "info",
+                "required": True,
                 "pattern": r".+",
                 "review_needed": True, "reason": "Username key; pattern check",
                 "review_priority": "low",
@@ -2699,6 +3061,7 @@ def suggest_compare_mode(
         # Password/token/key-like -> policy
         return {
             "compare_mode": "policy", "severity": "warning",
+            "required": True,
             "policy": {"min_length": 8, "required_classes": ["lower"]},
             "review_needed": True, "reason": "Sensitive key; policy validation",
             "review_priority": "medium",
@@ -2714,6 +3077,7 @@ def suggest_compare_mode(
         if val_str and re.search(pat, val_str, re.IGNORECASE):
             return {
                 "compare_mode": "template", "severity": "warning",
+                "required": True,
                 "env_tokens": [{"pattern": r"(devops|dev|demo|test|prod)\d{2,}", "placeholder": "{ENV}"}],
                 "review_needed": False,
                 "reason": f"Value contains environment-specific token matching {pat}",
@@ -2724,6 +3088,7 @@ def suggest_compare_mode(
     if _PORT_KEY_PATTERN.search(key):
         return {
             "compare_mode": "pattern", "severity": "warning",
+            "required": True,
             "pattern": r"^\d+$",
             "review_needed": False, "reason": "Port-like key; numeric pattern",
             "review_priority": "low",
@@ -2733,6 +3098,7 @@ def suggest_compare_mode(
     if val_str and re.match(_BOOLEAN_PATTERN, val_str, re.IGNORECASE):
         return {
             "compare_mode": "pattern", "severity": "warning",
+            "required": True,
             "pattern": _BOOLEAN_PATTERN,
             "review_needed": False, "reason": "Boolean value pattern detected",
             "review_priority": "low",
@@ -2749,6 +3115,7 @@ def suggest_compare_mode(
         if s_cmp == t_cmp and s_cmp:
             return {
                 "compare_mode": "exact", "severity": "warning",
+                "required": True,
                 "review_needed": False, "reason": "Values identical across environments",
                 "review_priority": "low",
             }
@@ -2756,6 +3123,7 @@ def suggest_compare_mode(
     # G. Unknown / fallback
     return {
         "compare_mode": "exact", "severity": "warning",
+        "required": True,
         "review_needed": True, "reason": "Generated fallback; review required.",
         "review_priority": "medium",
     }
@@ -2986,6 +3354,7 @@ def generate_auto_schema_template(
                     entry: dict[str, Any] = {
                         "severity": suggestion["severity"],
                         "compare_mode": suggestion["compare_mode"],
+                        "required": suggestion.get("required", True),
                         "review_needed": suggestion["review_needed"],
                         "notes": f"GENERATED: {suggestion['reason']}",
                     }
@@ -3013,6 +3382,7 @@ def generate_auto_schema_template(
                 entry = {
                     "severity": suggestion["severity"],
                     "compare_mode": suggestion["compare_mode"],
+                    "required": suggestion.get("required", True),
                     "review_needed": suggestion["review_needed"],
                     "notes": f"GENERATED: {suggestion['reason']}",
                 }
@@ -3063,6 +3433,7 @@ def generate_auto_schema_yaml(template: dict[str, Any], component: str = "") -> 
         lines.append(f"  {key}:")
         lines.append(f"    severity: {entry.get('severity', 'warning')}")
         lines.append(f"    compare_mode: {entry.get('compare_mode', 'exact')}")
+        lines.append(f"    required: {str(entry.get('required', True)).lower()}")
         if entry.get("pattern"):
             lines.append(f"    pattern: \"{entry['pattern']}\"")
         if entry.get("env_tokens"):
@@ -3327,6 +3698,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print(f"  Loaded {len(comp_rules)} comparison rules from {rules_file}")
 
     comparison = compare_snapshots(source, target, comparison_rules=comp_rules, schema=schema)
+    user_comparison = build_user_facing_comparison(comparison)
 
     # Optional value validation (backward compat)
     enable_validation = getattr(args, "enable_value_validation", False)
@@ -3335,10 +3707,16 @@ def cmd_compare(args: argparse.Namespace) -> int:
         if validation_results:
             comparison["value_validation"] = validation_results
 
-    # Write comparison JSON
+    # Write user-facing comparison JSON
     with open(args.output_json, "w", encoding="utf-8") as f:
-        json.dump(comparison, f, indent=2, default=str)
+        json.dump(user_comparison, f, indent=2, default=str)
     print(f"Comparison JSON saved to {args.output_json}")
+
+    # Write internal/raw comparison JSON for backward compatibility and debugging.
+    internal_json = args.output_json.replace(".json", "_internal_raw.json")
+    with open(internal_json, "w", encoding="utf-8") as f:
+        json.dump(comparison, f, indent=2, default=str)
+    print(f"Internal comparison JSON saved to {internal_json}")
 
     # Write CSV
     output_csv = getattr(args, "output_csv", None) or args.output_json.replace(".json", "_findings.csv")
@@ -3355,8 +3733,8 @@ def cmd_compare(args: argparse.Namespace) -> int:
             json.dump(ignored, f, indent=2, default=str)
         print(f"Ignored findings saved to {ignored_path}")
 
-    # Write markdown
-    md_report = generate_markdown_report(comparison, source, target)
+    # Write markdown from user-facing structure
+    md_report = generate_user_friendly_markdown(user_comparison)
     if enable_validation and comparison.get("value_validation"):
         try:
             from environment_compare_validation import generate_validation_markdown_section
@@ -3564,6 +3942,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
         },
         "components": component_results,
     }
+    user_aggregate = build_user_facing_comparison(aggregate)
 
     # Determine scope label
     selected_components = source.get("run", {}).get("selected_components", [])
@@ -3573,8 +3952,13 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
 
     # Write outputs
     with open(args.output_json, "w", encoding="utf-8") as f:
-        json.dump(aggregate, f, indent=2, default=str)
+        json.dump(user_aggregate, f, indent=2, default=str)
     print(f"Aggregate comparison JSON saved to {args.output_json}")
+
+    internal_json = args.output_json.replace(".json", "_internal_raw.json")
+    with open(internal_json, "w", encoding="utf-8") as f:
+        json.dump(aggregate, f, indent=2, default=str)
+    print(f"Internal aggregate JSON saved to {internal_json}")
 
     all_findings_flat: list[dict[str, Any]] = []
     for comp in component_results:
@@ -3591,7 +3975,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
             json.dump(all_ignored, f, indent=2, default=str)
         print(f"Ignored findings saved to {ignored_path}")
 
-    md_report = generate_all_markdown_report(aggregate, scope_label=scope_label)
+    md_report = generate_user_friendly_markdown(user_aggregate)
     with open(args.output_md, "w", encoding="utf-8") as f:
         f.write(md_report)
     print(f"Aggregate comparison markdown saved to {args.output_md}")

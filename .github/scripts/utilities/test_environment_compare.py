@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import os
+import csv
 import unittest.mock
 
 # Ensure the utilities module is importable
@@ -30,6 +31,8 @@ from environment_compare import (
     generate_step_summary,
     generate_all_step_summary,
     generate_findings_csv,
+    build_user_facing_comparison,
+    generate_user_friendly_markdown,
     generate_rules_template_from_snapshot,
     load_comparison_rules,
     match_comparison_rule,
@@ -2414,6 +2417,265 @@ class TestFindingIds:
 
 
 # ===========================================================================
+# Tests for user-facing comparison serialization (compare cmd output)
+# ===========================================================================
+
+
+class TestUserFacingComparison:
+    """Tests for simplified user-facing comparison output and markdown rendering."""
+
+    def test_build_user_facing_comparison_groups_findings_by_component_and_status(self):
+        keycloak = {
+            "name": "keycloak",
+            "namespace": "keycloak",
+            "critical": [
+                _diff_entry(
+                    SEVERITY_CRITICAL, "ConfigMap", "Critical setting differs",
+                    component="keycloak", namespace="keycloak", resource_name="kc-config",
+                    source_environment="devops14", target_environment="devops18",
+                    direction="mismatch", difference_type="value_mismatch", key_path="KC_HOST",
+                    compare_mode="exact", schema_severity="critical",
+                )
+            ],
+            "warnings": [
+                _diff_entry(
+                    SEVERITY_WARNING, "Secret", "Password policy changed",
+                    component="keycloak", namespace="keycloak", resource_name="kc-secret",
+                    source_environment="devops14", target_environment="devops18",
+                    direction="mismatch", difference_type="policy_mismatch", key_path="SMTPS_PASSWORD",
+                    compare_mode="policy", schema_severity="warning",
+                )
+            ],
+            "info": [],
+            "review_needed": [
+                _diff_entry(
+                    SEVERITY_INFO, "Service", "New endpoint appears",
+                    component="keycloak", namespace="keycloak", resource_name="kc-svc",
+                    source_environment="devops14", target_environment="devops18",
+                    direction="source-only", difference_type="missing_in_target", key_path="KC_SVC",
+                    compare_mode="exact", schema_severity="info", review_needed=True,
+                )
+            ],
+            "all_differences": [],
+            "ignored_findings": [
+                _diff_entry(
+                    SEVERITY_INFO, "ConfigMap", "Optional key ignored",
+                    component="keycloak", namespace="keycloak", resource_name="kc-config",
+                    source_environment="devops14", target_environment="devops18",
+                    direction="mismatch", difference_type="ignored", key_path="IGNORED_OPTION",
+                    compare_mode="ignore", schema_severity="ignore",
+                )
+            ],
+        }
+
+        keycloak["all_differences"] = keycloak["critical"] + keycloak["warnings"] + keycloak["info"] + keycloak["review_needed"]
+
+        minio = {
+            "name": "minio",
+            "namespace": "minio",
+            "critical": [],
+            "warnings": [],
+            "info": [
+                _diff_entry(
+                    SEVERITY_INFO, "Deployment", "Replica count differs",
+                    component="minio", namespace="minio", resource_name="minio-deploy",
+                    source_environment="devops14", target_environment="devops18",
+                    direction="mismatch", difference_type="metadata_difference", key_path="REPLICAS",
+                    compare_mode="exact", schema_severity="info",
+                )
+            ],
+            "review_needed": [],
+            "all_differences": [],
+            "ignored_findings": [],
+        }
+        minio["all_differences"] = minio["info"]
+
+        comparison = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "schema_registry_enabled": True,
+            "components": [keycloak, minio],
+        }
+
+        user = build_user_facing_comparison(comparison)
+
+        assert user["summary"]["components_compared"] == 2
+        assert user["summary"]["status_counts"]["critical"] == 1
+        assert user["summary"]["status_counts"]["warning"] == 1
+        assert user["summary"]["status_counts"]["review_needed"] == 1
+        assert user["summary"]["status_counts"]["ignored"] == 1
+        assert user["summary"]["status_counts"]["info"] == 1
+
+        keycloak_bucket = user["components"]["keycloak"]
+        warning_finding = keycloak_bucket["warning"][0]
+        critical_finding = keycloak_bucket["critical"][0]
+        review_needed_finding = keycloak_bucket["review_needed"][0]
+        ignored_finding = keycloak_bucket["ignored"][0]
+
+        assert warning_finding["status"] == "warning"
+        assert critical_finding["status"] == "critical"
+        assert review_needed_finding["status"] == "review_needed"
+        assert ignored_finding["status"] == "ignored"
+
+        for finding in [warning_finding, critical_finding, review_needed_finding, ignored_finding]:
+            assert "component" not in finding
+            assert "component" not in finding["source"]
+            assert "component" not in finding["target"]
+            assert "area" not in finding
+            assert "category" not in finding
+            assert "source_fingerprint" not in finding
+            assert "target_fingerprint" not in finding
+            assert isinstance(finding["difference_types"], list)
+            assert finding["difference_types"] == sorted(set(finding["difference_types"]), key=lambda x: [
+                "environment_mismatch",
+                "schema_mismatch",
+                "missing_required",
+                "source_only",
+                "target_only",
+            ].index(x))
+
+    def test_build_user_facing_difference_types_optional_required_handling(self):
+        required = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "Required key missing",
+            component="keycloak", namespace="keycloak", resource_name="kc-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="source-only", difference_type="missing_in_target", key_path="REQUIRED_KEY",
+            compare_mode="exact", schema_severity="warning",
+        )
+        required["schema_required"] = True
+        required["difference_types"] = []
+
+        optional = _diff_entry(
+            SEVERITY_INFO, "ConfigMap", "Optional key missing",
+            component="keycloak", namespace="keycloak", resource_name="kc-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="source-only", difference_type="missing_in_target", key_path="OPTIONAL_KEY",
+            compare_mode="exact", schema_severity="info",
+        )
+        optional["schema_required"] = False
+        optional["difference_types"] = []
+
+        comparison = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "schema_registry_enabled": True,
+            "components": [{
+                "name": "keycloak",
+                "namespace": "keycloak",
+                "all_differences": [required, optional],
+                "ignored_findings": [],
+            }],
+        }
+
+        user = build_user_facing_comparison(comparison)
+        keycloak_bucket = user["components"]["keycloak"]
+        required_finding = keycloak_bucket["warning"][0]
+        optional_finding = keycloak_bucket["info"][0]
+
+        assert required_finding["difference_types"] == ["missing_required", "source_only"]
+        assert required_finding["source"]["present"] is True
+        assert required_finding["target"]["present"] is False
+        assert optional_finding["difference_types"] == ["source_only"]
+        assert optional_finding["source"]["present"] is True
+
+    def test_user_facing_schema_observations_distinguish_environments(self):
+        both_fail = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "Schema failures on both sides",
+            component="keycloak", namespace="keycloak", resource_name="kc-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="policy_mismatch", key_path="SMTP_PASSWORD",
+            compare_mode="policy", schema_severity="warning",
+        )
+        both_fail["policy_failures"] = [
+            "source (devops14): uppercase missing",
+            "target (devops18): length too short",
+        ]
+
+        one_side = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "Only source side fails policy",
+            component="keycloak", namespace="keycloak", resource_name="kc-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="policy_mismatch", key_path="SMTPS_PASSWORD",
+            compare_mode="policy", schema_severity="warning",
+        )
+        one_side["source_policy_status"] = "fail"
+        one_side["target_policy_status"] = "pass"
+
+        comparison = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "components": [{
+                "name": "keycloak",
+                "namespace": "keycloak",
+                "all_differences": [both_fail, one_side],
+                "ignored_findings": [],
+            }],
+        }
+
+        user = build_user_facing_comparison(comparison)
+        bucket = user["components"]["keycloak"]["warning"]
+        assert bucket[0]["source"]["observation"] == ["uppercase missing"]
+        assert bucket[0]["target"]["observation"] == ["length too short"]
+        assert bucket[1]["source"]["observation"] == ["Policy validation failed."]
+        assert bucket[1]["target"]["observation"] == []
+
+    def test_user_facing_difference_types_are_unique_and_ordered(self):
+        finding = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "Value mismatch",
+            component="minio", namespace="minio", resource_name="cm1",
+            source_environment="devops14", target_environment="devops18",
+            direction="source-only", difference_type="missing_in_target", key_path="K1",
+            compare_mode="exact", schema_severity="warning",
+        )
+        finding["difference_types"] = ["missing_required", "source_only", "source_only", "schema_mismatch"]
+
+        comparison = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "components": [{
+                "name": "minio",
+                "namespace": "minio",
+                "all_differences": [finding],
+                "ignored_findings": [],
+            }],
+        }
+
+        user = build_user_facing_comparison(comparison)
+        finding_user = user["components"]["minio"]["warning"][0]
+        assert finding_user["difference_types"] == ["schema_mismatch", "missing_required", "source_only"]
+
+    def test_generate_user_friendly_markdown_renders_component_status_sections(self):
+        internal = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "schema_registry_enabled": True,
+            "components": [{
+                "name": "keycloak",
+                "namespace": "keycloak",
+                "all_differences": [
+                    _diff_entry(
+                        SEVERITY_WARNING, "ConfigMap", "Schema mismatch in value",
+                        component="keycloak", namespace="keycloak", resource_name="kc-config",
+                        source_environment="devops14", target_environment="devops18",
+                        direction="mismatch", difference_type="pattern_mismatch", key_path="KC_URL",
+                        compare_mode="pattern", schema_severity="warning",
+                    )
+                ],
+                "ignored_findings": [],
+            }],
+        }
+        user = build_user_facing_comparison(internal)
+        md = generate_user_friendly_markdown(user)
+
+        assert "# Environment Comparison Report" in md
+        assert "## Status counts" in md
+        assert "| warning | 1 |" in md
+        assert "## Component: keycloak" in md
+        assert "### warning (1)" in md
+        assert "| Difference types | Resource | Key | Message | Source observation | Target observation |" in md
+
+
+# ===========================================================================
 # Tests for CSV generation
 # ===========================================================================
 
@@ -2456,6 +2718,21 @@ class TestCSVGeneration:
         csv_out = generate_findings_csv([])
         lines = csv_out.strip().split("\n")
         assert len(lines) == 1  # header only
+
+    def test_csv_includes_difference_types_column(self):
+        findings = [_diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "test message",
+            component="minio", namespace="minio", resource_name="cm1",
+            source_environment="devops14", target_environment="devops18",
+            key_path="MY_KEY", difference_type="metadata_difference",
+        )]
+        findings[0]["difference_types"] = ["environment_mismatch", "schema_mismatch"]
+        _assign_finding_ids(findings)
+        csv_out = generate_findings_csv(findings)
+        reader = csv.DictReader(csv_out.splitlines())
+        row = next(reader)
+        assert "difference_types" in row
+        assert row["difference_types"] == "environment_mismatch,schema_mismatch"
 
 
 # ===========================================================================

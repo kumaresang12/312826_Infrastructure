@@ -9,6 +9,11 @@
 #   policy   - Validate fingerprinted/secret values against policy rules
 #   ignore   - Skip from main report; write to ignored_findings
 #
+# Required behavior:
+#   required: true  - missing key produces a missing_required finding
+#   required: false - missing key is ignored, but if present it is still validated
+# If omitted, required defaults to true.
+#
 # Severity mapping to final status:
 #   critical -> status: critical
 #   warning  -> status: warning
@@ -250,6 +255,7 @@ settings:
   KC_OPTIMIZED:
     severity: info
     compare_mode: exact
+    required: false
     introduced_in: "2025-06"
     ignore_if_absent_in_source: true
     notes: "Newer build optimization flag; may not exist in older environments"
