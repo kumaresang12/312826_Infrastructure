@@ -54,7 +54,7 @@ resource "aws_kms_key" "marketplace_secrets" {
 resource "aws_kms_alias" "marketplace_secrets" {
   count = var.enable_marketplace_irsa ? 1 : 0
 
-  name          = "alias/${var.environment_name}-riai-secrets-manager"
+  name          = "alias/${var.environment_name}-riai-marketplace-secrets"
   target_key_id = aws_kms_key.marketplace_secrets[0].key_id
 }
 
