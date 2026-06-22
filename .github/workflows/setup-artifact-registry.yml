@@ -79,7 +79,7 @@ env:
   HEALTHSTATUS_ECR_REPO: 'sre-devops/riai-healthstatus'
   HEALTHSTATUS_BUILD_CONTEXT: 'aws/artifact-registry/healthstatus'
   HEALTHSTATUS_DOCKERFILE: 'aws/artifact-registry/healthstatus/deploy/Dockerfile'
-  WIKI_IMAGE: 'ghcr.io/llamojha/wiki-llm:0.2.0'
+  WIKI_IMAGE: 'ghcr.io/llamojha/wiki-llm:latest-wiki'
 
 jobs:
   # ===========================================================================
@@ -495,10 +495,8 @@ jobs:
           healthstatus_image_tag        = "${{ needs.build-healthstatus-image.outputs.image_tag || needs.resolve-image-tags.outputs.healthstatus_tag }}"
 
           wiki_image_repository = "ghcr.io/llamojha/wiki-llm"
-          wiki_image_tag        = "0.2.0"
+          wiki_image_tag        = "latest-wiki"
           wiki_vault_prefix     = "${{ vars.WIKI_VAULT_PREFIX || 'wiki' }}"
-          wiki_vault_region     = "${{ vars.WIKI_VAULT_REGION }}"
-          wiki_vault_id         = "${{ vars.WIKI_VAULT_ID }}"
           wiki_enable_bedrock   = ${{ vars.WIKI_ENABLE_BEDROCK || 'false' }}
 
           # Shared SRE ECS Infrastructure

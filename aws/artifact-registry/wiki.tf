@@ -347,14 +347,18 @@ resource "aws_ecs_task_definition" "wiki" {
       { name = "NODE_ENV", value = "production" },
       { name = "HOSTNAME", value = "0.0.0.0" },
       { name = "AWS_DEFAULT_REGION", value = data.aws_region.current.name },
+      { name = "AWS_REGION", value = data.aws_region.current.name },
       # Vault (S3) — source of truth
       { name = "VAULT_BUCKET", value = local.wiki_vault_bucket },
       { name = "VAULT_PREFIX", value = var.wiki_vault_prefix },
-      { name = "VAULT_REGION", value = var.wiki_vault_region },
+      { name = "VAULT_REGION", value = data.aws_region.current.name },
       { name = "VAULT_ID", value = var.wiki_vault_id },
       # Bedrock-backed features: controlled by wiki_enable_bedrock variable.
       { name = "FEATURE_AGENT", value = var.wiki_enable_bedrock ? "on" : "off" },
       { name = "FEATURE_CURATE", value = var.wiki_enable_bedrock ? "on" : "off" },
+      # Theme plugins loaded from S3 on start
+      { name = "THEME_VAULT_PREFIX", value = "_themes" },
+      { name = "THEME_DEFAULT", value = "accenture" },
     ]
 
     logConfiguration = {
