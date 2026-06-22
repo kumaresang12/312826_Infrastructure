@@ -238,14 +238,6 @@ def _map_internal_difference_types(finding: dict[str, Any]) -> list[str]:
         if required is not False:
             mapped.append("missing_required")
 
-    # Allow pre-computed entries to pass through, but keep only user-friendly values.
-    existing = finding.get("difference_types")
-    if isinstance(existing, list):
-        for d in existing:
-            d_str = str(d).strip()
-            if d_str in USER_DIFF_TYPE_ORDER:
-                mapped.append(d_str)
-
     return _ordered_unique(mapped, USER_DIFF_TYPE_ORDER)
 
 
@@ -1183,6 +1175,30 @@ def compare_pattern(
     s_raw, _ = _unwrap_safe_value(source_val)
     t_raw, _ = _unwrap_safe_value(target_val)
 
+    def _matches_truncated_pem(candidate: Any) -> bool:
+        """Validate truncated certificate fragments without requiring END CERTIFICATE marker."""
+        if not isinstance(candidate, dict) or candidate.get("_type") != "safe_value":
+            return False
+        if not bool(candidate.get("value_truncated", False)):
+            return False
+        if "BEGIN CERTIFICATE" not in pattern or "END CERTIFICATE" not in pattern:
+            return False
+        raw = candidate.get("value")
+        if not isinstance(raw, str):
+            return False
+        normalized = raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
+        if not normalized.startswith("-----BEGIN CERTIFICATE-----"):
+            return False
+        if "-----END CERTIFICATE-----" in normalized:
+            return False
+        tail = normalized[len("-----BEGIN CERTIFICATE-----"):]
+        if not re.match(r"\r?\n", tail):
+            return False
+        body = re.sub(r"[\r\n\s]", "", tail)
+        if len(body) < 50:
+            return False
+        return re.fullmatch(r"[A-Za-z0-9+/=]+", body) is not None
+
     try:
         pat = re.compile(pattern)
     except re.error:
@@ -1193,6 +1209,8 @@ def compare_pattern(
 
     src_ok = bool(pat.search(s_str))
     tgt_ok = bool(pat.search(t_str))
+    src_ok = src_ok or _matches_truncated_pem(source_val)
+    tgt_ok = tgt_ok or _matches_truncated_pem(target_val)
     source_status = "pass" if src_ok else "fail"
     target_status = "pass" if tgt_ok else "fail"
 
@@ -2604,6 +2622,21 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
     area_counts = summary.get("area_counts", {})
     schema_enabled = comparison.get("schema_registry_enabled", False)
     scope = scope_label or component
+    status_buckets = _empty_status_buckets()
+    _add_findings_to_component_bucket(
+        status_buckets,
+        comparison.get("all_differences", []),
+        src_env=src_env,
+        tgt_env=tgt_env,
+    )
+    _add_findings_to_component_bucket(
+        status_buckets,
+        comparison.get("ignored_findings", []),
+        src_env=src_env,
+        tgt_env=tgt_env,
+        forced_status="ignored",
+    )
+    status_counts = {status: len(items) for status, items in status_buckets.items()}
 
     lines.append("# Environment Comparison Summary")
     lines.append("")
@@ -2618,10 +2651,10 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
     lines.append("")
     lines.append("| Status | Count |")
     lines.append("|---|---:|")
-    lines.append(f"| critical | {summary.get('critical_count', 0)} |")
-    lines.append(f"| warning | {summary.get('warning_count', 0)} |")
-    lines.append(f"| info | {summary.get('info_count', 0)} |")
-    lines.append(f"| pass | {summary.get('pass_count', 0)} |")
+    lines.append(f"| critical | {status_counts.get('critical', 0)} |")
+    lines.append(f"| warning | {status_counts.get('warning', 0)} |")
+    lines.append(f"| info | {status_counts.get('info', 0)} |")
+    lines.append(f"| pass | {status_counts.get('pass', 0)} |")
     lines.append("")
 
     # Component overview
@@ -2633,9 +2666,9 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
     lines.append("| Component | Critical | Warning | Info | Pass | Ignored | Affected areas |")
     lines.append("|---|---:|---:|---:|---:|---:|---|")
     lines.append(
-        f"| {component} | {summary.get('critical_count', 0)} "
-        f"| {summary.get('warning_count', 0)} | {summary.get('info_count', 0)} "
-        f"| {summary.get('pass_count', 0)} | {ignored_count} "
+        f"| {component} | {status_counts.get('critical', 0)} "
+        f"| {status_counts.get('warning', 0)} | {status_counts.get('info', 0)} "
+        f"| {status_counts.get('pass', 0)} | {ignored_count} "
         f"| {area_summary_str} |"
     )
     lines.append("")

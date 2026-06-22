@@ -114,14 +114,9 @@ settings:
   # --- Real observed keys from keycloak-config ConfigMap ---
   AURORA_ENDPOINT:
     severity: warning
-    compare_mode: template
-    env_tokens:
-      - pattern: "(devops|dev|demo|prod|test)\\d{2,}"
-        placeholder: "{ENV}"
-      - pattern: "\\b(adobe|staging|sandbox)\\b"
-        placeholder: "{ENV}"
-    review_needed: true
-    notes: "Aurora endpoint contains environment-specific hostname. If remaining structure differs (e.g. RDS cluster name), review is needed."
+    compare_mode: pattern
+    pattern: "^postgres://[^\\s:]+:\\d+/kc$"
+    notes: "Aurora endpoint validation focuses on structural consistency (protocol, host, port, db path)."
 
   CLIENT_ALIAS:
     severity: info

@@ -2630,7 +2630,7 @@ class TestUserFacingComparison:
 
         user = build_user_facing_comparison(comparison)
         finding_user = user["components"]["minio"]["warning"][0]
-        assert finding_user["difference_types"] == ["schema_mismatch", "missing_required", "source_only"]
+        assert finding_user["difference_types"] == ["missing_required", "source_only"]
 
     def test_generate_user_friendly_markdown_renders_component_status_sections(self):
         internal = {
@@ -4716,8 +4716,8 @@ class TestKeycloakSchemaTuning:
     def test_aurora_endpoint_covered(self):
         schema = self._load_keycloak_schema()
         entry = ec.get_schema_entry(schema, "AURORA_ENDPOINT")
-        assert entry["compare_mode"] == "template"
-        assert entry.get("env_tokens")
+        assert entry["compare_mode"] == "pattern"
+        assert entry.get("pattern")
 
     def test_aurora_endpoint_no_warn_on_env_diff(self):
         """AURORA_ENDPOINT with only env token difference should pass template comparison."""
@@ -4725,7 +4725,7 @@ class TestKeycloakSchemaTuning:
         entry = ec.get_schema_entry(schema, "AURORA_ENDPOINT")
         src = "postgres://devops14.db.internal:5432/kc"
         tgt = "postgres://devops18.db.internal:5432/kc"
-        result = ec.compare_template(src, tgt, entry, key="AURORA_ENDPOINT", src_env="devops14", tgt_env="devops18")
+        result = ec.compare_pattern(src, tgt, entry, key="AURORA_ENDPOINT", src_env="devops14", tgt_env="devops18")
         assert result["difference_type"] == "pass"
 
     def test_client_alias_no_warn_on_env_diff(self):
@@ -4737,7 +4737,7 @@ class TestKeycloakSchemaTuning:
         result = ec.compare_template(src, tgt, entry, key="CLIENT_ALIAS", src_env="devops14", tgt_env="devops18")
         assert result["difference_type"] == "pass"
 
-    def test_kube_root_ca_crt_ignored(self):
+    def test_kube_root_ca_crt_pattern(self):
         schema = self._load_keycloak_schema()
         entry = ec.get_schema_entry(schema, "ca.crt")
         assert entry["severity"] == "warning"
@@ -4855,6 +4855,18 @@ class TestSchemaModeMatrices:
             "compare_mode": "pattern",
             "pattern": r"^-----BEGIN CERTIFICATE-----((?:\r?\n|\\n)[A-Za-z0-9+/=\r\n\\n]{50,})(?:\r?\n|\\n)-----END CERTIFICATE-----$",
             "notes": "pem certificate mode matrix",
+        }
+
+    @staticmethod
+    def _make_truncated_safe_value(value: str) -> dict[str, str]:
+        import hashlib
+
+        return {
+            "_type": "safe_value",
+            "value": value,
+            "value_hash": f"sha256:{hashlib.sha256(value.encode()).hexdigest()}",
+            "value_truncated": True,
+            "length": len(value),
         }
 
     def test_policy_matrix_pass_pass_no_env_mismatch(self):
@@ -4981,6 +4993,54 @@ class TestSchemaModeMatrices:
         schema = {"settings": {"ca.crt": self._pem_pattern_entry()}}
         source_cert = "-----BEGIN CERTIFICATE-----\n" + "A" * 80 + "\n-----END CERTIFICATE-----"
         target_cert = "-----BEGIN CERTIFICATE-----\n" + "B" * 80 + "\n-----END CERTIFICATE-----"
+        finding = {
+            "key": "ca.crt",
+            "direction": "mismatch",
+            "difference_type": "pattern_mismatch",
+            "source_val": source_cert,
+            "target_val": target_cert,
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pass"
+        assert finding["source_pattern_status"] == "pass"
+        assert finding["target_pattern_status"] == "pass"
+        assert finding["difference_types"] == []
+
+    def test_pattern_matrix_truncated_certificate_with_escape_sequences(self):
+        schema = {"settings": {"ca.crt": self._pem_pattern_entry()}}
+        source_cert = {
+            "_type": "safe_value",
+            "value": "-----BEGIN CERTIFICATE-----\\n" + "A" * 120,
+            "value_hash": "sha256:dummy",
+            "value_truncated": True,
+            "length": 140,
+        }
+        target_cert = {
+            "_type": "safe_value",
+            "value": "-----BEGIN CERTIFICATE-----\\n" + "B" * 120,
+            "value_hash": "sha256:dummy2",
+            "value_truncated": True,
+            "length": 140,
+        }
+        finding = {
+            "key": "ca.crt",
+            "direction": "mismatch",
+            "difference_type": "pattern_mismatch",
+            "source_val": source_cert,
+            "target_val": target_cert,
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pass"
+        assert finding["source_pattern_status"] == "pass"
+        assert finding["target_pattern_status"] == "pass"
+        assert finding["difference_types"] == []
+
+    def test_pattern_matrix_truncated_certificate_values(self):
+        schema = {"settings": {"ca.crt": self._pem_pattern_entry()}}
+        source_cert = self._make_truncated_safe_value("-----BEGIN CERTIFICATE-----\n" + "A" * 120)
+        target_cert = self._make_truncated_safe_value("-----BEGIN CERTIFICATE-----\n" + "B" * 120)
         finding = {
             "key": "ca.crt",
             "direction": "mismatch",
