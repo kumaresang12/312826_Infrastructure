@@ -111,6 +111,12 @@ variable "integration_hub_service_account_name" {
   default     = "integration-hub"
 }
 
+variable "enable_ih_agent_s3" {
+  description = "Enable S3 bucket and IRSA role for ih-agent code-analyser"
+  type        = bool
+  default     = false
+}
+
 # -----------------------------------------------------------------------------
 # IH-Agents ECS Fargate Substrate
 # -----------------------------------------------------------------------------
