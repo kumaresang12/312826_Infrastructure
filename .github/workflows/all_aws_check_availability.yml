@@ -11,11 +11,16 @@ on:
         default: 'devops15'
 
       # DevOps components (alphabetical)
+
+      # DevOps components (alphabetical)
       check_aurora:
+        description: 'DevOps — Aurora availability'
         description: 'DevOps — Aurora availability'
         required: false
         type: boolean
         default: true
+      check_dynatrace:
+        description: 'DevOps — Dynatrace availability'
       check_dynatrace:
         description: 'DevOps — Dynatrace availability'
         required: false
@@ -23,14 +28,20 @@ on:
         default: true
       run_eks_diagnostics:
         description: 'DevOps — EKS Runtime Diagnostics'
+      run_eks_diagnostics:
+        description: 'DevOps — EKS Runtime Diagnostics'
         required: false
         type: boolean
         default: false
+        default: false
       check_kafka:
+        description: 'DevOps — Kafka availability'
         description: 'DevOps — Kafka availability'
         required: false
         type: boolean
         default: true
+      check_keycloak:
+        description: 'DevOps — Keycloak availability'
       check_keycloak:
         description: 'DevOps — Keycloak availability'
         required: false
@@ -38,9 +49,13 @@ on:
         default: true
       check_litellm:
         description: 'DevOps — LiteLLM availability'
+      check_litellm:
+        description: 'DevOps — LiteLLM availability'
         required: false
         type: boolean
         default: true
+      check_milvus:
+        description: 'DevOps — Milvus availability'
       check_milvus:
         description: 'DevOps — Milvus availability'
         required: false
@@ -53,14 +68,24 @@ on:
         default: true
       check_opa:
         description: 'DevOps — OPA availability'
+      check_minio:
+        description: 'DevOps — MinIO availability'
+        required: false
+        type: boolean
+        default: true
+      check_opa:
+        description: 'DevOps — OPA availability'
         required: false
         type: boolean
         default: true
       check_redis:
         description: 'DevOps — Redis availability'
+        description: 'DevOps — Redis availability'
         required: false
         type: boolean
         default: true
+      check_secgov_audit_consumers:
+        description: 'DevOps — SecGov Audit availability'
       check_secgov_audit_consumers:
         description: 'DevOps — SecGov Audit availability'
         required: false
@@ -68,14 +93,21 @@ on:
         default: true
       check_temporal:
         description: 'DevOps — Temporal availability'
+      check_temporal:
+        description: 'DevOps — Temporal availability'
         required: false
         type: boolean
         default: true
       check_timescaledb:
         description: 'DevOps — TimescaleDB availability'
+        description: 'DevOps — TimescaleDB availability'
         required: false
         type: boolean
         default: true
+
+      # App components (alphabetical)
+      check_enterprise_memory:
+        description: 'App — Enterprise Memory availability'
 
       # App components (alphabetical)
       check_enterprise_memory:
@@ -85,9 +117,12 @@ on:
         default: true
       check_integration_hub:
         description: 'App — Integration Hub availability'
+        description: 'App — Integration Hub availability'
         required: false
         type: boolean
         default: true
+      check_security_api:
+        description: 'App — Security API availability'
       check_security_api:
         description: 'App — Security API availability'
         required: false
@@ -95,8 +130,18 @@ on:
         default: true
       check_tools_api:
         description: 'App — Tools API availability'
+      check_tools_api:
+        description: 'App — Tools API availability'
         required: false
         type: boolean
+        default: true
+
+      # App extension (legacy)
+      check_marketplace:
+        description: 'App — Marketplace availability'
+        required: false
+        type: boolean
+        default: true
         default: true
 
       # App extension (legacy)
@@ -131,6 +176,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: check-all
     if: github.event_name == 'workflow_dispatch'
+    environment: ${{ inputs.environment }}
     steps:
       - name: Validate component selection
         # This step ensures that at least one DevOps/ App component is selected before proceeding with the workflow.
@@ -155,7 +201,21 @@ jobs:
 
           echo "✅ DevOps/ App component selection is valid."
 
+      - name: Validate ENVIRONMENT_TYPE is configured
+        run: |
+          ENVIRONMENT_TYPE_RAW="${{ vars.ENVIRONMENT_TYPE }}"
+          ENVIRONMENT_TYPE=$(echo "${ENVIRONMENT_TYPE_RAW}" | xargs)
+
+          if [ -z "${ENVIRONMENT_TYPE}" ] || [ "${ENVIRONMENT_TYPE}" = "None" ] || [ "${ENVIRONMENT_TYPE}" = "null" ]; then
+            echo "❌ Missing or invalid GitHub Environment variable 'ENVIRONMENT_TYPE' for environment '${{ inputs.environment }}'"
+            echo "Please configure ENVIRONMENT_TYPE in the selected GitHub Environment before rerunning this workflow."
+            exit 1
+          fi
+
+          echo "✅ ENVIRONMENT_TYPE is configured: ${ENVIRONMENT_TYPE}"
+
       - name: Checkout Repository
+        uses: actions/checkout@v6
         uses: actions/checkout@v6
 
       - name: Validate Environment Exists
@@ -190,16 +250,24 @@ jobs:
     outputs:
       aurora_status: ${{ steps.results.outputs.aurora_status }}
       aurora_duration: ${{ steps.results.outputs.aurora_duration }}
+      aurora_status: ${{ steps.results.outputs.aurora_status }}
+      aurora_duration: ${{ steps.results.outputs.aurora_duration }}
       dynatrace_status: ${{ steps.results.outputs.dynatrace_status }}
       dynatrace_duration: ${{ steps.results.outputs.dynatrace_duration }}
+      eks_diagnostics_status: ${{ steps.results.outputs.eks_diagnostics_status }}
+      eks_diagnostics_duration: ${{ steps.results.outputs.eks_diagnostics_duration }}
       eks_diagnostics_status: ${{ steps.results.outputs.eks_diagnostics_status }}
       eks_diagnostics_duration: ${{ steps.results.outputs.eks_diagnostics_duration }}
       kafka_status: ${{ steps.results.outputs.kafka_status }}
       kafka_duration: ${{ steps.results.outputs.kafka_duration }}
       keycloak_status: ${{ steps.results.outputs.keycloak_status }}
       keycloak_duration: ${{ steps.results.outputs.keycloak_duration }}
+      keycloak_status: ${{ steps.results.outputs.keycloak_status }}
+      keycloak_duration: ${{ steps.results.outputs.keycloak_duration }}
       litellm_status: ${{ steps.results.outputs.litellm_status }}
       litellm_duration: ${{ steps.results.outputs.litellm_duration }}
+      milvus_status: ${{ steps.results.outputs.milvus_status }}
+      milvus_duration: ${{ steps.results.outputs.milvus_duration }}
       milvus_status: ${{ steps.results.outputs.milvus_status }}
       milvus_duration: ${{ steps.results.outputs.milvus_duration }}
       minio_status: ${{ steps.results.outputs.minio_status }}
@@ -212,11 +280,29 @@ jobs:
       secgov_audit_duration: ${{ steps.results.outputs.secgov_audit_duration }}
       temporal_status: ${{ steps.results.outputs.temporal_status }}
       temporal_duration: ${{ steps.results.outputs.temporal_duration }}
+      opa_status: ${{ steps.results.outputs.opa_status }}
+      opa_duration: ${{ steps.results.outputs.opa_duration }}
+      redis_status: ${{ steps.results.outputs.redis_status }}
+      redis_duration: ${{ steps.results.outputs.redis_duration }}
+      secgov_audit_status: ${{ steps.results.outputs.secgov_audit_status }}
+      secgov_audit_duration: ${{ steps.results.outputs.secgov_audit_duration }}
+      temporal_status: ${{ steps.results.outputs.temporal_status }}
+      temporal_duration: ${{ steps.results.outputs.temporal_duration }}
       timescaledb_status: ${{ steps.results.outputs.timescaledb_status }}
       timescaledb_duration: ${{ steps.results.outputs.timescaledb_duration }}
 
+
       enterprise_memory_status: ${{ steps.results.outputs.enterprise_memory_status }}
       enterprise_memory_duration: ${{ steps.results.outputs.enterprise_memory_duration }}
+      integration_hub_status: ${{ steps.results.outputs.integration_hub_status }}
+      integration_hub_duration: ${{ steps.results.outputs.integration_hub_duration }}
+      security_api_status: ${{ steps.results.outputs.security_api_status }}
+      security_api_duration: ${{ steps.results.outputs.security_api_duration }}
+      tools_api_status: ${{ steps.results.outputs.tools_api_status }}
+      tools_api_duration: ${{ steps.results.outputs.tools_api_duration }}
+
+      marketplace_status: ${{ steps.results.outputs.marketplace_status }}
+      marketplace_duration: ${{ steps.results.outputs.marketplace_duration }}
       integration_hub_status: ${{ steps.results.outputs.integration_hub_status }}
       integration_hub_duration: ${{ steps.results.outputs.integration_hub_duration }}
       security_api_status: ${{ steps.results.outputs.security_api_status }}
@@ -232,6 +318,7 @@ jobs:
       # SHARED SETUP: AWS & EKS Access
       # ------------------------------------------
       - name: Checkout Repository
+        uses: actions/checkout@v6
         uses: actions/checkout@v6
 
       - name: Set up Python
@@ -281,6 +368,21 @@ jobs:
           echo "EKS cluster: ${{ steps.eks-access.outputs.eks-cluster-name }}"
           kubectl get services -A
 
+      - name: Resolve environment type from GitHub Environment vars
+        id: env-type-settings
+        run: |
+          ENVIRONMENT_TYPE_RAW="${{ vars.ENVIRONMENT_TYPE }}"
+          ENVIRONMENT_TYPE=$(echo "${ENVIRONMENT_TYPE_RAW}" | xargs)
+
+          if [ -z "${ENVIRONMENT_TYPE}" ]; then
+            echo "❌ Missing GitHub Environment variable 'ENVIRONMENT_TYPE' for environment '${{ inputs.environment }}'"
+            exit 1
+          fi
+
+          echo "Using ENVIRONMENT_TYPE=${ENVIRONMENT_TYPE}"
+          echo "environment_type=${ENVIRONMENT_TYPE}" >> $GITHUB_OUTPUT
+          echo "ENVIRONMENT_TYPE=${ENVIRONMENT_TYPE}" >> $GITHUB_ENV
+
       - name: Resolve environment domain settings
         id: env-domain-settings
         run: |
@@ -319,7 +421,11 @@ jobs:
 
       # ------------------------------------------
       # AURORA POSTGRESQL SANITY CHECK
+      # AURORA POSTGRESQL SANITY CHECK
       # ------------------------------------------
+      - name: Check Aurora Kubernetes prerequisites
+        id: aurora-prereq
+        if: always() && inputs.check_aurora == true
       - name: Check Aurora Kubernetes prerequisites
         id: aurora-prereq
         if: always() && inputs.check_aurora == true
@@ -329,12 +435,18 @@ jobs:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           AURORA_TUNNEL_NAMESPACE: "default"
           AURORA_TUNNEL_POD_NAME: "pg-tunnel"
+          AURORA_TUNNEL_NAMESPACE: "default"
+          AURORA_TUNNEL_POD_NAME: "pg-tunnel"
         run: |
           START_TIME=$(date +%s)
           echo "Running aurora_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_TUNNEL_NAMESPACE=$AURORA_TUNNEL_NAMESPACE, AURORA_TUNNEL_POD_NAME=$AURORA_TUNNEL_POD_NAME"
           set +e
           python .github/scripts/aurora/aurora_k8s_prerequisites.py
+          echo "Running aurora_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, AURORA_TUNNEL_NAMESPACE=$AURORA_TUNNEL_NAMESPACE, AURORA_TUNNEL_POD_NAME=$AURORA_TUNNEL_POD_NAME"
+          set +e
+          python .github/scripts/aurora/aurora_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -343,8 +455,19 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
+      - name: Install psycopg2
+        if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success'
+        run: pip install psycopg2-binary
+
+      - name: Fetch Aurora connection details from SSM
+        id: aurora-endpoint
+        if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success'
       - name: Install psycopg2
         if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success'
         run: pip install psycopg2-binary
@@ -455,7 +578,112 @@ jobs:
           echo "AURORA_PF_PID=${AURORA_PF_PID}" >> $GITHUB_ENV
           # Wait for the port-forward to be ready (TCP check on configured Aurora port)
           AURORA_READY=0
+          ENVIRONMENT="${{ inputs.environment }}"
+
+          # Fetch reader endpoint
+          SSM_KEY="/${ENVIRONMENT}/riai/aurora/reader_endpoint"
+          echo "Fetching Aurora reader endpoint from SSM parameter: ${SSM_KEY}"
+          AURORA_RDS_HOST=$(aws ssm get-parameter \
+            --name "${SSM_KEY}" \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${AURORA_RDS_HOST}" ]; then
+            echo "❌ Aurora reader endpoint is empty for SSM parameter: ${SSM_KEY}"
+            exit 1
+          fi
+
+          echo "aurora_rds_host=${AURORA_RDS_HOST}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora RDS endpoint: ${AURORA_RDS_HOST}"
+
+          # Fetch Aurora port
+          SSM_KEY_PORT="/${ENVIRONMENT}/riai/aurora/port"
+          echo "Fetching Aurora port from SSM parameter: ${SSM_KEY_PORT}"
+          AURORA_PORT=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PORT}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || true)
+
+          if [ -z "${AURORA_PORT}" ] || [ "${AURORA_PORT}" = "None" ]; then
+            AURORA_PORT="5432"
+            echo "⚠️ Aurora port not found in SSM parameter ${SSM_KEY_PORT}; using fallback default port ${AURORA_PORT}"
+          elif ! [[ "${AURORA_PORT}" =~ ^[0-9]+$ ]] || [ "${AURORA_PORT}" -lt 1 ] || [ "${AURORA_PORT}" -gt 65535 ]; then
+            echo "⚠️ Aurora port '${AURORA_PORT}' from SSM parameter ${SSM_KEY_PORT} is invalid; using fallback default port 5432"
+            AURORA_PORT="5432"
+          else
+            echo "Using Aurora port from SSM parameter ${SSM_KEY_PORT}: ${AURORA_PORT}"
+          fi
+
+          echo "aurora_port=${AURORA_PORT}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora port: ${AURORA_PORT}"
+
+          # Fetch master username
+          SSM_KEY_USER="/${ENVIRONMENT}/riai/aurora/master_username"
+          echo "Fetching Aurora master username from SSM parameter: ${SSM_KEY_USER}"
+          AURORA_USER=$(aws ssm get-parameter \
+            --name "${SSM_KEY_USER}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${AURORA_USER}" ]; then
+            echo "❌ Aurora master username is empty for SSM parameter: ${SSM_KEY_USER}"
+            exit 1
+          fi
+
+          echo "aurora_user=${AURORA_USER}" >> $GITHUB_OUTPUT
+          echo "📋 Aurora master username: ${AURORA_USER}"
+
+          # Fetch master password
+          SSM_KEY_PASSWORD="/${ENVIRONMENT}/riai/aurora/master_password"
+          echo "Fetching Aurora master password from SSM parameter: ${SSM_KEY_PASSWORD}"
+          AURORA_PASSWORD=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PASSWORD}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${AURORA_PASSWORD}" ]; then
+            echo "❌ Aurora master password is empty for SSM parameter: ${SSM_KEY_PASSWORD}"
+            exit 1
+          fi
+
+          echo "::add-mask::${AURORA_PASSWORD}"
+          echo "aurora_password=${AURORA_PASSWORD}" >> $GITHUB_OUTPUT
+
+      - name: Create Aurora socat tunnel pod
+        id: aurora-tunnel
+        if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-endpoint.outcome == 'success'
+        run: |
+          AURORA_RDS_HOST="${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
+          AURORA_PORT="${{ steps.aurora-endpoint.outputs.aurora_port }}"
+
+          echo "Creating socat tunnel pod to ${AURORA_RDS_HOST}:${AURORA_PORT}..."
+          kubectl run pg-tunnel \
+            --image=alpine/socat \
+            --restart=Never \
+            -- tcp-listen:${AURORA_PORT},fork,reuseaddr tcp-connect:${AURORA_RDS_HOST}:${AURORA_PORT}
+
+          echo "Waiting for pg-tunnel pod to be ready..."
+          kubectl wait --for=condition=Ready pod/pg-tunnel --timeout=60s
+          echo "✅ pg-tunnel pod is running"
+
+      - name: Port-forward Aurora tunnel
+        id: aurora-port-forward
+        if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-tunnel.outcome == 'success'
+        run: |
+          AURORA_PORT="${{ steps.aurora-endpoint.outputs.aurora_port }}"
+
+          echo "Starting kubectl port-forward to Aurora tunnel pod..."
+          kubectl port-forward pod/pg-tunnel ${AURORA_PORT}:${AURORA_PORT} &
+          AURORA_PF_PID=$!
+          echo "AURORA_PF_PID=${AURORA_PF_PID}" >> $GITHUB_ENV
+          # Wait for the port-forward to be ready (TCP check on configured Aurora port)
+          AURORA_READY=0
           for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 ${AURORA_PORT} 2>/dev/null; then
+              AURORA_READY=1
+              echo "✅ Aurora port-forward is ready"
             if nc -z 127.0.0.1 ${AURORA_PORT} 2>/dev/null; then
               AURORA_READY=1
               echo "✅ Aurora port-forward is ready"
@@ -467,9 +695,15 @@ jobs:
           if [ "$AURORA_READY" -ne 1 ]; then
             echo "❌ Aurora port-forward did not become ready within the expected time (60 seconds)"
             echo "Please check the Aurora tunnel pod and port-forward configuration."
+          if [ "$AURORA_READY" -ne 1 ]; then
+            echo "❌ Aurora port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Aurora tunnel pod and port-forward configuration."
             exit 1
           fi
 
+      - name: Run Aurora Sanity Script
+        id: aurora-sanity
+        if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-port-forward.outcome == 'success'
       - name: Run Aurora Sanity Script
         id: aurora-sanity
         if: always() && inputs.check_aurora == true && steps.aurora-prereq.outcome == 'success' && steps.aurora-port-forward.outcome == 'success'
@@ -477,6 +711,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           AURORA_HOST: "127.0.0.1"
@@ -486,13 +721,19 @@ jobs:
           AURORA_ENDPOINT: "${{ steps.aurora-endpoint.outputs.aurora_rds_host }}"
           AURORA_DB_NAME: "postgres"
           AURORA_DB_NAME_LITELLM: "litellm"
+          AURORA_CHECK_LITELLM_DB: ${{ inputs.check_litellm }}
         run: |
           START_TIME=$(date +%s)
           echo "Running aurora_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
           echo "Aurora connection details: host=$AURORA_HOST, endpoint=$AURORA_ENDPOINT, port=$AURORA_PORT, user=$AURORA_USER"
           set +e
           python .github/scripts/aurora/aurora_sanity.py
+          echo "Running aurora_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          echo "Aurora connection details: host=$AURORA_HOST, endpoint=$AURORA_ENDPOINT, port=$AURORA_PORT, user=$AURORA_USER"
+          set +e
+          python .github/scripts/aurora/aurora_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -501,16 +742,33 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
+      - name: Stop Aurora port-forward
+        if: always() && inputs.check_aurora == true
       - name: Stop Aurora port-forward
         if: always() && inputs.check_aurora == true
         run: |
           if [ -n "${AURORA_PF_PID}" ]; then
             echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
             kill "${AURORA_PF_PID}" 2>/dev/null || true
+          if [ -n "${AURORA_PF_PID}" ]; then
+            echo "Stopping Aurora port-forward (PID: ${AURORA_PF_PID})..."
+            kill "${AURORA_PF_PID}" 2>/dev/null || true
           fi
 
+      - name: Cleanup Aurora tunnel
+        if: always() && inputs.check_aurora == true
+        run: |
+          echo "Deleting pg-tunnel pod..."
+          kubectl delete pod pg-tunnel --ignore-not-found --wait=false
+
+      - name: Aurora Sanity Step Summary
+        if: always() && inputs.check_aurora == true
       - name: Cleanup Aurora tunnel
         if: always() && inputs.check_aurora == true
         run: |
@@ -530,13 +788,26 @@ jobs:
             "${{ steps.aurora-port-forward.outcome }}" \
             "${{ steps.aurora-sanity.outcome }}" \
             "${{ steps.aurora-sanity.outputs.warning }}")"
+          AURORA_STATUS="$(derive_status \
+            "${{ steps.aurora-prereq.outcome }}" \
+            "${{ steps.aurora-prereq.outputs.warning }}" \
+            "${{ steps.aurora-endpoint.outcome }}" \
+            "${{ steps.aurora-tunnel.outcome }}" \
+            "${{ steps.aurora-port-forward.outcome }}" \
+            "${{ steps.aurora-sanity.outcome }}" \
+            "${{ steps.aurora-sanity.outputs.warning }}")"
 
+          AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
+          if [ -z "$AURORA_DURATION" ] || [ "$AURORA_DURATION" = "null" ]; then
+            AURORA_DURATION="${{ steps.aurora-prereq.outputs.duration }}"
           AURORA_DURATION="${{ steps.aurora-sanity.outputs.duration }}"
           if [ -z "$AURORA_DURATION" ] || [ "$AURORA_DURATION" = "null" ]; then
             AURORA_DURATION="${{ steps.aurora-prereq.outputs.duration }}"
           fi
           AURORA_DURATION="${AURORA_DURATION:-N/A}"
+          AURORA_DURATION="${AURORA_DURATION:-N/A}"
 
+          echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -550,11 +821,18 @@ jobs:
           echo "| Tunnel pod setup | $(status_badge "${{ steps.aurora-tunnel.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.aurora-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.aurora-sanity.outcome }}" "${{ steps.aurora-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.aurora-prereq.outcome }}" "${{ steps.aurora-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Credentials | $(status_badge "${{ steps.aurora-endpoint.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Tunnel pod setup | $(status_badge "${{ steps.aurora-tunnel.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.aurora-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.aurora-sanity.outcome }}" "${{ steps.aurora-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/aurora_summary.log ]; then
+            cat .github/scripts/__logs__/aurora_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/aurora_summary.log ]; then
             cat .github/scripts/__logs__/aurora_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -567,7 +845,12 @@ jobs:
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           case "$AURORA_STATUS" in
+          case "$AURORA_STATUS" in
             success)
+              echo "| Overall result | ✅ PASS | ${AURORA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${AURORA_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ✅ PASS | ${AURORA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
             warning)
@@ -575,18 +858,25 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${AURORA_DURATION} | Aurora checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⏭️ SKIPPED | ${AURORA_DURATION} | Aurora checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${AURORA_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⚪ CANCELLED | ${AURORA_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
+              echo "| Overall result | ❌ FAILED | ${AURORA_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ❌ FAILED | ${AURORA_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
       # ------------------------------------------
       # DYNATRACE SANITY CHECK
+      # DYNATRACE SANITY CHECK
       # ------------------------------------------
+      - name: Check Dynatrace Kubernetes prerequisites
+        id: dynatrace-prereq
+        if: always() && inputs.check_dynatrace == true
       - name: Check Dynatrace Kubernetes prerequisites
         id: dynatrace-prereq
         if: always() && inputs.check_dynatrace == true
@@ -597,12 +887,19 @@ jobs:
           DYNATRACE_NAMESPACE: "dynatrace"
           DYNATRACE_SERVICE_NAME: "${{ inputs.environment }}-riai-eks-activegate"
           DYNATRACE_SERVICE_PORT: "443"
+          DYNATRACE_NAMESPACE: "dynatrace"
+          DYNATRACE_SERVICE_NAME: "${{ inputs.environment }}-riai-eks-activegate"
+          DYNATRACE_SERVICE_PORT: "443"
         run: |
           START_TIME=$(date +%s)
           echo "Running dynatrace_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, DYNATRACE_NAMESPACE=$DYNATRACE_NAMESPACE, DYNATRACE_SERVICE_NAME=$DYNATRACE_SERVICE_NAME, DYNATRACE_SERVICE_PORT=$DYNATRACE_SERVICE_PORT"
           set +e
           python .github/scripts/dynatrace/dynatrace_k8s_prerequisites.py
+          echo "Running dynatrace_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, DYNATRACE_NAMESPACE=$DYNATRACE_NAMESPACE, DYNATRACE_SERVICE_NAME=$DYNATRACE_SERVICE_NAME, DYNATRACE_SERVICE_PORT=$DYNATRACE_SERVICE_PORT"
+          set +e
+          python .github/scripts/dynatrace/dynatrace_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -611,8 +908,19 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
+      - name: Port-forward Dynatrace services
+        id: dynatrace-port-forward
+        if: always() && inputs.check_dynatrace == true && steps.dynatrace-prereq.outcome == 'success'
+        env:
+          DYNATRACE_NAMESPACE: "dynatrace"
+          DYNATRACE_SERVICE_NAME: "${{ inputs.environment }}-riai-eks-activegate"
+          DYNATRACE_WEBHOOK_SERVICE_NAME: "dynatrace-webhook"
       - name: Port-forward Dynatrace services
         id: dynatrace-port-forward
         if: always() && inputs.check_dynatrace == true && steps.dynatrace-prereq.outcome == 'success'
@@ -635,7 +943,24 @@ jobs:
           kubectl port-forward "svc/${DYNATRACE_WEBHOOK_SERVICE_NAME}" 8443:443 -n "${DYNATRACE_NAMESPACE}" >"$DYNATRACE_WEBHOOK_PF_LOG" 2>&1 &
           DYNATRACE_PF_WEBHOOK_PID=$!
           echo "DYNATRACE_PF_WEBHOOK_PID=${DYNATRACE_PF_WEBHOOK_PID}" >> $GITHUB_ENV
+          echo "Starting kubectl port-forwards for Dynatrace services..."
 
+          DYNATRACE_AG_PF_LOG="/tmp/dynatrace_activegate_port_forward.log"
+          DYNATRACE_WEBHOOK_PF_LOG="/tmp/dynatrace_webhook_port_forward.log"
+          : > "$DYNATRACE_AG_PF_LOG"
+          : > "$DYNATRACE_WEBHOOK_PF_LOG"
+
+          kubectl port-forward "svc/${DYNATRACE_SERVICE_NAME}" 9443:443 -n "${DYNATRACE_NAMESPACE}" >"$DYNATRACE_AG_PF_LOG" 2>&1 &
+          DYNATRACE_PF_AG_PID=$!
+          echo "DYNATRACE_PF_AG_PID=${DYNATRACE_PF_AG_PID}" >> $GITHUB_ENV
+
+          kubectl port-forward "svc/${DYNATRACE_WEBHOOK_SERVICE_NAME}" 8443:443 -n "${DYNATRACE_NAMESPACE}" >"$DYNATRACE_WEBHOOK_PF_LOG" 2>&1 &
+          DYNATRACE_PF_WEBHOOK_PID=$!
+          echo "DYNATRACE_PF_WEBHOOK_PID=${DYNATRACE_PF_WEBHOOK_PID}" >> $GITHUB_ENV
+
+          DYNATRACE_READY=0
+          PF_FAILED=0
+          PF_FAILURE_REASON=""
           DYNATRACE_READY=0
           PF_FAILED=0
           PF_FAILURE_REASON=""
@@ -643,8 +968,29 @@ jobs:
             if ! kill -0 "$DYNATRACE_PF_AG_PID" 2>/dev/null; then
               PF_FAILED=1
               PF_FAILURE_REASON="ActiveGate port-forward process exited unexpectedly"
+            if ! kill -0 "$DYNATRACE_PF_AG_PID" 2>/dev/null; then
+              PF_FAILED=1
+              PF_FAILURE_REASON="ActiveGate port-forward process exited unexpectedly"
               break
             fi
+
+            if ! kill -0 "$DYNATRACE_PF_WEBHOOK_PID" 2>/dev/null; then
+              PF_FAILED=1
+              PF_FAILURE_REASON="Webhook port-forward process exited unexpectedly"
+              break
+            fi
+
+            AG_HTTP_CODE=$(curl -k -s -o /tmp/dynatrace_ag_health_body -w "%{http_code}" https://127.0.0.1:9443/rest/health || true)
+            AG_BODY=$(cat /tmp/dynatrace_ag_health_body 2>/dev/null || true)
+            WEBHOOK_HTTP_CODE=$(curl -k -s -o /dev/null -w "%{http_code}" https://127.0.0.1:8443/ || true)
+
+            if [ "$AG_HTTP_CODE" = "200" ] && [ "$AG_BODY" = "RUNNING" ] && echo "$WEBHOOK_HTTP_CODE" | grep -Eq "^(200|400|401|403|404)$"; then
+              DYNATRACE_READY=1
+              echo "✅ Dynatrace port-forwards are ready"
+              break
+            fi
+
+            echo "Waiting for Dynatrace port-forwards... (${i}/30)"
 
             if ! kill -0 "$DYNATRACE_PF_WEBHOOK_PID" 2>/dev/null; then
               PF_FAILED=1
@@ -677,9 +1023,23 @@ jobs:
             tail -n 200 "$DYNATRACE_AG_PF_LOG" || true
             echo "---- Webhook port-forward log (tail) ----"
             tail -n 200 "$DYNATRACE_WEBHOOK_PF_LOG" || true
+          if [ "$DYNATRACE_READY" -ne 1 ]; then
+            echo "❌ Dynatrace port-forwards did not become ready within the expected time (60 seconds)"
+            echo "Please check the Dynatrace services and port-forward configuration."
+            if [ "$PF_FAILED" -eq 1 ]; then
+              echo "Port-forward failure reason: ${PF_FAILURE_REASON}"
+            fi
+
+            echo "---- ActiveGate port-forward log (tail) ----"
+            tail -n 200 "$DYNATRACE_AG_PF_LOG" || true
+            echo "---- Webhook port-forward log (tail) ----"
+            tail -n 200 "$DYNATRACE_WEBHOOK_PF_LOG" || true
             exit 1
           fi
 
+      - name: Run Dynatrace Sanity Script
+        id: dynatrace-sanity
+        if: always() && inputs.check_dynatrace == true && steps.dynatrace-prereq.outcome == 'success' && steps.dynatrace-port-forward.outcome == 'success'
       - name: Run Dynatrace Sanity Script
         id: dynatrace-sanity
         if: always() && inputs.check_dynatrace == true && steps.dynatrace-prereq.outcome == 'success' && steps.dynatrace-port-forward.outcome == 'success'
@@ -687,6 +1047,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           DYNATRACE_ACTIVEGATE_ENDPOINT: "https://127.0.0.1:9443"
@@ -696,7 +1057,11 @@ jobs:
           echo "Running dynatrace_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, DYNATRACE_ACTIVEGATE_ENDPOINT=$DYNATRACE_ACTIVEGATE_ENDPOINT, DYNATRACE_WEBHOOK_ENDPOINT=$DYNATRACE_WEBHOOK_ENDPOINT"
           set +e
           python .github/scripts/dynatrace/dynatrace_sanity.py
+          echo "Running dynatrace_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, DYNATRACE_ACTIVEGATE_ENDPOINT=$DYNATRACE_ACTIVEGATE_ENDPOINT, DYNATRACE_WEBHOOK_ENDPOINT=$DYNATRACE_WEBHOOK_ENDPOINT"
+          set +e
+          python .github/scripts/dynatrace/dynatrace_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -705,8 +1070,14 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
+      - name: Stop Dynatrace port-forwards
+        if: always() && inputs.check_dynatrace == true
       - name: Stop Dynatrace port-forwards
         if: always() && inputs.check_dynatrace == true
         run: |
@@ -717,7 +1088,16 @@ jobs:
               kill "${PID}" 2>/dev/null || true
             fi
           done
+          for PID_VAR in DYNATRACE_PF_AG_PID DYNATRACE_PF_WEBHOOK_PID; do
+            PID="${!PID_VAR}"
+            if [ -n "${PID}" ]; then
+              echo "Stopping Dynatrace port-forward ${PID_VAR} (PID: ${PID})..."
+              kill "${PID}" 2>/dev/null || true
+            fi
+          done
 
+      - name: Dynatrace Sanity Step Summary
+        if: always() && inputs.check_dynatrace == true
       - name: Dynatrace Sanity Step Summary
         if: always() && inputs.check_dynatrace == true
         run: |
@@ -729,13 +1109,24 @@ jobs:
             "${{ steps.dynatrace-port-forward.outcome }}" \
             "${{ steps.dynatrace-sanity.outcome }}" \
             "${{ steps.dynatrace-sanity.outputs.warning }}")"
+          DYNATRACE_STATUS="$(derive_status \
+            "${{ steps.dynatrace-prereq.outcome }}" \
+            "${{ steps.dynatrace-prereq.outputs.warning }}" \
+            "${{ steps.dynatrace-port-forward.outcome }}" \
+            "${{ steps.dynatrace-sanity.outcome }}" \
+            "${{ steps.dynatrace-sanity.outputs.warning }}")"
 
+          DYNATRACE_DURATION="${{ steps.dynatrace-sanity.outputs.duration }}"
+          if [ -z "$DYNATRACE_DURATION" ] || [ "$DYNATRACE_DURATION" = "null" ]; then
+            DYNATRACE_DURATION="${{ steps.dynatrace-prereq.outputs.duration }}"
           DYNATRACE_DURATION="${{ steps.dynatrace-sanity.outputs.duration }}"
           if [ -z "$DYNATRACE_DURATION" ] || [ "$DYNATRACE_DURATION" = "null" ]; then
             DYNATRACE_DURATION="${{ steps.dynatrace-prereq.outputs.duration }}"
           fi
           DYNATRACE_DURATION="${DYNATRACE_DURATION:-N/A}"
+          DYNATRACE_DURATION="${DYNATRACE_DURATION:-N/A}"
 
+          echo "## Dynatrace Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "## Dynatrace Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -747,11 +1138,16 @@ jobs:
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.dynatrace-prereq.outcome }}" "${{ steps.dynatrace-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.dynatrace-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.dynatrace-sanity.outcome }}" "${{ steps.dynatrace-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.dynatrace-prereq.outcome }}" "${{ steps.dynatrace-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.dynatrace-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.dynatrace-sanity.outcome }}" "${{ steps.dynatrace-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/dynatrace_summary.log ]; then
+            cat .github/scripts/__logs__/dynatrace_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/dynatrace_summary.log ]; then
             cat .github/scripts/__logs__/dynatrace_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -764,7 +1160,12 @@ jobs:
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           case "$DYNATRACE_STATUS" in
+          case "$DYNATRACE_STATUS" in
             success)
+              echo "| Overall result | ✅ PASS | ${DYNATRACE_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${DYNATRACE_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ✅ PASS | ${DYNATRACE_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
             warning)
@@ -772,16 +1173,20 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${DYNATRACE_DURATION} | Dynatrace checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⏭️ SKIPPED | ${DYNATRACE_DURATION} | Dynatrace checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${DYNATRACE_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⚪ CANCELLED | ${DYNATRACE_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
+              echo "| Overall result | ❌ FAILED | ${DYNATRACE_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ❌ FAILED | ${DYNATRACE_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
       # ------------------------------------------
+      # EKS RUNTIME DIAGNOSTICS (opt-in)
       # EKS RUNTIME DIAGNOSTICS (opt-in)
       # ------------------------------------------
       - name: Run EKS Runtime Diagnostics
@@ -789,10 +1194,28 @@ jobs:
         if: always() && inputs.run_eks_diagnostics == true
         continue-on-error: true
         env:
+      - name: Run EKS Runtime Diagnostics
+        id: eks-diagnostics
+        if: always() && inputs.run_eks_diagnostics == true
+        continue-on-error: true
+        env:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           REGION_NAME: ${{ vars.AWS_REGION }}
         run: |
           START_TIME=$(date +%s)
+
+          # Derive cluster name from environment
+          EKS_CLUSTER="${{ steps.eks-access.outputs.eks-cluster-name }}"
+
+          echo "Running EKS Runtime Diagnostics for environment '${{ inputs.environment }}'"
+          echo "Cluster: ${EKS_CLUSTER} | Region: ${{ vars.AWS_REGION }}"
+
+          python .github/scripts/diagnostics/eks_runtime_diagnostics.py \
+            --env "${{ inputs.environment }}" \
+            --cluster "${EKS_CLUSTER}" \
+            --region "${{ vars.AWS_REGION }}"
+
 
           # Derive cluster name from environment
           EKS_CLUSTER="${{ steps.eks-access.outputs.eks-cluster-name }}"
@@ -811,7 +1234,49 @@ jobs:
 
       - name: EKS Diagnostics Step Summary
         if: always() && inputs.run_eks_diagnostics == true
+      - name: EKS Diagnostics Step Summary
+        if: always() && inputs.run_eks_diagnostics == true
         run: |
+          echo "## EKS Runtime Diagnostics" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          # Find the latest report directory
+          REPORT_DIR=$(ls -td reports/eks_runtime_diagnostics/${{ inputs.environment }}/*/ 2>/dev/null | head -1)
+          if [ -n "$REPORT_DIR" ] && [ -f "$REPORT_DIR/summary.md" ]; then
+            cat "$REPORT_DIR/summary.md" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "No diagnostics report generated." >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "${{ steps.eks-diagnostics.outcome }}" in
+            success)
+              echo "| EKS Diagnostics | ✅ PASS | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| EKS Diagnostics | ❌ FAILED | ${{ steps.eks-diagnostics.outputs.duration }} | Check logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      - name: Upload EKS Diagnostics Report
+        if: always() && inputs.run_eks_diagnostics == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: eks-diagnostics-${{ inputs.environment }}-${{ github.run_number }}
+          path: reports/eks_runtime_diagnostics/${{ inputs.environment }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # ------------------------------------------
+      # KAFKA SMOKE TEST
+      # ------------------------------------------
+      - name: Run Kafka Smoke Test
+        id: kafka-sanity
+        if: always() && inputs.check_kafka == true
           echo "## EKS Runtime Diagnostics" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -856,6 +1321,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KAFKA_BROKER_READY_TIMEOUT: "900"
@@ -864,7 +1330,11 @@ jobs:
           echo "Running kafka_smoke_test.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
           set +e
           python .github/scripts/kafka/kafka_smoke_test.py
+          echo "Running kafka_smoke_test.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          set +e
+          python .github/scripts/kafka/kafka_smoke_test.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -873,21 +1343,31 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
+      - name: Kafka Smoke Test Step Summary
+        if: always() && inputs.check_kafka == true
       - name: Kafka Smoke Test Step Summary
         if: always() && inputs.check_kafka == true
         run: |
           source .github/scripts/utilities/workflow_summary_helpers.sh
 
           KAFKA_STATUS="$(derive_status "${{ steps.kafka-sanity.outcome }}" "${{ steps.kafka-sanity.outputs.warning }}")"
+          KAFKA_STATUS="$(derive_status "${{ steps.kafka-sanity.outcome }}" "${{ steps.kafka-sanity.outputs.warning }}")"
 
+          echo "## Kafka Smoke Test" >> $GITHUB_STEP_SUMMARY
           echo "## Kafka Smoke Test" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/kafka_summary.log ]; then
+            cat .github/scripts/__logs__/kafka_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/kafka_summary.log ]; then
             cat .github/scripts/__logs__/kafka_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -902,7 +1382,14 @@ jobs:
           KAFKA_DURATION="${{ steps.kafka-sanity.outputs.duration }}"
           KAFKA_DURATION="${KAFKA_DURATION:-N/A}"
           case "$KAFKA_STATUS" in
+          KAFKA_DURATION="${{ steps.kafka-sanity.outputs.duration }}"
+          KAFKA_DURATION="${KAFKA_DURATION:-N/A}"
+          case "$KAFKA_STATUS" in
             success)
+              echo "| Overall result | ✅ PASS | ${KAFKA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${KAFKA_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ✅ PASS | ${KAFKA_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
             warning)
@@ -910,11 +1397,14 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${KAFKA_DURATION} | Kafka checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⏭️ SKIPPED | ${KAFKA_DURATION} | Kafka checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${KAFKA_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⚪ CANCELLED | ${KAFKA_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
+              echo "| Overall result | ❌ FAILED | ${KAFKA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ❌ FAILED | ${KAFKA_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
@@ -936,12 +1426,19 @@ jobs:
           START_TIME=$(date +%s)
           echo "Running keycloak_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, KEYCLOAK_NAMESPACE=$KEYCLOAK_NAMESPACE, KEYCLOAK_SERVICE_NAME=$KEYCLOAK_SERVICE_NAME, KEYCLOAK_SERVICE_PORT=$KEYCLOAK_SERVICE_PORT"
           set +e
+          echo "Running keycloak_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, KEYCLOAK_NAMESPACE=$KEYCLOAK_NAMESPACE, KEYCLOAK_SERVICE_NAME=$KEYCLOAK_SERVICE_NAME, KEYCLOAK_SERVICE_PORT=$KEYCLOAK_SERVICE_PORT"
+          set +e
           python .github/scripts/keycloak/keycloak_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -981,6 +1478,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KEYCLOAK_ENDPOINT: "http://127.0.0.1:8080"
@@ -988,12 +1486,19 @@ jobs:
           START_TIME=$(date +%s)
           echo "Running keycloak_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, KEYCLOAK_ENDPOINT=$KEYCLOAK_ENDPOINT"
           set +e
+          echo "Running keycloak_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, KEYCLOAK_ENDPOINT=$KEYCLOAK_ENDPOINT"
+          set +e
           python .github/scripts/keycloak/keycloak_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -1016,7 +1521,10 @@ jobs:
           KEYCLOAK_STATUS="$(derive_status \
             "${{ steps.keycloak-prereq.outcome }}" \
             "${{ steps.keycloak-prereq.outputs.warning }}" \
+            "${{ steps.keycloak-prereq.outputs.warning }}" \
             "${{ steps.keycloak-port-forward.outcome }}" \
+            "${{ steps.keycloak-sanity.outcome }}" \
+            "${{ steps.keycloak-sanity.outputs.warning }}")"
             "${{ steps.keycloak-sanity.outcome }}" \
             "${{ steps.keycloak-sanity.outputs.warning }}")"
 
@@ -1035,7 +1543,9 @@ jobs:
           echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.keycloak-prereq.outcome }}" "${{ steps.keycloak-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.keycloak-prereq.outcome }}" "${{ steps.keycloak-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.keycloak-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.keycloak-sanity.outcome }}" "${{ steps.keycloak-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.keycloak-sanity.outcome }}" "${{ steps.keycloak-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
@@ -1060,6 +1570,9 @@ jobs:
             warning)
               echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${KEYCLOAK_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${KEYCLOAK_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
+              ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${KEYCLOAK_DURATION} | Keycloak checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
@@ -1073,7 +1586,11 @@ jobs:
 
       # ------------------------------------------
       # LITELLM SANITY CHECK
+      # LITELLM SANITY CHECK
       # ------------------------------------------
+      - name: Check LiteLLM Kubernetes prerequisites
+        id: litellm-prereq
+        if: always() && inputs.check_litellm == true
       - name: Check LiteLLM Kubernetes prerequisites
         id: litellm-prereq
         if: always() && inputs.check_litellm == true
@@ -1085,8 +1602,16 @@ jobs:
           LITELLM_SERVICE_NAME: "litellm"
           LITELLM_SERVICE_PORT: "4000"
           LITELLM_WORKLOAD_KIND: "auto"
+          LITELLM_NAMESPACE: "litellm"
+          LITELLM_SERVICE_NAME: "litellm"
+          LITELLM_SERVICE_PORT: "4000"
+          LITELLM_WORKLOAD_KIND: "auto"
         run: |
           START_TIME=$(date +%s)
+          echo "Running litellm_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, LITELLM_NAMESPACE=$LITELLM_NAMESPACE, LITELLM_SERVICE_NAME=$LITELLM_SERVICE_NAME, LITELLM_SERVICE_PORT=$LITELLM_SERVICE_PORT, LITELLM_WORKLOAD_KIND=$LITELLM_WORKLOAD_KIND"
+
+          set +e
+          python .github/scripts/litellm/litellm_k8s_prerequisites.py
           echo "Running litellm_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, LITELLM_NAMESPACE=$LITELLM_NAMESPACE, LITELLM_SERVICE_NAME=$LITELLM_SERVICE_NAME, LITELLM_SERVICE_PORT=$LITELLM_SERVICE_PORT, LITELLM_WORKLOAD_KIND=$LITELLM_WORKLOAD_KIND"
 
           set +e
@@ -1094,9 +1619,28 @@ jobs:
           EXIT_CODE=$?
           set -e
 
+          set -e
+
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          echo "exit_code=$EXIT_CODE" >> $GITHUB_OUTPUT
+
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            echo "prereq_status=passed" >> $GITHUB_OUTPUT
+            exit 0
+          elif [ "$EXIT_CODE" -eq 1 ]; then
+            echo "prereq_status=warning" >> $GITHUB_OUTPUT
+            echo "::warning::LiteLLM Kubernetes prerequisites completed with warnings"
+            exit 0
+          else
+            echo "prereq_status=failed" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+      - name: Fetch LiteLLM master key from SSM
+        id: litellm-api-key
+        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outcome != 'failure' && steps.litellm-prereq.outputs.prereq_status != 'failed'
           echo "exit_code=$EXIT_CODE" >> $GITHUB_OUTPUT
 
           if [ "$EXIT_CODE" -eq 0 ]; then
@@ -1144,7 +1688,53 @@ jobs:
           kubectl port-forward svc/litellm 4000:4000 -n litellm &
           LITELLM_PF_API_PID=$!
           echo "LITELLM_PF_API_PID=${LITELLM_PF_API_PID}" >> $GITHUB_ENV
+          set -euo pipefail
+          ENVIRONMENT="${{ inputs.environment }}"
+          SSM_KEY="/${ENVIRONMENT}/riai/litellm/master_key"
 
+          echo "Fetching LiteLLM master key from SSM parameter: ${SSM_KEY}"
+          LITELLM_API_KEY=$(aws ssm get-parameter \
+            --name "${SSM_KEY}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${LITELLM_API_KEY}" ]; then
+            echo "❌ LiteLLM master key is empty for SSM parameter: ${SSM_KEY}"
+            exit 1
+          fi
+
+          echo "::add-mask::${LITELLM_API_KEY}"
+          echo "LITELLM_API_KEY=${LITELLM_API_KEY}" >> $GITHUB_ENV
+
+      - name: Port-forward LiteLLM service
+        id: litellm-port-forward
+        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outcome != 'failure' && steps.litellm-prereq.outputs.prereq_status != 'failed'
+        run: |
+          echo "Starting kubectl port-forward for LiteLLM HTTP service..."
+
+          # LiteLLM HTTP proxy (port 4000)
+          kubectl port-forward svc/litellm 4000:4000 -n litellm &
+          LITELLM_PF_API_PID=$!
+          echo "LITELLM_PF_API_PID=${LITELLM_PF_API_PID}" >> $GITHUB_ENV
+
+          # Optional internal LiteLLM PostgreSQL backend probe tunnel (port 5432)
+          # This is best-effort: do not fail the workflow if the internal DB service is absent.
+          if kubectl get svc/litellm-postgresql -n litellm >/dev/null 2>&1; then
+            echo "Found svc/litellm-postgresql; starting optional DB port-forward (port 5432) for exposure checks..."
+            kubectl port-forward svc/litellm-postgresql 5432:5432 -n litellm &
+            LITELLM_PF_DB_PID=$!
+            echo "LITELLM_PF_DB_PID=${LITELLM_PF_DB_PID}" >> $GITHUB_ENV
+          else
+            echo "svc/litellm-postgresql not found; skipping optional DB port-forward"
+          fi
+
+          # Wait for the HTTP proxy port-forward to be ready
+          LITELLM_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4000/health/liveliness | grep -q "200"; then
+              LITELLM_READY=1
+              echo "✅ LiteLLM port-forwards are ready"
           # Optional internal LiteLLM PostgreSQL backend probe tunnel (port 5432)
           # This is best-effort: do not fail the workflow if the internal DB service is absent.
           if kubectl get svc/litellm-postgresql -n litellm >/dev/null 2>&1; then
@@ -1165,8 +1755,12 @@ jobs:
               break
             fi
             echo "Waiting for port-forward... (${i}/30)"
+            echo "Waiting for port-forward... (${i}/30)"
             sleep 2
           done
+          if [ "$LITELLM_READY" -ne 1 ]; then
+            echo "❌ LiteLLM port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the LiteLLM service and port-forward configuration."
           if [ "$LITELLM_READY" -ne 1 ]; then
             echo "❌ LiteLLM port-forward did not become ready within the expected time (60 seconds)"
             echo "Please check the LiteLLM service and port-forward configuration."
@@ -1176,10 +1770,14 @@ jobs:
       - name: Run LiteLLM Sanity Script
         id: litellm-sanity
         if: always() && inputs.check_litellm == true && steps.litellm-prereq.outcome != 'failure' && steps.litellm-prereq.outputs.prereq_status != 'failed' && steps.litellm-port-forward.outcome == 'success'
+      - name: Run LiteLLM Sanity Script
+        id: litellm-sanity
+        if: always() && inputs.check_litellm == true && steps.litellm-prereq.outcome != 'failure' && steps.litellm-prereq.outputs.prereq_status != 'failed' && steps.litellm-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           LITELLM_ENDPOINT: "http://127.0.0.1:4000"
@@ -1192,7 +1790,11 @@ jobs:
           echo "Running litellm_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, LITELLM_ENDPOINT=$LITELLM_ENDPOINT"
           set +e
           python .github/scripts/litellm/litellm_sanity.py
+          echo "Running litellm_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, LITELLM_ENDPOINT=$LITELLM_ENDPOINT"
+          set +e
+          python .github/scripts/litellm/litellm_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -1201,14 +1803,22 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
       - name: Stop LiteLLM port-forwards
         if: always() && inputs.check_litellm == true
+      - name: Stop LiteLLM port-forwards
+        if: always() && inputs.check_litellm == true
         run: |
+          for PID_VAR in LITELLM_PF_API_PID LITELLM_PF_DB_PID; do
           for PID_VAR in LITELLM_PF_API_PID LITELLM_PF_DB_PID; do
             PID="${!PID_VAR}"
             if [ -n "${PID}" ]; then
+              echo "Stopping LiteLLM port-forward ${PID_VAR} (PID: ${PID})..."
               echo "Stopping LiteLLM port-forward ${PID_VAR} (PID: ${PID})..."
               kill "${PID}" 2>/dev/null || true
             fi
@@ -1216,9 +1826,42 @@ jobs:
 
       - name: LiteLLM Sanity Step Summary
         if: always() && inputs.check_litellm == true
+      - name: LiteLLM Sanity Step Summary
+        if: always() && inputs.check_litellm == true
         run: |
           source .github/scripts/utilities/workflow_summary_helpers.sh
 
+          LITELLM_PREREQ_STATUS="${{ steps.litellm-prereq.outputs.prereq_status }}"
+          if [ -z "$LITELLM_PREREQ_STATUS" ] || [ "$LITELLM_PREREQ_STATUS" = "null" ]; then
+            if [ "${{ steps.litellm-prereq.outcome }}" = "success" ]; then
+              LITELLM_PREREQ_STATUS="passed"
+            elif [ "${{ steps.litellm-prereq.outcome }}" = "skipped" ]; then
+              LITELLM_PREREQ_STATUS="skipped"
+            elif [ "${{ steps.litellm-prereq.outcome }}" = "cancelled" ]; then
+              LITELLM_PREREQ_STATUS="cancelled"
+            else
+              LITELLM_PREREQ_STATUS="failed"
+            fi
+          fi
+
+          LITELLM_BASE_STATUS="$(derive_status \
+            "${{ steps.litellm-api-key.outcome }}" \
+            "${{ steps.litellm-port-forward.outcome }}" \
+            "${{ steps.litellm-sanity.outcome }}" \
+            "${{ steps.litellm-sanity.outputs.warning }}")"
+          LITELLM_SANITY_WARNING="${{ steps.litellm-sanity.outputs.warning }}"
+
+          if [ "$LITELLM_PREREQ_STATUS" = "failed" ]; then
+            LITELLM_STATUS="failure"
+          elif [ "$LITELLM_BASE_STATUS" != "success" ]; then
+            LITELLM_STATUS="$LITELLM_BASE_STATUS"
+          elif [ "$LITELLM_PREREQ_STATUS" = "warning" ]; then
+            LITELLM_STATUS="warning"
+          else
+            LITELLM_STATUS="success"
+          fi
+
+          echo "## LiteLLM Sanity Check" >> $GITHUB_STEP_SUMMARY
           LITELLM_PREREQ_STATUS="${{ steps.litellm-prereq.outputs.prereq_status }}"
           if [ -z "$LITELLM_PREREQ_STATUS" ] || [ "$LITELLM_PREREQ_STATUS" = "null" ]; then
             if [ "${{ steps.litellm-prereq.outcome }}" = "success" ]; then
@@ -1259,6 +1902,13 @@ jobs:
             echo "ℹ️ LiteLLM master key fetch was skipped because Kubernetes prerequisites failed." >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
           fi
+          if [ "${{ steps.litellm-api-key.outcome }}" = "failure" ]; then
+            echo "⚠️ LiteLLM master key fetch from SSM failed." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          elif [ "${{ steps.litellm-api-key.outcome }}" = "skipped" ] && [ "$LITELLM_PREREQ_STATUS" = "failed" ]; then
+            echo "ℹ️ LiteLLM master key fetch was skipped because Kubernetes prerequisites failed." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -1272,11 +1922,21 @@ jobs:
           else
             echo "| Sanity script | $(status_badge "${{ steps.litellm-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           fi
+          echo "| Kubernetes prerequisites | $(status_badge "${LITELLM_PREREQ_STATUS}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Master key fetch from SSM | $(status_badge "${{ steps.litellm-api-key.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.litellm-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          if [ "$LITELLM_SANITY_WARNING" = "true" ]; then
+            echo "| Sanity script | ⚠️ PASS WITH WARNINGS |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Sanity script | $(status_badge "${{ steps.litellm-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          fi
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/litellm_summary.log ]; then
+            cat .github/scripts/__logs__/litellm_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/litellm_summary.log ]; then
             cat .github/scripts/__logs__/litellm_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -1310,12 +1970,35 @@ jobs:
               echo "| Overall result | ❌ FAILED | ${LITELLM_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
             fi
           fi
+          LITELLM_DURATION="${{ steps.litellm-sanity.outputs.duration }}"
+          if [ -z "$LITELLM_DURATION" ] || [ "$LITELLM_DURATION" = "null" ]; then
+            LITELLM_DURATION="${{ steps.litellm-prereq.outputs.duration }}"
+          fi
+          LITELLM_DURATION="${LITELLM_DURATION:-N/A}"
+          if [ "$LITELLM_STATUS" == "success" ]; then
+            echo "| Overall result | ✅ PASS | ${LITELLM_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+          elif [ "$LITELLM_STATUS" == "warning" ]; then
+            echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${LITELLM_DURATION} | Non-blocking warnings detected in prerequisites or sanity checks |" >> $GITHUB_STEP_SUMMARY
+          elif [ "$LITELLM_STATUS" == "skipped" ]; then
+            echo "| Overall result | ⏭️ SKIPPED | ${LITELLM_DURATION} | LiteLLM checks were skipped |" >> $GITHUB_STEP_SUMMARY
+          elif [ "$LITELLM_STATUS" == "cancelled" ]; then
+            echo "| Overall result | ⚪ CANCELLED | ${LITELLM_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+          else
+            if [ "$LITELLM_PREREQ_STATUS" = "failed" ]; then
+              echo "| Overall result | ❌ FAILED | ${LITELLM_DURATION} | LiteLLM Kubernetes prerequisites failed |" >> $GITHUB_STEP_SUMMARY
+            elif [ "${{ steps.litellm-api-key.outcome }}" = "failure" ]; then
+              echo "| Overall result | ❌ FAILED | ${LITELLM_DURATION} | LiteLLM master key missing/failed to fetch from SSM (expected to exist) |" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "| Overall result | ❌ FAILED | ${LITELLM_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
+            fi
+          fi
 
       # ------------------------------------------
       # MILVUS SANITY CHECK
       # ------------------------------------------
       - name: Check Milvus Kubernetes prerequisites
         id: milvus-prereq
+        if: always() && inputs.check_milvus == true
         if: always() && inputs.check_milvus == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
@@ -1347,8 +2030,11 @@ jobs:
           START_TIME=$(date +%s)
           echo "Running milvus_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_NAMESPACE=$MILVUS_NAMESPACE"
           set +e
+          echo "Running milvus_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_NAMESPACE=$MILVUS_NAMESPACE"
+          set +e
           python .github/scripts/milvus/milvus_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -1357,14 +2043,20 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
       - name: Install pymilvus
+        if: always() && inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success'
         if: always() && inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success'
         run: pip install pymilvus
 
       - name: Port-forward Milvus services
         id: milvus-port-forward
+        if: always() && inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success'
         if: always() && inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success'
         run: |
           echo "Starting kubectl port-forwards for Milvus services..."
@@ -1421,10 +2113,12 @@ jobs:
       - name: Run Milvus Sanity Script
         id: milvus-sanity
         if: always() && inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success' && steps.milvus-port-forward.outcome == 'success'
+        if: always() && inputs.check_milvus == true && steps.milvus-prereq.outcome == 'success' && steps.milvus-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MILVUS_ENDPOINT: "http://127.0.0.1:19530"
@@ -1441,12 +2135,19 @@ jobs:
           START_TIME=$(date +%s)
           echo "Running milvus_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_ENDPOINT=$MILVUS_ENDPOINT"
           set +e
+          echo "Running milvus_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_ENDPOINT=$MILVUS_ENDPOINT"
+          set +e
           python .github/scripts/milvus/milvus_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -1472,7 +2173,10 @@ jobs:
           MILVUS_STATUS="$(derive_status \
             "${{ steps.milvus-prereq.outcome }}" \
             "${{ steps.milvus-prereq.outputs.warning }}" \
+            "${{ steps.milvus-prereq.outputs.warning }}" \
             "${{ steps.milvus-port-forward.outcome }}" \
+            "${{ steps.milvus-sanity.outcome }}" \
+            "${{ steps.milvus-sanity.outputs.warning }}")"
             "${{ steps.milvus-sanity.outcome }}" \
             "${{ steps.milvus-sanity.outputs.warning }}")"
 
@@ -1491,7 +2195,9 @@ jobs:
           echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.milvus-prereq.outcome }}" "${{ steps.milvus-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.milvus-prereq.outcome }}" "${{ steps.milvus-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.milvus-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.milvus-sanity.outcome }}" "${{ steps.milvus-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.milvus-sanity.outcome }}" "${{ steps.milvus-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
@@ -1516,6 +2222,9 @@ jobs:
             warning)
               echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${MILVUS_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${MILVUS_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
+              ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${MILVUS_DURATION} | Milvus checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
@@ -1529,7 +2238,39 @@ jobs:
 
       # ------------------------------------------
       # MINIO SANITY CHECK
+      # MINIO SANITY CHECK
       # ------------------------------------------
+      - name: Check MinIO Kubernetes prerequisites
+        id: minio-prereq
+        if: always() && inputs.check_minio == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MINIO_NAMESPACE: "minio"
+          MINIO_SERVICE_NAME: "minio"
+          MINIO_SERVICE_PORT: "9000"
+          MINIO_CONSOLE_SERVICE_NAME: "minio-console"
+          MINIO_CONSOLE_SERVICE_PORT: "9001"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running minio_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MINIO_NAMESPACE=$MINIO_NAMESPACE, MINIO_SERVICE_NAME=$MINIO_SERVICE_NAME, MINIO_SERVICE_PORT=$MINIO_SERVICE_PORT, MINIO_CONSOLE_SERVICE_NAME=$MINIO_CONSOLE_SERVICE_NAME, MINIO_CONSOLE_SERVICE_PORT=$MINIO_CONSOLE_SERVICE_PORT"
+          set +e
+          python .github/scripts/minio/minio_k8s_prerequisites.py
+          EXIT_CODE=$?
+          set -e
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          exit $EXIT_CODE
+
+      - name: Fetch MinIO credentials from SSM
+        id: minio-credentials
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success'
       - name: Check MinIO Kubernetes prerequisites
         id: minio-prereq
         if: always() && inputs.check_minio == true
@@ -1570,10 +2311,18 @@ jobs:
           echo "Fetching MinIO root user from SSM parameter: ${SSM_KEY_USER}"
           MINIO_ROOT_USER=$(aws ssm get-parameter \
             --name "${SSM_KEY_USER}" \
+
+          # Fetch MinIO root user
+          SSM_KEY_USER="/${ENVIRONMENT}/riai/minio/root_user"
+          echo "Fetching MinIO root user from SSM parameter: ${SSM_KEY_USER}"
+          MINIO_ROOT_USER=$(aws ssm get-parameter \
+            --name "${SSM_KEY_USER}" \
             --with-decryption \
             --query "Parameter.Value" \
             --output text)
 
+          if [ -z "${MINIO_ROOT_USER}" ]; then
+            echo "❌ MinIO root user is empty for SSM parameter: ${SSM_KEY_USER}"
           if [ -z "${MINIO_ROOT_USER}" ]; then
             echo "❌ MinIO root user is empty for SSM parameter: ${SSM_KEY_USER}"
             exit 1
@@ -1598,13 +2347,40 @@ jobs:
 
           echo "::add-mask::${MINIO_ROOT_PASSWORD}"
           echo "MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}" >> $GITHUB_ENV
+          echo "::add-mask::${MINIO_ROOT_USER}"
+          echo "MINIO_ROOT_USER=${MINIO_ROOT_USER}" >> $GITHUB_ENV
 
+          # Fetch MinIO root password
+          SSM_KEY_PWD="/${ENVIRONMENT}/riai/minio/root_password"
+          echo "Fetching MinIO root password from SSM parameter: ${SSM_KEY_PWD}"
+          MINIO_ROOT_PASSWORD=$(aws ssm get-parameter \
+            --name "${SSM_KEY_PWD}" \
+            --with-decryption \
+            --query "Parameter.Value" \
+            --output text)
+
+          if [ -z "${MINIO_ROOT_PASSWORD}" ]; then
+            echo "❌ MinIO root password is empty for SSM parameter: ${SSM_KEY_PWD}"
+            exit 1
+          fi
+
+          echo "::add-mask::${MINIO_ROOT_PASSWORD}"
+          echo "MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}" >> $GITHUB_ENV
+
+      - name: Port-forward MinIO services
+        id: minio-port-forward
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-credentials.outcome == 'success'
       - name: Port-forward MinIO services
         id: minio-port-forward
         if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-credentials.outcome == 'success'
         run: |
           echo "Starting kubectl port-forwards for MinIO services..."
+          echo "Starting kubectl port-forwards for MinIO services..."
 
+          # MinIO S3 API (port 9000)
+          kubectl port-forward svc/minio 9000:9000 -n minio &
+          MINIO_PF_API_PID=$!
+          echo "MINIO_PF_API_PID=${MINIO_PF_API_PID}" >> $GITHUB_ENV
           # MinIO S3 API (port 9000)
           kubectl port-forward svc/minio 9000:9000 -n minio &
           MINIO_PF_API_PID=$!
@@ -1614,18 +2390,32 @@ jobs:
           kubectl port-forward svc/minio-console 9001:9001 -n minio &
           MINIO_PF_CONSOLE_PID=$!
           echo "MINIO_PF_CONSOLE_PID=${MINIO_PF_CONSOLE_PID}" >> $GITHUB_ENV
+          # MinIO Console (port 9001)
+          kubectl port-forward svc/minio-console 9001:9001 -n minio &
+          MINIO_PF_CONSOLE_PID=$!
+          echo "MINIO_PF_CONSOLE_PID=${MINIO_PF_CONSOLE_PID}" >> $GITHUB_ENV
 
+          # Wait for the S3 API port-forward to be ready
+          MINIO_READY=0
           # Wait for the S3 API port-forward to be ready
           MINIO_READY=0
           for i in $(seq 1 30); do
             if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9000/minio/health/live 2>/dev/null | grep -q "200"; then
               MINIO_READY=1
               echo "✅ MinIO port-forwards are ready"
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:9000/minio/health/live 2>/dev/null | grep -q "200"; then
+              MINIO_READY=1
+              echo "✅ MinIO port-forwards are ready"
               break
             fi
             echo "Waiting for MinIO port-forward... (${i}/30)"
+            echo "Waiting for MinIO port-forward... (${i}/30)"
             sleep 2
           done
+
+          if [ "$MINIO_READY" -ne 1 ]; then
+            echo "❌ MinIO port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the MinIO service and port-forward configuration."
 
           if [ "$MINIO_READY" -ne 1 ]; then
             echo "❌ MinIO port-forward did not become ready within the expected time (60 seconds)"
@@ -1636,10 +2426,14 @@ jobs:
       - name: Run MinIO Sanity Script
         id: minio-sanity
         if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-port-forward.outcome == 'success'
+      - name: Run MinIO Sanity Script
+        id: minio-sanity
+        if: always() && inputs.check_minio == true && steps.minio-prereq.outcome == 'success' && steps.minio-port-forward.outcome == 'success'
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MINIO_ENDPOINT: "http://127.0.0.1:9000"
@@ -1651,7 +2445,11 @@ jobs:
           echo "Running minio_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MINIO_ENDPOINT=$MINIO_ENDPOINT"
           set +e
           python .github/scripts/minio/minio_sanity.py
+          echo "Running minio_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MINIO_ENDPOINT=$MINIO_ENDPOINT"
+          set +e
+          python .github/scripts/minio/minio_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -1660,19 +2458,29 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
       - name: Stop MinIO port-forwards
         if: always() && inputs.check_minio == true
+      - name: Stop MinIO port-forwards
+        if: always() && inputs.check_minio == true
         run: |
+          for PID_VAR in MINIO_PF_API_PID MINIO_PF_CONSOLE_PID; do
           for PID_VAR in MINIO_PF_API_PID MINIO_PF_CONSOLE_PID; do
             PID="${!PID_VAR}"
             if [ -n "${PID}" ]; then
+              echo "Stopping MinIO port-forward ${PID_VAR} (PID: ${PID})..."
               echo "Stopping MinIO port-forward ${PID_VAR} (PID: ${PID})..."
               kill "${PID}" 2>/dev/null || true
             fi
           done
 
+      - name: MinIO Sanity Step Summary
+        if: always() && inputs.check_minio == true
       - name: MinIO Sanity Step Summary
         if: always() && inputs.check_minio == true
         run: |
@@ -1691,7 +2499,21 @@ jobs:
             MINIO_DURATION="${{ steps.minio-prereq.outputs.duration }}"
           fi
           MINIO_DURATION="${MINIO_DURATION:-N/A}"
+          MINIO_STATUS="$(derive_status \
+            "${{ steps.minio-prereq.outcome }}" \
+            "${{ steps.minio-prereq.outputs.warning }}" \
+            "${{ steps.minio-credentials.outcome }}" \
+            "${{ steps.minio-port-forward.outcome }}" \
+            "${{ steps.minio-sanity.outcome }}" \
+            "${{ steps.minio-sanity.outputs.warning }}")"
 
+          MINIO_DURATION="${{ steps.minio-sanity.outputs.duration }}"
+          if [ -z "$MINIO_DURATION" ] || [ "$MINIO_DURATION" = "null" ]; then
+            MINIO_DURATION="${{ steps.minio-prereq.outputs.duration }}"
+          fi
+          MINIO_DURATION="${MINIO_DURATION:-N/A}"
+
+          echo "## MinIO Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "## MinIO Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -1704,11 +2526,17 @@ jobs:
           echo "| Credentials | $(status_badge "${{ steps.minio-credentials.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.minio-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.minio-sanity.outcome }}" "${{ steps.minio-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.minio-prereq.outcome }}" "${{ steps.minio-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Credentials | $(status_badge "${{ steps.minio-credentials.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.minio-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.minio-sanity.outcome }}" "${{ steps.minio-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/minio_summary.log ]; then
+            cat .github/scripts/__logs__/minio_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/minio_summary.log ]; then
             cat .github/scripts/__logs__/minio_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -1800,6 +2628,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           OPA_ENDPOINT: "http://127.0.0.1:8181"
@@ -1914,12 +2743,19 @@ jobs:
           START_TIME=$(date +%s)
           echo "Running redis_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, REDIS_NAMESPACE=$REDIS_NAMESPACE, REDIS_SERVICE_NAME=$REDIS_SERVICE_NAME, REDIS_SERVICE_PORT=$REDIS_SERVICE_PORT"
           set +e
+          echo "Running redis_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, REDIS_NAMESPACE=$REDIS_NAMESPACE, REDIS_SERVICE_NAME=$REDIS_SERVICE_NAME, REDIS_SERVICE_PORT=$REDIS_SERVICE_PORT"
+          set +e
           python .github/scripts/redis/redis_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -1982,6 +2818,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           REDIS_HOST: "127.0.0.1"
@@ -1992,12 +2829,19 @@ jobs:
           START_TIME=$(date +%s)
           echo "Running redis_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, REDIS_ENDPOINT=$REDIS_ENDPOINT"
           set +e
+          echo "Running redis_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, REDIS_ENDPOINT=$REDIS_ENDPOINT"
+          set +e
           python .github/scripts/redis/redis_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -2020,8 +2864,11 @@ jobs:
           REDIS_STATUS="$(derive_status \
             "${{ steps.redis-prereq.outcome }}" \
             "${{ steps.redis-prereq.outputs.warning }}" \
+            "${{ steps.redis-prereq.outputs.warning }}" \
             "${{ steps.redis-password.outcome }}" \
             "${{ steps.redis-port-forward.outcome }}" \
+            "${{ steps.redis-sanity.outcome }}" \
+            "${{ steps.redis-sanity.outputs.warning }}")"
             "${{ steps.redis-sanity.outcome }}" \
             "${{ steps.redis-sanity.outputs.warning }}")"
 
@@ -2040,8 +2887,10 @@ jobs:
           echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.redis-prereq.outcome }}" "${{ steps.redis-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.redis-prereq.outcome }}" "${{ steps.redis-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Credentials | $(status_badge "${{ steps.redis-password.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.redis-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.redis-sanity.outcome }}" "${{ steps.redis-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.redis-sanity.outcome }}" "${{ steps.redis-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
@@ -2066,6 +2915,9 @@ jobs:
             warning)
               echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${REDIS_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${REDIS_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
+              ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${REDIS_DURATION} | Redis checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
@@ -2079,7 +2931,11 @@ jobs:
 
       # ------------------------------------------
       # SECGOV AUDIT CONSUMERS K8S PREREQUISITES CHECK
+      # SECGOV AUDIT CONSUMERS K8S PREREQUISITES CHECK
       # ------------------------------------------
+      - name: Check SecGov Audit Consumers Kubernetes prerequisites
+        id: secgov-audit-prereq
+        if: always() && inputs.check_secgov_audit_consumers == true
       - name: Check SecGov Audit Consumers Kubernetes prerequisites
         id: secgov-audit-prereq
         if: always() && inputs.check_secgov_audit_consumers == true
@@ -2097,12 +2953,26 @@ jobs:
           SECGOV_DOMAIN_EVENT_ROUTER_WORKLOAD_ALIAS: "domain-event-router"
           SECGOV_DECISION_AUDIT_WORKLOAD_PREFERRED: "audit-consumer-to-decision-audit-events"
           SECGOV_DECISION_AUDIT_WORKLOAD_ALIAS: "decision-audit-consumer"
+          SECGOV_AUDIT_NAMESPACE: "audit"
+          SECGOV_AUDIT_EVENTS_NAMESPACE: "audit-events"
+          SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE: "audit-domain-event-router"
+          SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE: "decision-audit-events"
+          SECGOV_AUDIT_EVENTS_WORKLOAD_PREFERRED: "audit-consumer-to-audit-events"
+          SECGOV_AUDIT_EVENTS_WORKLOAD_ALIAS: "audit-events-consumer"
+          SECGOV_DOMAIN_EVENT_ROUTER_WORKLOAD_PREFERRED: "audit-consumer-domain-event-router"
+          SECGOV_DOMAIN_EVENT_ROUTER_WORKLOAD_ALIAS: "domain-event-router"
+          SECGOV_DECISION_AUDIT_WORKLOAD_PREFERRED: "audit-consumer-to-decision-audit-events"
+          SECGOV_DECISION_AUDIT_WORKLOAD_ALIAS: "decision-audit-consumer"
         run: |
           START_TIME=$(date +%s)
           echo "Running secgov_audit_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECGOV_AUDIT_NAMESPACE=$SECGOV_AUDIT_NAMESPACE, SECGOV_AUDIT_EVENTS_NAMESPACE=$SECGOV_AUDIT_EVENTS_NAMESPACE, SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE=$SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE, SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE=$SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE"
           set +e
           python .github/scripts/secgov_audit/secgov_audit_k8s_prerequisites.py
+          echo "Running secgov_audit_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECGOV_AUDIT_NAMESPACE=$SECGOV_AUDIT_NAMESPACE, SECGOV_AUDIT_EVENTS_NAMESPACE=$SECGOV_AUDIT_EVENTS_NAMESPACE, SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE=$SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE, SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE=$SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE"
+          set +e
+          python .github/scripts/secgov_audit/secgov_audit_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -2111,11 +2981,79 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
       - name: SecGov Audit Consumers K8s Prerequisites Step Summary
         if: always() && inputs.check_secgov_audit_consumers == true
+      - name: SecGov Audit Consumers K8s Prerequisites Step Summary
+        if: always() && inputs.check_secgov_audit_consumers == true
         run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          SECGOV_AUDIT_STATUS="$(derive_status \
+            "${{ steps.secgov-audit-prereq.outcome }}" \
+            "${{ steps.secgov-audit-prereq.outputs.warning }}")"
+
+          SECGOV_AUDIT_DURATION="${{ steps.secgov-audit-prereq.outputs.duration }}"
+          SECGOV_AUDIT_DURATION="${SECGOV_AUDIT_DURATION:-N/A}"
+
+          echo "## SecGov Audit Consumers Kubernetes Validation" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.secgov-audit-prereq.outcome }}" "${{ steps.secgov-audit-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "### K8s prerequisites Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/secgov-audit_summary.log ]; then
+            cat .github/scripts/__logs__/secgov-audit_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$SECGOV_AUDIT_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${SECGOV_AUDIT_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${SECGOV_AUDIT_DURATION} | SecGov Audit Consumers checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${SECGOV_AUDIT_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${SECGOV_AUDIT_DURATION} | Please check prerequisite logs for details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
+      # TEMPORAL SANITY CHECK
+      # ------------------------------------------
+      - name: Check Temporal Kubernetes prerequisites
+        id: temporal-prereq
+        if: always() && inputs.check_temporal == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          TEMPORAL_NAMESPACE: "temporal"
+          TEMPORAL_SERVICE_NAME: "temporal-frontend"
+          TEMPORAL_SERVICE_PORT: "7243"
           source .github/scripts/utilities/workflow_summary_helpers.sh
 
           SECGOV_AUDIT_STATUS="$(derive_status \
@@ -2202,39 +3140,10 @@ jobs:
           kubectl port-forward svc/temporal-frontend 7243:7243 -n temporal &
           TEMPORAL_PF_PID=$!
           echo "TEMPORAL_PF_PID=${TEMPORAL_PF_PID}" >> $GITHUB_ENV
-
-          TEMPORAL_READY=0
-          for i in $(seq 1 30); do
-            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7243/api/v1/system-info | grep -q "200"; then
-              TEMPORAL_READY=1
-              echo "✅ Temporal port-forward is ready"
-              break
-            fi
-            echo "Waiting for port-forward... (${i}/30)"
-            sleep 2
-          done
-
-          if [ "$TEMPORAL_READY" -ne 1 ]; then
-            echo "❌ Temporal port-forward did not become ready within the expected time (60 seconds)"
-            echo "Please check the Temporal service and port-forward configuration."
-            exit 1
-          fi
-
-      - name: Run Temporal Sanity Script
-        id: temporal-sanity
-        if: always() && inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success' && steps.temporal-port-forward.outcome == 'success'
-        env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          REGION_NAME: ${{ vars.AWS_REGION }}
-          ENVIRONMENT_NAME: ${{ inputs.environment }}
-          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
-          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
-          TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
-        run: |
           START_TIME=$(date +%s)
-          echo "Running temporal_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_ENDPOINT=$TEMPORAL_ENDPOINT"
+          echo "Running temporal_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_NAMESPACE=$TEMPORAL_NAMESPACE, TEMPORAL_SERVICE_NAME=$TEMPORAL_SERVICE_NAME, TEMPORAL_SERVICE_PORT=$TEMPORAL_SERVICE_PORT"
           set +e
-          python .github/scripts/temporal/temporal_sanity.py
+          python .github/scripts/temporal/temporal_k8s_prerequisites.py
           EXIT_CODE=$?
           set -e
           END_TIME=$(date +%s)
@@ -2246,6 +3155,80 @@ jobs:
           fi
           exit $EXIT_CODE
 
+      - name: Port-forward Temporal service
+        id: temporal-port-forward
+        if: always() && inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success'
+        run: |
+          echo "Starting kubectl port-forward to Temporal service..."
+          kubectl port-forward svc/temporal-frontend 7243:7243 -n temporal &
+          TEMPORAL_PF_PID=$!
+          echo "TEMPORAL_PF_PID=${TEMPORAL_PF_PID}" >> $GITHUB_ENV
+
+          TEMPORAL_READY=0
+          TEMPORAL_READY=0
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7243/api/v1/system-info | grep -q "200"; then
+              TEMPORAL_READY=1
+              echo "✅ Temporal port-forward is ready"
+            if curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7243/api/v1/system-info | grep -q "200"; then
+              TEMPORAL_READY=1
+              echo "✅ Temporal port-forward is ready"
+              break
+            fi
+            echo "Waiting for port-forward... (${i}/30)"
+            echo "Waiting for port-forward... (${i}/30)"
+            sleep 2
+          done
+
+          if [ "$TEMPORAL_READY" -ne 1 ]; then
+            echo "❌ Temporal port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Temporal service and port-forward configuration."
+          if [ "$TEMPORAL_READY" -ne 1 ]; then
+            echo "❌ Temporal port-forward did not become ready within the expected time (60 seconds)"
+            echo "Please check the Temporal service and port-forward configuration."
+            exit 1
+          fi
+
+      - name: Run Temporal Sanity Script
+        id: temporal-sanity
+        if: always() && inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success' && steps.temporal-port-forward.outcome == 'success'
+      - name: Run Temporal Sanity Script
+        id: temporal-sanity
+        if: always() && inputs.check_temporal == true && steps.temporal-prereq.outcome == 'success' && steps.temporal-port-forward.outcome == 'success'
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+          TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running temporal_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_ENDPOINT=$TEMPORAL_ENDPOINT"
+          set +e
+          python .github/scripts/temporal/temporal_sanity.py
+          echo "Running temporal_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TEMPORAL_ENDPOINT=$TEMPORAL_ENDPOINT"
+          set +e
+          python .github/scripts/temporal/temporal_sanity.py
+          EXIT_CODE=$?
+          set -e
+          set -e
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          exit $EXIT_CODE
+
+      - name: Stop Temporal port-forward
+        if: always() && inputs.check_temporal == true
       - name: Stop Temporal port-forward
         if: always() && inputs.check_temporal == true
         run: |
@@ -2253,7 +3236,13 @@ jobs:
             echo "Stopping Temporal port-forward (PID: ${TEMPORAL_PF_PID})..."
             kill "${TEMPORAL_PF_PID}" 2>/dev/null || true
           fi
+          if [ -n "${TEMPORAL_PF_PID:-}" ]; then
+            echo "Stopping Temporal port-forward (PID: ${TEMPORAL_PF_PID})..."
+            kill "${TEMPORAL_PF_PID}" 2>/dev/null || true
+          fi
 
+      - name: Temporal Sanity Step Summary
+        if: always() && inputs.check_temporal == true
       - name: Temporal Sanity Step Summary
         if: always() && inputs.check_temporal == true
         run: |
@@ -2265,13 +3254,24 @@ jobs:
             "${{ steps.temporal-port-forward.outcome }}" \
             "${{ steps.temporal-sanity.outcome }}" \
             "${{ steps.temporal-sanity.outputs.warning }}")"
+          TEMPORAL_STATUS="$(derive_status \
+            "${{ steps.temporal-prereq.outcome }}" \
+            "${{ steps.temporal-prereq.outputs.warning }}" \
+            "${{ steps.temporal-port-forward.outcome }}" \
+            "${{ steps.temporal-sanity.outcome }}" \
+            "${{ steps.temporal-sanity.outputs.warning }}")"
 
+          TEMPORAL_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
+          if [ -z "$TEMPORAL_DURATION" ] || [ "$TEMPORAL_DURATION" = "null" ]; then
+            TEMPORAL_DURATION="${{ steps.temporal-prereq.outputs.duration }}"
           TEMPORAL_DURATION="${{ steps.temporal-sanity.outputs.duration }}"
           if [ -z "$TEMPORAL_DURATION" ] || [ "$TEMPORAL_DURATION" = "null" ]; then
             TEMPORAL_DURATION="${{ steps.temporal-prereq.outputs.duration }}"
           fi
           TEMPORAL_DURATION="${TEMPORAL_DURATION:-N/A}"
+          TEMPORAL_DURATION="${TEMPORAL_DURATION:-N/A}"
 
+          echo "## Temporal Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "## Temporal Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -2283,11 +3283,16 @@ jobs:
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.temporal-prereq.outcome }}" "${{ steps.temporal-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.temporal-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.temporal-sanity.outcome }}" "${{ steps.temporal-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.temporal-prereq.outcome }}" "${{ steps.temporal-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.temporal-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.temporal-sanity.outcome }}" "${{ steps.temporal-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/temporal_summary.log ]; then
+            cat .github/scripts/__logs__/temporal_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/temporal_summary.log ]; then
             cat .github/scripts/__logs__/temporal_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -2300,7 +3305,12 @@ jobs:
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           case "$TEMPORAL_STATUS" in
+          case "$TEMPORAL_STATUS" in
             success)
+              echo "| Overall result | ✅ PASS | ${TEMPORAL_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${TEMPORAL_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ✅ PASS | ${TEMPORAL_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
             warning)
@@ -2308,11 +3318,14 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${TEMPORAL_DURATION} | Temporal checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⏭️ SKIPPED | ${TEMPORAL_DURATION} | Temporal checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${TEMPORAL_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⚪ CANCELLED | ${TEMPORAL_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
+              echo "| Overall result | ❌ FAILED | ${TEMPORAL_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ❌ FAILED | ${TEMPORAL_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
@@ -2334,12 +3347,19 @@ jobs:
           START_TIME=$(date +%s)
           echo "Running timescaledb_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TIMESCALEDB_NAMESPACE=$TIMESCALEDB_NAMESPACE, TIMESCALEDB_SERVICE_NAME=$TIMESCALEDB_SERVICE_NAME, TIMESCALEDB_SERVICE_PORT=$TIMESCALEDB_SERVICE_PORT"
           set +e
+          echo "Running timescaledb_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TIMESCALEDB_NAMESPACE=$TIMESCALEDB_NAMESPACE, TIMESCALEDB_SERVICE_NAME=$TIMESCALEDB_SERVICE_NAME, TIMESCALEDB_SERVICE_PORT=$TIMESCALEDB_SERVICE_PORT"
+          set +e
           python .github/scripts/timescaledb/timescaledb_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -2443,6 +3463,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TIMESCALEDB_HOST: "127.0.0.1"
@@ -2453,14 +3474,21 @@ jobs:
         run: |
           START_TIME=$(date +%s)
           echo "Running timescaledb_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          echo "Running timescaledb_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
           echo "TimescaleDB connection details: host=$TIMESCALEDB_HOST, port=$TIMESCALEDB_PORT, db=$TIMESCALEDB_DB_NAME, user=$TIMESCALEDB_USER"
+          set +e
           set +e
           python .github/scripts/timescaledb/timescaledb_sanity.py
           EXIT_CODE=$?
           set -e
+          set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -2483,8 +3511,11 @@ jobs:
           TSDB_STATUS="$(derive_status \
             "${{ steps.timescaledb-prereq.outcome }}" \
             "${{ steps.timescaledb-prereq.outputs.warning }}" \
+            "${{ steps.timescaledb-prereq.outputs.warning }}" \
             "${{ steps.timescaledb-credentials.outcome }}" \
             "${{ steps.timescaledb-port-forward.outcome }}" \
+            "${{ steps.timescaledb-sanity.outcome }}" \
+            "${{ steps.timescaledb-sanity.outputs.warning }}")"
             "${{ steps.timescaledb-sanity.outcome }}" \
             "${{ steps.timescaledb-sanity.outputs.warning }}")"
 
@@ -2503,8 +3534,10 @@ jobs:
           echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.timescaledb-prereq.outcome }}" "${{ steps.timescaledb-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.timescaledb-prereq.outcome }}" "${{ steps.timescaledb-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Credentials | $(status_badge "${{ steps.timescaledb-credentials.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.timescaledb-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.timescaledb-sanity.outcome }}" "${{ steps.timescaledb-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.timescaledb-sanity.outcome }}" "${{ steps.timescaledb-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
@@ -2529,6 +3562,9 @@ jobs:
             warning)
               echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${TSDB_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${TSDB_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
+              ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${TSDB_DURATION} | TimescaleDB checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
@@ -2542,7 +3578,11 @@ jobs:
 
       # ------------------------------------------
       # ENTERPRISE MEMORY SANITY CHECK
+      # ENTERPRISE MEMORY SANITY CHECK
       # ------------------------------------------
+      - name: Check Enterprise Memory Kubernetes prerequisites
+        id: enterprise-memory-prereq
+        if: always() && inputs.check_enterprise_memory == true
       - name: Check Enterprise Memory Kubernetes prerequisites
         id: enterprise-memory-prereq
         if: always() && inputs.check_enterprise_memory == true
@@ -2553,16 +3593,27 @@ jobs:
           ENTERPRISE_MEMORY_NAMESPACE: "enterprise-memory"
           ENTERPRISE_MEMORY_SERVICE_NAME: "enterprise-memory-app"
           ENTERPRISE_MEMORY_SERVICE_PORT: "8000"
+          ENTERPRISE_MEMORY_NAMESPACE: "enterprise-memory"
+          ENTERPRISE_MEMORY_SERVICE_NAME: "enterprise-memory-app"
+          ENTERPRISE_MEMORY_SERVICE_PORT: "8000"
         run: |
           START_TIME=$(date +%s)
           echo "Running enterprise_memory_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_NAMESPACE=$ENTERPRISE_MEMORY_NAMESPACE, ENTERPRISE_MEMORY_SERVICE_NAME=$ENTERPRISE_MEMORY_SERVICE_NAME, ENTERPRISE_MEMORY_SERVICE_PORT=$ENTERPRISE_MEMORY_SERVICE_PORT"
           set +e
           python .github/scripts/enterprise_memory/enterprise_memory_k8s_prerequisites.py
+          echo "Running enterprise_memory_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_NAMESPACE=$ENTERPRISE_MEMORY_NAMESPACE, ENTERPRISE_MEMORY_SERVICE_NAME=$ENTERPRISE_MEMORY_SERVICE_NAME, ENTERPRISE_MEMORY_SERVICE_PORT=$ENTERPRISE_MEMORY_SERVICE_PORT"
+          set +e
+          python .github/scripts/enterprise_memory/enterprise_memory_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -2572,10 +3623,14 @@ jobs:
       - name: Run Enterprise Memory Sanity Script
         id: enterprise-memory-sanity
         if: always() && inputs.check_enterprise_memory == true
+      - name: Run Enterprise Memory Sanity Script
+        id: enterprise-memory-sanity
+        if: always() && inputs.check_enterprise_memory == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           ENTERPRISE_MEMORY_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/enterprise-memory"
@@ -2584,7 +3639,11 @@ jobs:
           echo "Running enterprise_memory_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_ENDPOINT=$ENTERPRISE_MEMORY_ENDPOINT"
           set +e
           python .github/scripts/enterprise_memory/enterprise_memory_sanity.py
+          echo "Running enterprise_memory_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, ENTERPRISE_MEMORY_ENDPOINT=$ENTERPRISE_MEMORY_ENDPOINT"
+          set +e
+          python .github/scripts/enterprise_memory/enterprise_memory_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -2593,8 +3652,14 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
+      - name: Enterprise Memory Sanity Step Summary
+        if: always() && inputs.check_enterprise_memory == true
       - name: Enterprise Memory Sanity Step Summary
         if: always() && inputs.check_enterprise_memory == true
         run: |
@@ -2605,13 +3670,23 @@ jobs:
             "${{ steps.enterprise-memory-prereq.outputs.warning }}" \
             "${{ steps.enterprise-memory-sanity.outcome }}" \
             "${{ steps.enterprise-memory-sanity.outputs.warning }}")"
+          EM_STATUS="$(derive_status \
+            "${{ steps.enterprise-memory-prereq.outcome }}" \
+            "${{ steps.enterprise-memory-prereq.outputs.warning }}" \
+            "${{ steps.enterprise-memory-sanity.outcome }}" \
+            "${{ steps.enterprise-memory-sanity.outputs.warning }}")"
 
+          EM_DURATION="${{ steps.enterprise-memory-sanity.outputs.duration }}"
+          if [ -z "$EM_DURATION" ] || [ "$EM_DURATION" = "null" ]; then
+            EM_DURATION="${{ steps.enterprise-memory-prereq.outputs.duration }}"
           EM_DURATION="${{ steps.enterprise-memory-sanity.outputs.duration }}"
           if [ -z "$EM_DURATION" ] || [ "$EM_DURATION" = "null" ]; then
             EM_DURATION="${{ steps.enterprise-memory-prereq.outputs.duration }}"
           fi
           EM_DURATION="${EM_DURATION:-N/A}"
+          EM_DURATION="${EM_DURATION:-N/A}"
 
+          echo "## Enterprise Memory Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "## Enterprise Memory Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -2622,11 +3697,15 @@ jobs:
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.enterprise-memory-prereq.outcome }}" "${{ steps.enterprise-memory-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.enterprise-memory-sanity.outcome }}" "${{ steps.enterprise-memory-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.enterprise-memory-prereq.outcome }}" "${{ steps.enterprise-memory-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.enterprise-memory-sanity.outcome }}" "${{ steps.enterprise-memory-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/enterprise-memory_summary.log ]; then
+            cat .github/scripts/__logs__/enterprise-memory_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/enterprise-memory_summary.log ]; then
             cat .github/scripts/__logs__/enterprise-memory_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -2639,7 +3718,12 @@ jobs:
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           case "$EM_STATUS" in
+          case "$EM_STATUS" in
             success)
+              echo "| Overall result | ✅ PASS | ${EM_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${EM_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ✅ PASS | ${EM_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
             warning)
@@ -2647,18 +3731,25 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${EM_DURATION} | Enterprise Memory checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⏭️ SKIPPED | ${EM_DURATION} | Enterprise Memory checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${EM_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⚪ CANCELLED | ${EM_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
+              echo "| Overall result | ❌ FAILED | ${EM_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ❌ FAILED | ${EM_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
       # ------------------------------------------
       # INTEGRATION HUB K8S PREREQUISITES CHECK
+      # INTEGRATION HUB K8S PREREQUISITES CHECK
       # ------------------------------------------
+      - name: Check Integration Hub Kubernetes prerequisites
+        id: integration-hub-prereq
+        if: always() && inputs.check_integration_hub == true
       - name: Check Integration Hub Kubernetes prerequisites
         id: integration-hub-prereq
         if: always() && inputs.check_integration_hub == true
@@ -2670,16 +3761,28 @@ jobs:
           INTEGRATION_HUB_SERVICE_NAME: "integration-hub"
           INTEGRATION_HUB_DEPLOYMENT_NAME: "integration-hub"
           INTEGRATION_HUB_SERVICE_PORT: "8000"
+          INTEGRATION_HUB_NAMESPACE: "integration-hub"
+          INTEGRATION_HUB_SERVICE_NAME: "integration-hub"
+          INTEGRATION_HUB_DEPLOYMENT_NAME: "integration-hub"
+          INTEGRATION_HUB_SERVICE_PORT: "8000"
         run: |
           START_TIME=$(date +%s)
           echo "Running integration_hub_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_NAMESPACE=$INTEGRATION_HUB_NAMESPACE, INTEGRATION_HUB_SERVICE_NAME=$INTEGRATION_HUB_SERVICE_NAME, INTEGRATION_HUB_SERVICE_PORT=$INTEGRATION_HUB_SERVICE_PORT"
           set +e
           python .github/scripts/integration_hub/integration_hub_k8s_prerequisites.py
+          echo "Running integration_hub_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_NAMESPACE=$INTEGRATION_HUB_NAMESPACE, INTEGRATION_HUB_SERVICE_NAME=$INTEGRATION_HUB_SERVICE_NAME, INTEGRATION_HUB_SERVICE_PORT=$INTEGRATION_HUB_SERVICE_PORT"
+          set +e
+          python .github/scripts/integration_hub/integration_hub_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -2689,15 +3792,32 @@ jobs:
       - name: Run Integration Hub Sanity Script
         id: integration-hub-sanity
         if: always() && inputs.check_integration_hub == true
+      - name: Run Integration Hub Sanity Script
+        id: integration-hub-sanity
+        if: always() && inputs.check_integration_hub == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           INTEGRATION_HUB_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/integration-hub"
         run: |
           START_TIME=$(date +%s)
+          echo "Running integration_hub_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
+
+          set +e
+          if [ ! -f .github/scripts/integration_hub/integration_hub_sanity.py ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            echo "Integration Hub sanity script not found. Marking as warning-only and continuing."
+            EXIT_CODE=2
+          else
+            python .github/scripts/integration_hub/integration_hub_sanity.py
+            EXIT_CODE=$?
+          fi
+          set -e
+
           echo "Running integration_hub_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, INTEGRATION_HUB_ENDPOINT=$INTEGRATION_HUB_ENDPOINT"
 
           set +e
@@ -2720,8 +3840,16 @@ jobs:
             echo "Integration Hub sanity completed with PASS WITH WARNINGS (exit code 2). Normalizing step outcome to success."
             exit 0
           fi
+
+          if [ "$EXIT_CODE" = "2" ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            echo "Integration Hub sanity completed with PASS WITH WARNINGS (exit code 2). Normalizing step outcome to success."
+            exit 0
+          fi
           exit $EXIT_CODE
 
+      - name: Integration Hub Sanity Step Summary
+        if: always() && inputs.check_integration_hub == true
       - name: Integration Hub Sanity Step Summary
         if: always() && inputs.check_integration_hub == true
         run: |
@@ -2732,13 +3860,23 @@ jobs:
             "${{ steps.integration-hub-prereq.outputs.warning }}" \
             "${{ steps.integration-hub-sanity.outcome }}" \
             "${{ steps.integration-hub-sanity.outputs.warning }}")"
+          IH_STATUS="$(derive_status \
+            "${{ steps.integration-hub-prereq.outcome }}" \
+            "${{ steps.integration-hub-prereq.outputs.warning }}" \
+            "${{ steps.integration-hub-sanity.outcome }}" \
+            "${{ steps.integration-hub-sanity.outputs.warning }}")"
 
+          IH_DURATION="${{ steps.integration-hub-sanity.outputs.duration }}"
+          if [ -z "$IH_DURATION" ] || [ "$IH_DURATION" = "null" ]; then
+            IH_DURATION="${{ steps.integration-hub-prereq.outputs.duration }}"
           IH_DURATION="${{ steps.integration-hub-sanity.outputs.duration }}"
           if [ -z "$IH_DURATION" ] || [ "$IH_DURATION" = "null" ]; then
             IH_DURATION="${{ steps.integration-hub-prereq.outputs.duration }}"
           fi
           IH_DURATION="${IH_DURATION:-N/A}"
+          IH_DURATION="${IH_DURATION:-N/A}"
 
+          echo "## Integration Hub Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "## Integration Hub Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -2749,11 +3887,15 @@ jobs:
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.integration-hub-prereq.outcome }}" "${{ steps.integration-hub-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.integration-hub-sanity.outcome }}" "${{ steps.integration-hub-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.integration-hub-prereq.outcome }}" "${{ steps.integration-hub-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.integration-hub-sanity.outcome }}" "${{ steps.integration-hub-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/integration-hub_summary.log ]; then
+            cat .github/scripts/__logs__/integration-hub_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/integration-hub_summary.log ]; then
             cat .github/scripts/__logs__/integration-hub_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -2766,7 +3908,12 @@ jobs:
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           case "$IH_STATUS" in
+          case "$IH_STATUS" in
             success)
+              echo "| Overall result | ✅ PASS | ${IH_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${IH_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ✅ PASS | ${IH_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
             warning)
@@ -2774,18 +3921,25 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${IH_DURATION} | Integration Hub checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⏭️ SKIPPED | ${IH_DURATION} | Integration Hub checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${IH_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⚪ CANCELLED | ${IH_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
+              echo "| Overall result | ❌ FAILED | ${IH_DURATION} | Please check prerequisite logs for details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ❌ FAILED | ${IH_DURATION} | Please check prerequisite logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
       # ------------------------------------------
       # SECURITY-API SANITY CHECK
+      # SECURITY-API SANITY CHECK
       # ------------------------------------------
+      - name: Check Security API Kubernetes prerequisites
+        id: security-api-prereq
+        if: always() && inputs.check_security_api == true
       - name: Check Security API Kubernetes prerequisites
         id: security-api-prereq
         if: always() && inputs.check_security_api == true
@@ -2796,16 +3950,27 @@ jobs:
           SECURITY_API_NAMESPACE: "security-api"
           SECURITY_API_SERVICE_NAME: "security-api"
           SECURITY_API_SERVICE_PORT: "8003"
+          SECURITY_API_NAMESPACE: "security-api"
+          SECURITY_API_SERVICE_NAME: "security-api"
+          SECURITY_API_SERVICE_PORT: "8003"
         run: |
           START_TIME=$(date +%s)
           echo "Running security_api_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECURITY_API_NAMESPACE=$SECURITY_API_NAMESPACE, SECURITY_API_SERVICE_NAME=$SECURITY_API_SERVICE_NAME, SECURITY_API_SERVICE_PORT=$SECURITY_API_SERVICE_PORT"
           set +e
           python .github/scripts/security_api/security_api_k8s_prerequisites.py
+          echo "Running security_api_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECURITY_API_NAMESPACE=$SECURITY_API_NAMESPACE, SECURITY_API_SERVICE_NAME=$SECURITY_API_SERVICE_NAME, SECURITY_API_SERVICE_PORT=$SECURITY_API_SERVICE_PORT"
+          set +e
+          python .github/scripts/security_api/security_api_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -2845,6 +4010,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           SECURITY_API_ENDPOINT: "http://127.0.0.1:8003"
@@ -2883,13 +4049,25 @@ jobs:
             "${{ steps.security-api-port-forward.outcome }}" \
             "${{ steps.security-api-sanity.outcome }}" \
             "${{ steps.security-api-sanity.outputs.warning }}")"
+          SECURITY_API_STATUS="$(derive_status \
+            "${{ steps.security-api-prereq.outcome }}" \
+            "${{ steps.security-api-prereq.outputs.warning }}" \
+            "${{ steps.security-api-port-forward.outcome }}" \
+            "${{ steps.security-api-sanity.outcome }}" \
+            "${{ steps.security-api-sanity.outputs.warning }}")"
 
           SECURITY_API_DURATION="${{ steps.security-api-sanity.outputs.duration }}"
           if [ -z "$SECURITY_API_DURATION" ] || [ "$SECURITY_API_DURATION" = "null" ]; then
             SECURITY_API_DURATION="${{ steps.security-api-prereq.outputs.duration }}"
           fi
           SECURITY_API_DURATION="${SECURITY_API_DURATION:-N/A}"
+          SECURITY_API_DURATION="${{ steps.security-api-sanity.outputs.duration }}"
+          if [ -z "$SECURITY_API_DURATION" ] || [ "$SECURITY_API_DURATION" = "null" ]; then
+            SECURITY_API_DURATION="${{ steps.security-api-prereq.outputs.duration }}"
+          fi
+          SECURITY_API_DURATION="${SECURITY_API_DURATION:-N/A}"
 
+          echo "## Security API Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "## Security API Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -2901,11 +4079,17 @@ jobs:
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.security-api-prereq.outcome }}" "${{ steps.security-api-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Port-forward | $(status_badge "${{ steps.security-api-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.security-api-sanity.outcome }}" "${{ steps.security-api-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.security-api-prereq.outcome }}" "${{ steps.security-api-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Port-forward | $(status_badge "${{ steps.security-api-port-forward.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.security-api-sanity.outcome }}" "${{ steps.security-api-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/security-api_summary.log ]; then
+            cat .github/scripts/__logs__/security-api_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/security-api_summary.log ]; then
             cat .github/scripts/__logs__/security-api_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -2918,7 +4102,12 @@ jobs:
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           case "$SECURITY_API_STATUS" in
+          case "$SECURITY_API_STATUS" in
             success)
+              echo "| Overall result | ✅ PASS | ${SECURITY_API_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${SECURITY_API_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ✅ PASS | ${SECURITY_API_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
             warning)
@@ -2926,18 +4115,25 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${SECURITY_API_DURATION} | Security API checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⏭️ SKIPPED | ${SECURITY_API_DURATION} | Security API checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${SECURITY_API_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⚪ CANCELLED | ${SECURITY_API_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
+              echo "| Overall result | ❌ FAILED | ${SECURITY_API_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ❌ FAILED | ${SECURITY_API_DURATION} | Please check prerequisite or sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
       # ------------------------------------------
       # TOOLS API SANITY CHECK
+      # TOOLS API SANITY CHECK
       # ------------------------------------------
+      - name: Check Tools API Kubernetes prerequisites
+        id: tools-api-prereq
+        if: always() && inputs.check_tools_api == true
       - name: Check Tools API Kubernetes prerequisites
         id: tools-api-prereq
         if: always() && inputs.check_tools_api == true
@@ -2949,16 +4145,28 @@ jobs:
           TOOLS_API_SERVICE_NAME: "tools-api"
           TOOLS_API_DEPLOYMENT_NAME: "tools-api"
           TOOLS_API_SERVICE_PORT: "8000"
+          TOOLS_API_NAMESPACE: "tools"
+          TOOLS_API_SERVICE_NAME: "tools-api"
+          TOOLS_API_DEPLOYMENT_NAME: "tools-api"
+          TOOLS_API_SERVICE_PORT: "8000"
         run: |
           START_TIME=$(date +%s)
           echo "Running tools_api_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_NAMESPACE=$TOOLS_API_NAMESPACE, TOOLS_API_SERVICE_NAME=$TOOLS_API_SERVICE_NAME, TOOLS_API_SERVICE_PORT=$TOOLS_API_SERVICE_PORT"
           set +e
           python .github/scripts/tools_api/tools_api_k8s_prerequisites.py
+          echo "Running tools_api_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_NAMESPACE=$TOOLS_API_NAMESPACE, TOOLS_API_SERVICE_NAME=$TOOLS_API_SERVICE_NAME, TOOLS_API_SERVICE_PORT=$TOOLS_API_SERVICE_PORT"
+          set +e
+          python .github/scripts/tools_api/tools_api_k8s_prerequisites.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
@@ -2968,10 +4176,14 @@ jobs:
       - name: Run Tools API Sanity Script
         id: tools-api-sanity
         if: always() && inputs.check_tools_api == true
+      - name: Run Tools API Sanity Script
+        id: tools-api-sanity
+        if: always() && inputs.check_tools_api == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TOOLS_API_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/tools"
@@ -2980,7 +4192,11 @@ jobs:
           echo "Running tools_api_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_ENDPOINT=$TOOLS_API_ENDPOINT"
           set +e
           python .github/scripts/tools_api/tools_api_sanity.py
+          echo "Running tools_api_sanity.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, TOOLS_API_ENDPOINT=$TOOLS_API_ENDPOINT"
+          set +e
+          python .github/scripts/tools_api/tools_api_sanity.py
           EXIT_CODE=$?
+          set -e
           set -e
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -2989,8 +4205,14 @@ jobs:
             echo "warning=true" >> $GITHUB_OUTPUT
             exit 0
           fi
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           exit $EXIT_CODE
 
+      - name: Tools API Sanity Step Summary
+        if: always() && inputs.check_tools_api == true
       - name: Tools API Sanity Step Summary
         if: always() && inputs.check_tools_api == true
         run: |
@@ -3001,13 +4223,23 @@ jobs:
             "${{ steps.tools-api-prereq.outputs.warning }}" \
             "${{ steps.tools-api-sanity.outcome }}" \
             "${{ steps.tools-api-sanity.outputs.warning }}")"
+          TOOLS_API_STATUS="$(derive_status \
+            "${{ steps.tools-api-prereq.outcome }}" \
+            "${{ steps.tools-api-prereq.outputs.warning }}" \
+            "${{ steps.tools-api-sanity.outcome }}" \
+            "${{ steps.tools-api-sanity.outputs.warning }}")"
 
+          TOOLS_API_DURATION="${{ steps.tools-api-sanity.outputs.duration }}"
+          if [ -z "$TOOLS_API_DURATION" ] || [ "$TOOLS_API_DURATION" = "null" ]; then
+            TOOLS_API_DURATION="${{ steps.tools-api-prereq.outputs.duration }}"
           TOOLS_API_DURATION="${{ steps.tools-api-sanity.outputs.duration }}"
           if [ -z "$TOOLS_API_DURATION" ] || [ "$TOOLS_API_DURATION" = "null" ]; then
             TOOLS_API_DURATION="${{ steps.tools-api-prereq.outputs.duration }}"
           fi
           TOOLS_API_DURATION="${TOOLS_API_DURATION:-N/A}"
+          TOOLS_API_DURATION="${TOOLS_API_DURATION:-N/A}"
 
+          echo "## Tools API Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "## Tools API Sanity Check" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -3018,11 +4250,15 @@ jobs:
           echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
           echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.tools-api-prereq.outcome }}" "${{ steps.tools-api-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.tools-api-sanity.outcome }}" "${{ steps.tools-api-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Kubernetes prerequisites | $(status_badge "$(derive_status "${{ steps.tools-api-prereq.outcome }}" "${{ steps.tools-api-prereq.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
+          echo "| Sanity script | $(status_badge "$(derive_status "${{ steps.tools-api-sanity.outcome }}" "${{ steps.tools-api-sanity.outputs.warning }}")") |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/tools-api_summary.log ]; then
+            cat .github/scripts/__logs__/tools-api_summary.log >> $GITHUB_STEP_SUMMARY
           if [ -f .github/scripts/__logs__/tools-api_summary.log ]; then
             cat .github/scripts/__logs__/tools-api_summary.log >> $GITHUB_STEP_SUMMARY
           else
@@ -3035,7 +4271,12 @@ jobs:
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
           case "$TOOLS_API_STATUS" in
+          case "$TOOLS_API_STATUS" in
             success)
+              echo "| Overall result | ✅ PASS | ${TOOLS_API_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${TOOLS_API_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ✅ PASS | ${TOOLS_API_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
             warning)
@@ -3043,27 +4284,38 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${TOOLS_API_DURATION} | Tools API checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⏭️ SKIPPED | ${TOOLS_API_DURATION} | Tools API checks were skipped |" >> $GITHUB_STEP_SUMMARY
               ;;
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${TOOLS_API_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ⚪ CANCELLED | ${TOOLS_API_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
+              echo "| Overall result | ❌ FAILED | ${TOOLS_API_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               echo "| Overall result | ❌ FAILED | ${TOOLS_API_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
       # ------------------------------------------
       # MARKETPLACE SANITY CHECK
+      # MARKETPLACE SANITY CHECK
       # ------------------------------------------
+      - name: Check Marketplace Kubernetes prerequisites
+        id: marketplace-prereq
+        if: always() && inputs.check_marketplace == true
       - name: Check Marketplace Kubernetes prerequisites
         id: marketplace-prereq
         if: always() && inputs.check_marketplace == true
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
           MARKETPLACE_NAMESPACE: "marketplace"
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          MARKETPLACE_NAMESPACE: "marketplace"
         run: |
+          set +e
           set +e
           START_TIME=$(date +%s)
           echo "Running marketplace_k8s_prerequisites.py [App] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MARKETPLACE_NAMESPACE=$MARKETPLACE_NAMESPACE"
@@ -3089,6 +4341,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MARKETPLACE_BASE_DOMAIN: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}"
@@ -3111,10 +4364,28 @@ jobs:
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
           exit $EXIT_CODE
+          exit $EXIT_CODE
 
       - name: Marketplace Sanity Step Summary
         if: always() && inputs.check_marketplace == true
+      - name: Marketplace Sanity Step Summary
+        if: always() && inputs.check_marketplace == true
         run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          MARKETPLACE_STATUS="$(derive_status \
+            "${{ steps.marketplace-prereq.outcome }}" \
+            "${{ steps.marketplace-sanity.outcome }}" \
+            "${{ steps.marketplace-prereq.outputs.warning_only }}" \
+            "${{ steps.marketplace-sanity.outputs.warning_only }}")"
+
+          MARKETPLACE_DURATION="${{ steps.marketplace-sanity.outputs.duration }}"
+          if [ -z "$MARKETPLACE_DURATION" ] || [ "$MARKETPLACE_DURATION" = "null" ]; then
+            MARKETPLACE_DURATION="${{ steps.marketplace-prereq.outputs.duration }}"
+          fi
+          MARKETPLACE_DURATION="${MARKETPLACE_DURATION:-N/A}"
+
+          echo "## Marketplace Sanity Check" >> $GITHUB_STEP_SUMMARY
           source .github/scripts/utilities/workflow_summary_helpers.sh
 
           MARKETPLACE_STATUS="$(derive_status \
@@ -3145,7 +4416,20 @@ jobs:
 
           if [ "${{ steps.marketplace-sanity.outputs.warning_only }}" = "true" ]; then
             echo "| Sanity script | ⚠️ WARNING |" >> $GITHUB_STEP_SUMMARY
+          echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ steps.marketplace-prereq.outputs.warning_only }}" = "true" ]; then
+            echo "| Kubernetes prerequisites | ⚠️ WARNING |" >> $GITHUB_STEP_SUMMARY
           else
+            echo "| Kubernetes prerequisites | $(status_badge "${{ steps.marketplace-prereq.outcome }}") |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          if [ "${{ steps.marketplace-sanity.outputs.warning_only }}" = "true" ]; then
+            echo "| Sanity script | ⚠️ WARNING |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Sanity script | $(status_badge "${{ steps.marketplace-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
             echo "| Sanity script | $(status_badge "${{ steps.marketplace-sanity.outcome }}") |" >> $GITHUB_STEP_SUMMARY
           fi
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -3161,8 +4445,20 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
           echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/marketplace_summary.log ]; then
+            cat .github/scripts/__logs__/marketplace_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+          case "$MARKETPLACE_STATUS" in
           case "$MARKETPLACE_STATUS" in
             success)
               echo "| Overall result | ✅ PASS | ${MARKETPLACE_DURATION} | |" >> $GITHUB_STEP_SUMMARY
@@ -3172,7 +4468,19 @@ jobs:
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${MARKETPLACE_DURATION} | Marketplace checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              echo "| Overall result | ✅ PASS | ${MARKETPLACE_DURATION} | |" >> $GITHUB_STEP_SUMMARY
               ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${MARKETPLACE_DURATION} | Warning-only checks detected |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${MARKETPLACE_DURATION} | Marketplace checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${MARKETPLACE_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${MARKETPLACE_DURATION} | Please check sanity logs for details |" >> $GITHUB_STEP_SUMMARY
             cancelled)
               echo "| Overall result | ⚪ CANCELLED | ${MARKETPLACE_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
               ;;
@@ -3204,15 +4512,31 @@ jobs:
               "${{ steps.aurora-port-forward.outcome }}" \
               "${{ steps.aurora-sanity.outcome }}" \
               "${{ steps.aurora-sanity.outputs.warning }}")"
+          # --- Aurora (steps: aurora-prereq, aurora-endpoint, aurora-tunnel, aurora-port-forward, aurora-sanity) ---
+          if [ "${{ inputs.check_aurora }}" == "true" ]; then
+            AURORA_STATUS="$(derive_status \
+              "${{ steps.aurora-prereq.outcome }}" \
+              "${{ steps.aurora-prereq.outputs.warning }}" \
+              "${{ steps.aurora-endpoint.outcome }}" \
+              "${{ steps.aurora-tunnel.outcome }}" \
+              "${{ steps.aurora-port-forward.outcome }}" \
+              "${{ steps.aurora-sanity.outcome }}" \
+              "${{ steps.aurora-sanity.outputs.warning }}")"
           else
+            AURORA_STATUS="skipped"
             AURORA_STATUS="skipped"
           fi
 
           AURORA_DURATION_RAW="${{ steps.aurora-sanity.outputs.duration }}"
           if [ -z "$AURORA_DURATION_RAW" ] || [ "$AURORA_DURATION_RAW" = "null" ]; then
             AURORA_DURATION_RAW="${{ steps.aurora-prereq.outputs.duration }}"
+          AURORA_DURATION_RAW="${{ steps.aurora-sanity.outputs.duration }}"
+          if [ -z "$AURORA_DURATION_RAW" ] || [ "$AURORA_DURATION_RAW" = "null" ]; then
+            AURORA_DURATION_RAW="${{ steps.aurora-prereq.outputs.duration }}"
           fi
 
+          echo "aurora_status=${AURORA_STATUS}" >> $GITHUB_OUTPUT
+          echo "aurora_duration=$(format_duration "${AURORA_STATUS}" "${AURORA_DURATION_RAW}")" >> $GITHUB_OUTPUT
           echo "aurora_status=${AURORA_STATUS}" >> $GITHUB_OUTPUT
           echo "aurora_duration=$(format_duration "${AURORA_STATUS}" "${AURORA_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
@@ -3224,15 +4548,29 @@ jobs:
               "${{ steps.dynatrace-port-forward.outcome }}" \
               "${{ steps.dynatrace-sanity.outcome }}" \
               "${{ steps.dynatrace-sanity.outputs.warning }}")"
+          # --- Dynatrace (steps: dynatrace-prereq, dynatrace-port-forward, dynatrace-sanity) ---
+          if [ "${{ inputs.check_dynatrace }}" == "true" ]; then
+            DYNATRACE_STATUS="$(derive_status \
+              "${{ steps.dynatrace-prereq.outcome }}" \
+              "${{ steps.dynatrace-prereq.outputs.warning }}" \
+              "${{ steps.dynatrace-port-forward.outcome }}" \
+              "${{ steps.dynatrace-sanity.outcome }}" \
+              "${{ steps.dynatrace-sanity.outputs.warning }}")"
           else
+            DYNATRACE_STATUS="skipped"
             DYNATRACE_STATUS="skipped"
           fi
 
           DYNATRACE_DURATION_RAW="${{ steps.dynatrace-sanity.outputs.duration }}"
           if [ -z "$DYNATRACE_DURATION_RAW" ] || [ "$DYNATRACE_DURATION_RAW" = "null" ]; then
             DYNATRACE_DURATION_RAW="${{ steps.dynatrace-prereq.outputs.duration }}"
+          DYNATRACE_DURATION_RAW="${{ steps.dynatrace-sanity.outputs.duration }}"
+          if [ -z "$DYNATRACE_DURATION_RAW" ] || [ "$DYNATRACE_DURATION_RAW" = "null" ]; then
+            DYNATRACE_DURATION_RAW="${{ steps.dynatrace-prereq.outputs.duration }}"
           fi
 
+          echo "dynatrace_status=${DYNATRACE_STATUS}" >> $GITHUB_OUTPUT
+          echo "dynatrace_duration=$(format_duration "${DYNATRACE_STATUS}" "${DYNATRACE_DURATION_RAW}")" >> $GITHUB_OUTPUT
           echo "dynatrace_status=${DYNATRACE_STATUS}" >> $GITHUB_OUTPUT
           echo "dynatrace_duration=$(format_duration "${DYNATRACE_STATUS}" "${DYNATRACE_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
@@ -3252,7 +4590,25 @@ jobs:
               "${{ steps.kafka-sanity.outputs.warning }}")"
           else
             KAFKA_STATUS="skipped"
+          # --- EKS Runtime Diagnostics (steps: eks-diagnostics) ---
+          if [ "${{ inputs.run_eks_diagnostics }}" == "true" ]; then
+            DIAG_STATUS="${{ steps.eks-diagnostics.outcome }}"
+          else
+            DIAG_STATUS="skipped"
           fi
+          echo "eks_diagnostics_status=${DIAG_STATUS}" >> $GITHUB_OUTPUT
+          echo "eks_diagnostics_duration=$(format_duration "${DIAG_STATUS}" "${{ steps.eks-diagnostics.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Kafka (steps: kafka-sanity) ---
+          if [ "${{ inputs.check_kafka }}" == "true" ]; then
+            KAFKA_STATUS="$(derive_status \
+              "${{ steps.kafka-sanity.outcome }}" \
+              "${{ steps.kafka-sanity.outputs.warning }}")"
+          else
+            KAFKA_STATUS="skipped"
+          fi
+          echo "kafka_status=${KAFKA_STATUS}" >> $GITHUB_OUTPUT
+          echo "kafka_duration=$(format_duration "${KAFKA_STATUS}" "${{ steps.kafka-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
           echo "kafka_status=${KAFKA_STATUS}" >> $GITHUB_OUTPUT
           echo "kafka_duration=$(format_duration "${KAFKA_STATUS}" "${{ steps.kafka-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
@@ -3261,7 +4617,10 @@ jobs:
             KEYCLOAK_STATUS="$(derive_status \
               "${{ steps.keycloak-prereq.outcome }}" \
               "${{ steps.keycloak-prereq.outputs.warning }}" \
+              "${{ steps.keycloak-prereq.outputs.warning }}" \
               "${{ steps.keycloak-port-forward.outcome }}" \
+              "${{ steps.keycloak-sanity.outcome }}" \
+              "${{ steps.keycloak-sanity.outputs.warning }}")"
               "${{ steps.keycloak-sanity.outcome }}" \
               "${{ steps.keycloak-sanity.outputs.warning }}")"
           else
@@ -3313,17 +4672,61 @@ jobs:
           LITELLM_DURATION_RAW="${{ steps.litellm-sanity.outputs.duration }}"
           if [ -z "$LITELLM_DURATION_RAW" ] || [ "$LITELLM_DURATION_RAW" = "null" ]; then
             LITELLM_DURATION_RAW="${{ steps.litellm-prereq.outputs.duration }}"
+          # --- LiteLLM (steps: litellm-prereq, litellm-api-key, litellm-port-forward, litellm-sanity) ---
+          if [ "${{ inputs.check_litellm }}" == "true" ]; then
+            LITELLM_PREREQ_STATUS="${{ steps.litellm-prereq.outputs.prereq_status }}"
+            if [ -z "$LITELLM_PREREQ_STATUS" ] || [ "$LITELLM_PREREQ_STATUS" = "null" ]; then
+              if [ "${{ steps.litellm-prereq.outcome }}" = "success" ]; then
+                LITELLM_PREREQ_STATUS="passed"
+              elif [ "${{ steps.litellm-prereq.outcome }}" = "skipped" ]; then
+                LITELLM_PREREQ_STATUS="skipped"
+              elif [ "${{ steps.litellm-prereq.outcome }}" = "cancelled" ]; then
+                LITELLM_PREREQ_STATUS="cancelled"
+              else
+                LITELLM_PREREQ_STATUS="failed"
+              fi
+            fi
+
+            LITELLM_BASE_STATUS="$(derive_status \
+              "${{ steps.litellm-api-key.outcome }}" \
+              "${{ steps.litellm-port-forward.outcome }}" \
+              "${{ steps.litellm-sanity.outcome }}" \
+              "${{ steps.litellm-sanity.outputs.warning }}")"
+
+            if [ "$LITELLM_PREREQ_STATUS" = "failed" ]; then
+              LITELLM_STATUS="failure"
+            elif [ "$LITELLM_BASE_STATUS" != "success" ]; then
+              LITELLM_STATUS="$LITELLM_BASE_STATUS"
+            elif [ "$LITELLM_PREREQ_STATUS" = "warning" ]; then
+              LITELLM_STATUS="warning"
+            else
+              LITELLM_STATUS="success"
+            fi
+          else
+            LITELLM_STATUS="skipped"
+          fi
+
+          LITELLM_DURATION_RAW="${{ steps.litellm-sanity.outputs.duration }}"
+          if [ -z "$LITELLM_DURATION_RAW" ] || [ "$LITELLM_DURATION_RAW" = "null" ]; then
+            LITELLM_DURATION_RAW="${{ steps.litellm-prereq.outputs.duration }}"
           fi
 
           echo "litellm_status=${LITELLM_STATUS}" >> $GITHUB_OUTPUT
           echo "litellm_duration=$(format_duration "${LITELLM_STATUS}" "${LITELLM_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
+          echo "litellm_status=${LITELLM_STATUS}" >> $GITHUB_OUTPUT
+          echo "litellm_duration=$(format_duration "${LITELLM_STATUS}" "${LITELLM_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
+          # --- Milvus (steps: milvus-prereq, milvus-port-forward, milvus-sanity) ---
           # --- Milvus (steps: milvus-prereq, milvus-port-forward, milvus-sanity) ---
           if [ "${{ inputs.check_milvus }}" == "true" ]; then
             MILVUS_STATUS="$(derive_status \
               "${{ steps.milvus-prereq.outcome }}" \
               "${{ steps.milvus-prereq.outputs.warning }}" \
+              "${{ steps.milvus-prereq.outputs.warning }}" \
               "${{ steps.milvus-port-forward.outcome }}" \
+              "${{ steps.milvus-sanity.outcome }}" \
+              "${{ steps.milvus-sanity.outputs.warning }}")"
               "${{ steps.milvus-sanity.outcome }}" \
               "${{ steps.milvus-sanity.outputs.warning }}")"
           else
@@ -3347,9 +4750,48 @@ jobs:
               "${{ steps.minio-port-forward.outcome }}" \
               "${{ steps.minio-sanity.outcome }}" \
               "${{ steps.minio-sanity.outputs.warning }}")"
+
+          # --- MinIO (steps: minio-prereq, minio-credentials, minio-port-forward, minio-sanity) ---
+          if [ "${{ inputs.check_minio }}" == "true" ]; then
+            MINIO_STATUS="$(derive_status \
+              "${{ steps.minio-prereq.outcome }}" \
+              "${{ steps.minio-prereq.outputs.warning }}" \
+              "${{ steps.minio-credentials.outcome }}" \
+              "${{ steps.minio-port-forward.outcome }}" \
+              "${{ steps.minio-sanity.outcome }}" \
+              "${{ steps.minio-sanity.outputs.warning }}")"
           else
             MINIO_STATUS="skipped"
+            MINIO_STATUS="skipped"
           fi
+
+          MINIO_DURATION_RAW="${{ steps.minio-sanity.outputs.duration }}"
+          if [ -z "$MINIO_DURATION_RAW" ] || [ "$MINIO_DURATION_RAW" = "null" ]; then
+            MINIO_DURATION_RAW="${{ steps.minio-prereq.outputs.duration }}"
+          fi
+
+          echo "minio_status=${MINIO_STATUS}" >> $GITHUB_OUTPUT
+          echo "minio_duration=$(format_duration "${MINIO_STATUS}" "${MINIO_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
+          # --- OPA (steps: opa-prereq, opa-port-forward, opa-sanity) ---
+          if [ "${{ inputs.check_opa }}" == "true" ]; then
+            OPA_STATUS="$(derive_status \
+              "${{ steps.opa-prereq.outcome }}" \
+              "${{ steps.opa-prereq.outputs.warning }}" \
+              "${{ steps.opa-port-forward.outcome }}" \
+              "${{ steps.opa-sanity.outcome }}" \
+              "${{ steps.opa-sanity.outputs.warning }}")"
+          else
+            OPA_STATUS="skipped"
+          fi
+
+          OPA_DURATION_RAW="${{ steps.opa-sanity.outputs.duration }}"
+          if [ -z "$OPA_DURATION_RAW" ] || [ "$OPA_DURATION_RAW" = "null" ]; then
+            OPA_DURATION_RAW="${{ steps.opa-prereq.outputs.duration }}"
+          fi
+
+          echo "opa_status=${OPA_STATUS}" >> $GITHUB_OUTPUT
+          echo "opa_duration=$(format_duration "${OPA_STATUS}" "${OPA_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
           MINIO_DURATION_RAW="${{ steps.minio-sanity.outputs.duration }}"
           if [ -z "$MINIO_DURATION_RAW" ] || [ "$MINIO_DURATION_RAW" = "null" ]; then
@@ -3384,8 +4826,11 @@ jobs:
             REDIS_STATUS="$(derive_status \
               "${{ steps.redis-prereq.outcome }}" \
               "${{ steps.redis-prereq.outputs.warning }}" \
+              "${{ steps.redis-prereq.outputs.warning }}" \
               "${{ steps.redis-password.outcome }}" \
               "${{ steps.redis-port-forward.outcome }}" \
+              "${{ steps.redis-sanity.outcome }}" \
+              "${{ steps.redis-sanity.outputs.warning }}")"
               "${{ steps.redis-sanity.outcome }}" \
               "${{ steps.redis-sanity.outputs.warning }}")"
           else
@@ -3419,15 +4864,40 @@ jobs:
               "${{ steps.temporal-port-forward.outcome }}" \
               "${{ steps.temporal-sanity.outcome }}" \
               "${{ steps.temporal-sanity.outputs.warning }}")"
+          # --- SecGov Audit Consumers (steps: secgov-audit-prereq) ---
+          if [ "${{ inputs.check_secgov_audit_consumers }}" == "true" ]; then
+            SECGOV_AUDIT_STATUS="$(derive_status \
+              "${{ steps.secgov-audit-prereq.outcome }}" \
+              "${{ steps.secgov-audit-prereq.outputs.warning }}")"
           else
+            SECGOV_AUDIT_STATUS="skipped"
+          fi
+          echo "secgov_audit_status=${SECGOV_AUDIT_STATUS}" >> $GITHUB_OUTPUT
+          echo "secgov_audit_duration=$(format_duration "${SECGOV_AUDIT_STATUS}" "${{ steps.secgov-audit-prereq.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- Temporal (steps: temporal-prereq, temporal-port-forward, temporal-sanity) ---
+          if [ "${{ inputs.check_temporal }}" == "true" ]; then
+            TEMPORAL_STATUS="$(derive_status \
+              "${{ steps.temporal-prereq.outcome }}" \
+              "${{ steps.temporal-prereq.outputs.warning }}" \
+              "${{ steps.temporal-port-forward.outcome }}" \
+              "${{ steps.temporal-sanity.outcome }}" \
+              "${{ steps.temporal-sanity.outputs.warning }}")"
+          else
+            TEMPORAL_STATUS="skipped"
             TEMPORAL_STATUS="skipped"
           fi
 
           TEMPORAL_DURATION_RAW="${{ steps.temporal-sanity.outputs.duration }}"
           if [ -z "$TEMPORAL_DURATION_RAW" ] || [ "$TEMPORAL_DURATION_RAW" = "null" ]; then
             TEMPORAL_DURATION_RAW="${{ steps.temporal-prereq.outputs.duration }}"
+          TEMPORAL_DURATION_RAW="${{ steps.temporal-sanity.outputs.duration }}"
+          if [ -z "$TEMPORAL_DURATION_RAW" ] || [ "$TEMPORAL_DURATION_RAW" = "null" ]; then
+            TEMPORAL_DURATION_RAW="${{ steps.temporal-prereq.outputs.duration }}"
           fi
 
+          echo "temporal_status=${TEMPORAL_STATUS}" >> $GITHUB_OUTPUT
+          echo "temporal_duration=$(format_duration "${TEMPORAL_STATUS}" "${TEMPORAL_DURATION_RAW}")" >> $GITHUB_OUTPUT
           echo "temporal_status=${TEMPORAL_STATUS}" >> $GITHUB_OUTPUT
           echo "temporal_duration=$(format_duration "${TEMPORAL_STATUS}" "${TEMPORAL_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
@@ -3436,8 +4906,11 @@ jobs:
             TIMESCALEDB_STATUS="$(derive_status \
               "${{ steps.timescaledb-prereq.outcome }}" \
               "${{ steps.timescaledb-prereq.outputs.warning }}" \
+              "${{ steps.timescaledb-prereq.outputs.warning }}" \
               "${{ steps.timescaledb-credentials.outcome }}" \
               "${{ steps.timescaledb-port-forward.outcome }}" \
+              "${{ steps.timescaledb-sanity.outcome }}" \
+              "${{ steps.timescaledb-sanity.outputs.warning }}")"
               "${{ steps.timescaledb-sanity.outcome }}" \
               "${{ steps.timescaledb-sanity.outputs.warning }}")"
           else
@@ -3498,10 +4971,60 @@ jobs:
               "${{ steps.security-api-port-forward.outcome }}" \
               "${{ steps.security-api-sanity.outcome }}" \
               "${{ steps.security-api-sanity.outputs.warning }}")"
+          # --- Enterprise Memory (steps: enterprise-memory-prereq, enterprise-memory-sanity) ---
+          if [ "${{ inputs.check_enterprise_memory }}" == "true" ]; then
+            EM_STATUS="$(derive_status \
+              "${{ steps.enterprise-memory-prereq.outcome }}" \
+              "${{ steps.enterprise-memory-prereq.outputs.warning }}" \
+              "${{ steps.enterprise-memory-sanity.outcome }}" \
+              "${{ steps.enterprise-memory-sanity.outputs.warning }}")"
           else
+            EM_STATUS="skipped"
+          fi
+
+          EM_DURATION_RAW="${{ steps.enterprise-memory-sanity.outputs.duration }}"
+          if [ -z "$EM_DURATION_RAW" ] || [ "$EM_DURATION_RAW" = "null" ]; then
+            EM_DURATION_RAW="${{ steps.enterprise-memory-prereq.outputs.duration }}"
+          fi
+
+          echo "enterprise_memory_status=${EM_STATUS}" >> $GITHUB_OUTPUT
+          echo "enterprise_memory_duration=$(format_duration "${EM_STATUS}" "${EM_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
+          # --- Integration Hub (steps: integration-hub-prereq, integration-hub-sanity) ---
+          if [ "${{ inputs.check_integration_hub }}" == "true" ]; then
+            IH_STATUS="$(derive_status \
+              "${{ steps.integration-hub-prereq.outcome }}" \
+              "${{ steps.integration-hub-prereq.outputs.warning }}" \
+              "${{ steps.integration-hub-sanity.outcome }}" \
+              "${{ steps.integration-hub-sanity.outputs.warning }}")"
+          else
+            IH_STATUS="skipped"
+          fi
+
+          IH_DURATION_RAW="${{ steps.integration-hub-sanity.outputs.duration }}"
+          if [ -z "$IH_DURATION_RAW" ] || [ "$IH_DURATION_RAW" = "null" ]; then
+            IH_DURATION_RAW="${{ steps.integration-hub-prereq.outputs.duration }}"
+          fi
+
+          echo "integration_hub_status=${IH_STATUS}" >> $GITHUB_OUTPUT
+          echo "integration_hub_duration=$(format_duration "${IH_STATUS}" "${IH_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
+          # --- Security API (steps: security-api-prereq, security-api-port-forward, security-api-sanity) ---
+          if [ "${{ inputs.check_security_api }}" == "true" ]; then
+            SECURITY_API_STATUS="$(derive_status \
+              "${{ steps.security-api-prereq.outcome }}" \
+              "${{ steps.security-api-prereq.outputs.warning }}" \
+              "${{ steps.security-api-port-forward.outcome }}" \
+              "${{ steps.security-api-sanity.outcome }}" \
+              "${{ steps.security-api-sanity.outputs.warning }}")"
+          else
+            SECURITY_API_STATUS="skipped"
             SECURITY_API_STATUS="skipped"
           fi
 
+          SECURITY_API_DURATION_RAW="${{ steps.security-api-sanity.outputs.duration }}"
+          if [ -z "$SECURITY_API_DURATION_RAW" ] || [ "$SECURITY_API_DURATION_RAW" = "null" ]; then
+            SECURITY_API_DURATION_RAW="${{ steps.security-api-prereq.outputs.duration }}"
           SECURITY_API_DURATION_RAW="${{ steps.security-api-sanity.outputs.duration }}"
           if [ -z "$SECURITY_API_DURATION_RAW" ] || [ "$SECURITY_API_DURATION_RAW" = "null" ]; then
             SECURITY_API_DURATION_RAW="${{ steps.security-api-prereq.outputs.duration }}"
@@ -3509,11 +5032,16 @@ jobs:
 
           echo "security_api_status=${SECURITY_API_STATUS}" >> $GITHUB_OUTPUT
           echo "security_api_duration=$(format_duration "${SECURITY_API_STATUS}" "${SECURITY_API_DURATION_RAW}")" >> $GITHUB_OUTPUT
+          echo "security_api_status=${SECURITY_API_STATUS}" >> $GITHUB_OUTPUT
+          echo "security_api_duration=$(format_duration "${SECURITY_API_STATUS}" "${SECURITY_API_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
           # --- Tools API (steps: tools-api-prereq, tools-api-sanity) ---
           if [ "${{ inputs.check_tools_api }}" == "true" ]; then
             TOOLS_API_STATUS="$(derive_status \
               "${{ steps.tools-api-prereq.outcome }}" \
+              "${{ steps.tools-api-prereq.outputs.warning }}" \
+              "${{ steps.tools-api-sanity.outcome }}" \
+              "${{ steps.tools-api-sanity.outputs.warning }}")"
               "${{ steps.tools-api-prereq.outputs.warning }}" \
               "${{ steps.tools-api-sanity.outcome }}" \
               "${{ steps.tools-api-sanity.outputs.warning }}")"
@@ -3536,15 +5064,28 @@ jobs:
               "${{ steps.marketplace-sanity.outcome }}" \
               "${{ steps.marketplace-prereq.outputs.warning_only }}" \
               "${{ steps.marketplace-sanity.outputs.warning_only }}")"
+          # --- Marketplace (steps: marketplace-prereq, marketplace-sanity) ---
+          if [ "${{ inputs.check_marketplace }}" == "true" ]; then
+            MARKETPLACE_STATUS="$(derive_status \
+              "${{ steps.marketplace-prereq.outcome }}" \
+              "${{ steps.marketplace-sanity.outcome }}" \
+              "${{ steps.marketplace-prereq.outputs.warning_only }}" \
+              "${{ steps.marketplace-sanity.outputs.warning_only }}")"
           else
+            MARKETPLACE_STATUS="skipped"
             MARKETPLACE_STATUS="skipped"
           fi
 
           MARKETPLACE_DURATION_RAW="${{ steps.marketplace-sanity.outputs.duration }}"
           if [ -z "$MARKETPLACE_DURATION_RAW" ] || [ "$MARKETPLACE_DURATION_RAW" = "null" ]; then
             MARKETPLACE_DURATION_RAW="${{ steps.marketplace-prereq.outputs.duration }}"
+          MARKETPLACE_DURATION_RAW="${{ steps.marketplace-sanity.outputs.duration }}"
+          if [ -z "$MARKETPLACE_DURATION_RAW" ] || [ "$MARKETPLACE_DURATION_RAW" = "null" ]; then
+            MARKETPLACE_DURATION_RAW="${{ steps.marketplace-prereq.outputs.duration }}"
           fi
 
+          echo "marketplace_status=${MARKETPLACE_STATUS}" >> $GITHUB_OUTPUT
+          echo "marketplace_duration=$(format_duration "${MARKETPLACE_STATUS}" "${MARKETPLACE_DURATION_RAW}")" >> $GITHUB_OUTPUT
           echo "marketplace_status=${MARKETPLACE_STATUS}" >> $GITHUB_OUTPUT
           echo "marketplace_duration=$(format_duration "${MARKETPLACE_STATUS}" "${MARKETPLACE_DURATION_RAW}")" >> $GITHUB_OUTPUT
       # ------------------------------------------
@@ -3560,10 +5101,12 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Component | Status | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|---|---|---:|---|" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|---:|---|" >> $GITHUB_STEP_SUMMARY
 
           outcome_to_status() {
             case "$1" in
               success)   echo "✅ PASS" ;;
+              warning)   echo "⚠️ WARNING" ;;
               warning)   echo "⚠️ WARNING" ;;
               failure)   echo "❌ FAILED" ;;
               cancelled) echo "🚫 CANCELLED" ;;
@@ -3655,7 +5198,95 @@ jobs:
             [marketplace]="${{ steps.results.outputs.marketplace_duration }}"
           )
 
+          # Single component metadata map for grouped display/order in summary.
+          declare -A COMPONENT_DISPLAY=(
+            [aurora]="Aurora"
+            [dynatrace]="Dynatrace"
+            [eks_diagnostics]="EKS Diagnostics"
+            [kafka]="Kafka"
+            [keycloak]="Keycloak"
+            [litellm]="LiteLLM"
+            [milvus]="Milvus"
+            [minio]="MinIO"
+            [opa]="OPA"
+            [redis]="Redis"
+            [secgov_audit]="SecGov Audit Consumers"
+            [temporal]="Temporal"
+            [timescaledb]="TimescaleDB"
+            [enterprise_memory]="Enterprise Memory"
+            [integration_hub]="Integration Hub"
+            [security_api]="Security API"
+            [tools_api]="Tools API"
+            [marketplace]="Marketplace"
+          )
+          declare -A COMPONENT_AREA=(
+            [aurora]="DevOps"
+            [dynatrace]="DevOps"
+            [eks_diagnostics]="DevOps"
+            [kafka]="DevOps"
+            [keycloak]="DevOps"
+            [litellm]="DevOps"
+            [milvus]="DevOps"
+            [minio]="DevOps"
+            [opa]="DevOps"
+            [redis]="DevOps"
+            [secgov_audit]="DevOps"
+            [temporal]="DevOps"
+            [timescaledb]="DevOps"
+            [enterprise_memory]="App"
+            [integration_hub]="App"
+            [security_api]="App"
+            [tools_api]="App"
+            [marketplace]="App"
+          )
+          declare -A COMPONENT_NOTES=()
+          declare -A STATUS_BY_KEY=(
+            [aurora]="${{ steps.results.outputs.aurora_status }}"
+            [dynatrace]="${{ steps.results.outputs.dynatrace_status }}"
+            [eks_diagnostics]="${{ steps.results.outputs.eks_diagnostics_status }}"
+            [kafka]="${{ steps.results.outputs.kafka_status }}"
+            [keycloak]="${{ steps.results.outputs.keycloak_status }}"
+            [litellm]="${{ steps.results.outputs.litellm_status }}"
+            [milvus]="${{ steps.results.outputs.milvus_status }}"
+            [minio]="${{ steps.results.outputs.minio_status }}"
+            [opa]="${{ steps.results.outputs.opa_status }}"
+            [redis]="${{ steps.results.outputs.redis_status }}"
+            [secgov_audit]="${{ steps.results.outputs.secgov_audit_status }}"
+            [temporal]="${{ steps.results.outputs.temporal_status }}"
+            [enterprise_memory]="${{ steps.results.outputs.enterprise_memory_status }}"
+            [integration_hub]="${{ steps.results.outputs.integration_hub_status }}"
+            [security_api]="${{ steps.results.outputs.security_api_status }}"
+            [timescaledb]="${{ steps.results.outputs.timescaledb_status }}"
+            [tools_api]="${{ steps.results.outputs.tools_api_status }}"
+            [marketplace]="${{ steps.results.outputs.marketplace_status }}"
+          )
+          declare -A DURATION_BY_KEY=(
+            [aurora]="${{ steps.results.outputs.aurora_duration }}"
+            [dynatrace]="${{ steps.results.outputs.dynatrace_duration }}"
+            [eks_diagnostics]="${{ steps.results.outputs.eks_diagnostics_duration }}"
+            [kafka]="${{ steps.results.outputs.kafka_duration }}"
+            [keycloak]="${{ steps.results.outputs.keycloak_duration }}"
+            [litellm]="${{ steps.results.outputs.litellm_duration }}"
+            [milvus]="${{ steps.results.outputs.milvus_duration }}"
+            [minio]="${{ steps.results.outputs.minio_duration }}"
+            [opa]="${{ steps.results.outputs.opa_duration }}"
+            [redis]="${{ steps.results.outputs.redis_duration }}"
+            [secgov_audit]="${{ steps.results.outputs.secgov_audit_duration }}"
+            [temporal]="${{ steps.results.outputs.temporal_duration }}"
+            [enterprise_memory]="${{ steps.results.outputs.enterprise_memory_duration }}"
+            [integration_hub]="${{ steps.results.outputs.integration_hub_duration }}"
+            [security_api]="${{ steps.results.outputs.security_api_duration }}"
+            [timescaledb]="${{ steps.results.outputs.timescaledb_duration }}"
+            [tools_api]="${{ steps.results.outputs.tools_api_duration }}"
+            [marketplace]="${{ steps.results.outputs.marketplace_duration }}"
+          )
+
           emit_row() {
+            local key="$1"
+            local name="${COMPONENT_DISPLAY[$key]}"
+            local status="${STATUS_BY_KEY[$key]}"
+            local duration="${DURATION_BY_KEY[$key]}"
+            local base_note="${COMPONENT_NOTES[$key]}"
             local key="$1"
             local name="${COMPONENT_DISPLAY[$key]}"
             local status="${STATUS_BY_KEY[$key]}"
@@ -3664,8 +5295,49 @@ jobs:
             local display
             display=$(outcome_to_status "$status")
 
+
             if [ "$status" == "skipped" ]; then
               echo "| ${name} | ⏭️ SKIPPED | ${duration} | Not selected |" >> $GITHUB_STEP_SUMMARY
+            elif [ "$status" == "warning" ]; then
+              if [ -n "$base_note" ]; then
+                echo "| ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected; ${base_note} |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected |" >> $GITHUB_STEP_SUMMARY
+              fi
+            else
+              if [ -n "$base_note" ]; then
+                echo "| ${name} | ${display} | ${duration} | Check component details for logs; ${base_note} |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| ${name} | ${display} | ${duration} | Check component details for logs |" >> $GITHUB_STEP_SUMMARY
+              fi
+            fi
+          }
+
+          # DevOps group (alphabetical)
+          echo "| **DevOps components** |  |  |  |" >> $GITHUB_STEP_SUMMARY
+          emit_row aurora
+          emit_row dynatrace
+          emit_row eks_diagnostics
+          emit_row kafka
+          emit_row keycloak
+          emit_row litellm
+          emit_row milvus
+          emit_row minio
+          emit_row opa
+          emit_row redis
+          emit_row secgov_audit
+          emit_row temporal
+          emit_row timescaledb
+
+          # App group (alphabetical)
+          echo "| **App components** |  |  |  |" >> $GITHUB_STEP_SUMMARY
+          emit_row enterprise_memory
+          emit_row integration_hub
+          emit_row security_api
+          emit_row tools_api
+
+          # App extension (legacy)
+          emit_row marketplace
             elif [ "$status" == "warning" ]; then
               if [ -n "$base_note" ]; then
                 echo "| ${name} | ⚠️ WARNING | ${duration} | Warning-only checks detected; ${base_note} |" >> $GITHUB_STEP_SUMMARY
@@ -3724,6 +5396,7 @@ jobs:
           mkdir -p sanity-logs-artifact
 
           for component in aurora dynatrace eks-diagnostics kafka keycloak litellm milvus minio opa redis secgov-audit temporal timescaledb enterprise-memory integration-hub security-api tools-api marketplace; do
+          for component in aurora dynatrace eks-diagnostics kafka keycloak litellm milvus minio opa redis secgov-audit temporal timescaledb enterprise-memory integration-hub security-api tools-api marketplace; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_k8s_prerequisites.log" ]; then
@@ -3740,6 +5413,13 @@ jobs:
               cp ".github/scripts/__logs__/${component}_summary.log" "sanity-logs-artifact/$component/summary.log"
             fi
           done
+
+          # Copy LiteLLM test images (produced by image generation checks) into the litellm artifact folder
+          if [ -d ".github/scripts/__logs__" ]; then
+            find .github/scripts/__logs__ -maxdepth 1 -name "*_test_image.*" | while read -r img_file; do
+              cp "$img_file" "sanity-logs-artifact/litellm/"
+            done
+          fi
 
           jq -n \
             --arg environment "${{ inputs.environment }}" \
@@ -3763,6 +5443,8 @@ jobs:
             --arg litellm_duration "${{ steps.results.outputs.litellm_duration }}" \
             --arg eks_diagnostics_status "${{ steps.results.outputs.eks_diagnostics_status }}" \
             --arg eks_diagnostics_duration "${{ steps.results.outputs.eks_diagnostics_duration }}" \
+            --arg eks_diagnostics_status "${{ steps.results.outputs.eks_diagnostics_status }}" \
+            --arg eks_diagnostics_duration "${{ steps.results.outputs.eks_diagnostics_duration }}" \
             --arg redis_status "${{ steps.results.outputs.redis_status }}" \
             --arg redis_duration "${{ steps.results.outputs.redis_duration }}" \
             --arg minio_status "${{ steps.results.outputs.minio_status }}" \
@@ -3781,11 +5463,18 @@ jobs:
             --arg secgov_audit_duration "${{ steps.results.outputs.secgov_audit_duration }}" \
             --arg marketplace_status "${{ steps.results.outputs.marketplace_status }}" \
             --arg marketplace_duration "${{ steps.results.outputs.marketplace_duration }}" \
+            --arg secgov_audit_status "${{ steps.results.outputs.secgov_audit_status }}" \
+            --arg secgov_audit_duration "${{ steps.results.outputs.secgov_audit_duration }}" \
+            --arg marketplace_status "${{ steps.results.outputs.marketplace_status }}" \
+            --arg marketplace_duration "${{ steps.results.outputs.marketplace_duration }}" \
             '{
               environment: $environment,
               region: $region,
               timestamp: $timestamp,
               components: {
+                aurora: {
+                  status: $aurora_status,
+                  duration: $aurora_duration
                 aurora: {
                   status: $aurora_status,
                   duration: $aurora_duration
@@ -3798,10 +5487,17 @@ jobs:
                   status: $eks_diagnostics_status,
                   duration: $eks_diagnostics_duration
                 },
+                eks_diagnostics: {
+                  status: $eks_diagnostics_status,
+                  duration: $eks_diagnostics_duration
+                },
                 kafka: {
                   status: $kafka_status,
                   duration: $kafka_duration
                 },
+                keycloak: {
+                  status: $kc_status,
+                  duration: $kc_duration
                 keycloak: {
                   status: $kc_status,
                   duration: $kc_duration
@@ -3810,6 +5506,9 @@ jobs:
                   status: $litellm_status,
                   duration: $litellm_duration
                 },
+                milvus: {
+                  status: $milvus_status,
+                  duration: $milvus_duration
                 milvus: {
                   status: $milvus_status,
                   duration: $milvus_duration
@@ -3834,10 +5533,29 @@ jobs:
                   status: $temp_status,
                   duration: $temp_duration
                 },
+                opa: {
+                  status: $opa_status,
+                  duration: $opa_duration
+                },
+                redis: {
+                  status: $redis_status,
+                  duration: $redis_duration
+                },
+                secgov_audit: {
+                  status: $secgov_audit_status,
+                  duration: $secgov_audit_duration
+                },
+                temporal: {
+                  status: $temp_status,
+                  duration: $temp_duration
+                },
                 timescaledb: {
                   status: $timescaledb_status,
                   duration: $timescaledb_duration
                 },
+                enterprise_memory: {
+                  status: $em_status,
+                  duration: $em_duration
                 enterprise_memory: {
                   status: $em_status,
                   duration: $em_duration
@@ -3857,12 +5575,24 @@ jobs:
                 marketplace: {
                   status: $marketplace_status,
                   duration: $marketplace_duration
+                security_api: {
+                  status: $security_api_status,
+                  duration: $security_api_duration
+                },
+                tools_api: {
+                  status: $tools_api_status,
+                  duration: $tools_api_duration
+                },
+                marketplace: {
+                  status: $marketplace_status,
+                  duration: $marketplace_duration
                 }
               }
             }' > sanity-logs-artifact/summary.json
 
       - name: Upload Structured Artifact
         if: always()
+        uses: actions/upload-artifact@v5
         uses: actions/upload-artifact@v5
         with:
           name: sanity-details-logs
@@ -3880,6 +5610,7 @@ jobs:
       - name: Overall Result (Quick Access)
         run: |
           HAS_WARNING="false"
+          HAS_FAILURE="false"
           for status in \
             "${{ needs.sanity-checks.outputs.aurora_status }}" \
             "${{ needs.sanity-checks.outputs.dynatrace_status }}" \
@@ -3899,15 +5630,21 @@ jobs:
             "${{ needs.sanity-checks.outputs.security_api_status }}" \
             "${{ needs.sanity-checks.outputs.tools_api_status }}" \
             "${{ needs.sanity-checks.outputs.marketplace_status }}"; do
+            if [ "$status" = "failure" ]; then
+              HAS_FAILURE="true"
+            fi
             if [ "$status" = "warning" ]; then
               HAS_WARNING="true"
-              break
             fi
           done
 
           case "${{ needs.sanity-checks.result }}" in
             success)
-              if [ "$HAS_WARNING" = "true" ]; then
+              if [ "$HAS_FAILURE" = "true" ]; then
+                OVERALL_STATUS="❌ FAILED"
+                OVERALL_NOTE="One or more checks failed; inspect component summaries"
+                OVERALL_EXIT_CODE=1
+              elif [ "$HAS_WARNING" = "true" ]; then
                 OVERALL_STATUS="⚠️ WARNING"
                 OVERALL_NOTE="Checks completed with warnings; inspect component summaries"
                 OVERALL_EXIT_CODE=0

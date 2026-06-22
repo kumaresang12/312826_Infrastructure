@@ -96,7 +96,7 @@ resource "kubernetes_ingress_v1" "minio_console_redirect" {
 
     annotations = {
       "kubernetes.io/ingress.class"                       = var.nginx_ingress_class_name
-      "nginx.ingress.kubernetes.io/permanent-redirect"    = "https://$host/minio-console/"
+      "nginx.ingress.kubernetes.io/permanent-redirect"    = "https://${var.environment_name}-minio.${var.domain_name}/minio-console/"
     }
 
     labels = {

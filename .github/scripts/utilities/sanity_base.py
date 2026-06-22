@@ -26,10 +26,12 @@ class SanityBase:
 
     UNKNOWN_REGION_NAME: Final[str] = "unknown-region"
     UNKNOWN_ENVIRONMENT_NAME: Final[str] = "unknown-environment"
+    UNKNOWN_ENVIRONMENT_TYPE: Final[str] = "unknown-environment-type"
     DEFAULT_DOMAIN_NAME: Final[str] = "riai-le.accenture.com"
 
     REGION_NAME: str
     ENVIRONMENT_NAME: str
+    ENVIRONMENT_TYPE: str
     DOMAIN_NAME: str
     SUBDOMAIN_NAME: str
 
@@ -47,6 +49,11 @@ class SanityBase:
         # Resolve per instance to prevent warm-runtime reuse of stale env values.
         self.REGION_NAME: Final[str] = os.getenv("REGION_NAME", self.UNKNOWN_REGION_NAME)
         self.ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", self.UNKNOWN_ENVIRONMENT_NAME)
+
+        environment_type = (os.getenv("ENVIRONMENT_TYPE") or "").strip()
+        if not environment_type or environment_type == "None":
+            environment_type = self.UNKNOWN_ENVIRONMENT_TYPE
+        self.ENVIRONMENT_TYPE: Final[str] = environment_type
 
         domain_name = (os.getenv("DOMAIN_NAME") or "").strip()
         if not domain_name or domain_name == "None":
@@ -133,6 +140,23 @@ class SanityBase:
         env_name = (self.ENVIRONMENT_NAME or "").strip()
         return bool(env_name) and env_name != self.UNKNOWN_ENVIRONMENT_NAME
 
+    def is_production(self) -> bool:
+        """Return True when the environment should be treated as production.
+
+        This is a **safe-default** guard: any missing, empty, or unrecognised
+        value for ENVIRONMENT_TYPE is treated as production to prevent
+        accidental mutations in unknown environments.  Only an explicit,
+        recognised non-production type (e.g. ``"development"``, ``"staging"``)
+        will cause this method to return False.
+        """
+        match (self.ENVIRONMENT_TYPE or "").strip().lower():
+            case "production":
+                return True
+            case "" | "none" | "null" | self.UNKNOWN_ENVIRONMENT_TYPE:
+                return True
+            case _:
+                return False
+
     def context_info(self) -> None:
         """Logs contextual information about the sanity check (environment, region, component, endpoint).
 
@@ -143,6 +167,7 @@ class SanityBase:
         self.logger.info("=" * 80)
         self.logger.info("Environment: %s | Cloud: %s | Region: %s", self.ENVIRONMENT_NAME, cloud_provider.value, self.REGION_NAME)
         self.logger.info("Component: %s | Test: %s", self.component_name_friendly, self.test_target)
+        self.logger.info("Domain context: subdomain=%s | domain=%s", self.SUBDOMAIN_NAME, self.DOMAIN_NAME)
         self.logger.info("Domain context: subdomain=%s | domain=%s", self.SUBDOMAIN_NAME, self.DOMAIN_NAME)
         self.logger.info("=" * 80)
         self.logger.info("Running sanity script for '%s' ...", self.component_name_friendly)
