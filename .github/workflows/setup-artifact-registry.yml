@@ -42,22 +42,6 @@ on:
         required: false
         type: boolean
         default: false
-        default: 'SANDBOX,STAGING,ADOBE'
-      dry_run:
-        description: 'Run tofu plan only (no apply)'
-        required: false
-        type: boolean
-        default: true
-      force_build_dashboard:
-        description: 'Rebuild Dashboard image'
-        required: false
-        type: boolean
-        default: false
-      force_build_healthstatus:
-        description: 'Rebuild Healthstatus image'
-        required: false
-        type: boolean
-        default: false
       project_name:
         description: 'Project name for resource naming'
         required: false
@@ -83,22 +67,11 @@ on:
         required: true
         type: string
         default: 'arn:aws:acm:us-east-1:952787156724:certificate/80cc9229-a817-4851-a9ee-4cd4ab104b91'
-      dashboard_acm_certificate_arn:
-        description: 'SRE ECS ALB certificate ARN (required)'
-        required: true
-        type: string
-        default: 'arn:aws:acm:us-east-1:952787156724:certificate/80cc9229-a817-4851-a9ee-4cd4ab104b91'
 
 env:
   TOFU_VERSION: '1.10.6'
   APPLICATION_NAME: 'artifact-registry'
   WORKING_DIRECTORY: 'aws/artifact-registry'
-  DASHBOARD_ECR_REPO: 'sre-devops/riai-dashboard'
-  DASHBOARD_BUILD_CONTEXT: 'aws/artifact-registry/dashboard'
-  DASHBOARD_DOCKERFILE: 'aws/artifact-registry/dashboard/Dockerfile'
-  HEALTHSTATUS_ECR_REPO: 'sre-devops/riai-healthstatus'
-  HEALTHSTATUS_BUILD_CONTEXT: 'aws/artifact-registry/healthstatus'
-  HEALTHSTATUS_DOCKERFILE: 'aws/artifact-registry/healthstatus/deploy/Dockerfile'
   DASHBOARD_ECR_REPO: 'sre-devops/riai-dashboard'
   DASHBOARD_BUILD_CONTEXT: 'aws/artifact-registry/dashboard'
   DASHBOARD_DOCKERFILE: 'aws/artifact-registry/dashboard/Dockerfile'
@@ -125,17 +98,14 @@ jobs:
           MASTER_ALIAS=$(echo "${{ inputs.master_account_alias }}" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
           echo "master_alias=${MASTER_ALIAS}" >> $GITHUB_OUTPUT
 
-
           # Parse and normalize secondary aliases
           SECONDARY_RAW="${{ inputs.secondary_account_aliases }}"
           SECONDARY_ALIASES=$(echo "$SECONDARY_RAW" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
           echo "secondary_aliases=${SECONDARY_ALIASES}" >> $GITHUB_OUTPUT
 
-
           # Convert to JSON array for matrix
           SECONDARY_JSON=$(echo "$SECONDARY_ALIASES" | tr ',' '\n' | jq -R -s -c 'split("\n") | map(select(length > 0))')
           echo "secondary_aliases_json=${SECONDARY_JSON}" >> $GITHUB_OUTPUT
-
 
           echo "### Deployment Configuration" >> $GITHUB_STEP_SUMMARY
           echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
@@ -323,11 +293,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configure AWS credentials for master account
+      - name: Configure AWS credentials for master account (ENGINEERING)
+        if: needs.prepare.outputs.master_alias == 'ENGINEERING'
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
-          aws-secret-access-key: ${{ secrets[format('AWS_{0}_SECRET_ACCESS_KEY', needs.prepare.outputs.master_alias)] }}
+          aws-access-key-id: ${{ secrets.AWS_ENGINEERING_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_ENGINEERING_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Configure AWS credentials for master account (DEV)
+        if: needs.prepare.outputs.master_alias == 'DEV'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_DEV_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_DEV_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
 
       - name: Login to Amazon ECR
@@ -431,19 +410,10 @@ jobs:
       needs.resolve-image-tags.result == 'success' &&
       (needs.build-dashboard-image.result == 'success' || needs.build-dashboard-image.result == 'skipped') &&
       (needs.build-healthstatus-image.result == 'success' || needs.build-healthstatus-image.result == 'skipped')
-    needs: [prepare, resolve-image-tags, build-dashboard-image, build-healthstatus-image]
-    if: |
-      always() &&
-      !cancelled() &&
-      needs.prepare.result == 'success' &&
-      needs.resolve-image-tags.result == 'success' &&
-      (needs.build-dashboard-image.result == 'success' || needs.build-dashboard-image.result == 'skipped') &&
-      (needs.build-healthstatus-image.result == 'success' || needs.build-healthstatus-image.result == 'skipped')
     env:
       MASTER_ALIAS: ${{ needs.prepare.outputs.master_alias }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
         uses: actions/checkout@v6
 
       - name: Setup OpenTofu
@@ -452,7 +422,6 @@ jobs:
           version: ${{ env.TOFU_VERSION }}
 
       - name: Configure AWS credentials for master account
-        uses: aws-actions/configure-aws-credentials@v6
         uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', needs.prepare.outputs.master_alias)] }}
@@ -540,22 +509,6 @@ jobs:
           sre_ecs_oidc_client_id     = "${{ vars.SRE_UTILS_OIDC_CLIENT_ID }}"
           sre_ecs_oidc_client_secret = "${{ secrets.SRE_UTILS_OIDC_CLIENT_SECRET }}"
 
-
-          dashboard_image_repository    = "${{ needs.build-dashboard-image.outputs.image_repository || needs.resolve-image-tags.outputs.dashboard_repo }}"
-          dashboard_image_tag           = "${{ needs.build-dashboard-image.outputs.image_tag || needs.resolve-image-tags.outputs.dashboard_tag }}"
-          dashboard_github_token        = "${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}"
-
-          healthstatus_image_repository = "${{ needs.build-healthstatus-image.outputs.image_repository || needs.resolve-image-tags.outputs.healthstatus_repo }}"
-          healthstatus_image_tag        = "${{ needs.build-healthstatus-image.outputs.image_tag || needs.resolve-image-tags.outputs.healthstatus_tag }}"
-
-          # Shared SRE ECS Infrastructure
-          sre_ecs_acm_certificate_arn = "${{ inputs.dashboard_acm_certificate_arn }}"
-
-          # OIDC Authentication (Keycloak) for SRE ECS ALB
-          sre_ecs_oidc_issuer        = "${{ vars.SRE_UTILS_OIDC_ISSUER }}"
-          sre_ecs_oidc_client_id     = "${{ vars.SRE_UTILS_OIDC_CLIENT_ID }}"
-          sre_ecs_oidc_client_secret = "${{ secrets.SRE_UTILS_OIDC_CLIENT_SECRET }}"
-
           tags = {
             Project     = "${{ inputs.project_name }}"
             ManagedBy   = "opentofu"
@@ -566,11 +519,6 @@ jobs:
           
           echo "### OpenTofu Variables (Master)" >> $GITHUB_STEP_SUMMARY
           echo '```hcl' >> $GITHUB_STEP_SUMMARY
-          # Redact sensitive values before printing to summary
-          sed \
-            -e 's/dashboard_github_token.*/dashboard_github_token        = "***REDACTED***"/' \
-            -e 's/sre_ecs_oidc_client_secret.*/sre_ecs_oidc_client_secret = "***REDACTED***"/' \
-            terraform.tfvars >> $GITHUB_STEP_SUMMARY
           # Redact sensitive values before printing to summary
           sed \
             -e 's/dashboard_github_token.*/dashboard_github_token        = "***REDACTED***"/' \
@@ -626,18 +574,12 @@ jobs:
       !cancelled() &&
       needs.deploy-master.result == 'success' &&
       needs.prepare.outputs.secondary_aliases != ''
-    if: |
-      always() &&
-      !cancelled() &&
-      needs.deploy-master.result == 'success' &&
-      needs.prepare.outputs.secondary_aliases != ''
     strategy:
       fail-fast: false
       matrix:
         alias: ${{ fromJson(needs.prepare.outputs.secondary_aliases_json) }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
         uses: actions/checkout@v6
 
       - name: Setup OpenTofu
@@ -646,7 +588,6 @@ jobs:
           version: ${{ env.TOFU_VERSION }}
 
       - name: Configure AWS credentials for ${{ matrix.alias }}
-        uses: aws-actions/configure-aws-credentials@v6
         uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets[format('AWS_{0}_ACCESS_KEY_ID', matrix.alias)] }}
@@ -729,7 +670,6 @@ jobs:
     name: Deployment Summary
     runs-on: ubuntu-latest
     needs: [prepare, resolve-image-tags, build-dashboard-image, build-healthstatus-image, deploy-master, deploy-secondary]
-    needs: [prepare, resolve-image-tags, build-dashboard-image, build-healthstatus-image, deploy-master, deploy-secondary]
     if: always()
     steps:
       - name: Generate Summary
@@ -751,27 +691,11 @@ jobs:
             echo "| Healthstatus image | — | ❌ ${{ needs.build-healthstatus-image.result }} |" >> $GITHUB_STEP_SUMMARY
           fi
 
-          echo "| Stage | Detail | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|-------|--------|--------|" >> $GITHUB_STEP_SUMMARY
-
-          if [ "${{ needs.build-dashboard-image.result }}" == "success" ]; then
-            echo "| Dashboard image | ${{ needs.build-dashboard-image.outputs.image_repository }}:${{ needs.build-dashboard-image.outputs.image_tag }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Dashboard image | — | ❌ ${{ needs.build-dashboard-image.result }} |" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          if [ "${{ needs.build-healthstatus-image.result }}" == "success" ]; then
-            echo "| Healthstatus image | ${{ needs.build-healthstatus-image.outputs.image_repository }}:${{ needs.build-healthstatus-image.outputs.image_tag }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Healthstatus image | — | ❌ ${{ needs.build-healthstatus-image.result }} |" >> $GITHUB_STEP_SUMMARY
-          fi
-
           if [ "${{ needs.deploy-master.result }}" == "success" ]; then
             echo "| Master | ${{ needs.prepare.outputs.master_alias }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
           else
             echo "| Master | ${{ needs.prepare.outputs.master_alias }} | ❌ ${{ needs.deploy-master.result }} |" >> $GITHUB_STEP_SUMMARY
           fi
-
 
           if [ "${{ needs.deploy-secondary.result }}" == "success" ]; then
             echo "| Secondary | ${{ needs.prepare.outputs.secondary_aliases }} | ✅ Success |" >> $GITHUB_STEP_SUMMARY
@@ -780,7 +704,6 @@ jobs:
           else
             echo "| Secondary | ${{ needs.prepare.outputs.secondary_aliases }} | ❌ ${{ needs.deploy-secondary.result }} |" >> $GITHUB_STEP_SUMMARY
           fi
-
 
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ "${{ inputs.dry_run }}" == "true" ]; then

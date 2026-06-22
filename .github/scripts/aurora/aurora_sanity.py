@@ -32,7 +32,6 @@ AURORA_HOST: Final[str] = os.getenv("AURORA_HOST", os.getenv("AURORA_ENDPOINT", 
 AURORA_PORT: Final[int] = int(os.getenv("AURORA_PORT", "5432"))
 AURORA_DB_NAME: Final[str] = os.getenv("AURORA_DB_NAME", os.getenv("AURORA_DATABASE_NAME", "postgres"))
 AURORA_DB_NAME_LITELLM: Final[str] = os.getenv("AURORA_DB_NAME_LITELLM", "litellm")
-AURORA_CHECK_LITELLM_DB: Final[bool] = os.getenv("AURORA_CHECK_LITELLM_DB", "false").strip().lower() == "true"
 AURORA_USER: Final[str] = os.getenv("AURORA_USER", "")
 AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", PASSWORD_NOT_PROVIDED_PLACEHOLDER)
 AURORA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("AURORA_CONNECTION_TIMEOUT", "15"))
@@ -286,7 +285,7 @@ def aurora_sanity_main() -> None:
         1. TCP socket reachability check (no credentials required)
         2. PostgreSQL SSL protocol probe (no credentials required)
         3. Full DB connection and query check for AURORA_DB_NAME (requires credentials)
-        4. Full DB connection and query check for AURORA_DB_NAME_LITELLM (requires credentials, only when AURORA_CHECK_LITELLM_DB=true)
+        4. Full DB connection and query check for AURORA_DB_NAME_LITELLM (requires credentials)
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -303,21 +302,8 @@ def aurora_sanity_main() -> None:
     # Step 3: Full DB connection for default Aurora DB (skipped if no credentials)
     check_db_connection(db_name=AURORA_DB_NAME, test_case="TC-PRIVATE-AURORA-003")
 
-    # Step 4: Full DB connection for LiteLLM Aurora DB (only when enabled)
-    if AURORA_CHECK_LITELLM_DB:
-        check_db_connection(db_name=AURORA_DB_NAME_LITELLM, test_case="TC-PRIVATE-AURORA-004")
-    else:
-        function_name: Final[str] = f"DB Connection '{AURORA_DB_NAME_LITELLM}'"
-        logger.info("===> Skipping LiteLLM DB connection check (AURORA_CHECK_LITELLM_DB=false) <===")
-        results.add_skipped(
-            function_name,
-            (
-                f"endpoint={AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME_LITELLM}; "
-                "skipped because AURORA_CHECK_LITELLM_DB=false (LiteLLM component not selected)"
-            ),
-            None,
-            test_case="TC-PRIVATE-AURORA-004",
-        )
+    # Step 4: Full DB connection for LiteLLM Aurora DB (skipped if no credentials)
+    check_db_connection(db_name=AURORA_DB_NAME_LITELLM, test_case="TC-PRIVATE-AURORA-004")
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()

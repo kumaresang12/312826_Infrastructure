@@ -39,12 +39,10 @@ class KubernetesCommandHelpers:
         *,
         timeout: int = KUBECTL_DEFAULT_TIMEOUT,
         capture: bool = True,
-        check: bool = True,
-        log_command: bool = True,
+        check: bool = True
     ) -> subprocess.CompletedProcess[str]:
         """This is a thin wrapper around subprocess.run to centralize logging and error handling for all command executions in this module."""
-        if log_command:
-            self.logger.debug("Running command: %s", " ".join(cmd))
+        self.logger.debug("Running command: %s", " ".join(cmd))
         return subprocess.run(  # noqa: S603
             cmd,
             capture_output=capture,
@@ -57,11 +55,10 @@ class KubernetesCommandHelpers:
         self,
         *args: str,
         timeout: int = KUBECTL_DEFAULT_TIMEOUT,
-        check: bool = True,
-        log_command: bool = True,
+        check: bool = True
     ) -> subprocess.CompletedProcess[str]:
         """Run a kubectl command with the given arguments."""
-        return self.run(["kubectl", *args], timeout=timeout, check=check, log_command=log_command)
+        return self.run(["kubectl", *args], timeout=timeout, check=check)
 
     def exec_in_pod(
         self,
@@ -73,14 +70,13 @@ class KubernetesCommandHelpers:
         shell: str = "bash",
         timeout: int = KUBECTL_DEFAULT_TIMEOUT,
         check: bool = True,
-        log_command: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         """Execute a command inside a Kubernetes pod using kubectl exec."""
         kubectl_cmd = ["kubectl", "exec", "-n", namespace]
         if container:
             kubectl_cmd.extend(["-c", container])
         kubectl_cmd.extend([pod, "--", shell, "-lc", command])
-        return self.run(kubectl_cmd, timeout=timeout, check=check, log_command=log_command)
+        return self.run(kubectl_cmd, timeout=timeout, check=check)
 
     def namespace_exists(self, namespace: str) -> bool:
         """Check if a Kubernetes namespace exists."""
