@@ -569,7 +569,7 @@ jobs:
           AURORA_DURATION="${AURORA_DURATION:-N/A}"
 
           echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -769,7 +769,7 @@ jobs:
           DYNATRACE_DURATION="${DYNATRACE_DURATION:-N/A}"
 
           echo "## Dynatrace Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -846,7 +846,7 @@ jobs:
         if: always() && inputs.run_eks_diagnostics == true
         run: |
           echo "## EKS Runtime Diagnostics" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # Find the latest report directory
@@ -917,7 +917,7 @@ jobs:
           KAFKA_STATUS="$(derive_status "${{ steps.kafka-sanity.outcome }}" "${{ steps.kafka-sanity.outputs.warning }}")"
 
           echo "## Kafka Smoke Test" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -1062,7 +1062,7 @@ jobs:
           KEYCLOAK_DURATION="${KEYCLOAK_DURATION:-N/A}"
 
           echo "## Keycloak Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1286,7 +1286,7 @@ jobs:
           fi
 
           echo "## LiteLLM Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.litellm-api-key.outcome }}" = "failure" ]; then
             echo "⚠️ LiteLLM master key fetch from SSM failed." >> $GITHUB_STEP_SUMMARY
@@ -1371,14 +1371,14 @@ jobs:
           MILVUS_DATANODE_SERVICE_PORT: "9091"
           MILVUS_ETCD_SERVICE_NAME: "milvus-etcd"
           MILVUS_ETCD_SERVICE_PORT: "2379"
-          MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME: "milvus-pulsar-zookeeper"
+          MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME: "milvus-pulsar(?:v3)?-zookeeper"
           MILVUS_PULSAR_ZOOKEEPER_SERVICE_PORT: "8000"
-          MILVUS_PULSAR_BOOKIE_SERVICE_NAME: "milvus-pulsar-bookie"
+          MILVUS_PULSAR_BOOKIE_SERVICE_NAME: "milvus-pulsar(?:v3)?-bookie"
           MILVUS_PULSAR_BOOKIE_SERVICE_PORT: "8000"
-          MILVUS_PULSAR_BROKER_SERVICE_NAME: "milvus-pulsar-broker"
+          MILVUS_PULSAR_BROKER_SERVICE_NAME: "milvus-pulsar(?:v3)?-broker"
           MILVUS_PULSAR_BROKER_SERVICE_PORT: "8080"
-          MILVUS_PULSAR_PROXY_SERVICE_NAME: "milvus-pulsar-proxy"
-          MILVUS_PULSAR_PROXY_SERVICE_PORT: "8080"
+          MILVUS_PULSAR_PROXY_SERVICE_NAME: "milvus-pulsar(?:v3)?-proxy"
+          MILVUS_PULSAR_PROXY_SERVICE_PORT: "80"
         run: |
           START_TIME=$(date +%s)
           echo "Running milvus_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_NAMESPACE=$MILVUS_NAMESPACE"
@@ -1426,16 +1426,42 @@ jobs:
           kubectl port-forward svc/milvus-etcd 2379:2379 -n milvus &
           echo "MILVUS_PF_ETCD_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-pulsar-zookeeper 8000:8000 -n milvus &
+          # Resolve Pulsar service names — supports both milvus-pulsar-* (v2) and milvus-pulsarv3-* (v3) naming
+          PULSAR_ZK_SVC=$(kubectl get svc -n milvus -o name | grep -oE "milvus-pulsar(v3)?-zookeeper" | head -1)
+          PULSAR_BOOKIE_SVC=$(kubectl get svc -n milvus -o name | grep -oE "milvus-pulsar(v3)?-bookie" | head -1)
+          PULSAR_BROKER_SVC=$(kubectl get svc -n milvus -o name | grep -oE "milvus-pulsar(v3)?-broker" | head -1)
+          PULSAR_PROXY_SVC=$(kubectl get svc -n milvus -o name | grep -oE "milvus-pulsar(v3)?-proxy" | head -1)
+
+          # Fail fast if any service could not be resolved
+          for svc_var in PULSAR_ZK_SVC PULSAR_BOOKIE_SVC PULSAR_BROKER_SVC PULSAR_PROXY_SVC; do
+            svc_val="${!svc_var}"
+            if [ -z "${svc_val}" ]; then
+              echo "❌ Could not resolve Pulsar service for ${svc_var} in namespace 'milvus'. Check that the Milvus Pulsar services exist."
+              kubectl get svc -n milvus
+              exit 1
+            fi
+          done
+
+          # Detect proxy HTTP port: v3 exposes port 80, v2 exposes port 8080
+          PULSAR_PROXY_HTTP_PORT=$(kubectl get svc "${PULSAR_PROXY_SVC}" -n milvus -o jsonpath='{.spec.ports[*].port}' | tr ' ' '\n' | grep -E "^80$|^8080$" | sort -n | head -1)
+          if [ -z "${PULSAR_PROXY_HTTP_PORT}" ]; then
+            echo "❌ Could not detect HTTP port (80 or 8080) on service '${PULSAR_PROXY_SVC}' in namespace 'milvus'."
+            kubectl get svc "${PULSAR_PROXY_SVC}" -n milvus
+            exit 1
+          fi
+
+          echo "Resolved Pulsar services: zookeeper=${PULSAR_ZK_SVC}, bookie=${PULSAR_BOOKIE_SVC}, broker=${PULSAR_BROKER_SVC}, proxy=${PULSAR_PROXY_SVC} (http_port=${PULSAR_PROXY_HTTP_PORT})"
+
+          kubectl port-forward "svc/${PULSAR_ZK_SVC}" 8000:8000 -n milvus &
           echo "MILVUS_PF_ZK_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-pulsar-bookie 8001:8000 -n milvus &
+          kubectl port-forward "svc/${PULSAR_BOOKIE_SVC}" 8001:8000 -n milvus &
           echo "MILVUS_PF_BOOKIE_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-pulsar-broker 8082:8080 -n milvus &
+          kubectl port-forward "svc/${PULSAR_BROKER_SVC}" 8082:8080 -n milvus &
           echo "MILVUS_PF_BROKER_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-pulsar-proxy 8083:8080 -n milvus &
+          kubectl port-forward "svc/${PULSAR_PROXY_SVC}" 8083:${PULSAR_PROXY_HTTP_PORT} -n milvus &
           echo "MILVUS_PF_PROXY_PID=$!" >> $GITHUB_ENV
 
           MILVUS_READY=0
@@ -1520,7 +1546,7 @@ jobs:
           MILVUS_DURATION="${MILVUS_DURATION:-N/A}"
 
           echo "## Milvus Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1731,7 +1757,7 @@ jobs:
           MINIO_DURATION="${MINIO_DURATION:-N/A}"
 
           echo "## MinIO Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1892,7 +1918,7 @@ jobs:
           OPA_DURATION="${OPA_DURATION:-N/A}"
 
           echo "## OPA Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2072,7 +2098,7 @@ jobs:
           REDIS_DURATION="${REDIS_DURATION:-N/A}"
 
           echo "## Redis Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2166,7 +2192,7 @@ jobs:
           SECGOV_AUDIT_DURATION="${SECGOV_AUDIT_DURATION:-N/A}"
 
           echo "## SecGov Audit Consumers Kubernetes Validation" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2314,7 +2340,7 @@ jobs:
           TEMPORAL_DURATION="${TEMPORAL_DURATION:-N/A}"
 
           echo "## Temporal Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2537,7 +2563,7 @@ jobs:
           TSDB_DURATION="${TSDB_DURATION:-N/A}"
 
           echo "## TimescaleDB Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2656,7 +2682,7 @@ jobs:
           EM_DURATION="${EM_DURATION:-N/A}"
 
           echo "## Enterprise Memory Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2784,7 +2810,7 @@ jobs:
           IH_DURATION="${IH_DURATION:-N/A}"
 
           echo "## Integration Hub Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2936,7 +2962,7 @@ jobs:
           SECURITY_API_DURATION="${SECURITY_API_DURATION:-N/A}"
 
           echo "## Security API Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3055,7 +3081,7 @@ jobs:
           TOOLS_API_DURATION="${TOOLS_API_DURATION:-N/A}"
 
           echo "## Tools API Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3177,7 +3203,7 @@ jobs:
           MARKETPLACE_DURATION="${MARKETPLACE_DURATION:-N/A}"
 
           echo "## Marketplace Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3601,7 +3627,7 @@ jobs:
         if: always()
         run: |
           echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Final Summary Table" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -4001,7 +4027,7 @@ jobs:
           esac
 
           echo "## Overall Result Summary" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Result | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
