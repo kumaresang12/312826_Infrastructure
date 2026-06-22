@@ -267,6 +267,13 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-writer-palmyra-x5-us"
+    litellm_params = {
+      model           = "bedrock/us.writer.palmyra-x5-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-mantle-openai.gpt-oss-120b"
     litellm_params = {
       model           = "bedrock_mantle/openai.gpt-oss-120b"
