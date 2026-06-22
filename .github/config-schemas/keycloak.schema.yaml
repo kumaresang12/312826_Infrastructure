@@ -152,9 +152,11 @@ settings:
 
   # --- Kubernetes-generated resources (noise) ---
   ca.crt:
-    severity: ignore
-    compare_mode: ignore
-    notes: "Kubernetes cluster CA certificate (kube-root-ca.crt); cluster-generated, not application drift"
+    severity: warning
+    compare_mode: pattern
+    pattern: "^-----BEGIN CERTIFICATE-----((?:\\r?\\n|\\\\n)[A-Za-z0-9+/=\\r\\n\\\\n]{50,})(?:\\r?\\n|\\\\n)-----END CERTIFICATE-----$"
+    review_needed: false
+    notes: "PEM certificate should match certificate-like format; value may differ per environment but structure should remain valid."
 
   # --- Info settings ---
   KC_SPI_THEME_DEFAULT:
@@ -247,9 +249,10 @@ settings:
 
   tls.crt:
     severity: warning
-    compare_mode: exact
-    review_needed: true
-    notes: "TLS certificate; presence check; may differ per environment"
+    compare_mode: pattern
+    pattern: "^-----BEGIN CERTIFICATE-----((?:\\r?\\n|\\\\n)[A-Za-z0-9+/=\\r\\n\\\\n]{50,})(?:\\r?\\n|\\\\n)-----END CERTIFICATE-----$"
+    review_needed: false
+    notes: "TLS certificate structure check; value may differ per environment."
 
   # --- Feature flags potentially introduced recently ---
   KC_OPTIMIZED:

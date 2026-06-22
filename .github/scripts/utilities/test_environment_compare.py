@@ -2447,15 +2447,6 @@ class TestUserFacingComparison:
                 )
             ],
             "info": [],
-            "review_needed": [
-                _diff_entry(
-                    SEVERITY_INFO, "Service", "New endpoint appears",
-                    component="keycloak", namespace="keycloak", resource_name="kc-svc",
-                    source_environment="devops14", target_environment="devops18",
-                    direction="source-only", difference_type="missing_in_target", key_path="KC_SVC",
-                    compare_mode="exact", schema_severity="info", review_needed=True,
-                )
-            ],
             "all_differences": [],
             "ignored_findings": [
                 _diff_entry(
@@ -2468,7 +2459,7 @@ class TestUserFacingComparison:
             ],
         }
 
-        keycloak["all_differences"] = keycloak["critical"] + keycloak["warnings"] + keycloak["info"] + keycloak["review_needed"]
+        keycloak["all_differences"] = keycloak["critical"] + keycloak["warnings"] + keycloak["info"]
 
         minio = {
             "name": "minio",
@@ -2502,22 +2493,19 @@ class TestUserFacingComparison:
         assert user["summary"]["components_compared"] == 2
         assert user["summary"]["status_counts"]["critical"] == 1
         assert user["summary"]["status_counts"]["warning"] == 1
-        assert user["summary"]["status_counts"]["review_needed"] == 1
         assert user["summary"]["status_counts"]["ignored"] == 1
         assert user["summary"]["status_counts"]["info"] == 1
 
         keycloak_bucket = user["components"]["keycloak"]
         warning_finding = keycloak_bucket["warning"][0]
         critical_finding = keycloak_bucket["critical"][0]
-        review_needed_finding = keycloak_bucket["review_needed"][0]
         ignored_finding = keycloak_bucket["ignored"][0]
 
         assert warning_finding["status"] == "warning"
         assert critical_finding["status"] == "critical"
-        assert review_needed_finding["status"] == "review_needed"
         assert ignored_finding["status"] == "ignored"
 
-        for finding in [warning_finding, critical_finding, review_needed_finding, ignored_finding]:
+        for finding in [warning_finding, critical_finding, ignored_finding]:
             assert "component" not in finding
             assert "component" not in finding["source"]
             assert "component" not in finding["target"]
@@ -2673,6 +2661,59 @@ class TestUserFacingComparison:
         assert "## Component: keycloak" in md
         assert "### warning (1)" in md
         assert "| Difference types | Resource | Key | Message | Source observation | Target observation |" in md
+
+    def test_status_counts_match_visible_buckets(self):
+        warning_finding = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "Warning diff",
+            component="keycloak", namespace="keycloak", resource_name="kc-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="value_mismatch", key_path="KC_WARNING",
+            compare_mode="exact", schema_severity="warning",
+        )
+        info_finding = _diff_entry(
+            SEVERITY_INFO, "ConfigMap", "Info diff",
+            component="keycloak", namespace="keycloak", resource_name="kc-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="value_mismatch", key_path="KC_INFO",
+            compare_mode="exact", schema_severity="info",
+        )
+        ignored_finding = _diff_entry(
+            SEVERITY_INFO, "ConfigMap", "Ignored diff",
+            component="keycloak", namespace="keycloak", resource_name="kc-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="ignored", key_path="KC_IGNORE",
+            compare_mode="ignore", schema_severity="ignore",
+        )
+        pass_finding = _diff_entry(
+            "pass", "ConfigMap", "No-op",
+            component="keycloak", namespace="keycloak", resource_name="kc-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="pass", key_path="KC_PASS",
+            compare_mode="exact", schema_severity="warning",
+        )
+        pass_finding["difference_types"] = []
+
+        internal = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "components": [{
+                "name": "keycloak",
+                "namespace": "keycloak",
+                "all_differences": [warning_finding, info_finding, pass_finding],
+                "ignored_findings": [ignored_finding],
+            }],
+        }
+
+        user = build_user_facing_comparison(internal)
+        bucket = user["components"]["keycloak"]
+        assert user["summary"]["status_counts"]["warning"] == len(bucket["warning"])
+        assert user["summary"]["status_counts"]["info"] == len(bucket["info"])
+        assert user["summary"]["status_counts"]["pass"] == len(bucket["pass"])
+        assert user["summary"]["status_counts"]["ignored"] == len(bucket["ignored"])
+        assert user["summary"]["status_counts"]["warning"] == 1
+        assert user["summary"]["status_counts"]["info"] == 1
+        assert user["summary"]["status_counts"]["pass"] == 1
+        assert user["summary"]["status_counts"]["ignored"] == 1
 
 
 # ===========================================================================
@@ -2847,7 +2888,7 @@ class TestMarkdownReportFormat:
     def test_report_has_detailed_findings(self):
         report = self._make_report()
         assert "## Detailed findings" in report
-        assert "| Status | Compare mode | Resource | Key | Difference | Reason | Review needed |" in report
+        assert "| Status | Compare mode | Resource | Key | Difference | Reason |" in report
 
     def test_report_has_scope_line(self):
         report = self._make_report()
@@ -3246,12 +3287,23 @@ class TestCompareModes:
         entry = {"pattern": r"^(debug|info|warn|error)$"}
         result = compare_pattern("info", "debug", entry, key="LOG_LEVEL")
         assert result["difference_type"] == "pass"
+        assert result["source_pattern_status"] == "pass"
+        assert result["target_pattern_status"] == "pass"
 
     def test_pattern_fail(self):
         entry = {"pattern": r"^(debug|info|warn|error)$"}
-        result = compare_pattern("invalid", "debug", entry, key="LOG_LEVEL")
+        result = compare_pattern("invalid", "debug", entry, key="LOG_LEVEL", src_env="dev", tgt_env="prod")
         assert result["difference_type"] == "pattern_mismatch"
+        assert result["source_pattern_status"] == "fail"
+        assert result["target_pattern_status"] == "pass"
         assert "source" in result["message"]
+
+    def test_pattern_fail_both_invalid(self):
+        entry = {"pattern": r"^(debug|info|warn|error)$"}
+        result = compare_pattern("invalid-a", "invalid-b", entry, key="LOG_LEVEL")
+        assert result["difference_type"] == "pattern_mismatch"
+        assert result["source_pattern_status"] == "fail"
+        assert result["target_pattern_status"] == "fail"
 
     def test_pattern_fingerprint_skipped(self):
         entry = {"pattern": r".*"}
@@ -3570,7 +3622,7 @@ class TestReportSchemaFields:
         }
         comparison = compare_snapshots(source, source)
         summary = generate_step_summary(comparison)
-        assert "Review needed" in summary
+        assert "Review needed" not in summary
 
     def test_csv_includes_schema_fields(self):
         findings = [_diff_entry(
@@ -4688,8 +4740,9 @@ class TestKeycloakSchemaTuning:
     def test_kube_root_ca_crt_ignored(self):
         schema = self._load_keycloak_schema()
         entry = ec.get_schema_entry(schema, "ca.crt")
-        assert entry["severity"] == "ignore"
-        assert entry["compare_mode"] == "ignore"
+        assert entry["severity"] == "warning"
+        assert entry["compare_mode"] == "pattern"
+        assert "BEGIN CERTIFICATE" in entry["pattern"]
 
     def test_smtppassword_uses_policy(self):
         schema = self._load_keycloak_schema()
@@ -4767,9 +4820,243 @@ class TestSafetyNoLeakInNewArtifacts:
         assert RAW not in md
 
 
+class TestSchemaModeMatrices:
+    """Verify deterministic matrix behavior for policy/pattern compare modes."""
+
+    def _make_fingerprint(self, length, upper=False, lower=False, digit=False, special=False):
+        return {
+            "_type": "secret_fingerprint",
+            "length": length,
+            "classes": {"upper": upper, "lower": lower, "digit": digit, "special": special},
+        }
+
+    def _policy_entry(self):
+        return {
+            "severity": "critical",
+            "compare_mode": "policy",
+            "policy": {
+                "min_length": 12,
+                "required_classes": ["upper", "lower", "digit", "special"],
+            },
+            "notes": "policy mode matrix",
+        }
+
+    def _pattern_entry(self):
+        return {
+            "severity": "warning",
+            "compare_mode": "pattern",
+            "pattern": r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+\s+\[(?:SHA1|SHA256|SHA384|SHA512):[A-Fa-f0-9:]{20,}\]$",
+            "notes": "domain+sha pattern mode matrix",
+        }
+
+    def _pem_pattern_entry(self):
+        return {
+            "severity": "warning",
+            "compare_mode": "pattern",
+            "pattern": r"^-----BEGIN CERTIFICATE-----((?:\r?\n|\\n)[A-Za-z0-9+/=\r\n\\n]{50,})(?:\r?\n|\\n)-----END CERTIFICATE-----$",
+            "notes": "pem certificate mode matrix",
+        }
+
+    def test_policy_matrix_pass_pass_no_env_mismatch(self):
+        schema = {"settings": {"pw": self._policy_entry()}}
+        src_fp = self._make_fingerprint(16, upper=True, lower=True, digit=True, special=True)
+        tgt_fp = self._make_fingerprint(18, upper=True, lower=True, digit=True, special=True)
+        finding = {
+            "key": "pw",
+            "direction": "mismatch",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": src_fp,
+            "target_fingerprint": tgt_fp,
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pass"
+        assert finding["source_policy_status"] == "pass"
+        assert finding["target_policy_status"] == "pass"
+        assert finding.get("difference_types", []) == []
+
+    def test_policy_matrix_pass_fail(self):
+        schema = {"settings": {"pw": self._policy_entry()}}
+        src_fp = self._make_fingerprint(16, upper=True, lower=True, digit=True, special=True)
+        tgt_fp = self._make_fingerprint(3, upper=False, lower=True, digit=False, special=False)
+        finding = {
+            "key": "pw",
+            "direction": "mismatch",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": src_fp,
+            "target_fingerprint": tgt_fp,
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "policy_mismatch"
+        assert finding["source_policy_status"] == "pass"
+        assert finding["target_policy_status"] == "fail"
+        assert finding["difference_types"] == ["environment_mismatch", "schema_mismatch"]
+
+    def test_policy_matrix_fail_pass(self):
+        schema = {"settings": {"pw": self._policy_entry()}}
+        src_fp = self._make_fingerprint(3, upper=False, lower=True, digit=False, special=False)
+        tgt_fp = self._make_fingerprint(16, upper=True, lower=True, digit=True, special=True)
+        finding = {
+            "key": "pw",
+            "direction": "mismatch",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": src_fp,
+            "target_fingerprint": tgt_fp,
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "policy_mismatch"
+        assert finding["source_policy_status"] == "fail"
+        assert finding["target_policy_status"] == "pass"
+        assert finding["difference_types"] == ["environment_mismatch", "schema_mismatch"]
+
+    def test_policy_matrix_fail_fail(self):
+        schema = {"settings": {"pw": self._policy_entry()}}
+        src_fp = self._make_fingerprint(3, upper=False, lower=True, digit=False, special=False)
+        tgt_fp = self._make_fingerprint(3, upper=False, lower=True, digit=False, special=False)
+        finding = {
+            "key": "pw",
+            "direction": "mismatch",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": src_fp,
+            "target_fingerprint": tgt_fp,
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "policy_mismatch"
+        assert finding["source_policy_status"] == "fail"
+        assert finding["target_policy_status"] == "fail"
+        assert finding["difference_types"] == ["schema_mismatch"]
+
+    def test_pattern_matrix_pass_pass_no_env_mismatch(self):
+        schema = {"settings": {"endpoint": self._pattern_entry()}}
+        finding = {
+            "key": "endpoint",
+            "direction": "mismatch",
+            "difference_type": "pattern_mismatch",
+            "source_val": "service.dev.internal [SHA256:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA]",
+            "target_val": "service.qa.internal [SHA256:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB]",
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pass"
+        assert finding["source_pattern_status"] == "pass"
+        assert finding["target_pattern_status"] == "pass"
+        assert finding["difference_types"] == []
+
+    def test_pattern_matrix_pass_fail(self):
+        schema = {"settings": {"endpoint": self._pattern_entry()}}
+        finding = {
+            "key": "endpoint",
+            "direction": "mismatch",
+            "difference_type": "pattern_mismatch",
+            "source_val": "service.dev.internal [SHA256:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA]",
+            "target_val": "not-a-fingerprint",
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pattern_mismatch"
+        assert finding["source_pattern_status"] == "pass"
+        assert finding["target_pattern_status"] == "fail"
+        assert finding["difference_types"] == ["environment_mismatch", "schema_mismatch"]
+
+    def test_pattern_matrix_fail_fail(self):
+        schema = {"settings": {"endpoint": self._pattern_entry()}}
+        finding = {
+            "key": "endpoint",
+            "direction": "mismatch",
+            "difference_type": "pattern_mismatch",
+            "source_val": "invalid-endpoint",
+            "target_val": "invalid-endpoint-2",
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pattern_mismatch"
+        assert finding["source_pattern_status"] == "fail"
+        assert finding["target_pattern_status"] == "fail"
+        assert finding["difference_types"] == ["schema_mismatch"]
+
+    def test_pattern_matrix_certificate_values(self):
+        schema = {"settings": {"ca.crt": self._pem_pattern_entry()}}
+        source_cert = "-----BEGIN CERTIFICATE-----\n" + "A" * 80 + "\n-----END CERTIFICATE-----"
+        target_cert = "-----BEGIN CERTIFICATE-----\n" + "B" * 80 + "\n-----END CERTIFICATE-----"
+        finding = {
+            "key": "ca.crt",
+            "direction": "mismatch",
+            "difference_type": "pattern_mismatch",
+            "source_val": source_cert,
+            "target_val": target_cert,
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pass"
+        assert finding["source_pattern_status"] == "pass"
+        assert finding["target_pattern_status"] == "pass"
+        assert finding["difference_types"] == []
+
+    def test_pattern_matrix_certificate_one_invalid(self):
+        schema = {"settings": {"ca.crt": self._pem_pattern_entry()}}
+        source_cert = "-----BEGIN CERTIFICATE-----\n" + "A" * 80 + "\n-----END CERTIFICATE-----"
+        finding = {
+            "key": "ca.crt",
+            "direction": "mismatch",
+            "difference_type": "pattern_mismatch",
+            "source_val": source_cert,
+            "target_val": "not-a-cert",
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pattern_mismatch"
+        assert finding["source_pattern_status"] == "pass"
+        assert finding["target_pattern_status"] == "fail"
+        assert finding["difference_types"] == ["environment_mismatch", "schema_mismatch"]
+
+    def test_pattern_matrix_certificate_both_invalid(self):
+        schema = {"settings": {"ca.crt": self._pem_pattern_entry()}}
+        finding = {
+            "key": "ca.crt",
+            "direction": "mismatch",
+            "difference_type": "pattern_mismatch",
+            "source_val": "junk-cert-one",
+            "target_val": "junk-cert-two",
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pattern_mismatch"
+        assert finding["source_pattern_status"] == "fail"
+        assert finding["target_pattern_status"] == "fail"
+        assert finding["difference_types"] == ["schema_mismatch"]
+
+    def test_unknown_schema_entry_falls_back_to_exact_warning_and_not_crash(self):
+        schema = {"settings": {"KNOWN": {"severity": "warning", "compare_mode": "exact"}}}
+        finding = {
+            "key": "UNKNOWN_KEY",
+            "severity": "warning",
+            "direction": "mismatch",
+            "difference_type": "value_mismatch",
+            "source_val": "value-a",
+            "target_val": "value-b",
+            "source_environment": "devops14",
+            "target_environment": "adobe",
+            "compare_mode": "ignore",  # should be overridden
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "exact_mismatch"
+        assert finding["compare_mode"] == "exact"
+        assert finding["schema_severity"] == "warning"
+        assert finding["schema_notes"] == (
+            "No schema entry found for this item; falling back to exact comparison. "
+            "Please verify whether this key should be added to the schema."
+        )
+        assert finding["review_needed"] is False
+        assert finding["difference_types"] == ["environment_mismatch"]
+
+
 # ===========================================================================
 # Test: Policy validation replaces fingerprint_mismatch
-# ===========================================================================
+# =========================================================================== 
 
 
 class TestPolicyReplacesFingerprint:
