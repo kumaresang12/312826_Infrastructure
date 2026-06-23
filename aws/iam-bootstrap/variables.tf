@@ -31,8 +31,8 @@ variable "account_type" {
     - sandbox:     All branches allowed, deploys to devops* environments
     - adobe:       Adobe-specific account
     - adgp:        ADGP-specific account
-    - sap:         SAP-specific account
-    - oracle:      Oracle-specific account
+    - sap:         SAP-specific account, deploys to the 'sap' environment
+    - oracle:      Oracle-specific account, deploys to the 'oracle' environment
   EOT
   type        = string
 
