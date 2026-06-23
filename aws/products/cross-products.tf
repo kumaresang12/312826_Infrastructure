@@ -38,6 +38,23 @@ resource "keycloak_openid_audience_protocol_mapper" "integration_hub_backend_ent
   add_to_id_token          = false
 }
 
+# -----------------------------------------------------------------------------
+# Integration Hub <-> Marketplace Integration
+# -----------------------------------------------------------------------------
+# Adds an audience mapper to Integration Hub Backend's dedicated mapper set so
+# access tokens include marketplace-backend-core in aud.
+
+resource "keycloak_openid_audience_protocol_mapper" "integration_hub_backend_marketplace_audience" {
+  count                    = var.enable_integration_hub && var.enable_marketplace ? 1 : 0
+  realm_id                 = local.keycloak_realm_name
+  client_id                = module.integration_hub[0].keycloak_backend_client_uuid
+  name                     = "marketplace-backend-core-audience"
+
+  included_client_audience = module.marketplace[0].keycloak_backend_client_id
+  add_to_access_token      = true
+  add_to_id_token          = false
+}
+
 # Canvas Web <-> UMP Backend Integration
 # Adds an audience mapper to Canvas Web so access tokens include ump-backend-core in aud.
 
