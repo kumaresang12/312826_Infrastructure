@@ -1,0 +1,203 @@
+data "aws_caller_identity" "current" {}
+
+# =============================================================================
+# Namespace
+# =============================================================================
+
+resource "kubernetes_namespace" "agent_builds" {
+  metadata {
+    name = var.buildkit_namespace
+    labels = {
+      "app.kubernetes.io/name"       = "buildkit"
+      "app.kubernetes.io/managed-by" = "terraform"
+      "environment"                  = var.environment_name
+    }
+  }
+}
+
+# =============================================================================
+# IRSA — IAM Role for BuildKit job pods
+# =============================================================================
+
+data "aws_iam_policy_document" "buildkit_assume_role" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    effect  = "Allow"
+
+    principals {
+      type        = "Federated"
+      identifiers = [local.eks_oidc_provider_arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_issuer_id}:sub"
+      values   = ["system:serviceaccount:${var.buildkit_namespace}:${var.buildkit_service_account}"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${local.oidc_issuer_id}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "buildkit" {
+  name               = "buildkit-irsa-${var.environment_name}"
+  assume_role_policy = data.aws_iam_policy_document.buildkit_assume_role.json
+  tags               = local.common_tags
+}
+
+data "aws_iam_policy_document" "buildkit" {
+  # ECR auth token — account-level, required for any ECR push/pull
+  statement {
+    sid     = "ECRAuthToken"
+    effect  = "Allow"
+    actions = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  # ECR push — target agent image repository only
+  statement {
+    sid    = "ECRPush"
+    effect = "Allow"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:PutImage",
+      # Pull base layers from the same repo (layer deduplication)
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:BatchGetImage",
+    ]
+    resources = [
+      "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/${var.ecr_repo_name}"
+    ]
+  }
+
+  # S3 — read agent source zips written by Canvas backend
+  statement {
+    sid    = "S3BuildContext"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:HeadObject",
+    ]
+    resources = ["arn:aws:s3:::${var.s3_build_bucket}/builds_canvas_agent/*"]
+  }
+}
+
+resource "aws_iam_policy" "buildkit" {
+  name        = "buildkit-policy-${var.environment_name}"
+  description = "Allows BuildKit job pods to read S3 build contexts and push to ECR"
+  policy      = data.aws_iam_policy_document.buildkit.json
+  tags        = local.common_tags
+}
+
+resource "aws_iam_role_policy_attachment" "buildkit" {
+  role       = aws_iam_role.buildkit.name
+  policy_arn = aws_iam_policy.buildkit.arn
+}
+
+# =============================================================================
+# Kubernetes ServiceAccount — annotated with IRSA role
+# =============================================================================
+
+resource "kubernetes_service_account" "buildkit" {
+  metadata {
+    name      = var.buildkit_service_account
+    namespace = kubernetes_namespace.agent_builds.metadata[0].name
+    annotations = {
+      "eks.amazonaws.com/role-arn" = aws_iam_role.buildkit.arn
+    }
+    labels = {
+      "app.kubernetes.io/name"       = "buildkit"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+}
+
+# =============================================================================
+# RBAC — Allow Canvas backend to manage Jobs in agent-builds namespace
+# =============================================================================
+
+resource "kubernetes_role" "canvas_job_creator" {
+  metadata {
+    name      = "canvas-job-creator"
+    namespace = kubernetes_namespace.agent_builds.metadata[0].name
+  }
+
+  rule {
+    api_groups = ["batch"]
+    resources  = ["jobs"]
+    verbs      = ["create", "get", "list", "watch", "delete"]
+  }
+
+  # Pod access needed to poll job completion and retrieve build logs
+  rule {
+    api_groups = [""]
+    resources  = ["pods", "pods/log"]
+    verbs      = ["get", "list", "watch"]
+  }
+}
+
+resource "kubernetes_role_binding" "canvas_job_creator" {
+  metadata {
+    name      = "canvas-job-creator"
+    namespace = kubernetes_namespace.agent_builds.metadata[0].name
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role.canvas_job_creator.metadata[0].name
+  }
+
+  subject {
+    kind      = "ServiceAccount"
+    name      = var.canvas_service_account
+    namespace = var.canvas_namespace
+  }
+}
+
+# =============================================================================
+# NetworkPolicy — Build jobs need outbound HTTPS only; deny all ingress
+# =============================================================================
+
+resource "kubernetes_network_policy" "agent_builds" {
+  metadata {
+    name      = "agent-builds-network-policy"
+    namespace = kubernetes_namespace.agent_builds.metadata[0].name
+  }
+
+  spec {
+    pod_selector {} # applies to all pods in namespace
+
+    policy_types = ["Ingress", "Egress"]
+
+    # Deny all ingress — build jobs are fire-and-forget, nothing calls into them
+    # (no ingress rules = deny all)
+
+    # Allow egress to kube-dns for hostname resolution
+    egress {
+      ports {
+        port     = "53"
+        protocol = "UDP"
+      }
+      ports {
+        port     = "53"
+        protocol = "TCP"
+      }
+    }
+
+    # Allow egress HTTPS — covers S3, ECR, and base image registries (Docker Hub, GHCR)
+    egress {
+      ports {
+        port     = "443"
+        protocol = "TCP"
+      }
+    }
+  }
+}
