@@ -49,6 +49,8 @@ locals {
     sandbox     = ["devops*", "umpsbx*", "sbeng*"]
     adobe       = ["adobe"]
     adgp        = ["adgp"]
+    sap         = ["sap"]
+    oracle      = ["oracle"]
   }
 
   # Get environment patterns for the current account type
