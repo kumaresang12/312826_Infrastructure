@@ -477,7 +477,7 @@ data "kubernetes_service" "litellm" {
 resource "aws_lb_target_group" "litellm" {
   count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
 
-  name     = "${var.environment_name}-litellm-tg2"
+  name     = "${var.environment_name}-litellm-tg"
   port     = data.kubernetes_service.litellm[0].spec[0].port[0].node_port
   protocol = "HTTP"
   vpc_id   = local.vpc_id
@@ -497,7 +497,7 @@ resource "aws_lb_target_group" "litellm" {
   }
 
   tags = merge(local.common_tags, {
-    Name = "${var.environment_name}-litellm-tg2"
+    Name = "${var.environment_name}-litellm-tg"
   })
 
   lifecycle {
