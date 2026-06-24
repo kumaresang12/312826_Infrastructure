@@ -19,6 +19,14 @@ on:
         required: true
         type: string
         default: "keycloak"
+      report_level:
+        description: "Lowest user-facing report level. Use pass to include passed checks for debugging."
+        required: true
+        type: choice
+        options:
+          - ignored
+          - pass
+        default: "ignored"
 
 permissions:
   id-token: write
@@ -301,6 +309,7 @@ jobs:
             --output-md "${OUTPUT_MD}" \
             --output-csv "comparison_findings.csv" \
             --step-summary "$GITHUB_STEP_SUMMARY" \
+            --report-level "${{ inputs.report_level }}" \
             --schema-dir .github/config-schemas
 
       - name: Generate schema bootstrap

@@ -241,6 +241,18 @@ def _map_internal_difference_types(finding: dict[str, Any]) -> list[str]:
     return _ordered_unique(mapped, USER_DIFF_TYPE_ORDER)
 
 
+def _finding_compare_value(finding: dict[str, Any], side: str, *, compare_mode: str = "") -> Any:
+    """Return the best available value for schema compare-mode validation."""
+    fp_key = f"{side}_fingerprint"
+    if compare_mode == "policy":
+        if finding.get(fp_key) is not None:
+            return finding.get(fp_key)
+    value = finding.get(f"{side}_val", finding.get(f"{side}_value"))
+    if value is None and finding.get(fp_key) is not None:
+        return finding.get(fp_key)
+    return value
+
+
 def _is_noisy_resource(resource_name: str) -> bool:
     """Check if a resource name matches a known noisy/platform-generated pattern."""
     for pattern in NOISE_RESOURCE_PATTERNS:
@@ -1204,11 +1216,14 @@ def compare_pattern(
     except re.error:
         return {"difference_type": "pass"}  # invalid regex, skip
 
-    s_str = str(s_raw) if s_raw is not None else ""
-    t_str = str(t_raw) if t_raw is not None else ""
+    def _pattern_candidates(original: Any, raw: Any) -> list[str]:
+        candidates = [str(raw) if raw is not None else ""]
+        if isinstance(original, dict) and original.get("_type") == "safe_value":
+            candidates.append(_safe_value_preview(str(original.get("value", ""))))
+        return candidates
 
-    src_ok = bool(pat.search(s_str))
-    tgt_ok = bool(pat.search(t_str))
+    src_ok = any(bool(pat.search(candidate)) for candidate in _pattern_candidates(source_val, s_raw))
+    tgt_ok = any(bool(pat.search(candidate)) for candidate in _pattern_candidates(target_val, t_raw))
     src_ok = src_ok or _matches_truncated_pem(source_val)
     tgt_ok = tgt_ok or _matches_truncated_pem(target_val)
     source_status = "pass" if src_ok else "fail"
@@ -1653,8 +1668,10 @@ def _compare_single_resource(
                     t_display = _safe_value_preview(t_raw)
                     redact_r = ""
                     if s_is_sv:
+                        extra_fields["source_val"] = s_val
                         extra_fields["source_value_hash"] = s_val.get("value_hash", "")
                     if t_is_sv:
+                        extra_fields["target_val"] = t_val
                         extra_fields["target_value_hash"] = t_val.get("value_hash", "")
                 else:
                     s_display = _safe_value_preview(str(s_val))
@@ -2125,8 +2142,8 @@ def _apply_schema_to_findings(
                 "fingerprint_mismatch", "policy_mismatch", "pattern_mismatch",
             }:
                 fallback_result = compare_exact(
-                    f.get("source_fingerprint") if f.get("source_fingerprint") is not None else f.get("source_val"),
-                    f.get("target_fingerprint") if f.get("target_fingerprint") is not None else f.get("target_val"),
+                    _finding_compare_value(f, "source", compare_mode="exact"),
+                    _finding_compare_value(f, "target", compare_mode="exact"),
                     {},
                     src_env=src_env, tgt_env=tgt_env, key=key,
                 )
@@ -2166,12 +2183,8 @@ def _apply_schema_to_findings(
             "value_mismatch", "metadata_difference", "exact_mismatch", "template_mismatch",
             "fingerprint_mismatch", "policy_mismatch", "pattern_mismatch",
         }:
-            source_cmp = f.get("source_fingerprint") if (
-                compare_mode == "policy" and f.get("source_fingerprint") is not None and f.get("target_fingerprint") is not None
-            ) else f.get("source_val")
-            target_cmp = f.get("target_fingerprint") if (
-                compare_mode == "policy" and f.get("source_fingerprint") is not None and f.get("target_fingerprint") is not None
-            ) else f.get("target_val")
+            source_cmp = _finding_compare_value(f, "source", compare_mode=compare_mode)
+            target_cmp = _finding_compare_value(f, "target", compare_mode=compare_mode)
 
             mode_result = run_compare_mode(
                 compare_mode,
@@ -2331,8 +2344,10 @@ def _to_user_finding(finding: dict[str, Any], status: str, src_env: str, tgt_env
         "required": bool(finding.get("schema_required", True)),
     }
 
+    key = finding.get("key") or finding.get("key_path")
     result: dict[str, Any] = {
         "status": status,
+        "key": key,
         "difference_types": difference_types,
         "message": _short_user_message(status, difference_types, str(finding.get("message", ""))),
         "namespace": finding.get("namespace", ""),
@@ -2345,10 +2360,6 @@ def _to_user_finding(finding: dict[str, Any], status: str, src_env: str, tgt_env
         "target": _build_side_block(finding, "target", tgt_env, source_obs, target_obs),
     }
 
-    key = finding.get("key") or finding.get("key_path")
-    if key:
-        result["key"] = key
-
     return result
 
 
@@ -2358,13 +2369,16 @@ def _add_findings_to_component_bucket(
     src_env: str,
     tgt_env: str,
     forced_status: str | None = None,
+    report_level: str = "ignored",
 ) -> None:
     for finding in findings:
         status = _finding_status_group(finding, forced=forced_status)
+        if status == STATUS_PASS and report_level != STATUS_PASS:
+            continue
         component_bucket[status].append(_to_user_finding(finding, status, src_env, tgt_env))
 
 
-def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[str, Any]:
+def build_user_facing_comparison(internal_comparison: dict[str, Any], report_level: str = "ignored") -> dict[str, Any]:
     """Build simplified user-facing comparison grouped by component and status."""
     source_env = internal_comparison.get("source_environment", "")
     target_env = internal_comparison.get("target_environment", "")
@@ -2382,6 +2396,7 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
                 comp.get("all_differences", []),
                 source_env,
                 target_env,
+                report_level=report_level,
             )
             _add_findings_to_component_bucket(
                 bucket,
@@ -2389,6 +2404,7 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
                 source_env,
                 target_env,
                 forced_status="ignored",
+                report_level=report_level,
             )
             components_map[comp_name] = bucket
     else:
@@ -2400,6 +2416,7 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
             internal_comparison.get("all_differences", []),
             source_env,
             target_env,
+            report_level=report_level,
         )
         _add_findings_to_component_bucket(
             bucket,
@@ -2407,6 +2424,7 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
             source_env,
             target_env,
             forced_status="ignored",
+            report_level=report_level,
         )
         components_map[comp_name] = bucket
 
@@ -2612,7 +2630,7 @@ def generate_markdown_report(comparison: dict[str, Any], source: dict[str, Any],
     return "\n".join(lines)
 
 
-def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> str:
+def generate_step_summary(comparison: dict[str, Any], scope_label: str = "", report_level: str = "ignored") -> str:
     """Generate concise GitHub Step Summary."""
     lines: list[str] = []
     src_env = comparison.get("source_environment", "")
@@ -2628,6 +2646,7 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
         comparison.get("all_differences", []),
         src_env=src_env,
         tgt_env=tgt_env,
+        report_level=report_level,
     )
     _add_findings_to_component_bucket(
         status_buckets,
@@ -2635,6 +2654,7 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
         src_env=src_env,
         tgt_env=tgt_env,
         forced_status="ignored",
+        report_level=report_level,
     )
     status_counts = {status: len(items) for status, items in status_buckets.items()}
 
@@ -2747,15 +2767,17 @@ def generate_all_markdown_report(aggregate: dict[str, Any], scope_label: str = "
     return "\n".join(lines)
 
 
-def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "") -> str:
+def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "", report_level: str = "ignored") -> str:
     """Generate GitHub Step Summary for all/multi-component mode."""
     lines: list[str] = []
     src_env = aggregate["source_environment"]
     tgt_env = aggregate["target_environment"]
-    summary = aggregate["summary"]
     components = aggregate["components"]
     scope = scope_label or "all components"
     schema_enabled = aggregate.get("schema_registry_enabled", False)
+    user_aggregate = build_user_facing_comparison(aggregate, report_level=report_level)
+    summary = user_aggregate.get("summary", {})
+    status_counts = summary.get("status_counts", {})
 
     lines.append("# Environment Comparison Summary")
     lines.append("")
@@ -2770,10 +2792,10 @@ def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "") 
     lines.append("")
     lines.append("| Status | Count |")
     lines.append("|---|---:|")
-    lines.append(f"| critical | {summary.get('critical_count', 0)} |")
-    lines.append(f"| warning | {summary.get('warning_count', 0)} |")
-    lines.append(f"| info | {summary.get('info_count', 0)} |")
-    lines.append(f"| pass | {summary.get('components_passed', 0)} |")
+    lines.append(f"| critical | {status_counts.get('critical', 0)} |")
+    lines.append(f"| warning | {status_counts.get('warning', 0)} |")
+    lines.append(f"| info | {status_counts.get('info', 0)} |")
+    lines.append(f"| pass | {status_counts.get('pass', 0)} |")
     lines.append("")
 
     lines.append("## Component overview")
@@ -2784,11 +2806,12 @@ def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "") 
         comp_areas = comp.get("area_counts", {})
         area_parts = [f"{a}: {c}" for a, c in sorted(comp_areas.items())]
         area_str = ", ".join(area_parts) if area_parts else "â€”"
-        comp_pass = 1 if comp["critical_count"] == 0 and comp["warning_count"] == 0 and comp["info_count"] == 0 else 0
+        comp_bucket = user_aggregate.get("components", {}).get(comp["name"], {})
         ignored = len(comp.get("ignored_findings", []))
         lines.append(
-            f"| {comp['name']} | {comp['critical_count']} "
-            f"| {comp['warning_count']} | {comp['info_count']} | {comp_pass} "
+            f"| {comp['name']} | {len(comp_bucket.get('critical', []))} "
+            f"| {len(comp_bucket.get('warning', []))} | {len(comp_bucket.get('info', []))} "
+            f"| {len(comp_bucket.get('pass', []))} "
             f"| {ignored} | {area_str} |"
         )
     lines.append("")
@@ -3783,6 +3806,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     schema = schema_registry.get(component)
     if schema:
         print(f"  Schema loaded for component: {component}")
+    report_level = getattr(args, "report_level", "ignored")
 
     # Load flat rules (backward compat)
     rules_file = getattr(args, "rules_file", None)
@@ -3791,7 +3815,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print(f"  Loaded {len(comp_rules)} comparison rules from {rules_file}")
 
     comparison = compare_snapshots(source, target, comparison_rules=comp_rules, schema=schema)
-    user_comparison = build_user_facing_comparison(comparison)
+    user_comparison = build_user_facing_comparison(comparison, report_level=report_level)
 
     # Optional value validation (backward compat)
     enable_validation = getattr(args, "enable_value_validation", False)
@@ -3840,7 +3864,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
     # Write step summary
     if args.step_summary:
-        summary = generate_step_summary(comparison)
+        summary = generate_step_summary(comparison, report_level=report_level)
         if enable_validation and comparison.get("value_validation"):
             try:
                 from environment_compare_validation import generate_validation_step_summary
@@ -4035,7 +4059,8 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
         },
         "components": component_results,
     }
-    user_aggregate = build_user_facing_comparison(aggregate)
+    report_level = getattr(args, "report_level", "ignored")
+    user_aggregate = build_user_facing_comparison(aggregate, report_level=report_level)
 
     # Determine scope label
     selected_components = source.get("run", {}).get("selected_components", [])
@@ -4074,7 +4099,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
     print(f"Aggregate comparison markdown saved to {args.output_md}")
 
     if args.step_summary:
-        summary = generate_all_step_summary(aggregate, scope_label=scope_label)
+        summary = generate_all_step_summary(aggregate, scope_label=scope_label, report_level=report_level)
         with open(args.step_summary, "a", encoding="utf-8") as f:
             f.write(summary)
         print(f"Step summary appended to {args.step_summary}")
@@ -4275,6 +4300,13 @@ def main() -> int:
     cmp_parser.add_argument("--output-md", required=True)
     cmp_parser.add_argument("--output-csv", default=None, dest="output_csv")
     cmp_parser.add_argument("--step-summary", default=None)
+    cmp_parser.add_argument(
+        "--report-level",
+        choices=["ignored", "pass"],
+        default="ignored",
+        dest="report_level",
+        help="Lowest user-facing reporting level. Use 'pass' to include passed checks for debugging.",
+    )
     cmp_parser.add_argument("--fail-on-critical", action="store_true", default=False)
     cmp_parser.add_argument("--enable-value-validation", action="store_true", default=False, dest="enable_value_validation")
     cmp_parser.add_argument("--rules-file", default=None, dest="rules_file",

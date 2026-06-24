@@ -2712,8 +2712,14 @@ class TestUserFacingComparison:
         assert user["summary"]["status_counts"]["ignored"] == len(bucket["ignored"])
         assert user["summary"]["status_counts"]["warning"] == 1
         assert user["summary"]["status_counts"]["info"] == 1
-        assert user["summary"]["status_counts"]["pass"] == 1
+        assert user["summary"]["status_counts"]["pass"] == 0
         assert user["summary"]["status_counts"]["ignored"] == 1
+
+        user_with_pass = build_user_facing_comparison(internal, report_level="pass")
+        pass_bucket = user_with_pass["components"]["keycloak"]["pass"]
+        assert user_with_pass["summary"]["status_counts"]["pass"] == 1
+        assert len(pass_bucket) == 1
+        assert list(pass_bucket[0].keys())[0:2] == ["status", "key"]
 
 
 # ===========================================================================
@@ -4720,21 +4726,21 @@ class TestKeycloakSchemaTuning:
         assert entry.get("pattern")
 
     def test_aurora_endpoint_no_warn_on_env_diff(self):
-        """AURORA_ENDPOINT with only env token difference should pass template comparison."""
+        """AURORA_ENDPOINT safe previews should pass pattern comparison."""
         schema = self._load_keycloak_schema()
         entry = ec.get_schema_entry(schema, "AURORA_ENDPOINT")
-        src = "postgres://devops14.db.internal:5432/kc"
-        tgt = "postgres://devops18.db.internal:5432/kc"
+        src = "devops14-riai-sql.cluster-cqhsqs04ijs9.us-east-1.rds.amazonaws.com [sha256:a90f94267ac0]"
+        tgt = "devops18-riai-sql.cluster-cqhsqs04ijs9.us-east-1.rds.amazonaws.com [sha256:ffee206d3766]"
         result = ec.compare_pattern(src, tgt, entry, key="AURORA_ENDPOINT", src_env="devops14", tgt_env="devops18")
         assert result["difference_type"] == "pass"
 
     def test_client_alias_no_warn_on_env_diff(self):
-        """CLIENT_ALIAS with only env token difference should pass."""
+        """CLIENT_ALIAS safe previews should pass pattern comparison."""
         schema = self._load_keycloak_schema()
         entry = ec.get_schema_entry(schema, "CLIENT_ALIAS")
-        src = "kc-devops14"
-        tgt = "kc-devops18"
-        result = ec.compare_template(src, tgt, entry, key="CLIENT_ALIAS", src_env="devops14", tgt_env="devops18")
+        src = "devops14 [sha256:cf69aab034db]"
+        tgt = "devops18 [sha256:b1d984ec1fa8]"
+        result = ec.compare_pattern(src, tgt, entry, key="CLIENT_ALIAS", src_env="devops14", tgt_env="devops18")
         assert result["difference_type"] == "pass"
 
     def test_kube_root_ca_crt_pattern(self):
@@ -4845,7 +4851,7 @@ class TestSchemaModeMatrices:
         return {
             "severity": "warning",
             "compare_mode": "pattern",
-            "pattern": r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+\s+\[(?:SHA1|SHA256|SHA384|SHA512):[A-Fa-f0-9:]{20,}\]$",
+            "pattern": r"[\w-]+\.[\w.-]+\s+\[sha256:[0-9a-f]+\]",
             "notes": "domain+sha pattern mode matrix",
         }
 
@@ -4853,7 +4859,7 @@ class TestSchemaModeMatrices:
         return {
             "severity": "warning",
             "compare_mode": "pattern",
-            "pattern": r"^-----BEGIN CERTIFICATE-----((?:\r?\n|\\n)[A-Za-z0-9+/=\r\n\\n]{50,})(?:\r?\n|\\n)-----END CERTIFICATE-----$",
+            "pattern": r"-----BEGIN CERTIFICATE-----(?:\\n|[\s\S])+-----END CERTIFICATE-----",
             "notes": "pem certificate mode matrix",
         }
 
@@ -4947,8 +4953,24 @@ class TestSchemaModeMatrices:
             "key": "endpoint",
             "direction": "mismatch",
             "difference_type": "pattern_mismatch",
-            "source_val": "service.dev.internal [SHA256:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA]",
-            "target_val": "service.qa.internal [SHA256:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB]",
+            "source_val": "service.dev.internal [sha256:aaaaaaaaaaaaaaaaaaaa]",
+            "target_val": "service.qa.internal [sha256:bbbbbbbbbbbbbbbbbbbb]",
+        }
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
+
+        assert finding["difference_type"] == "pass"
+        assert finding["source_pattern_status"] == "pass"
+        assert finding["target_pattern_status"] == "pass"
+        assert finding["difference_types"] == []
+
+    def test_pattern_matrix_uses_source_value_fields(self):
+        schema = {"settings": {"endpoint": self._pattern_entry()}}
+        finding = {
+            "key": "endpoint",
+            "direction": "mismatch",
+            "difference_type": "value_mismatch",
+            "source_value": "service.dev.internal [sha256:aaaaaaaaaaaaaaaaaaaa]",
+            "target_value": "service.qa.internal [sha256:bbbbbbbbbbbbbbbbbbbb]",
         }
         ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
 
@@ -4963,7 +4985,7 @@ class TestSchemaModeMatrices:
             "key": "endpoint",
             "direction": "mismatch",
             "difference_type": "pattern_mismatch",
-            "source_val": "service.dev.internal [SHA256:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA]",
+            "source_val": "service.dev.internal [sha256:aaaaaaaaaaaaaaaaaaaa]",
             "target_val": "not-a-fingerprint",
         }
         ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")

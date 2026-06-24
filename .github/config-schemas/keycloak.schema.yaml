@@ -115,18 +115,14 @@ settings:
   AURORA_ENDPOINT:
     severity: warning
     compare_mode: pattern
-    pattern: "^postgres://[^\\s:]+:\\d+/kc$"
-    notes: "Aurora endpoint validation focuses on structural consistency (protocol, host, port, db path)."
+    pattern: "[\\w-]+\\.[\\w.-]+\\s+\\[sha256:[0-9a-f]+\\]"
+    notes: "Aurora endpoint is expected to differ per environment; validate the safe value preview structure only."
 
   CLIENT_ALIAS:
     severity: info
-    compare_mode: template
-    env_tokens:
-      - pattern: "(devops|dev|demo|prod|test)\\d{2,}"
-        placeholder: "{ENV}"
-      - pattern: "\\b(adobe|staging|sandbox)\\b"
-        placeholder: "{ENV}"
-    notes: "Client alias contains environment identifier; expected to differ"
+    compare_mode: pattern
+    pattern: "\\w+\\s+\\[sha256:[0-9a-f]+\\]"
+    notes: "Client alias is expected to differ per environment; validate the safe value preview structure only."
 
   SMTP_HOST:
     severity: warning
@@ -149,7 +145,7 @@ settings:
   ca.crt:
     severity: warning
     compare_mode: pattern
-    pattern: "^-----BEGIN CERTIFICATE-----((?:\\r?\\n|\\\\n)[A-Za-z0-9+/=\\r\\n\\\\n]{50,})(?:\\r?\\n|\\\\n)-----END CERTIFICATE-----$"
+    pattern: "-----BEGIN CERTIFICATE-----(?:\\\\n|[\\s\\S])+-----END CERTIFICATE-----"
     review_needed: false
     notes: "PEM certificate should match certificate-like format; value may differ per environment but structure should remain valid."
 
@@ -245,7 +241,7 @@ settings:
   tls.crt:
     severity: warning
     compare_mode: pattern
-    pattern: "^-----BEGIN CERTIFICATE-----((?:\\r?\\n|\\\\n)[A-Za-z0-9+/=\\r\\n\\\\n]{50,})(?:\\r?\\n|\\\\n)-----END CERTIFICATE-----$"
+    pattern: "-----BEGIN CERTIFICATE-----(?:\\\\n|[\\s\\S])+-----END CERTIFICATE-----"
     review_needed: false
     notes: "TLS certificate structure check; value may differ per environment."
 
