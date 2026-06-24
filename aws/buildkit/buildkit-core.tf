@@ -77,7 +77,12 @@ data "aws_iam_policy_document" "buildkit" {
     ]
   }
 
-  # S3 — read agent source zips written by Canvas backend
+  # S3 — read agent build artefacts from the VSCode uploads bucket.
+  # construct-uploads/ contains the agent source tarball.
+  # The build may also reference a second prefix (markdown/skills/prompts files).
+  # Granting read on the full bucket scope to avoid repeated policy updates
+  # if additional prefixes are used during the build.
+  # TODO: tighten to specific prefixes once the full build context layout is confirmed.
   statement {
     sid    = "S3BuildContext"
     effect = "Allow"
@@ -85,7 +90,7 @@ data "aws_iam_policy_document" "buildkit" {
       "s3:GetObject",
       "s3:HeadObject",
     ]
-    resources = ["arn:aws:s3:::${var.s3_build_bucket}/builds_canvas_agent/*"]
+    resources = ["arn:aws:s3:::${local.s3_build_bucket}/*"]
   }
 }
 

@@ -38,11 +38,6 @@ variable "buildkit_service_account" {
 # S3 + ECR — Build pipeline targets
 # =============================================================================
 
-variable "s3_build_bucket" {
-  description = "S3 bucket containing agent source zips (builds_canvas_agent/ prefix)"
-  type        = string
-}
-
 variable "ecr_repo_name" {
   description = "ECR repository name that BuildKit pushes built agent images to"
   type        = string
