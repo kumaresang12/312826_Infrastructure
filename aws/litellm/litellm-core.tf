@@ -161,12 +161,8 @@ resource "helm_release" "litellm" {
               master_key = "os.environ/LITELLM_MASTER_KEY"
             }
           },
-          # OpenTelemetry callback
-          var.enable_dynatrace_otel ? {
-            litellm_settings = {
-              callbacks = ["otel"]
-            }
-          } : {},
+          # Observability callbacks (prometheus always-on, otel conditional)
+          { litellm_settings = local.litellm_settings },
           # MCP servers configuration (inside proxy_config so it appears in config.yaml)
           # Split into separate conditionals to avoid type mismatch
           length(var.litellm_mcp_servers) > 0 ? { mcp_servers = local.mcp_servers_config } : {},

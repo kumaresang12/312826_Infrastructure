@@ -96,4 +96,13 @@ locals {
   # Input:  https://<env-id>.live.dynatrace.com/api
   # Output: https://<env-id>.live.dynatrace.com/api/v2/otlp
   dynatrace_otlp_endpoint = var.enable_dynatrace_otel ? "${trimsuffix(var.dynatrace_api_url, "/")}/v2/otlp" : ""
+
+  # Observability: LiteLLM callback configuration
+  # Prometheus is always enabled; OTEL is conditional on Dynatrace integration
+  litellm_settings = {
+    callbacks        = distinct(concat(var.enable_dynatrace_otel ? ["otel"] : [], ["prometheus"]))
+    service_callback = ["prometheus"]
+    success_callback = ["prometheus"]
+    failure_callback = ["prometheus"]
+  }
 }
