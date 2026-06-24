@@ -50,10 +50,12 @@ resource "keycloak_openid_client" "secgov_backend_core" {
 
   access_type = "CONFIDENTIAL"
 
-  # Disable all interactive flows — this is a pure M2M service account client.
-  standard_flow_enabled        = false
+  # Standard flow (Authorization Code) and Direct Access Grants (Resource
+  # Owner Password) are enabled to support interactive login scenarios.
+  # Implicit flow remains disabled (superseded by PKCE / Authorization Code).
+  standard_flow_enabled        = true
   implicit_flow_enabled        = false
-  direct_access_grants_enabled = false
+  direct_access_grants_enabled = true
   service_accounts_enabled     = true
 
   # Restrict token claims to explicitly mapped scopes only.
