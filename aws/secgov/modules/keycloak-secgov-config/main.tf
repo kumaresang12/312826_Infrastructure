@@ -50,10 +50,9 @@ resource "keycloak_openid_client" "secgov_backend_core" {
 
   access_type = "CONFIDENTIAL"
 
-  # Standard flow (Authorization Code) and Direct Access Grants (Resource
-  # Owner Password) are enabled to support interactive login scenarios.
-  # Implicit flow remains disabled (superseded by PKCE / Authorization Code).
-  standard_flow_enabled        = true
+  # Direct Access Grants (Resource Owner Password) enabled to support
+  # interactive login scenarios. Standard and implicit flows remain disabled.
+  standard_flow_enabled        = false
   implicit_flow_enabled        = false
   direct_access_grants_enabled = true
   service_accounts_enabled     = true
