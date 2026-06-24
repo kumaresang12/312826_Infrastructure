@@ -237,6 +237,30 @@ resource "aws_ssm_parameter" "alb_dns_name" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "alb_logs_bucket_name" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+
+  name        = "${local.ssm_prefix}/alb/logs_bucket_name"
+  type        = "String"
+  value       = aws_s3_bucket.alb_logs[0].id
+  description = "Name of the S3 bucket containing ALB access logs"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "alb_logs_bucket_arn" {
+  count = var.alb_enable && var.alb_enable_access_logs ? 1 : 0
+
+  name        = "${local.ssm_prefix}/alb/logs_bucket_arn"
+  type        = "String"
+  value       = aws_s3_bucket.alb_logs[0].arn
+  description = "ARN of the S3 bucket containing ALB access logs"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 # -----------------------------------------------------------------------------
 # Dynamic URL Configuration
 # These parameters enable downstream services to derive URLs consistently.

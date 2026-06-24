@@ -26,8 +26,8 @@ storage_class_name        = "ebs-gp3-sc"
 set_storage_class_default = true
 
 # Pulsar Configuration
-pulsar_enabled   = true
-pulsarv3_enabled = false
+pulsar_enabled   = false
+pulsarv3_enabled = true
 
 # ALB Integration (disabled by default)
 enable_alb_integration = false

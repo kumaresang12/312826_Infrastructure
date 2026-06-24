@@ -1,0 +1,119 @@
+# =============================================================================
+# Azure OpenTofu Init - Composite Action
+# =============================================================================
+# Azure equivalent of the AWS opentofu-init action. Initializes OpenTofu with
+# the azurerm backend (Storage Account + Blob container), replacing the AWS S3
+# backend. State locking is native to Azure Blob (lease lock), so there is no
+# DynamoDB equivalent.
+#
+# The backend coordinates come from account-type-scoped repository variables
+# created by azure/remote-state-backend (step 2):
+#   OT_BACKEND_STORAGE_ACCOUNT_<ACCOUNT>, OT_BACKEND_CONTAINER_<ACCOUNT>,
+#   OT_BACKEND_RG_<ACCOUNT>
+#
+# Authentication uses OIDC (use_oidc=true) + Azure AD data-plane auth
+# (use_azuread_auth=true); the ARM_* env vars are exported by azure-oidc-auth.
+#
+# Usage:
+#   - uses: ./.github/actions/azure-opentofu-init
+#     with:
+#       working-directory:       'azure/foundation'
+#       application-name:        'foundation'
+#       environment:             'devops03'
+#       backend-storage-account: ${{ vars.OT_BACKEND_STORAGE_ACCOUNT_SANDBOX }}
+#       backend-container:       ${{ vars.OT_BACKEND_CONTAINER_SANDBOX }}
+#       backend-resource-group:  ${{ vars.OT_BACKEND_RG_SANDBOX }}
+# =============================================================================
+
+name: 'Azure OpenTofu Init'
+description: 'Initialize OpenTofu with the azurerm (Storage Account) backend'
+
+inputs:
+  working-directory:
+    description: 'Working directory containing the Terraform files'
+    required: true
+  application-name:
+    description: 'Application name for state file naming (e.g. network, foundation, aurora)'
+    required: true
+  environment:
+    description: 'Target environment name'
+    required: true
+  backend-storage-account:
+    description: 'Storage account for state storage (OT_BACKEND_STORAGE_ACCOUNT_<ACCOUNT>)'
+    required: true
+  backend-container:
+    description: 'Blob container for state (OT_BACKEND_CONTAINER_<ACCOUNT>, typically tfstate)'
+    required: false
+    default: 'tfstate'
+  backend-resource-group:
+    description: 'Resource group of the backend storage account (OT_BACKEND_RG_<ACCOUNT>)'
+    required: true
+  additional-args:
+    description: 'Additional arguments to pass to tofu init'
+    required: false
+    default: ''
+
+outputs:
+  initialized:
+    description: 'Whether initialization was successful'
+    value: ${{ steps.init.outputs.initialized }}
+  state-key:
+    description: 'The state file key used'
+    value: ${{ steps.init.outputs.state_key }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: OpenTofu Init
+      id: init
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        APPLICATION_NAME="${{ inputs.application-name }}"
+        ENVIRONMENT="${{ inputs.environment }}"
+        STORAGE_ACCOUNT="${{ inputs.backend-storage-account }}"
+        CONTAINER="${{ inputs.backend-container }}"
+        RESOURCE_GROUP="${{ inputs.backend-resource-group }}"
+
+        STATE_KEY="${APPLICATION_NAME}_${ENVIRONMENT}.tfstate"
+
+        echo "📦 Backend Configuration (azurerm):"
+        echo "   Resource Group:  ${RESOURCE_GROUP}"
+        echo "   Storage Account: ${STORAGE_ACCOUNT}"
+        echo "   Container:       ${CONTAINER}"
+        echo "   Key:             ${STATE_KEY}"
+
+        MAX_RETRIES=3
+        RETRY_DELAY=30
+
+        for ((attempt=1; attempt<=MAX_RETRIES; attempt++)); do
+          echo "=> tofu init attempt $attempt/$MAX_RETRIES..."
+          if tofu init \
+            -backend-config="resource_group_name=${RESOURCE_GROUP}" \
+            -backend-config="storage_account_name=${STORAGE_ACCOUNT}" \
+            -backend-config="container_name=${CONTAINER}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="use_oidc=true" \
+            -backend-config="use_azuread_auth=true" \
+            ${{ inputs.additional-args }}; then
+            echo "✅ tofu init successful"
+            break
+          else
+            EXIT_CODE=$?
+            if [ $attempt -lt $MAX_RETRIES ]; then
+              echo "⚠️ tofu init failed (exit $EXIT_CODE), retrying in ${RETRY_DELAY}s..."
+              sleep $RETRY_DELAY
+              RETRY_DELAY=$((RETRY_DELAY * 2))
+            else
+              echo "❌ tofu init failed after $MAX_RETRIES attempts"
+              exit $EXIT_CODE
+            fi
+          fi
+        done
+
+        echo "=> tofu validate..."
+        tofu validate
+
+        echo "initialized=true" >> "$GITHUB_OUTPUT"
+        echo "state_key=${STATE_KEY}" >> "$GITHUB_OUTPUT"
+        echo "✅ OpenTofu initialized successfully"

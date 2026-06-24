@@ -136,9 +136,6 @@ jobs:
       TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
       TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
       TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
-      # Dynatrace secrets (passed via TF_VAR_ prefix)
-      TF_VAR_dynatrace_api_token: ${{ secrets.DYNATRACE_API_TOKEN }}
-      TF_VAR_dynatrace_data_ingest_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
     outputs:
       eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
@@ -246,10 +243,6 @@ jobs:
           fi
           
           
-          # Dynatrace API URL
-          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
-          fi
           # Optional EKS node scaling overrides (input > env var > tfvars)
           EKS_DESIRED="${{ inputs.eks_desired_size }}"
           if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
@@ -326,9 +319,6 @@ jobs:
       TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
       TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
       TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
-      # Dynatrace secrets (passed via TF_VAR_ prefix)
-      TF_VAR_dynatrace_api_token: ${{ secrets.DYNATRACE_API_TOKEN }}
-      TF_VAR_dynatrace_data_ingest_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     
     steps:
       - name: Checkout Repository
@@ -418,10 +408,6 @@ jobs:
           fi
           
           
-          # Dynatrace API URL
-          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
-          fi
           # Optional EKS node scaling overrides (input > env var > tfvars)
           EKS_DESIRED="${{ inputs.eks_desired_size }}"
           if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
@@ -560,9 +546,6 @@ jobs:
       TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
       TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
       TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
-      # Dynatrace secrets (passed via TF_VAR_ prefix)
-      TF_VAR_dynatrace_api_token: ${{ secrets.DYNATRACE_API_TOKEN }}
-      TF_VAR_dynatrace_data_ingest_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
@@ -650,10 +633,6 @@ jobs:
           fi
           
           
-          # Dynatrace API URL
-          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
-          fi
           # Optional EKS node scaling overrides (input > env var > tfvars)
           EKS_DESIRED="${{ inputs.eks_desired_size }}"
           if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
