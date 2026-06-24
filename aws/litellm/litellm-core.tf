@@ -500,6 +500,9 @@ resource "aws_lb_target_group" "litellm" {
     Name = "${var.environment_name}-litellm-tg2"
   })
 
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # ALB Listener Rule for LiteLLM path (Direct Mode Only)
