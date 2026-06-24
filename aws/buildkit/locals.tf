@@ -7,7 +7,7 @@ locals {
 
   common_tags = merge(var.tags, {
     EnvironmentName = var.environment_name
-    ManagedBy       = "terraform"
+    ManagedBy       = "opentofu"
     Application     = "buildkit"
   })
 }

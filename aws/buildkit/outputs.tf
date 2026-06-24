@@ -1,5 +1,5 @@
 output "buildkit_irsa_role_arn" {
-  description = "IAM role ARN for BuildKit job pods (annotate the ServiceAccount with this)"
+  description = "IAM role ARN for BuildKit job pods — also written to SSM at /{env}/riai/buildkit/irsa/role_arn"
   value       = aws_iam_role.buildkit.arn
 }
 

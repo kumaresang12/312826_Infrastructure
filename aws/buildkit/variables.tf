@@ -50,19 +50,30 @@ variable "ecr_repo_name" {
 }
 
 # =============================================================================
-# Canvas backend — RBAC to allow Job creation in agent-builds namespace
+# Job creator — RBAC to allow the triggering service to create Jobs
 # =============================================================================
 
-variable "canvas_namespace" {
-  description = "Kubernetes namespace where the Canvas backend runs"
+# =============================================================================
+# TODO: Populate these once the build_agent_service K8s manifests are defined.
+#
+# These must match the namespace and ServiceAccount name declared in the
+# build_agent_service application manifests — the same way `canvas-backend`
+# in namespace `canvas` is the known identity for the Canvas backend service.
+#
+# Example (canvas pattern, for reference):
+#   job_creator_namespace         = "canvas"
+#   job_creator_service_account   = "canvas-backend"
+#
+# Until set, this module cannot be fully applied (these have no default).
+# =============================================================================
+variable "job_creator_namespace" {
+  description = "Kubernetes namespace of the service that triggers BuildKit jobs (build_agent_service)"
   type        = string
-  default     = "canvas"
 }
 
-variable "canvas_service_account" {
-  description = "Kubernetes ServiceAccount name of the Canvas backend"
+variable "job_creator_service_account" {
+  description = "Kubernetes ServiceAccount name of the service that triggers BuildKit jobs (build_agent_service)"
   type        = string
-  default     = "canvas-backend"
 }
 
 # =============================================================================

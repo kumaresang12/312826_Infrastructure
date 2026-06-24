@@ -44,7 +44,7 @@ data "aws_iam_policy_document" "buildkit_assume_role" {
 }
 
 resource "aws_iam_role" "buildkit" {
-  name               = "buildkit-irsa-${var.environment_name}"
+  name               = "${var.environment_name}-buildkit-irsa"
   assume_role_policy = data.aws_iam_policy_document.buildkit_assume_role.json
   tags               = local.common_tags
 }
@@ -90,7 +90,7 @@ data "aws_iam_policy_document" "buildkit" {
 }
 
 resource "aws_iam_policy" "buildkit" {
-  name        = "buildkit-policy-${var.environment_name}"
+  name        = "${var.environment_name}-buildkit-policy"
   description = "Allows BuildKit job pods to read S3 build contexts and push to ECR"
   policy      = data.aws_iam_policy_document.buildkit.json
   tags        = local.common_tags
@@ -157,9 +157,25 @@ resource "kubernetes_role_binding" "canvas_job_creator" {
 
   subject {
     kind      = "ServiceAccount"
-    name      = var.canvas_service_account
-    namespace = var.canvas_namespace
+    name      = var.job_creator_service_account
+    namespace = var.job_creator_namespace
   }
+}
+
+# =============================================================================
+# NetworkPolicy — Build jobs need outbound HTTPS only; deny all ingress
+# =============================================================================
+
+# =============================================================================
+# SSM — Publish role ARN for consumption by downstream services
+# =============================================================================
+
+resource "aws_ssm_parameter" "buildkit_irsa_role_arn" {
+  name        = "${local.ssm_prefix}/buildkit/irsa/role_arn"
+  type        = "String"
+  value       = aws_iam_role.buildkit.arn
+  description = "IAM role ARN for BuildKit job pods (IRSA)"
+  tags        = local.common_tags
 }
 
 # =============================================================================
