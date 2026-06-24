@@ -104,6 +104,11 @@ resource "helm_release" "litellm" {
     value = var.litellm_service_port
   }
 
+  set {
+    name  = "service.nodePort"
+    value = var.litellm_node_port
+  }
+
   # ==========================================================================
   # Values - credentials + model/config
   # Credentials are passed via yamlencode (not --set) to avoid Helm's parser
@@ -478,7 +483,7 @@ resource "aws_lb_target_group" "litellm" {
   count = var.enable_alb_integration && !var.use_nginx_ingress ? 1 : 0
 
   name     = "${var.environment_name}-litellm-tg"
-  port     = data.kubernetes_service.litellm[0].spec[0].port[0].node_port
+  port     = var.litellm_node_port
   protocol = "HTTP"
   vpc_id   = local.vpc_id
 
@@ -500,9 +505,6 @@ resource "aws_lb_target_group" "litellm" {
     Name = "${var.environment_name}-litellm-tg"
   })
 
-  lifecycle {
-    create_before_destroy = true
-  }
 }
 
 # ALB Listener Rule for LiteLLM path (Direct Mode Only)

@@ -290,6 +290,12 @@ variable "litellm_service_port" {
   default     = 4000
 }
 
+variable "litellm_node_port" {
+  description = "Fixed NodePort for LiteLLM service (avoids random reassignment on Service recreation)"
+  type        = number
+  default     = 31901
+}
+
 variable "litellm_service_annotations" {
   description = "Annotations for the LiteLLM service"
   type        = map(string)
