@@ -40,26 +40,7 @@ ALTER TABLE ${audit_db_schema}.evidence_packs
     ALTER COLUMN control_set TYPE VARCHAR(100);
 
 -- generated_by: VARCHAR(255) → UUID
--- Guard: null out any rows whose generated_by is not a valid UUID before
--- casting; a bare USING generated_by::uuid raises "invalid input syntax"
--- on any non-UUID value (empty strings, free-text, etc.).
--- Idempotent: the DO block only runs while the column is still VARCHAR.
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = '${audit_db_schema}'
-          AND table_name   = 'evidence_packs'
-          AND column_name  = 'generated_by'
-          AND data_type    = 'character varying'
-    ) THEN
-        UPDATE ${audit_db_schema}.evidence_packs
-            SET generated_by = NULL
-            WHERE generated_by IS NOT NULL
-              AND generated_by !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
-    END IF;
-END $$;
-
+-- Assumes no rows yet (fresh deployment). Cast fails on non-UUID values.
 ALTER TABLE ${audit_db_schema}.evidence_packs
     ALTER COLUMN generated_by TYPE UUID USING generated_by::uuid;
 
@@ -73,10 +54,7 @@ ALTER TABLE ${audit_db_schema}.evidence_packs
 
 ALTER TABLE ${audit_db_schema}.evidence_packs
     ADD CONSTRAINT chk_time_window_not_future
-        CHECK (time_window_end <= NOW()) NOT VALID;
--- NOT VALID skips scanning existing rows at migration time (existing rows may
--- pre-date the constraint and have time_window_end in the future relative to
--- their insert time). New inserts and updates are always validated.
+        CHECK (time_window_end <= NOW());
 
 -- Drop non-negative numeric guards (enforced in application layer)
 ALTER TABLE ${audit_db_schema}.evidence_packs

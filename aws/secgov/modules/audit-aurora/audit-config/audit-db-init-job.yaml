@@ -167,8 +167,6 @@ spec:
                 -placeholders.audit_db_schema="$AUDIT_DB_SCHEMA" \
                 -baselineOnMigrate=true \
                 -baselineVersion=${flyway_baseline_version} \
-                -outOfOrder=true \
-                -ignoreMigrationPatterns='*:future' \
                 info
 
               echo ""
@@ -194,8 +192,6 @@ spec:
                 -placeholders.audit_db_schema="$AUDIT_DB_SCHEMA" \
                 -baselineOnMigrate=true \
                 -baselineVersion=${flyway_baseline_version} \
-                -outOfOrder=true \
-                -ignoreMigrationPatterns='*:future' \
                 migrate
 
               echo ""
