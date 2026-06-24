@@ -108,6 +108,11 @@ on:
         required: false
         type: boolean
         default: true
+      deploy_buildkit:
+        description: 'BuildKit (in-cluster image builder)'
+        required: false
+        type: boolean
+        default: true
       deploy_products:
         description: 'Products'
         required: false
@@ -164,6 +169,7 @@ jobs:
           echo "  Temporal: ${{ inputs.deploy_temporal }}"
           echo "  Milvus: ${{ inputs.deploy_milvus }}"
           echo "  OPA: ${{ inputs.deploy_opa }}"
+          echo "  BuildKit: ${{ inputs.deploy_buildkit }}"
           echo "  MinIO: ${{ inputs.deploy_minio }}"
           echo "  Redis: ${{ inputs.deploy_redis }}"
           echo "  LiteLLM: ${{ inputs.deploy_litellm }}"
@@ -365,6 +371,24 @@ jobs:
     secrets: inherit
 
   # --------------------------------------------------------------------------
+  # BuildKit: In-cluster image builder (S3 → ECR via BuildKit Jobs)
+  # Depends on: Foundation (EKS + OIDC SSM params), DNS approval
+  # --------------------------------------------------------------------------
+  buildkit:
+    name: BuildKit
+    needs: [foundation, dns-approval]
+    if: |
+      always() &&
+      inputs.deploy_buildkit &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+    uses: ./.github/workflows/ot_buildkit_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # --------------------------------------------------------------------------
   # MinIO: S3-compatible Object Storage
   # Depends on: Foundation (EKS), runs after OPA
   # --------------------------------------------------------------------------
@@ -506,7 +530,7 @@ jobs:
   # --------------------------------------------------------------------------
   products:
     name: Products
-    needs: [foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov, timescaledb]
+    needs: [foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, buildkit, minio, redis, litellm, kafka, secgov, timescaledb]
     if: |
       always() &&
       inputs.deploy_products &&
@@ -517,6 +541,7 @@ jobs:
       (needs.temporal.result == 'success' || needs.temporal.result == 'skipped') &&
       (needs.milvus.result == 'success' || needs.milvus.result == 'skipped') &&
       (needs.opa.result == 'success' || needs.opa.result == 'skipped') &&
+      (needs.buildkit.result == 'success' || needs.buildkit.result == 'skipped') &&
       (needs.minio.result == 'success' || needs.minio.result == 'skipped') &&
       (needs.redis.result == 'success' || needs.redis.result == 'skipped') &&
       (needs.litellm.result == 'success' || needs.litellm.result == 'skipped') &&
@@ -537,7 +562,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov, timescaledb, products]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, buildkit, minio, redis, litellm, kafka, secgov, timescaledb, products]
     if: always()
     steps:
       - name: Calculate Duration
@@ -688,7 +713,19 @@ jobs:
             cancelled) echo "| OPA | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
             *) echo "| OPA | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
           esac
-          
+
+          # BuildKit status
+          BUILDKIT_STATUS="${{ needs.buildkit.result }}"
+          BUILDKIT_PLAN="${{ needs.buildkit.outputs.plan_summary }}"
+          [ -z "$BUILDKIT_PLAN" ] && BUILDKIT_PLAN="-"
+          case "$BUILDKIT_STATUS" in
+            success) echo "| BuildKit | ✅ Success | $BUILDKIT_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| BuildKit | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| BuildKit | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| BuildKit | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| BuildKit | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+
           # MinIO status
           MINIO_STATUS="${{ needs.minio.result }}"
           MINIO_PLAN="${{ needs.minio.outputs.plan_summary }}"
@@ -822,6 +859,9 @@ jobs:
           fi
           if [ "${{ needs.opa.result }}" == "failure" ]; then
             FAILURES="${FAILURES}OPA, "
+          fi
+          if [ "${{ needs.buildkit.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}BuildKit, "
           fi
           if [ "${{ needs.minio.result }}" == "failure" ]; then
             FAILURES="${FAILURES}MinIO, "
