@@ -112,6 +112,16 @@ resource "kubectl_manifest" "audit_db_init_job" {
     audit_db_schema          = var.audit_db_schema
   })
 
+  # A Kubernetes Job in a terminal state (Succeeded or BackoffLimitExceeded)
+  # cannot be restarted by patching it — it must be deleted and recreated.
+  # Without this lifecycle rule, adding a new SQL migration file changes the
+  # flyway-migrations ConfigMap but leaves the Job resource unchanged, so
+  # OpenTofu never destroys the old terminal Job and no new pods are spawned.
+  # Replacing the Job whenever the ConfigMap changes guarantees a fresh run.
+  lifecycle {
+    replace_triggered_by = [kubectl_manifest.audit_db_flyway_migrations]
+  }
+
   depends_on = [
     kubernetes_namespace.audit,
     kubectl_manifest.audit_db_init_script,
