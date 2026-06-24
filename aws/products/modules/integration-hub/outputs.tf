@@ -27,6 +27,16 @@ output "keycloak_backend_client_id" {
   value       = keycloak_openid_client.integration_hub_backend.client_id
 }
 
+output "integration_hub_backend_manager_role_id" {
+  description = "Keycloak role ID for the Integration Hub Backend manager client role"
+  value       = keycloak_role.integration_hub_backend_manager.id
+}
+
+output "integration_hub_backend_viewer_role_id" {
+  description = "Keycloak role ID for the Integration Hub Backend viewer client role"
+  value       = keycloak_role.integration_hub_backend_viewer.id
+}
+
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = var.keycloak_realm_name
