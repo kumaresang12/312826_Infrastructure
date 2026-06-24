@@ -175,6 +175,24 @@ variable "litellm_database_url" {
   sensitive   = true
 }
 
+variable "litellm_database_name" {
+  description = "Name of the database to create in Aurora for LiteLLM (only used with external mode)"
+  type        = string
+  default     = "litellm"
+}
+
+variable "litellm_db_init_image" {
+  description = "Docker image for database initialization job (must include psql client)"
+  type        = string
+  default     = "postgres:15-alpine"
+}
+
+variable "litellm_db_init_job_ttl_seconds" {
+  description = "Time to live for completed database init job (in seconds)"
+  type        = number
+  default     = 300
+}
+
 # =============================================================================
 # LiteLLM Model Configuration
 # =============================================================================

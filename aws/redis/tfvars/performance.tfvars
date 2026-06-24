@@ -11,17 +11,17 @@ redis_persistence_size = "10Gi"
 # Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 redis_master_resources = {
   requests = {
-    memory = "14Gi"
-    cpu    = "500m"
+    memory = "512Mi"
+    cpu    = "250m"
   }
   limits = {
-    memory = "16Gi"
-    cpu    = "1"
+    memory = "1Gi"
+    cpu    = "250m"
   }
 }
 
 # Redis Memory Limit - High for performance testing
-redis_maxmemory = "12gb"
+redis_maxmemory = "1gb"
 
 # Persistence - AOF enabled
 redis_appendonly  = true

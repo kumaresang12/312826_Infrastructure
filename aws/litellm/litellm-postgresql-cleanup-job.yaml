@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: litellm-postgresql-cleanup
+  namespace: ${namespace}
+  labels:
+    app.kubernetes.io/name: litellm
+    app.kubernetes.io/component: postgresql-cleanup
+    app.kubernetes.io/managed-by: terraform
+spec:
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 0
+  completions: 1
+  template:
+    metadata:
+      name: postgresql-cleanup
+    spec:
+      restartPolicy: Never
+      serviceAccountName: ${service_account_name}
+      containers:
+      - name: kubectl
+        image: bitnami/kubectl:latest
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          echo "=== PostgreSQL Cleanup Job Started ==="
+          echo "Waiting 60 seconds for Helm-deployed Jobs to complete..."
+          sleep 60
+          
+          echo "Checking for PostgreSQL StatefulSet created by Helm Chart bug..."
+          
+          # Delete StatefulSet if it exists
+          if kubectl get statefulset litellm-postgresql -n ${namespace} 2>/dev/null; then
+            echo "Found PostgreSQL StatefulSet - deleting..."
+            kubectl delete statefulset litellm-postgresql -n ${namespace} --ignore-not-found=true --wait=true
+            echo "StatefulSet deleted"
+          else
+            echo "No PostgreSQL StatefulSet found (this is expected with Chart fix)"
+          fi
+          
+          # Delete PVC if it exists
+          if kubectl get pvc data-litellm-postgresql-0 -n ${namespace} 2>/dev/null; then
+            echo "Found PostgreSQL PVC - deleting..."
+            kubectl delete pvc data-litellm-postgresql-0 -n ${namespace} --ignore-not-found=true --wait=true
+            echo "PVC deleted"
+          else
+            echo "No PostgreSQL PVC found"
+          fi
+          
+          echo "=== Cleanup completed successfully ==="

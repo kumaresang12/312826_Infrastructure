@@ -61,6 +61,36 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "enable_canvas_integration" {
+  description = "Whether to integrate Canvas client roles into UMP groups (only set to true if Canvas is deployed in this environment)"
+  type        = bool
+  default     = false
+}
+
+variable "canvas_web_manager_role_id" {
+  description = "Keycloak role ID for canvas-web-core manager (sourced from Canvas module output)"
+  type        = string
+  default     = null
+}
+
+variable "canvas_web_viewer_role_id" {
+  description = "Keycloak role ID for canvas-web-core viewer (sourced from Canvas module output)"
+  type        = string
+  default     = null
+}
+
+variable "canvas_backend_manager_role_id" {
+  description = "Keycloak role ID for canvas-backend-core manager (sourced from Canvas module output)"
+  type        = string
+  default     = null
+}
+
+variable "canvas_backend_viewer_role_id" {
+  description = "Keycloak role ID for canvas-backend-core viewer (sourced from Canvas module output)"
+  type        = string
+  default     = null
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for UMP"
   type        = string

@@ -27,6 +27,20 @@ data "aws_ssm_parameter" "eks_oidc_provider_url" {
 }
 
 # -----------------------------------------------------------------------------
+# EKS Node Group Configuration (from Foundation pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "eks_node_role_arn" {
+  name = "${local.ssm_prefix}/eks/node_role_arn"
+}
+
+# -----------------------------------------------------------------------------
+# Network Configuration (from Network pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "eks_subnet_ids" {
+  name = "${local.ssm_prefix}/network/eks_subnet_ids"
+}
+
+# -----------------------------------------------------------------------------
 # VPC Configuration (from EKS pipeline)
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "vpc_id" {
@@ -77,6 +91,10 @@ locals {
   # Extract OIDC issuer ID from the ARN for IAM role trust policy
   oidc_issuer_id = replace(local.eks_oidc_provider_url, "https://", "")
   
+  # Node Group Configuration
+  eks_node_role_arn = data.aws_ssm_parameter.eks_node_role_arn.value
+  eks_subnet_ids   = split(",", data.aws_ssm_parameter.eks_subnet_ids.value)
+
   # VPC Configuration
   vpc_id = data.aws_ssm_parameter.vpc_id.value
   

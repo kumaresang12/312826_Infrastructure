@@ -8,6 +8,9 @@
 # Environment Type
 environment_type = "performance"
 
+# Wait for deployment - disabled for troubleshooting
+litellm_wait_for_deployment = false
+
 # Replicas - 2 for basic HA
 litellm_replicas = 2
 
@@ -15,29 +18,34 @@ litellm_replicas = 2
 litellm_resources = {
   requests = {
     memory = "2Gi"
-    cpu    = "500m"
+    cpu    = "250m"
   }
   limits = {
-    memory = "16Gi"
+    memory = "4Gi"
     cpu    = "2"
   }
 }
 
-# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Database - External Aurora PostgreSQL
 # Required for teams/keys persistence
-litellm_database_mode = "embedded"
+# Credentials and URLs are read from SSM parameters created by the Aurora pipeline:
+#   /{environment_name}/riai/aurora/cluster_endpoint
+#   /{environment_name}/riai/aurora/port
+#   /{environment_name}/riai/aurora/master_username
+#   /{environment_name}/riai/aurora/master_password
+litellm_database_mode = "external"
 
-# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
-litellm_pg_resources = {
-  requests = {
-    memory = "512Mi"
-    cpu    = "250m"
-  }
-  limits = {
-    memory = "2Gi"
-    cpu    = "1"
-  }
-}
+# Embedded PostgreSQL Resources - Not needed for external mode
+# litellm_pg_resources = {
+#   requests = {
+#     memory = "256Mi"
+#     cpu    = "50m"
+#   }
+#   limits = {
+#     memory = "384Mi"
+#     cpu    = "50m"
+#   }
+# }
 
 # Redis - Disabled for development
 litellm_use_redis = false
@@ -61,6 +69,8 @@ litellm_model_secrets = {
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-openai", secret_key = "endpoint" }
   AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/perf/azure-foundry-openai-eastus2", secret_key = "api_key" }
   AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/perf/azure-foundry-openai-eastus2", secret_key = "endpoint" }
+  AZURE_FOUNDRY_API_KEY = { secret_name = "riai/perf/azure-foundry", secret_key = "api_key" }
+  AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/perf/azure-foundry", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/perf/gcp-vertex", secret_key = "type" }
   VERTEX_AI_PROJECT_ID = { secret_name = "riai/perf/gcp-vertex", secret_key = "project_id" }
   VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/perf/gcp-vertex", secret_key = "private_key_id" }
@@ -85,6 +95,14 @@ litellm_model_list = [
       api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
       api_version = "2024-02-01"
+    }
+  },
+  {
+    model_name = "azure-claude-sonnet-4-6"
+    litellm_params = {
+      model       = "azure_ai/claude-sonnet-4-6"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
     }
   },
   {

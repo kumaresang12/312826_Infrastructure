@@ -37,7 +37,8 @@ resource "keycloak_openid_client" "construct" {
     "${local.construct_external_url}/*",
     "${local.construct_external_url}/auth/callback",
     "${local.construct_external_url}/silent-renew",
-    "${local.environment_base_url}/*"
+    "${local.environment_base_url}/*",
+    var.construct_vscode_callback_uri
   ]
 
   web_origins = [
@@ -321,4 +322,14 @@ resource "aws_ssm_parameter" "construct_external_url" {
   lifecycle {
     ignore_changes = [insecure_value]
   }
+}
+
+resource "aws_ssm_parameter" "construct_pkce_client_id" {
+  count       = var.enable_construct ? 1 : 0
+  name        = "${local.ssm_prefix}/construct/keycloak/pkce_client_id"
+  type        = "String"
+  value       = keycloak_openid_client.construct[0].client_id
+  description = "PKCE client ID for Construct"
+
+  tags = local.common_tags
 }

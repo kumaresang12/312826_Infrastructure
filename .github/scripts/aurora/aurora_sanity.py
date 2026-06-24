@@ -31,6 +31,8 @@ PASSWORD_NOT_PROVIDED_PLACEHOLDER: Final[str] = "--AuroraDbPasswordNotProvided--
 AURORA_HOST: Final[str] = os.getenv("AURORA_HOST", os.getenv("AURORA_ENDPOINT", "127.0.0.1"))
 AURORA_PORT: Final[int] = int(os.getenv("AURORA_PORT", "5432"))
 AURORA_DB_NAME: Final[str] = os.getenv("AURORA_DB_NAME", os.getenv("AURORA_DATABASE_NAME", "postgres"))
+AURORA_DB_NAME_LITELLM: Final[str] = os.getenv("AURORA_DB_NAME_LITELLM", "litellm")
+AURORA_CHECK_LITELLM_DB: Final[bool] = os.getenv("AURORA_CHECK_LITELLM_DB", "false").strip().lower() == "true"
 AURORA_USER: Final[str] = os.getenv("AURORA_USER", "")
 AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", PASSWORD_NOT_PROVIDED_PLACEHOLDER)
 AURORA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("AURORA_CONNECTION_TIMEOUT", "15"))
@@ -182,7 +184,7 @@ def check_db_ssl_probe(test_case: str = "TC-PRIVATE-AURORA-002") -> None:
         )
 
 
-def check_db_connection(test_case: str = "TC-PRIVATE-AURORA-003") -> None:
+def check_db_connection(db_name: str = AURORA_DB_NAME, test_case: str = "TC-PRIVATE-AURORA-003") -> None:
     """Connect to Aurora PostgreSQL and run basic queries to verify the database.
 
     This check requires valid credentials (AURORA_USER / AURORA_PASSWORD).
@@ -191,20 +193,20 @@ def check_db_connection(test_case: str = "TC-PRIVATE-AURORA-003") -> None:
     Security note: Connects using configured credentials. Connection is closed
     in the finally block to prevent resource leakage.
     """
-    FUNCTION_NAME: Final[str] = "DB Connection"
+    FUNCTION_NAME: Final[str] = f"DB Connection '{db_name}'"
     request_started_at: float = perf_counter()
 
     if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
         logger.info("===> Skipping DB connection check (AURORA_USER / AURORA_PASSWORD not set) <===")
         results.add_skipped(
             FUNCTION_NAME,
-            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME}; AURORA_USER / AURORA_PASSWORD not set",
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; AURORA_USER / AURORA_PASSWORD not set",
             None,
             test_case=test_case,
         )
         return
 
-    logger.info("===> Checking %s DB connection at %s:%d/%s <===", COMPONENT_NAME_FRIENDLY, AURORA_HOST, AURORA_PORT, AURORA_DB_NAME)
+    logger.info("===> Checking %s DB connection at %s:%d/%s <===", COMPONENT_NAME_FRIENDLY, AURORA_HOST, AURORA_PORT, db_name)
 
     connection = None
 
@@ -216,14 +218,14 @@ def check_db_connection(test_case: str = "TC-PRIVATE-AURORA-003") -> None:
         connection = psycopg2.connect(
             host=AURORA_HOST,
             port=AURORA_PORT,
-            dbname=AURORA_DB_NAME,
+            dbname=db_name,
             user=AURORA_USER,
             password=AURORA_PASSWORD,
             connect_timeout=AURORA_CONNECTION_TIMEOUT,
             sslmode="require",
         )
 
-        logger.debug("Connected to %s at %s:%d/%s", COMPONENT_NAME_FRIENDLY, AURORA_HOST, AURORA_PORT, AURORA_DB_NAME)
+        logger.debug("Connected to %s at %s:%d/%s", COMPONENT_NAME_FRIENDLY, AURORA_HOST, AURORA_PORT, db_name)
 
         # Run a simple query to verify the connection is working
         with connection.cursor() as cursor:
@@ -245,13 +247,15 @@ def check_db_connection(test_case: str = "TC-PRIVATE-AURORA-003") -> None:
             db_info = cursor.fetchone()
             if db_info is None:
                 raise ValueError("Failed to retrieve current database info: query returned no results")
+            if str(db_info[0]) != db_name:
+                raise ValueError(f"Connected to unexpected database '{db_info[0]}' (expected '{db_name}')")
             logger.debug("Current database: %s, user: %s, server: %s:%s", db_info[0], db_info[1], db_info[2], db_info[3])
 
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         logger.debug("--> %s DB connection check passed (Response time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
         results.add_passed(
             FUNCTION_NAME,
-            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME}; current_database={db_info[0]}, current_user={db_info[1]}",
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; current_database={db_info[0]}, current_user={db_info[1]}",
             response_time_ms,
             test_case=test_case,
         )
@@ -263,7 +267,7 @@ def check_db_connection(test_case: str = "TC-PRIVATE-AURORA-003") -> None:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         results.add_failed(
             FUNCTION_NAME,
-            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME}; {type(e).__name__}: {error_msg}",
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; {type(e).__name__}: {error_msg}",
             response_time_ms,
             test_case=test_case,
         )
@@ -281,7 +285,8 @@ def aurora_sanity_main() -> None:
         Steps:
         1. TCP socket reachability check (no credentials required)
         2. PostgreSQL SSL protocol probe (no credentials required)
-        3. Full DB connection and query check (requires AURORA_USER + AURORA_PASSWORD)
+        3. Full DB connection and query check for AURORA_DB_NAME (requires credentials)
+        4. Full DB connection and query check for AURORA_DB_NAME_LITELLM (requires credentials, only when AURORA_CHECK_LITELLM_DB=true)
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -295,8 +300,24 @@ def aurora_sanity_main() -> None:
     # Step 2: PostgreSQL SSL probe (credential-free)
     check_db_ssl_probe()
 
-    # Step 3: Full DB connection (skipped if no credentials)
-    check_db_connection()
+    # Step 3: Full DB connection for default Aurora DB (skipped if no credentials)
+    check_db_connection(db_name=AURORA_DB_NAME, test_case="TC-PRIVATE-AURORA-003")
+
+    # Step 4: Full DB connection for LiteLLM Aurora DB (only when enabled)
+    if AURORA_CHECK_LITELLM_DB:
+        check_db_connection(db_name=AURORA_DB_NAME_LITELLM, test_case="TC-PRIVATE-AURORA-004")
+    else:
+        function_name: Final[str] = f"DB Connection '{AURORA_DB_NAME_LITELLM}'"
+        logger.info("===> Skipping LiteLLM DB connection check (AURORA_CHECK_LITELLM_DB=false) <===")
+        results.add_skipped(
+            function_name,
+            (
+                f"endpoint={AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME_LITELLM}; "
+                "skipped because AURORA_CHECK_LITELLM_DB=false (LiteLLM component not selected)"
+            ),
+            None,
+            test_case="TC-PRIVATE-AURORA-004",
+        )
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
@@ -304,3 +325,4 @@ def aurora_sanity_main() -> None:
 
 if __name__ == "__main__":
     sys.exit(_base.execute(aurora_sanity_main))
+    

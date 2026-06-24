@@ -4,7 +4,7 @@
    to the Enterprise Memory server (external ALB endpoint or kubectl port-forward).
 
    Enterprise Memory public component check:
-     - External: GET https://<env>.riai-le.accenture.com/riai/enterprise-memory/
+     - External: GET https://<sub_domain>.<domain>/riai/enterprise-memory/
      - Kubernetes namespace: enterprise-memory
      - Kubernetes service/pod: enterprise-memory-app
 

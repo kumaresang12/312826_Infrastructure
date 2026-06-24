@@ -204,21 +204,3 @@ output "nginx_ingress_target_group_arn" {
   value       = var.alb_enable && var.nginx_ingress_enable ? module.nginx_ingress[0].target_group_arn : null
 }
 
-# =============================================================================
-# Dynatrace Outputs (conditional)
-# =============================================================================
-
-output "dynatrace_enabled" {
-  description = "Whether Dynatrace is enabled"
-  value       = var.enable_dynatrace
-}
-
-output "dynatrace_namespace" {
-  description = "Kubernetes namespace where Dynatrace is deployed"
-  value       = var.enable_dynatrace ? module.dynatrace[0].namespace : null
-}
-
-output "dynatrace_dynakube_name" {
-  description = "Name of the DynKube custom resource"
-  value       = var.enable_dynatrace ? module.dynatrace[0].dynakube_name : null
-}

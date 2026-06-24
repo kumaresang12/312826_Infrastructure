@@ -44,9 +44,13 @@ locals {
 
   environment_patterns = {
     production  = ["prod01"]
-    staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo"]
-    engineering = ["dev01", "test01", "umpdev*"]
-    sandbox     = ["devops*", "umpsbx*"]
+    staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo", "uat02", "perf02", "demo04"]
+    engineering = ["dev01", "dev02", "test01", "umpdev*", "test02"]    
+    sandbox     = ["devops*", "umpsbx*", "sbeng*"]
+    adobe       = ["adobe"]
+    adgp        = ["adgp"]
+    sap         = ["sap"]
+    oracle      = ["oracle"]
   }
 
   # Get environment patterns for the current account type
@@ -261,10 +265,16 @@ resource "aws_iam_role_policy" "terraform_state" {
 }
 
 # =============================================================================
-# EKS Access Policy
+# EKS + ECS Access Policy (Container Orchestration)
 # =============================================================================
-# Required for EKS cluster management and kubectl access
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Combined into a single managed policy to conserve the managed-policy quota
+# (default 10 per role). EKS for cluster + kubectl access; ECS for cluster,
+# service, task-definition, and task management (used by the codegen-apps
+# pipeline in the Canvas submodule).
+#
+# Note on ECS scoping: ecs:RegisterTaskDefinition and ecs:DescribeTaskDefinition
+# cannot be scoped to a specific resource ARN (AWS limitation). We leave
+# Resource = "*" and rely on the trust policy + account boundary for isolation.
 
 data "aws_iam_policy_document" "eks_access" {
   count = var.enable_eks_access ? 1 : 0
@@ -317,13 +327,77 @@ data "aws_iam_policy_document" "eks_access" {
     ]
     resources = ["*"]
   }
+
+  # ECS cluster management (for the canvas codegen-apps cluster)
+  statement {
+    sid    = "ECSClusterManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateCluster",
+      "ecs:DeleteCluster",
+      "ecs:DescribeClusters",
+      "ecs:ListClusters",
+      "ecs:UpdateCluster",
+      "ecs:PutClusterCapacityProviders",
+      "ecs:TagResource",
+      "ecs:UntagResource",
+      "ecs:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS task definitions (per codegen-app)
+  statement {
+    sid    = "ECSTaskDefinitionManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:RegisterTaskDefinition",
+      "ecs:DescribeTaskDefinition",
+      "ecs:DeregisterTaskDefinition",
+      "ecs:ListTaskDefinitions",
+      "ecs:ListTaskDefinitionFamilies",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS services (per codegen-app)
+  statement {
+    sid    = "ECSServiceManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateService",
+      "ecs:UpdateService",
+      "ecs:DescribeServices",
+      "ecs:ListServices",
+      "ecs:DeleteService",
+      "ecs:UpdateServicePrimaryTaskSet",
+      "ecs:DescribeTaskSets",
+      "ecs:CreateTaskSet",
+      "ecs:UpdateTaskSet",
+      "ecs:DeleteTaskSet",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS task operations (run/stop/describe for ops + ad-hoc tasks)
+  statement {
+    sid    = "ECSTaskOperations"
+    effect = "Allow"
+    actions = [
+      "ecs:RunTask",
+      "ecs:StopTask",
+      "ecs:DescribeTasks",
+      "ecs:ListTasks",
+    ]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_policy" "eks_access" {
   count = var.enable_eks_access ? 1 : 0
 
   name        = "${var.role_name}-eks-access"
-  description = "EKS cluster management and kubectl access permissions"
+  description = "EKS and ECS cluster/service management; kubectl auth via STS"
   policy      = data.aws_iam_policy_document.eks_access[0].json
 
   tags = merge(local.common_tags, {
@@ -546,6 +620,7 @@ data "aws_iam_policy_document" "iam_access" {
       "iam:DeleteRolePolicy",
       "iam:GetRolePolicy",
       "iam:ListRolePolicies",
+      "iam:UpdateAssumeRolePolicy",
       "iam:ListInstanceProfilesForRole",
       "iam:ListAttachedRolePolicies"
     ]
@@ -1550,4 +1625,99 @@ resource "aws_iam_policy" "serverless_access" {
 resource "aws_iam_role_policy_attachment" "serverless_access" {
   role       = aws_iam_role.github_actions.name
   policy_arn = aws_iam_policy.serverless_access.arn
+}
+
+# =============================================================================
+# CodeArtifact Access Policy (npm Registry)
+# =============================================================================
+# Read access: authenticate and install npm packages from CodeArtifact.
+# Publish access: additionally allows publishing new package versions.
+#
+# sts:GetServiceBearerToken is required to exchange the AWS token for a
+# CodeArtifact auth token; the condition scopes it strictly to CodeArtifact
+# to prevent misuse of the bearer-token action for other services.
+
+locals {
+  codeartifact_domain_owner = coalesce(var.codeartifact_domain_owner, local.aws_account_id)
+  codeartifact_domain_arn   = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:domain/${var.codeartifact_domain_name}"
+  codeartifact_repo_arn     = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}"
+  # Two ARN patterns cover both scoped (@scope/pkg → namespace=scope) and
+  # unscoped (pkg → namespace is empty) npm packages in the repository.
+  codeartifact_pkg_arns = [
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm/*/*",
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm//*"
+  ]
+}
+
+data "aws_iam_policy_document" "codeartifact_read_access" {
+  count = var.enable_codeartifact_read_access || var.enable_codeartifact_publish_access ? 1 : 0
+
+  statement {
+    sid       = "CodeArtifactGetToken"
+    effect    = "Allow"
+    actions   = ["codeartifact:GetAuthorizationToken"]
+    resources = [local.codeartifact_domain_arn]
+  }
+
+  statement {
+    sid       = "STSGetServiceBearerToken"
+    effect    = "Allow"
+    actions   = ["sts:GetServiceBearerToken"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "sts:AWSServiceName"
+      values   = ["codeartifact.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid    = "CodeArtifactReadPackages"
+    effect = "Allow"
+    actions = [
+      "codeartifact:GetRepositoryEndpoint",
+      "codeartifact:ReadFromRepository",
+      "codeartifact:GetPackageVersionAsset",
+      "codeartifact:GetPackageVersionReadme",
+      "codeartifact:ListPackages",
+      "codeartifact:ListPackageVersions",
+      "codeartifact:ListPackageVersionAssets",
+      "codeartifact:ListPackageVersionDependencies",
+      "codeartifact:DescribePackageVersion",
+      "codeartifact:DescribeRepository"
+    ]
+    resources = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
+  }
+}
+
+resource "aws_iam_role_policy" "codeartifact_read_access" {
+  count = var.enable_codeartifact_read_access || var.enable_codeartifact_publish_access ? 1 : 0
+
+  name   = "codeartifact-read-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.codeartifact_read_access[0].json
+}
+
+data "aws_iam_policy_document" "codeartifact_publish_access" {
+  count = var.enable_codeartifact_publish_access ? 1 : 0
+
+  statement {
+    sid    = "CodeArtifactPublishPackages"
+    effect = "Allow"
+    actions = [
+      "codeartifact:PublishPackageVersion",
+      "codeartifact:PutPackageMetadata",
+      "codeartifact:PutPackageOriginConfiguration",
+      "codeartifact:UpdatePackageVersionsStatus"
+    ]
+    resources = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
+  }
+}
+
+resource "aws_iam_role_policy" "codeartifact_publish_access" {
+  count = var.enable_codeartifact_publish_access ? 1 : 0
+
+  name   = "codeartifact-publish-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.codeartifact_publish_access[0].json
 }
