@@ -1,0 +1,100 @@
+# =============================================================================
+# Keycloak Module - Providers & Cluster Access (Azure)
+# =============================================================================
+# Azure equivalent of the AWS aws/keycloak/main.tf provider wiring. Configures:
+#   - azurerm  : Key Vault handover reads/writes + AKS cluster data source
+#   - kubernetes / kubectl : connect to the AKS data plane
+#   - keycloak : realm management against the external Keycloak URL
+#
+# AKS data-plane authentication (decision: kube_admin_config by default):
+#   The azure/foundation AKS cluster runs with local accounts ENABLED and no
+#   AAD-integrated RBAC block, so the admin client certificate from
+#   kube_admin_config authenticates directly (the CI service principal holds
+#   subscription Contributor, which can list cluster admin credentials).
+#   Set aks_use_admin_config = false to switch to kubelogin (azurecli login),
+#   required once local_account_disabled = true is set on the cluster.
+# =============================================================================
+
+provider "azurerm" {
+  features {
+    key_vault {
+      purge_soft_delete_on_destroy    = false
+      recover_soft_deleted_key_vaults = true
+    }
+  }
+
+  subscription_id     = var.subscription_id != "" ? var.subscription_id : null
+  storage_use_azuread = true
+}
+
+# -----------------------------------------------------------------------------
+# AKS cluster (coordinates resolved from the handover Key Vault in kv-inputs.tf)
+# -----------------------------------------------------------------------------
+data "azurerm_kubernetes_cluster" "aks" {
+  name                = local.aks_cluster_name
+  resource_group_name = local.aks_resource_group
+}
+
+locals {
+  # Pick the admin (client-cert) config or the user config (kubelogin exec).
+  _kube = var.aks_use_admin_config ? data.azurerm_kubernetes_cluster.aks.kube_admin_config[0] : data.azurerm_kubernetes_cluster.aks.kube_config[0]
+
+  kube_host        = local._kube.host
+  kube_ca          = base64decode(local._kube.cluster_ca_certificate)
+  kube_client_cert = var.aks_use_admin_config ? base64decode(local._kube.client_certificate) : null
+  kube_client_key  = var.aks_use_admin_config ? base64decode(local._kube.client_key) : null
+
+  # AAD server application ID for AKS (constant) — used by kubelogin get-token.
+  aks_aad_server_id = "6dae42f8-4368-4678-94ff-3960e28e3630"
+}
+
+# -----------------------------------------------------------------------------
+# Kubernetes / kubectl providers → AKS data plane
+# -----------------------------------------------------------------------------
+provider "kubernetes" {
+  host                   = local.kube_host
+  cluster_ca_certificate = local.kube_ca
+  client_certificate     = local.kube_client_cert
+  client_key             = local.kube_client_key
+
+  dynamic "exec" {
+    for_each = var.aks_use_admin_config ? [] : [1]
+    content {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "kubelogin"
+      args        = ["get-token", "--login", "azurecli", "--server-id", local.aks_aad_server_id]
+    }
+  }
+}
+
+provider "kubectl" {
+  host                   = local.kube_host
+  cluster_ca_certificate = local.kube_ca
+  client_certificate     = local.kube_client_cert
+  client_key             = local.kube_client_key
+  load_config_file       = false
+
+  dynamic "exec" {
+    for_each = var.aks_use_admin_config ? [] : [1]
+    content {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "kubelogin"
+      args        = ["get-token", "--login", "azurecli", "--server-id", local.aks_aad_server_id]
+    }
+  }
+}
+
+# -----------------------------------------------------------------------------
+# Keycloak provider for realm management (unchanged from AWS)
+# Uses admin credentials to authenticate to Keycloak at its external URL.
+# -----------------------------------------------------------------------------
+provider "keycloak" {
+  client_id = "admin-cli"
+  username  = var.keycloak_admin_user
+  password  = var.keycloak_admin_password
+  url       = local.keycloak_external_url
+
+  # Initial delay to allow Keycloak to start (realm resources wait on the
+  # null_resource.keycloak_readiness check before connecting).
+  initial_login = false
+}
