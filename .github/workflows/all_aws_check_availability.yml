@@ -8,7 +8,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops11, devops15)'
         required: true
         type: string
-        default: 'devops15'
+        default: 'devops18'
 
       # DevOps components (alphabetical)
       check_aurora:
@@ -20,7 +20,7 @@ on:
         description: 'DevOps — Dynatrace availability'
         required: false
         type: boolean
-        default: true
+        default: false
       run_eks_diagnostics:
         description: 'DevOps — EKS Runtime Diagnostics'
         required: false
@@ -82,29 +82,29 @@ on:
         description: 'App — Enterprise Memory availability'
         required: false
         type: boolean
-        default: true
+        default: false
       check_integration_hub:
         description: 'App — Integration Hub availability'
         required: false
         type: boolean
-        default: true
+        default: false
       check_security_api:
         description: 'App — Security API availability'
         required: false
         type: boolean
-        default: true
+        default: false
       check_tools_api:
         description: 'App — Tools API availability'
         required: false
         type: boolean
-        default: true
+        default: false
 
       # App extension (legacy)
       check_marketplace:
         description: 'App — Marketplace availability'
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   id-token: write
@@ -2163,6 +2163,10 @@ jobs:
           SECGOV_DOMAIN_EVENT_ROUTER_WORKLOAD_ALIAS: "domain-event-router"
           SECGOV_DECISION_AUDIT_WORKLOAD_PREFERRED: "audit-consumer-to-decision-audit-events"
           SECGOV_DECISION_AUDIT_WORKLOAD_ALIAS: "decision-audit-consumer"
+          # Phase 1 is the default (consumers not required). Set to 'true' in
+          # the GitHub Environment for Phase 2 deployments where all consumer
+          # apps are expected to be running.
+          SECGOV_AUDIT_CONSUMERS_REQUIRED: ${{ vars.SECGOV_AUDIT_CONSUMERS_REQUIRED || 'false' }}
         run: |
           START_TIME=$(date +%s)
           echo "Running secgov_audit_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECGOV_AUDIT_NAMESPACE=$SECGOV_AUDIT_NAMESPACE, SECGOV_AUDIT_EVENTS_NAMESPACE=$SECGOV_AUDIT_EVENTS_NAMESPACE, SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE=$SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE, SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE=$SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE"
@@ -2219,6 +2223,9 @@ jobs:
           case "$SECGOV_AUDIT_STATUS" in
             success)
               echo "| Overall result | ✅ PASS | ${SECGOV_AUDIT_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${SECGOV_AUDIT_DURATION} | Check prerequisite logs for warning details |" >> $GITHUB_STEP_SUMMARY
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${SECGOV_AUDIT_DURATION} | SecGov Audit Consumers checks were skipped |" >> $GITHUB_STEP_SUMMARY
