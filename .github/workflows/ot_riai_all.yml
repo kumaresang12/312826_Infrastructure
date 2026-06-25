@@ -19,7 +19,7 @@
 # =============================================================================
 
 name: Reinvention.AI - Component Deployment
-run-name: "Reinvention.AI - Deploy [${{ inputs.environment }} / ${{ inputs.stage }}] =>${{ !(inputs.use_default_selection == true || inputs.use_default_selection == 'true') && ' None (deselect all)' || ((inputs.deploy_network == true || inputs.deploy_network == 'true') && (inputs.deploy_foundation == true || inputs.deploy_foundation == 'true') && (inputs.deploy_aurora == true || inputs.deploy_aurora == 'true') && !(inputs.deploy_keycloak == true || inputs.deploy_keycloak == 'true') && !(inputs.deploy_temporal == true || inputs.deploy_temporal == 'true') && !(inputs.deploy_milvus == true || inputs.deploy_milvus == 'true') && !(inputs.deploy_opa == true || inputs.deploy_opa == 'true') && !(inputs.deploy_minio == true || inputs.deploy_minio == 'true') && !(inputs.deploy_redis == true || inputs.deploy_redis == 'true') && !(inputs.deploy_litellm == true || inputs.deploy_litellm == 'true') && !(inputs.deploy_kafka == true || inputs.deploy_kafka == 'true') && !(inputs.deploy_secgov == true || inputs.deploy_secgov == 'true') && !(inputs.deploy_timescaledb == true || inputs.deploy_timescaledb == 'true') && !(inputs.deploy_products == true || inputs.deploy_products == 'true')) && ' Stage One' || ((!(inputs.deploy_network == true || inputs.deploy_network == 'true')) && !(inputs.deploy_foundation == true || inputs.deploy_foundation == 'true') && !(inputs.deploy_aurora == true || inputs.deploy_aurora == 'true') && (inputs.deploy_keycloak == true || inputs.deploy_keycloak == 'true') && (inputs.deploy_temporal == true || inputs.deploy_temporal == 'true') && (inputs.deploy_milvus == true || inputs.deploy_milvus == 'true') && (inputs.deploy_opa == true || inputs.deploy_opa == 'true') && (inputs.deploy_minio == true || inputs.deploy_minio == 'true') && (inputs.deploy_redis == true || inputs.deploy_redis == 'true') && (inputs.deploy_litellm == true || inputs.deploy_litellm == 'true') && (inputs.deploy_kafka == true || inputs.deploy_kafka == 'true') && (inputs.deploy_secgov == true || inputs.deploy_secgov == 'true') && (inputs.deploy_timescaledb == true || inputs.deploy_timescaledb == 'true') && !(inputs.deploy_products == true || inputs.deploy_products == 'true')) && ' Stage Two' || ((!(inputs.deploy_network == true || inputs.deploy_network == 'true')) && (inputs.deploy_foundation == true || inputs.deploy_foundation == 'true') && (inputs.deploy_aurora == true || inputs.deploy_aurora == 'true') && (inputs.deploy_keycloak == true || inputs.deploy_keycloak == 'true') && (inputs.deploy_temporal == true || inputs.deploy_temporal == 'true') && (inputs.deploy_milvus == true || inputs.deploy_milvus == 'true') && (inputs.deploy_opa == true || inputs.deploy_opa == 'true') && (inputs.deploy_minio == true || inputs.deploy_minio == 'true') && (inputs.deploy_redis == true || inputs.deploy_redis == 'true') && (inputs.deploy_litellm == true || inputs.deploy_litellm == 'true') && (inputs.deploy_kafka == true || inputs.deploy_kafka == 'true') && (inputs.deploy_secgov == true || inputs.deploy_secgov == 'true') && (inputs.deploy_timescaledb == true || inputs.deploy_timescaledb == 'true') && (inputs.deploy_products == true || inputs.deploy_products == 'true')) && ' Default selection' || format('{0}{1}{2}{3}{4}{5}{6}{7}{8}{9}{10}{11}{12}{13}', (inputs.deploy_network == true || inputs.deploy_network == 'true') && ' NET,' || '', (inputs.deploy_foundation == true || inputs.deploy_foundation == 'true') && ' FND,' || '', (inputs.deploy_aurora == true || inputs.deploy_aurora == 'true') && ' AUR,' || '', (inputs.deploy_keycloak == true || inputs.deploy_keycloak == 'true') && ' KC,' || '', (inputs.deploy_temporal == true || inputs.deploy_temporal == 'true') && ' TMP,' || '', (inputs.deploy_milvus == true || inputs.deploy_milvus == 'true') && ' MLV,' || '', (inputs.deploy_opa == true || inputs.deploy_opa == 'true') && ' OPA,' || '', (inputs.deploy_minio == true || inputs.deploy_minio == 'true') && ' MIN,' || '', (inputs.deploy_redis == true || inputs.deploy_redis == 'true') && ' RDS,' || '', (inputs.deploy_litellm == true || inputs.deploy_litellm == 'true') && ' LLM,' || '', (inputs.deploy_kafka == true || inputs.deploy_kafka == 'true') && ' KFK,' || '', (inputs.deploy_secgov == true || inputs.deploy_secgov == 'true') && ' SEC,' || '', (inputs.deploy_timescaledb == true || inputs.deploy_timescaledb == 'true') && ' TSDB,' || '', (inputs.deploy_products == true || inputs.deploy_products == 'true') && ' PRD,' || '')))) }}"
+run-name: "Reinvention.AI - Deploy [${{ inputs.environment }} / ${{ inputs.stage }}] =>${{ ((inputs.deploy_network == true || inputs.deploy_network == 'true') && (inputs.deploy_foundation == true || inputs.deploy_foundation == 'true') && (inputs.deploy_aurora == true || inputs.deploy_aurora == 'true') && !(inputs.deploy_keycloak == true || inputs.deploy_keycloak == 'true') && !(inputs.deploy_temporal == true || inputs.deploy_temporal == 'true') && !(inputs.deploy_milvus == true || inputs.deploy_milvus == 'true') && !(inputs.deploy_opa == true || inputs.deploy_opa == 'true') && !(inputs.deploy_minio == true || inputs.deploy_minio == 'true') && !(inputs.deploy_redis == true || inputs.deploy_redis == 'true') && !(inputs.deploy_litellm == true || inputs.deploy_litellm == 'true') && !(inputs.deploy_kafka == true || inputs.deploy_kafka == 'true') && !(inputs.deploy_secgov == true || inputs.deploy_secgov == 'true') && !(inputs.deploy_timescaledb == true || inputs.deploy_timescaledb == 'true') && !(inputs.deploy_products == true || inputs.deploy_products == 'true')) && ' Stage One' || ((!(inputs.deploy_network == true || inputs.deploy_network == 'true')) && !(inputs.deploy_foundation == true || inputs.deploy_foundation == 'true') && !(inputs.deploy_aurora == true || inputs.deploy_aurora == 'true') && (inputs.deploy_keycloak == true || inputs.deploy_keycloak == 'true') && (inputs.deploy_temporal == true || inputs.deploy_temporal == 'true') && (inputs.deploy_milvus == true || inputs.deploy_milvus == 'true') && (inputs.deploy_opa == true || inputs.deploy_opa == 'true') && (inputs.deploy_minio == true || inputs.deploy_minio == 'true') && (inputs.deploy_redis == true || inputs.deploy_redis == 'true') && (inputs.deploy_litellm == true || inputs.deploy_litellm == 'true') && (inputs.deploy_kafka == true || inputs.deploy_kafka == 'true') && (inputs.deploy_secgov == true || inputs.deploy_secgov == 'true') && (inputs.deploy_timescaledb == true || inputs.deploy_timescaledb == 'true') && !(inputs.deploy_products == true || inputs.deploy_products == 'true')) && ' Stage Two' || ((!(inputs.deploy_network == true || inputs.deploy_network == 'true')) && (inputs.deploy_foundation == true || inputs.deploy_foundation == 'true') && (inputs.deploy_aurora == true || inputs.deploy_aurora == 'true') && (inputs.deploy_keycloak == true || inputs.deploy_keycloak == 'true') && (inputs.deploy_temporal == true || inputs.deploy_temporal == 'true') && (inputs.deploy_milvus == true || inputs.deploy_milvus == 'true') && (inputs.deploy_opa == true || inputs.deploy_opa == 'true') && (inputs.deploy_minio == true || inputs.deploy_minio == 'true') && (inputs.deploy_redis == true || inputs.deploy_redis == 'true') && (inputs.deploy_litellm == true || inputs.deploy_litellm == 'true') && (inputs.deploy_kafka == true || inputs.deploy_kafka == 'true') && (inputs.deploy_secgov == true || inputs.deploy_secgov == 'true') && (inputs.deploy_timescaledb == true || inputs.deploy_timescaledb == 'true') && (inputs.deploy_products == true || inputs.deploy_products == 'true')) && ' Default selection' || format('{0}{1}{2}{3}{4}{5}{6}{7}{8}{9}{10}{11}{12}{13}', (inputs.deploy_network == true || inputs.deploy_network == 'true') && ' NET,' || '', (inputs.deploy_foundation == true || inputs.deploy_foundation == 'true') && ' FND,' || '', (inputs.deploy_aurora == true || inputs.deploy_aurora == 'true') && ' AUR,' || '', (inputs.deploy_keycloak == true || inputs.deploy_keycloak == 'true') && ' KC,' || '', (inputs.deploy_temporal == true || inputs.deploy_temporal == 'true') && ' TMP,' || '', (inputs.deploy_milvus == true || inputs.deploy_milvus == 'true') && ' MLV,' || '', (inputs.deploy_opa == true || inputs.deploy_opa == 'true') && ' OPA,' || '', (inputs.deploy_minio == true || inputs.deploy_minio == 'true') && ' MIN,' || '', (inputs.deploy_redis == true || inputs.deploy_redis == 'true') && ' RDS,' || '', (inputs.deploy_litellm == true || inputs.deploy_litellm == 'true') && ' LLM,' || '', (inputs.deploy_kafka == true || inputs.deploy_kafka == 'true') && ' KFK,' || '', (inputs.deploy_secgov == true || inputs.deploy_secgov == 'true') && ' SEC,' || '', (inputs.deploy_timescaledb == true || inputs.deploy_timescaledb == 'true') && ' TSDB,' || '', (inputs.deploy_products == true || inputs.deploy_products == 'true') && ' PRD,' || '')))) }}"
 
 on:
   workflow_dispatch:
@@ -38,11 +38,6 @@ on:
           - apply
           - destroy
         default: 'plan'
-      use_default_selection:
-        description: 'Use Default Selection (uncheck to deselect ALL components)'
-        required: false
-        type: boolean
-        default: true
       deploy_network:
         description: 'Network (VPC, Subnets, ...)'
         required: false
@@ -157,7 +152,6 @@ jobs:
           echo "📋 Deployment Configuration:"
           echo "  Environment: ${{ inputs.environment }}"
           echo "  Stage: ${{ inputs.stage }}"
-          echo "  Use Default Selection: ${{ inputs.use_default_selection }}"
           echo ""
           echo "📦 Core Infrastructure:"
           echo "  Network: ${{ inputs.deploy_network }}"
@@ -191,7 +185,7 @@ jobs:
   network:
     name: Network
     needs: init
-    if: ((inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_network) && inputs.stage != 'destroy'
+    if: inputs.deploy_network && inputs.stage != 'destroy'
     uses: ./.github/workflows/cli_network_aws_deployment.yml
     with:
       target_environment: ${{ inputs.environment }}
@@ -211,7 +205,7 @@ jobs:
     needs: [init, network]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_foundation &&
+      inputs.deploy_foundation &&
       (needs.network.result == 'success' || needs.network.result == 'skipped')
     uses: ./.github/workflows/ot_foundation_aws_deployment.yml
     with:
@@ -228,7 +222,7 @@ jobs:
     needs: [init, network]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_aurora &&
+      inputs.deploy_aurora &&
       (needs.network.result == 'success' || needs.network.result == 'skipped')
     uses: ./.github/workflows/ot_aurora_aws_deployment.yml
     with:
@@ -289,7 +283,7 @@ jobs:
     needs: [foundation, aurora, dns-approval]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_keycloak &&
+      inputs.deploy_keycloak &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
@@ -308,7 +302,7 @@ jobs:
     needs: [foundation, aurora, keycloak, dns-approval]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_temporal &&
+      inputs.deploy_temporal &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped') &&
@@ -329,7 +323,7 @@ jobs:
     needs: [foundation, dns-approval, temporal]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_milvus &&
+      inputs.deploy_milvus &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_milvus_aws_deployment.yml
@@ -355,7 +349,7 @@ jobs:
     needs: [foundation, dns-approval, milvus]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_opa &&
+      inputs.deploy_opa &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
       (
@@ -379,7 +373,7 @@ jobs:
     needs: [foundation, dns-approval, opa]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_minio &&
+      inputs.deploy_minio &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_minio_aws_deployment.yml
@@ -397,7 +391,7 @@ jobs:
     needs: [foundation, dns-approval, minio]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_redis &&
+      inputs.deploy_redis &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
     uses: ./.github/workflows/ot_redis_aws_deployment.yml
@@ -416,7 +410,7 @@ jobs:
     needs: [foundation, aurora, dns-approval, redis]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_litellm &&
+      inputs.deploy_litellm &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
@@ -436,7 +430,7 @@ jobs:
     needs: [foundation, dns-approval, litellm]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_kafka &&
+      inputs.deploy_kafka &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
       (
@@ -461,7 +455,7 @@ jobs:
     needs: [foundation, dns-approval, kafka]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_secgov &&
+      inputs.deploy_secgov &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
       (
@@ -486,7 +480,7 @@ jobs:
     needs: [foundation, dns-approval, secgov]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_timescaledb &&
+      inputs.deploy_timescaledb &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
       (
@@ -515,7 +509,7 @@ jobs:
     needs: [foundation, aurora, dns-approval, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, secgov, timescaledb]
     if: |
       always() &&
-      (inputs.use_default_selection == true || inputs.use_default_selection == 'true') && inputs.deploy_products &&
+      inputs.deploy_products &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
