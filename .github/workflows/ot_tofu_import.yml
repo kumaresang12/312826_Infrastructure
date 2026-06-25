@@ -218,50 +218,38 @@ jobs:
           # Load var args
           mapfile -t VAR_ARGS < /tmp/var_args.txt
 
-          RESOURCE_ADDRESS="${{ steps.inputs.outputs.resource_address }}"
-          RESOURCE_ID="${{ steps.inputs.outputs.resource_id }}"
+          # ── Hardcoded imports for dev01 ih-agents (temporary) ──────────────
+          declare -A IMPORTS=(
+            ["module.integration_hub[0].aws_ecs_cluster_capacity_providers.ih_agents[0]"]="dev01-ih-agents"
+            ["module.integration_hub[0].aws_cloudwatch_log_group.ih_agents[0]"]="/aws/ecs/dev01/ih-agents"
+            ["module.integration_hub[0].aws_iam_role.ih_agents_task_execution[0]"]="dev01-ih-agents-task-exec"
+            ["module.integration_hub[0].aws_iam_role.ih_agents_task[0]"]="dev01-ih-agents-task-role"
+            ["module.integration_hub[0].aws_iam_policy.ih_agents_bedrock_access[0]"]="arn:aws:iam::952787156724:policy/dev01-ih-agents-bedrock-access"
+            ["module.integration_hub[0].aws_iam_policy.ih_agents_bedrock_creation[0]"]="arn:aws:iam::952787156724:policy/dev01-ih-agents-bedrock-creation"
+            ["module.integration_hub[0].aws_iam_policy.ih_agents_deployment[0]"]="arn:aws:iam::952787156724:policy/dev01-ih-agents-deployment"
+            ["module.integration_hub[0].aws_security_group.ih_agents_alb[0]"]="sg-03086ed2d70152191"
+            ["module.integration_hub[0].aws_security_group.ih_agents_tasks[0]"]="sg-008de7aac3e32301b"
+            ["module.integration_hub[0].aws_lb.ih_agents[0]"]="arn:aws:elasticloadbalancing:us-east-1:952787156724:loadbalancer/app/dev01-ih-agents-alb/73135eed513f1c31"
+            ["module.integration_hub[0].aws_lb_listener.ih_agents_http_redirect[0]"]="arn:aws:elasticloadbalancing:us-east-1:952787156724:listener/app/dev01-ih-agents-alb/73135eed513f1c31/98bfe0c5f0ca3128"
+          )
 
-          # Detect batch mode: if resource_id contains "=" it's address=id pairs
-          if echo "$RESOURCE_ID" | grep -q '='; then
-            echo "📦 Batch import mode detected"
-            echo ""
-            FAILURES=0
-
-            while IFS= read -r line; do
-              [ -z "$line" ] && continue
-              addr="${line%%=*}"
-              id="${line#*=}"
-              addr=$(echo "$addr" | xargs)
-              id=$(echo "$id" | xargs)
-              [ -z "$addr" ] || [ -z "$id" ] && continue
-
-              echo "🔄 Importing: $addr → $id"
-              if tofu state show "$addr" > /dev/null 2>&1; then
-                echo "  ✓ Already in state"
-              elif tofu import "${VAR_ARGS[@]}" "$addr" "$id" 2>&1; then
-                echo "  ✓ Imported successfully"
-              else
-                echo "  ✗ Failed"
-                FAILURES=$((FAILURES + 1))
-              fi
-              echo ""
-            done <<< "$RESOURCE_ID"
-
-            if [ "$FAILURES" -gt 0 ]; then
-              echo "⚠️ $FAILURES import(s) failed — check logs above"
-              exit 1
+          FAILURES=0
+          for addr in "${!IMPORTS[@]}"; do
+            id="${IMPORTS[$addr]}"
+            echo "🔄 Importing: $addr → $id"
+            if tofu state show "$addr" > /dev/null 2>&1; then
+              echo "  ✓ Already in state"
+            elif tofu import "${VAR_ARGS[@]}" "$addr" "$id" 2>&1; then
+              echo "  ✓ Imported successfully"
+            else
+              echo "  ✗ Failed"
+              FAILURES=$((FAILURES + 1))
             fi
-          else
-            # Single import mode
-            echo "🔄 Importing: $RESOURCE_ADDRESS → $RESOURCE_ID"
             echo ""
+          done
 
-            if tofu state show "$RESOURCE_ADDRESS" > /dev/null 2>&1; then
-              echo "✓ Resource already in state — nothing to do"
-              exit 0
-            fi
-
-            tofu import "${VAR_ARGS[@]}" "$RESOURCE_ADDRESS" "$RESOURCE_ID"
-            echo ""
-            echo "✅ Import successful"
+          if [ "$FAILURES" -gt 0 ]; then
+            echo "⚠️ $FAILURES import(s) failed — check logs above"
+            exit 1
           fi
+          echo "✅ All imports complete"
