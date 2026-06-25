@@ -20,6 +20,9 @@ spec:
         - name: opa-config
           configMap:
             name: opa-runtime-config
+        - name: opa-s3-persistence
+          persistentVolumeClaim:
+            claimName: opa-s3-persistence-pvc
 
       containers:
         # Sidecar: sync bundle from S3 + serve it locally
@@ -70,6 +73,7 @@ spec:
             - "--server"
             - "--addr=0.0.0.0:8181"
             - "--config-file=/config/opa.yaml"
+            - "--persistence-dir=/opa/data"
           #   - "--authentication=token"
           #   - "--authorization=basic"
           # env:
@@ -110,3 +114,5 @@ spec:
             - name: opa-config
               mountPath: /config
               readOnly: true
+            - name: opa-s3-persistence
+              mountPath: /opa/data

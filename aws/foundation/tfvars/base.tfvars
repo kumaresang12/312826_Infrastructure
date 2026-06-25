@@ -59,6 +59,8 @@ eks_enable_vpc_cni        = true
 eks_enable_ebs_csi_driver = true
 eks_enable_efs_csi_driver = true
 
+eks_enable_s3_csi_driver  = true
+
 # EKS Add-ons versions (DO NOT leave empty - latest versions may break app pods)
 # The CloudWatch Observability addon auto-injects OTel into pods. Versions
 # v5+ can trigger IMDS 403 errors that crash Python apps on startup, so this
@@ -72,6 +74,7 @@ eks_addons_versions = {
   "kube-proxy"                      = "v1.34.0-eksbuild.2"
   "vpc-cni"                         = "v1.20.4-eksbuild.2"
   "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
+  "aws-mountpoint-s3-csi-driver"    = "v1.14.0-eksbuild.1"
 }
 
 # =============================================================================

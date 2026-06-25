@@ -1,0 +1,26 @@
+# =============================================================================
+# OPA S3 Persistence - PersistentVolumeClaim
+# =============================================================================
+# Claims the opa-s3-persistence-pv-${environment} PersistentVolume backed by
+# the Mountpoint for Amazon S3 CSI driver.
+#
+# This volume is mounted into the OPA container at /opa/data and referenced
+# via --persistence-dir so that all Data API writes are stored in S3.
+# =============================================================================
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opa-s3-persistence-pvc
+  namespace: ${namespace}
+  labels:
+    app: opa
+    environment: ${environment}
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""  # Required for static provisioning
+  resources:
+    requests:
+      storage: 1200Gi  # Must match the PV capacity field
+  volumeName: opa-s3-persistence-pv-${environment}

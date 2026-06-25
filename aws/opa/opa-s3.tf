@@ -47,6 +47,13 @@ resource "aws_s3_object" "prefix_bundles" {
   content = ""
 }
 
+# Persistence prefix for OPA Data API writes (mounted via Mountpoint for S3 CSI driver)
+resource "aws_s3_object" "prefix_data" {
+  bucket  = aws_s3_bucket.opa_s3_configmap.id
+  key     = "opa/data/"
+  content = ""
+}
+
 # Upload OPA bundle to S3
 resource "aws_s3_object" "opa_bundle" {
   count = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0  
@@ -170,7 +177,58 @@ resource "aws_iam_role_policy_attachment" "opa_s3_read_attach" {
   role       = aws_iam_role.opa_bundle_reader.name
   policy_arn = aws_iam_policy.opa_s3_read.arn
 }
+# =============================================================================
+# S3 Persistence Read/Write Policy (for OPA Data API via --persistence-dir)
+# =============================================================================
+# The Mountpoint for Amazon S3 CSI driver mounts opa/data/ as a file system.
+# OPA needs read/write access to this prefix to persist Data API updates.
+# =============================================================================
+data "aws_iam_policy_document" "opa_s3_persistence_rw" {
+  statement {
+    sid     = "ListBucketForPersistencePrefix"
+    effect  = "Allow"
+    actions = ["s3:ListBucket"]
 
+    resources = [
+      aws_s3_bucket.opa_s3_configmap.arn
+    ]
+
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["opa/data/*"]
+    }
+  }
+
+  statement {
+    sid    = "ReadWriteOPAPersistence"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+      "s3:AbortMultipartUpload",
+    ]
+
+    resources = [
+      "${aws_s3_bucket.opa_s3_configmap.arn}/opa/data/*"
+    ]
+  }
+}
+
+resource "aws_iam_policy" "opa_s3_persistence_rw" {
+  name        = "${lower(var.client_id)}-${var.environment_name}-opa-s3-persistence-rw"
+  description = "Read/write OPA persistence data in ${aws_s3_bucket.opa_s3_configmap.bucket}/opa/data/*"
+
+  policy = data.aws_iam_policy_document.opa_s3_persistence_rw.json
+
+  tags = local.common_tags
+}
+
+resource "aws_iam_role_policy_attachment" "opa_s3_persistence_rw_attach" {
+  role       = aws_iam_role.opa_bundle_reader.name
+  policy_arn = aws_iam_policy.opa_s3_persistence_rw.arn
+}
 
 ### Now, once IRSA configuration is ready, let’s create a ConfigMap with the pod’s configuration using opa-runtime-config.yaml:
 
@@ -184,6 +242,39 @@ resource "kubectl_manifest" "opa_runtime_config" {
 }
 
 ### Next step is to deploy the pod which includes two containers, the OPA server and the S3 fetcher. The settings in opa-deploy-s3-sidecar.yaml include all the configuration:
+
+# =============================================================================
+# S3 Persistence - PersistentVolume (cluster-scoped, backed by Mountpoint S3 CSI)
+# =============================================================================
+# Prerequisite: aws-mountpoint-s3-csi-driver EKS add-on must be installed.
+# =============================================================================
+resource "kubectl_manifest" "opa_s3_persistence_pv" {
+  yaml_body = templatefile("${path.module}/opa-config/opa-pv.yaml", {
+    namespace   = kubernetes_namespace.opa.metadata[0].name
+    bucket_name = aws_s3_bucket.opa_s3_configmap.bucket
+    region      = var.aws_region
+    environment = var.environment_name
+    client_id   = lower(var.client_id)
+  })
+
+  depends_on = [
+    aws_iam_role_policy_attachment.opa_s3_persistence_rw_attach,
+    kubernetes_service_account.opa_sa,
+  ]
+}
+
+# PersistentVolumeClaim for OPA S3 persistence (namespace-scoped)
+resource "kubectl_manifest" "opa_s3_persistence_pvc" {
+  yaml_body = templatefile("${path.module}/opa-config/opa-pvc.yaml", {
+    namespace   = kubernetes_namespace.opa.metadata[0].name
+    environment = var.environment_name
+  })
+
+  depends_on = [
+    kubernetes_namespace.opa,
+    kubectl_manifest.opa_s3_persistence_pv,
+  ]
+}
 
 # Deploy OPA server and the S3 fetcher sidecar
 resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
@@ -204,7 +295,8 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
     kubernetes_namespace.opa,
     kubectl_manifest.opa_runtime_config,
     kubernetes_service_account.opa_sa,
-    kubernetes_secret.opa_credentials
+    kubernetes_secret.opa_credentials,
+    kubectl_manifest.opa_s3_persistence_pvc,
   ]
 }
 
