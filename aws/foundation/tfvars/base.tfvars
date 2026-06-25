@@ -74,7 +74,7 @@ eks_addons_versions = {
   "kube-proxy"                      = "v1.34.0-eksbuild.2"
   "vpc-cni"                         = "v1.20.4-eksbuild.2"
   "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
-  "aws-mountpoint-s3-csi-driver"    = "v1.14.0-eksbuild.1"
+  "aws-mountpoint-s3-csi-driver"    = "v2.7.0-eksbuild.1"
 }
 
 # =============================================================================
