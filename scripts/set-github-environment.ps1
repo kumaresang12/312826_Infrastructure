@@ -19,7 +19,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 # ============================ USER CONFIGURATION =============================
-$EnvironmentName = "myisp"
+$EnvironmentName = "<environment-name>"  # e.g. "sbeng01", "myisp", "demo01"
 
 # Secrets (set $env:<NAME> before running to supply real values; never commit secrets).
 $Secrets = [ordered]@{
