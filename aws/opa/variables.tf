@@ -42,6 +42,18 @@ variable "opa_sync_interval_seconds" {
   default     = 60
 }
 
+variable "opa_persist_interval_seconds" {
+  description = "Interval in seconds for the persistence sidecar to snapshot the OPA Data API state to the S3-mounted volume"
+  type        = number
+  default     = 30
+}
+
+variable "opa_persist_data_path" {
+  description = "OPA data subtree (under /v1/data) whose Data API updates are persisted to S3. Must not overlap any bundle-owned root."
+  type        = string
+  default     = "persistent"
+}
+
 variable "opa_policy_version" {
   description = "OPA policy version (e.g., v1, v2)"
   type        = string

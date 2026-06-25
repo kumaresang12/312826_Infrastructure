@@ -15,6 +15,12 @@ opa_namespace = "opa"
 # S3 sync interval in seconds
 opa_sync_interval_seconds = 60
 
+# Data API persistence snapshot interval in seconds
+opa_persist_interval_seconds = 30
+
+# OPA data subtree (under /v1/data) whose Data API updates are persisted to S3
+opa_persist_data_path = "persistent"
+
 # =============================================================================
 # Tagging Configuration (defaults)
 # =============================================================================

@@ -36,14 +36,14 @@ resource "aws_s3_bucket_versioning" "opa_s3_versioning" {
 }
 
 resource "aws_s3_object" "prefix_opa" {
-  bucket = aws_s3_bucket.opa_s3_configmap.id
-  key    = "opa/"
-  content = ""                      # empty object
+  bucket  = aws_s3_bucket.opa_s3_configmap.id
+  key     = "opa/"
+  content = "" # empty object
 }
 
 resource "aws_s3_object" "prefix_bundles" {
-  bucket = aws_s3_bucket.opa_s3_configmap.id
-  key    = "opa/bundles/"
+  bucket  = aws_s3_bucket.opa_s3_configmap.id
+  key     = "opa/bundles/"
   content = ""
 }
 
@@ -56,7 +56,7 @@ resource "aws_s3_object" "prefix_data" {
 
 # Upload OPA bundle to S3
 resource "aws_s3_object" "opa_bundle" {
-  count = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0  
+  count  = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0
   bucket = aws_s3_bucket.opa_s3_configmap.id
   key    = "opa/bundles/bundle.tar.gz"
   source = "${path.module}/opa-config/bundle.tar.gz"
@@ -64,14 +64,14 @@ resource "aws_s3_object" "opa_bundle" {
 
   # Metadata tags for tracking
   metadata = {
-    "policy-version"     = var.opa_policy_version
-    "semantic-version"   = var.opa_semantic_version
-    "git-revision"       = var.opa_revision
-    "github-run-id"      = var.opa_github_run_id
-    "environment"        = var.environment_name
-    "bundle-type"        = "opa-bundle"
+    "policy-version"   = var.opa_policy_version
+    "semantic-version" = var.opa_semantic_version
+    "git-revision"     = var.opa_revision
+    "github-run-id"    = var.opa_github_run_id
+    "environment"      = var.environment_name
+    "bundle-type"      = "opa-bundle"
   }
-  
+
   tags = local.common_tags
 }
 
@@ -235,7 +235,7 @@ resource "aws_iam_role_policy_attachment" "opa_s3_persistence_rw_attach" {
 # Deploy opa-config ConfigMap
 resource "kubectl_manifest" "opa_runtime_config" {
   yaml_body = templatefile("${path.module}/opa-config/opa-runtime-config.yaml", {
-    namespace       = kubernetes_namespace.opa.metadata[0].name
+    namespace = kubernetes_namespace.opa.metadata[0].name
   })
 
   depends_on = [kubernetes_namespace.opa]
@@ -279,16 +279,18 @@ resource "kubectl_manifest" "opa_s3_persistence_pvc" {
 # Deploy OPA server and the S3 fetcher sidecar
 resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
   yaml_body = templatefile("${path.module}/opa-config/opa-deploy-s3-sidecar.yaml", {
-    namespace             = kubernetes_namespace.opa.metadata[0].name
-    service_account       = "${lower(var.client_id)}-${var.environment_name}-opa-sa"
-    BUNDLE_S3_URI         = format("s3://%s/opa/bundles/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
-    SYNC_INTERVAL_SECONDS = var.opa_sync_interval_seconds
-    bucket_name           = aws_s3_bucket.opa_s3_configmap.bucket
-    region                = var.aws_region
-    opa_requests_cpu      = var.opa_requests_cpu
-    opa_requests_memory   = var.opa_requests_memory
-    opa_limits_cpu        = var.opa_limits_cpu
-    opa_limits_memory     = var.opa_limits_memory
+    namespace                = kubernetes_namespace.opa.metadata[0].name
+    service_account          = "${lower(var.client_id)}-${var.environment_name}-opa-sa"
+    BUNDLE_S3_URI            = format("s3://%s/opa/bundles/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
+    SYNC_INTERVAL_SECONDS    = var.opa_sync_interval_seconds
+    bucket_name              = aws_s3_bucket.opa_s3_configmap.bucket
+    region                   = var.aws_region
+    opa_requests_cpu         = var.opa_requests_cpu
+    opa_requests_memory      = var.opa_requests_memory
+    opa_limits_cpu           = var.opa_limits_cpu
+    opa_limits_memory        = var.opa_limits_memory
+    persist_path             = var.opa_persist_data_path
+    persist_interval_seconds = var.opa_persist_interval_seconds
   })
   wait_for_rollout = false
   depends_on = [

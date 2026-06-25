@@ -115,3 +115,84 @@ spec:
               readOnly: true
             - name: opa-s3-persistence
               mountPath: /var/opa/data
+
+        # Sidecar: persist OPA Data API state to the S3-mounted volume.
+        # OPA's native disk store (BadgerDB) cannot run on an S3 FUSE mount
+        # because Mountpoint for S3 does not implement rename(2). Instead this
+        # sidecar periodically exports the Data API document to a single JSON
+        # file on the S3 mount (whole-file overwrite = one S3 PutObject) and
+        # restores it back into OPA on startup.
+        - name: data-persistence
+          image: amazonlinux:2023.11.20260505.0
+          env:
+            - name: OPA_URL
+              value: "http://127.0.0.1:8181"
+            - name: PERSIST_PATH
+              value: "${persist_path}"
+            - name: SNAPSHOT_INTERVAL_SECONDS
+              value: "${persist_interval_seconds}"
+            - name: DATA_DIR
+              value: "/var/opa/data"
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -uo pipefail
+              dnf -y install jq curl >/dev/null
+              SNAP_FILE="$${DATA_DIR}/data.json"
+
+              echo "Waiting for OPA to become healthy at $${OPA_URL}/health ..."
+              until curl -sf "$${OPA_URL}/health" >/dev/null 2>&1; do
+                sleep 2
+              done
+              echo "OPA is healthy."
+
+              # Restore previously persisted Data API state (if any).
+              if [ -s "$${SNAP_FILE}" ]; then
+                echo "Restoring persisted data from $${SNAP_FILE} into /v1/data/$${PERSIST_PATH}"
+                if curl -sf -X PUT "$${OPA_URL}/v1/data/$${PERSIST_PATH}" \
+                     -H 'Content-Type: application/json' \
+                     --data-binary @"$${SNAP_FILE}"; then
+                  echo "Restore complete."
+                else
+                  echo "WARN: restore failed (continuing with empty state)."
+                fi
+              else
+                echo "No prior snapshot found at $${SNAP_FILE}; starting fresh."
+              fi
+
+              # Export the Data API subtree to the S3 mount as a single JSON file.
+              snapshot() {
+                local_tmp="$(mktemp /tmp/opa-snap.XXXXXX)"
+                if curl -sf "$${OPA_URL}/v1/data/$${PERSIST_PATH}" -o "$${local_tmp}"; then
+                  # Keep only the .result document (defaults to {} when undefined).
+                  if jq '.result // {}' "$${local_tmp}" > "$${local_tmp}.json" 2>/dev/null; then
+                    # S3 FUSE forbids rename; write the file in place in one shot.
+                    cat "$${local_tmp}.json" > "$${SNAP_FILE}"
+                    echo "Snapshot written to S3 at $(date -Iseconds)"
+                  else
+                    echo "WARN: failed to parse OPA data at $(date -Iseconds)"
+                  fi
+                  rm -f "$${local_tmp}.json"
+                else
+                  echo "WARN: snapshot fetch failed at $(date -Iseconds)"
+                fi
+                rm -f "$${local_tmp}"
+              }
+
+              # Take a final snapshot on graceful shutdown.
+              trap 'echo "Termination received, taking final snapshot..."; snapshot; exit 0' TERM INT
+
+              while true; do
+                snapshot
+                sleep "$${SNAPSHOT_INTERVAL_SECONDS}"
+              done
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "64Mi"
+            limits:
+              cpu: "50m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: opa-s3-persistence
+              mountPath: /var/opa/data

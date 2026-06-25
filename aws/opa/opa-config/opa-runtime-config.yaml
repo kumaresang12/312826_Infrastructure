@@ -22,8 +22,3 @@ data:
 
     status:
       console: true
-
-    storage:
-      disk:
-        directory: /var/opa/data
-        auto_create: true
