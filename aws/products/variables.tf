@@ -80,12 +80,6 @@ variable "enable_integration_hub" {
   default     = false
 }
 
-variable "enable_ih_agent_s3" {
-  description = "Enable S3 bucket and IRSA role for ih-agent code-analyser (requires enable_integration_hub)"
-  type        = bool
-  default     = false
-}
-
 variable "enable_ump" {
   description = "Enable UMP (Unified Marketing Platform) product deployment"
   type        = bool
@@ -174,12 +168,6 @@ variable "marketplace_path" {
   description = "URL path for Marketplace (e.g., /marketplace)"
   type        = string
   default     = "/riai/marketplace"
-}
-
-variable "enable_marketplace_irsa" {
-  description = "Enable IRSA role + KMS key for marketplace pods"
-  type        = bool
-  default     = false
 }
 
 # -----------------------------------------------------------------------------

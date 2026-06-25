@@ -72,9 +72,6 @@ module "marketplace" {
   nginx_ingress_target_group_arn = local.nginx_ingress_target_group_arn
   name_prefix                    = "${var.environment_name}-riai"
 
-  # IRSA
-  enable_marketplace_irsa = var.enable_marketplace_irsa
-
   # Tags
   tags = local.common_tags
 }
@@ -233,9 +230,6 @@ module "integration_hub" {
   environment_base_url = local.environment_base_url
 
   ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
-
-  # IH-Agent S3 (code-analyser)
-  enable_ih_agent_s3 = var.enable_ih_agent_s3
 
   # Tags
   tags = local.common_tags

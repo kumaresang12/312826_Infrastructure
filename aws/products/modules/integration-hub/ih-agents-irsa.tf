@@ -17,7 +17,6 @@
 # S3 Bucket
 # -----------------------------------------------------------------------------
 resource "aws_s3_bucket" "code_analyser" {
-  count  = var.enable_ih_agent_s3 ? 1 : 0
   bucket = "${var.environment_name}-code-analyser-bucket"
 
   tags = merge(local.module_tags, {
@@ -26,8 +25,7 @@ resource "aws_s3_bucket" "code_analyser" {
 }
 
 resource "aws_s3_bucket_versioning" "code_analyser" {
-  count  = var.enable_ih_agent_s3 ? 1 : 0
-  bucket = aws_s3_bucket.code_analyser[0].id
+  bucket = aws_s3_bucket.code_analyser.id
 
   versioning_configuration {
     status = "Enabled"
@@ -35,8 +33,7 @@ resource "aws_s3_bucket_versioning" "code_analyser" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "code_analyser" {
-  count  = var.enable_ih_agent_s3 ? 1 : 0
-  bucket = aws_s3_bucket.code_analyser[0].id
+  bucket = aws_s3_bucket.code_analyser.id
 
   rule {
     apply_server_side_encryption_by_default {
@@ -46,8 +43,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "code_analyser" {
 }
 
 resource "aws_s3_bucket_public_access_block" "code_analyser" {
-  count  = var.enable_ih_agent_s3 ? 1 : 0
-  bucket = aws_s3_bucket.code_analyser[0].id
+  bucket = aws_s3_bucket.code_analyser.id
 
   block_public_acls       = true
   block_public_policy     = true
@@ -59,8 +55,6 @@ resource "aws_s3_bucket_public_access_block" "code_analyser" {
 # IAM Policy: S3 Access
 # -----------------------------------------------------------------------------
 data "aws_iam_policy_document" "code_analyser_s3" {
-  count = var.enable_ih_agent_s3 ? 1 : 0
-
   statement {
     sid    = "CodeAnalyserS3ReadWrite"
     effect = "Allow"
@@ -69,7 +63,7 @@ data "aws_iam_policy_document" "code_analyser_s3" {
       "s3:GetObject"
     ]
     resources = [
-      "${aws_s3_bucket.code_analyser[0].arn}/*"
+      "${aws_s3_bucket.code_analyser.arn}/*"
     ]
   }
 
@@ -80,17 +74,15 @@ data "aws_iam_policy_document" "code_analyser_s3" {
       "s3:ListBucket"
     ]
     resources = [
-      aws_s3_bucket.code_analyser[0].arn
+      aws_s3_bucket.code_analyser.arn
     ]
   }
 }
 
 resource "aws_iam_policy" "code_analyser_s3" {
-  count = var.enable_ih_agent_s3 ? 1 : 0
-
   name        = "${var.environment_name}-code-analyser-s3-access"
   description = "Allow ih-agent code-analyser pods to read/write to the code-analyser bucket"
-  policy      = data.aws_iam_policy_document.code_analyser_s3[0].json
+  policy      = data.aws_iam_policy_document.code_analyser_s3.json
 
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-code-analyser-s3-access"
@@ -101,8 +93,6 @@ resource "aws_iam_policy" "code_analyser_s3" {
 # IAM Role with OIDC Trust Policy
 # -----------------------------------------------------------------------------
 resource "aws_iam_role" "code_analyser" {
-  count = var.enable_ih_agent_s3 ? 1 : 0
-
   name = "${var.environment_name}-code-analyser-irsa"
 
   assume_role_policy = jsonencode({
@@ -130,21 +120,17 @@ resource "aws_iam_role" "code_analyser" {
 }
 
 resource "aws_iam_role_policy_attachment" "code_analyser_s3" {
-  count = var.enable_ih_agent_s3 ? 1 : 0
-
-  role       = aws_iam_role.code_analyser[0].name
-  policy_arn = aws_iam_policy.code_analyser_s3[0].arn
+  role       = aws_iam_role.code_analyser.name
+  policy_arn = aws_iam_policy.code_analyser_s3.arn
 }
 
 # -----------------------------------------------------------------------------
 # SSM Parameter: Role ARN (for app pipeline to annotate ServiceAccount)
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "code_analyser_irsa_role_arn" {
-  count = var.enable_ih_agent_s3 ? 1 : 0
-
   name        = "${local.ssm_prefix}/ih_agent/code_analyser/irsa/role_arn"
   type        = "String"
-  value       = aws_iam_role.code_analyser[0].arn
+  value       = aws_iam_role.code_analyser.arn
   description = "IAM role ARN for ih-agent code-analyser IRSA — annotate ServiceAccount ih-agent-s3 in namespace ih-agent with this value"
 
   tags = local.module_tags

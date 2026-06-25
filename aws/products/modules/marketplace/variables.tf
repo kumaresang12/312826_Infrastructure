@@ -131,12 +131,6 @@ variable "tags" {
 # IRSA Configuration
 # -----------------------------------------------------------------------------
 
-variable "enable_marketplace_irsa" {
-  description = "Enable IRSA role + KMS key for marketplace pods (SecretsManager, KMS, S3)"
-  type        = bool
-  default     = false
-}
-
 variable "marketplace_namespace" {
   description = "Kubernetes namespace where marketplace pods run"
   type        = string
