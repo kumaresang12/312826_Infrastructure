@@ -48,6 +48,7 @@ $Variables = [ordered]@{
     VPC_BLOCK                        = "xxxx"
     ENVIRONMENT_TYPE                 = "xxxx"
     ALB_CERTIFICATE_ARN              = "xxxx"
+    SUBDOMAIN_NAME                   = "xxxx"
 }
 
 # ============================================================================
