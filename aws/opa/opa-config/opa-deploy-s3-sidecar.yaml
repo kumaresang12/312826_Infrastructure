@@ -73,7 +73,7 @@ spec:
             - "--server"
             - "--addr=0.0.0.0:8181"
             - "--config-file=/config/opa.yaml"
-            - "--persistence-dir=/opa/data"
+            - "--persistence-dir=/var/opa/data"
           #   - "--authentication=token"
           #   - "--authorization=basic"
           # env:
@@ -115,4 +115,4 @@ spec:
               mountPath: /config
               readOnly: true
             - name: opa-s3-persistence
-              mountPath: /opa/data
+              mountPath: /var/opa/data
