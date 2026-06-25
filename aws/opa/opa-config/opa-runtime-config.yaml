@@ -27,5 +27,3 @@ data:
       disk:
         directory: /var/opa/data
         auto_create: true
-        partitions:
-          - /
