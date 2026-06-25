@@ -73,7 +73,6 @@ spec:
             - "--server"
             - "--addr=0.0.0.0:8181"
             - "--config-file=/config/opa.yaml"
-            - "--persistence-dir=/var/opa/data"
           #   - "--authentication=token"
           #   - "--authorization=basic"
           # env:
