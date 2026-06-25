@@ -25,7 +25,7 @@ on:
         description: 'DevOps — EKS Runtime Diagnostics'
         required: false
         type: boolean
-        default: false
+        default: true
       check_kafka:
         description: 'DevOps — Kafka availability'
         required: false
@@ -833,14 +833,20 @@ jobs:
           echo "Running EKS Runtime Diagnostics for environment '${{ inputs.environment }}'"
           echo "Cluster: ${EKS_CLUSTER} | Region: ${{ vars.AWS_REGION }}"
 
+          set +e
           python .github/scripts/diagnostics/eks_runtime_diagnostics.py \
             --env "${{ inputs.environment }}" \
             --cluster "${EKS_CLUSTER}" \
-            --region "${{ vars.AWS_REGION }}"
+            --region "${{ vars.AWS_REGION }}" \
+            ${{ inputs.check_dynatrace == true && '--dynatrace-expected' || '' }}
+          EKS_EXIT_CODE=$?
+          set -e
 
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          echo "exit_code=${EKS_EXIT_CODE}" >> $GITHUB_OUTPUT
+          exit $EKS_EXIT_CODE
 
       - name: EKS Diagnostics Step Summary
         if: always() && inputs.run_eks_diagnostics == true
@@ -861,9 +867,12 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          case "${{ steps.eks-diagnostics.outcome }}" in
-            success)
+          case "${{ steps.eks-diagnostics.outputs.exit_code }}" in
+            0)
               echo "| EKS Diagnostics | ✅ PASS | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            1)
+              echo "| EKS Diagnostics | ⚠️ WARNING | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
               echo "| EKS Diagnostics | ❌ FAILED | ${{ steps.eks-diagnostics.outputs.duration }} | Check logs for details |" >> $GITHUB_STEP_SUMMARY
@@ -3318,7 +3327,11 @@ jobs:
 
           # --- EKS Runtime Diagnostics (steps: eks-diagnostics) ---
           if [ "${{ inputs.run_eks_diagnostics }}" == "true" ]; then
-            DIAG_STATUS="${{ steps.eks-diagnostics.outcome }}"
+            case "${{ steps.eks-diagnostics.outputs.exit_code }}" in
+              0) DIAG_STATUS="success" ;;
+              1) DIAG_STATUS="warning" ;;
+              *) DIAG_STATUS="${{ steps.eks-diagnostics.outcome }}" ;;
+            esac
           else
             DIAG_STATUS="skipped"
           fi
