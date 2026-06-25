@@ -9,21 +9,12 @@
 #   2. Select environment and module
 #   3. Provide resource address and AWS resource ID
 #   4. Run — the resource will be imported into state
-#
-# Supports batch imports via multi-line input (one "address=id" per line).
 # =============================================================================
 
 name: OT Import Resource
 run-name: "OT Import [${{ inputs.environment }} / ${{ inputs.module }}] ${{ inputs.resource_address }}"
 
 on:
-  # TODO: Revert to workflow_dispatch before merging to default branch
-  push:
-    branches:
-      - feat/RIAI-7428-update-iac-for-reverse-eng
-    paths:
-      - '.github/workflows/ot_tofu_import.yml'
-
   workflow_dispatch:
     inputs:
       environment:
@@ -52,17 +43,12 @@ on:
         required: true
         type: string
       resource_id:
-        description: 'AWS resource ID. For batch imports use one "address=id" per line (overrides resource_address).'
+        description: 'AWS resource ID (e.g., role name, ARN, SG ID)'
         required: true
         type: string
 
 env:
   TOFU_VERSION: '1.10.6'
-  # Defaults for push-triggered test runs (override via workflow_dispatch inputs)
-  DEFAULT_ENVIRONMENT: 'dev01'
-  DEFAULT_MODULE: 'products'
-  DEFAULT_RESOURCE_ADDRESS: 'module.integration_hub[0].aws_ecs_cluster.ih_agents[0]'
-  DEFAULT_RESOURCE_ID: 'dev01-ih-agents'
 
 permissions:
   contents: read
@@ -70,21 +56,13 @@ permissions:
 
 jobs:
   import:
-    name: Import - ${{ inputs.environment || 'dev01' }} / ${{ inputs.module || 'products' }}
+    name: Import - ${{ inputs.environment }} / ${{ inputs.module }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment || 'dev01' }}
+    environment: ${{ inputs.environment }}
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
-
-      - name: Resolve Inputs
-        id: inputs
-        run: |
-          echo "environment=${{ inputs.environment || env.DEFAULT_ENVIRONMENT }}" >> $GITHUB_OUTPUT
-          echo "module=${{ inputs.module || env.DEFAULT_MODULE }}" >> $GITHUB_OUTPUT
-          echo "resource_address=${{ inputs.resource_address || env.DEFAULT_RESOURCE_ADDRESS }}" >> $GITHUB_OUTPUT
-          echo "resource_id=${{ inputs.resource_id || env.DEFAULT_RESOURCE_ID }}" >> $GITHUB_OUTPUT
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -98,7 +76,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
           # Map module to working directory
-          MODULE="${{ steps.inputs.outputs.module }}"
+          MODULE="${{ inputs.module }}"
           case "$MODULE" in
             foundation) WORKING_DIR="aws/foundation" ; APP_NAME="foundation" ;;
             aurora)     WORKING_DIR="aws/aurora" ; APP_NAME="aurora" ;;
@@ -123,14 +101,14 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ steps.inputs.outputs.environment }}
+          environment: ${{ inputs.environment }}
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
           working-directory: ${{ steps.aws-vars.outputs.working_dir }}
           application-name: ${{ steps.aws-vars.outputs.app_name }}
-          environment: ${{ steps.inputs.outputs.environment }}
+          environment: ${{ inputs.environment }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -153,13 +131,13 @@ jobs:
             *)           TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
           esac
 
-          SAFE_ENV="$(basename -- "${{ steps.inputs.outputs.environment }}")"
+          SAFE_ENV="$(basename -- "${{ inputs.environment }}")"
 
           VAR_ARGS=(-var-file="tfvars/base.tfvars" -var-file="${TF_VARS_FILE}")
           [ -f "tfvars/${SAFE_ENV}.tfvars" ] && VAR_ARGS+=(-var-file="tfvars/${SAFE_ENV}.tfvars")
 
           VAR_ARGS+=(
-            -var="environment_name=${{ steps.inputs.outputs.environment }}"
+            -var="environment_name=${{ inputs.environment }}"
             -var="aws_region=${{ vars.AWS_REGION }}"
             -var="client_id=${{ vars.CLIENT_ID }}"
             -var="product=${{ vars.PRODUCT }}"
@@ -170,18 +148,14 @@ jobs:
           [ -n "${{ vars.DOMAIN_NAME }}" ] && VAR_ARGS+=(-var="domain_name=${{ vars.DOMAIN_NAME }}")
 
           # Products-specific variables
-          if [ "${{ steps.inputs.outputs.module }}" == "products" ]; then
-            # Keycloak admin password (use dummy for import — not evaluated)
+          if [ "${{ inputs.module }}" == "products" ]; then
             VAR_ARGS+=(-var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}")
 
-            # Product enable flags
             if [ -n "$PRODUCTS_INSTALLED" ]; then
               IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
-              # Default all to false
               for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct; do
                 VAR_ARGS+=(-var="enable_${p}=false")
               done
-              # Enable what's installed
               for product in "${PRODUCTS[@]}"; do
                 product=$(echo "$product" | xargs | tr '[:upper:]' '[:lower:]')
                 case "$product" in
@@ -199,7 +173,6 @@ jobs:
               done
             fi
 
-            # Optional vars
             [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ] && VAR_ARGS+=(-var="keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}")
             [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ] && VAR_ARGS+=(-var="keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}")
             [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}" ] && VAR_ARGS+=(-var="oidc_identity_provider_alias=${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}")
@@ -210,46 +183,23 @@ jobs:
 
           # Export for next step
           printf '%s\n' "${VAR_ARGS[@]}" > /tmp/var_args.txt
-          echo "var_args_file=/tmp/var_args.txt" >> $GITHUB_OUTPUT
 
-      - name: Import Resources
+      - name: Import Resource
         working-directory: ${{ steps.aws-vars.outputs.working_dir }}
         run: |
-          # Load var args
           mapfile -t VAR_ARGS < /tmp/var_args.txt
 
-          # ── Hardcoded imports for dev01 ih-agents (temporary) ──────────────
-          declare -A IMPORTS=(
-            ["module.integration_hub[0].aws_ecs_cluster_capacity_providers.ih_agents[0]"]="dev01-ih-agents"
-            ["module.integration_hub[0].aws_cloudwatch_log_group.ih_agents[0]"]="/aws/ecs/dev01/ih-agents"
-            ["module.integration_hub[0].aws_iam_role.ih_agents_task_execution[0]"]="dev01-ih-agents-task-exec"
-            ["module.integration_hub[0].aws_iam_role.ih_agents_task[0]"]="dev01-ih-agents-task-role"
-            ["module.integration_hub[0].aws_iam_policy.ih_agents_bedrock_access[0]"]="arn:aws:iam::952787156724:policy/dev01-ih-agents-bedrock-access"
-            ["module.integration_hub[0].aws_iam_policy.ih_agents_bedrock_creation[0]"]="arn:aws:iam::952787156724:policy/dev01-ih-agents-bedrock-creation"
-            ["module.integration_hub[0].aws_iam_policy.ih_agents_deployment[0]"]="arn:aws:iam::952787156724:policy/dev01-ih-agents-deployment"
-            ["module.integration_hub[0].aws_security_group.ih_agents_alb[0]"]="sg-03086ed2d70152191"
-            ["module.integration_hub[0].aws_security_group.ih_agents_tasks[0]"]="sg-008de7aac3e32301b"
-            ["module.integration_hub[0].aws_lb.ih_agents[0]"]="arn:aws:elasticloadbalancing:us-east-1:952787156724:loadbalancer/app/dev01-ih-agents-alb/73135eed513f1c31"
-            ["module.integration_hub[0].aws_lb_listener.ih_agents_http_redirect[0]"]="arn:aws:elasticloadbalancing:us-east-1:952787156724:listener/app/dev01-ih-agents-alb/73135eed513f1c31/98bfe0c5f0ca3128"
-          )
+          RESOURCE_ADDRESS="${{ inputs.resource_address }}"
+          RESOURCE_ID="${{ inputs.resource_id }}"
 
-          FAILURES=0
-          for addr in "${!IMPORTS[@]}"; do
-            id="${IMPORTS[$addr]}"
-            echo "🔄 Importing: $addr → $id"
-            if tofu state show "$addr" > /dev/null 2>&1; then
-              echo "  ✓ Already in state"
-            elif tofu import "${VAR_ARGS[@]}" "$addr" "$id" 2>&1; then
-              echo "  ✓ Imported successfully"
-            else
-              echo "  ✗ Failed"
-              FAILURES=$((FAILURES + 1))
-            fi
-            echo ""
-          done
+          echo "🔄 Importing: $RESOURCE_ADDRESS → $RESOURCE_ID"
+          echo ""
 
-          if [ "$FAILURES" -gt 0 ]; then
-            echo "⚠️ $FAILURES import(s) failed — check logs above"
-            exit 1
+          if tofu state show "$RESOURCE_ADDRESS" > /dev/null 2>&1; then
+            echo "✓ Resource already in state — nothing to do"
+            exit 0
           fi
-          echo "✅ All imports complete"
+
+          tofu import "${VAR_ARGS[@]}" "$RESOURCE_ADDRESS" "$RESOURCE_ID"
+          echo ""
+          echo "✅ Import successful"
