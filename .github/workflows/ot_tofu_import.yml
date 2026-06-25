@@ -17,6 +17,13 @@ name: OT Import Resource
 run-name: "OT Import [${{ inputs.environment }} / ${{ inputs.module }}] ${{ inputs.resource_address }}"
 
 on:
+  # TODO: Revert to workflow_dispatch before merging to default branch
+  push:
+    branches:
+      - feat/RIAI-7428-update-iac-for-reverse-eng
+    paths:
+      - '.github/workflows/ot_tofu_import.yml'
+
   workflow_dispatch:
     inputs:
       environment:
@@ -51,6 +58,11 @@ on:
 
 env:
   TOFU_VERSION: '1.10.6'
+  # Defaults for push-triggered test runs (override via workflow_dispatch inputs)
+  DEFAULT_ENVIRONMENT: 'dev01'
+  DEFAULT_MODULE: 'products'
+  DEFAULT_RESOURCE_ADDRESS: 'module.integration_hub[0].aws_ecs_cluster.ih_agents[0]'
+  DEFAULT_RESOURCE_ID: 'dev01-ih-agents'
 
 permissions:
   contents: read
@@ -58,13 +70,21 @@ permissions:
 
 jobs:
   import:
-    name: Import - ${{ inputs.environment }} / ${{ inputs.module }}
+    name: Import - ${{ inputs.environment || 'dev01' }} / ${{ inputs.module || 'products' }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'dev01' }}
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
+
+      - name: Resolve Inputs
+        id: inputs
+        run: |
+          echo "environment=${{ inputs.environment || env.DEFAULT_ENVIRONMENT }}" >> $GITHUB_OUTPUT
+          echo "module=${{ inputs.module || env.DEFAULT_MODULE }}" >> $GITHUB_OUTPUT
+          echo "resource_address=${{ inputs.resource_address || env.DEFAULT_RESOURCE_ADDRESS }}" >> $GITHUB_OUTPUT
+          echo "resource_id=${{ inputs.resource_id || env.DEFAULT_RESOURCE_ID }}" >> $GITHUB_OUTPUT
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -78,7 +98,7 @@ jobs:
           echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
 
           # Map module to working directory
-          MODULE="${{ inputs.module }}"
+          MODULE="${{ steps.inputs.outputs.module }}"
           case "$MODULE" in
             foundation) WORKING_DIR="aws/foundation" ; APP_NAME="foundation" ;;
             aurora)     WORKING_DIR="aws/aurora" ; APP_NAME="aurora" ;;
@@ -103,14 +123,14 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ inputs.environment }}
+          environment: ${{ steps.inputs.outputs.environment }}
 
       - name: OpenTofu Init
         uses: ./.github/actions/opentofu-init
         with:
           working-directory: ${{ steps.aws-vars.outputs.working_dir }}
           application-name: ${{ steps.aws-vars.outputs.app_name }}
-          environment: ${{ inputs.environment }}
+          environment: ${{ steps.inputs.outputs.environment }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -133,13 +153,13 @@ jobs:
             *)           TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
           esac
 
-          SAFE_ENV="$(basename -- "${{ inputs.environment }}")"
+          SAFE_ENV="$(basename -- "${{ steps.inputs.outputs.environment }}")"
 
           VAR_ARGS=(-var-file="tfvars/base.tfvars" -var-file="${TF_VARS_FILE}")
           [ -f "tfvars/${SAFE_ENV}.tfvars" ] && VAR_ARGS+=(-var-file="tfvars/${SAFE_ENV}.tfvars")
 
           VAR_ARGS+=(
-            -var="environment_name=${{ inputs.environment }}"
+            -var="environment_name=${{ steps.inputs.outputs.environment }}"
             -var="aws_region=${{ vars.AWS_REGION }}"
             -var="client_id=${{ vars.CLIENT_ID }}"
             -var="product=${{ vars.PRODUCT }}"
@@ -150,7 +170,7 @@ jobs:
           [ -n "${{ vars.DOMAIN_NAME }}" ] && VAR_ARGS+=(-var="domain_name=${{ vars.DOMAIN_NAME }}")
 
           # Products-specific variables
-          if [ "${{ inputs.module }}" == "products" ]; then
+          if [ "${{ steps.inputs.outputs.module }}" == "products" ]; then
             # Keycloak admin password (use dummy for import — not evaluated)
             VAR_ARGS+=(-var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}")
 
@@ -198,8 +218,8 @@ jobs:
           # Load var args
           mapfile -t VAR_ARGS < /tmp/var_args.txt
 
-          RESOURCE_ADDRESS="${{ inputs.resource_address }}"
-          RESOURCE_ID="${{ inputs.resource_id }}"
+          RESOURCE_ADDRESS="${{ steps.inputs.outputs.resource_address }}"
+          RESOURCE_ID="${{ steps.inputs.outputs.resource_id }}"
 
           # Detect batch mode: if resource_id contains "=" it's address=id pairs
           if echo "$RESOURCE_ID" | grep -q '='; then
