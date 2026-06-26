@@ -1,4 +1,5 @@
 {
+  "roles": {
   "journey-admin": {
     "can_start_journey": true,
     "can_edit_journey": true,
@@ -28,5 +29,6 @@
   "agent-runtime": {
     "can_write_agent_events": true,
     "can_read_agent_events": true
+  }
   }
 }

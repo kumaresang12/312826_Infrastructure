@@ -171,21 +171,26 @@ spec:
               done
               echo "OPA is healthy. Initial data was loaded from $${DATA_DIR} via --data at startup."
 
-              # For each JSON file on the S3 mount, GET the current value of the
-              # matching OPA data path and overwrite the file in place.
-              # File path  : /var/opa/data/v1/tenants/riai-sec/product_rules/canvas.json
-              # OPA path   : /v1/data/v1/tenants/riai-sec/product_rules/canvas
+              # For each JSON file on the S3 mount (except data.json which is a
+              # no-op placeholder), GET the current value of the matching OPA
+              # data path and overwrite the file in place, preserving the wrapper.
+              #
+              # Convention: each file wraps its content under its own key so that
+              # OPA merges it at the correct path when it loads /var/opa/data.
+              #   File  : poc.json  = {"poc": {...}}
+              #   OPA   : GET /v1/data/poc -> .result = {...}
+              #   Write : {"poc": {...}} back to poc.json
               snapshot() {
                 echo "Snapshot starting at $(date -Iseconds) ..."
-                find "$${DATA_DIR}" -name "*.json" -type f -print0 | \
+                find "$${DATA_DIR}" -name "*.json" ! -name "data.json" -type f -print0 | \
                   while IFS= read -r -d '' file; do
                     rel_path=$(printf '%s' "$file" | sed "s|$${DATA_DIR}/||")
                     opa_path=$(printf '%s' "$rel_path" | sed 's/\.json$//')
                     result=$(curl -sf "$${OPA_URL}/v1/data/$opa_path")
                     if [ $? -eq 0 ]; then
-                      # Write .result value (defaults to {} if the path is undefined)
-                      # directly to the file — single sequential write, no rename.
-                      printf '%s\n' "$result" | jq '.result // {}' > "$file"
+                      # Write back as {key: result} so OPA loads the file at the
+                      # correct path on the next restart.
+                      printf '%s\n' "$result" | jq --arg k "$opa_path" '{($k): (.result // {})}' > "$file"
                     else
                       echo "WARN: could not sync $opa_path at $(date -Iseconds)"
                     fi
