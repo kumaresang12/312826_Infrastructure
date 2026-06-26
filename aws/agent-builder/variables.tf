@@ -19,19 +19,19 @@ variable "environment_type" {
 }
 
 # =============================================================================
-# BuildKit Configuration
+# Agent Builder Configuration
 # =============================================================================
 
-variable "buildkit_namespace" {
-  description = "Kubernetes namespace for BuildKit agent-build jobs"
+variable "namespace" {
+  description = "Kubernetes namespace for agent build jobs"
   type        = string
   default     = "agent-builds"
 }
 
-variable "buildkit_service_account" {
-  description = "Kubernetes ServiceAccount name for BuildKit job pods"
+variable "service_account_name" {
+  description = "Kubernetes ServiceAccount name for build job pods"
   type        = string
-  default     = "buildkit"
+  default     = "agent-builder"
 }
 
 # =============================================================================
@@ -39,9 +39,8 @@ variable "buildkit_service_account" {
 # =============================================================================
 
 variable "ecr_repo_name" {
-  description = "ECR repository name that BuildKit pushes built agent images to"
+  description = "ECR repository name that build jobs push agent images to"
   type        = string
-  default     = "reinvention-ai/agent-source-code"
 }
 
 # =============================================================================
@@ -51,23 +50,19 @@ variable "ecr_repo_name" {
 # =============================================================================
 # TODO: Populate these once the build_agent_service K8s manifests are defined.
 #
-# These must match the namespace and ServiceAccount name declared in the
-# build_agent_service application manifests — the same way `canvas-backend`
-# in namespace `canvas` is the known identity for the Canvas backend service.
-#
-# Example (canvas pattern, for reference):
-#   job_creator_namespace         = "canvas"
-#   job_creator_service_account   = "canvas-backend"
+# These must match the namespace and ServiceAccount name of the service that
+# will trigger build jobs — the same way a backend service SA is the known
+# identity for that application.
 #
 # Until set, this module cannot be fully applied (these have no default).
 # =============================================================================
 variable "job_creator_namespace" {
-  description = "Kubernetes namespace of the service that triggers BuildKit jobs (build_agent_service)"
+  description = "Kubernetes namespace of the service that triggers build jobs"
   type        = string
 }
 
 variable "job_creator_service_account" {
-  description = "Kubernetes ServiceAccount name of the service that triggers BuildKit jobs (build_agent_service)"
+  description = "Kubernetes ServiceAccount name of the service that triggers build jobs"
   type        = string
 }
 

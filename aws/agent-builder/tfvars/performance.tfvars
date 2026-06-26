@@ -1,5 +1,5 @@
 # =============================================================================
-# BuildKit Base Configuration
+# Agent Builder Configuration
 # =============================================================================
 # Shared across all environment types. Override in environment-specific tfvars.
 # =============================================================================

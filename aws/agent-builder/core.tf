@@ -6,20 +6,20 @@ data "aws_caller_identity" "current" {}
 
 resource "kubernetes_namespace" "agent_builds" {
   metadata {
-    name = var.buildkit_namespace
+    name = var.namespace
     labels = {
-      "app.kubernetes.io/name"       = "buildkit"
-      "app.kubernetes.io/managed-by" = "terraform"
+      "app.kubernetes.io/name"       = "agent-builder"
+      "app.kubernetes.io/managed-by" = "opentofu"
       "environment"                  = var.environment_name
     }
   }
 }
 
 # =============================================================================
-# IRSA — IAM Role for BuildKit job pods
+# IRSA — IAM Role for build job pods
 # =============================================================================
 
-data "aws_iam_policy_document" "buildkit_assume_role" {
+data "aws_iam_policy_document" "agent_builder_assume_role" {
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     effect  = "Allow"
@@ -32,7 +32,7 @@ data "aws_iam_policy_document" "buildkit_assume_role" {
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_issuer_id}:sub"
-      values   = ["system:serviceaccount:${var.buildkit_namespace}:${var.buildkit_service_account}"]
+      values   = ["system:serviceaccount:${var.namespace}:${var.service_account_name}"]
     }
 
     condition {
@@ -43,18 +43,18 @@ data "aws_iam_policy_document" "buildkit_assume_role" {
   }
 }
 
-resource "aws_iam_role" "buildkit" {
-  name               = "${var.environment_name}-buildkit-irsa"
-  assume_role_policy = data.aws_iam_policy_document.buildkit_assume_role.json
+resource "aws_iam_role" "agent_builder" {
+  name               = "${var.environment_name}-agent-builder-irsa"
+  assume_role_policy = data.aws_iam_policy_document.agent_builder_assume_role.json
   tags               = local.common_tags
 }
 
-data "aws_iam_policy_document" "buildkit" {
+data "aws_iam_policy_document" "agent_builder" {
   # ECR auth token — account-level, required for any ECR push/pull
   statement {
-    sid     = "ECRAuthToken"
-    effect  = "Allow"
-    actions = ["ecr:GetAuthorizationToken"]
+    sid       = "ECRAuthToken"
+    effect    = "Allow"
+    actions   = ["ecr:GetAuthorizationToken"]
     resources = ["*"]
   }
 
@@ -77,9 +77,7 @@ data "aws_iam_policy_document" "buildkit" {
     ]
   }
 
-  # S3 — read agent build artefacts from the VSCode uploads bucket.
-  # construct-uploads/ contains the agent source tarball.
-  # The build may also reference a second prefix (markdown/skills/prompts files).
+  # S3 — read agent build artefacts from the uploads bucket.
   # Granting read on the full bucket scope to avoid repeated policy updates
   # if additional prefixes are used during the build.
   # TODO: tighten to specific prefixes once the full build context layout is confirmed.
@@ -94,43 +92,43 @@ data "aws_iam_policy_document" "buildkit" {
   }
 }
 
-resource "aws_iam_policy" "buildkit" {
-  name        = "${var.environment_name}-buildkit-policy"
-  description = "Allows BuildKit job pods to read S3 build contexts and push to ECR"
-  policy      = data.aws_iam_policy_document.buildkit.json
+resource "aws_iam_policy" "agent_builder" {
+  name        = "${var.environment_name}-agent-builder-policy"
+  description = "Allows build job pods to read S3 build contexts and push to ECR"
+  policy      = data.aws_iam_policy_document.agent_builder.json
   tags        = local.common_tags
 }
 
-resource "aws_iam_role_policy_attachment" "buildkit" {
-  role       = aws_iam_role.buildkit.name
-  policy_arn = aws_iam_policy.buildkit.arn
+resource "aws_iam_role_policy_attachment" "agent_builder" {
+  role       = aws_iam_role.agent_builder.name
+  policy_arn = aws_iam_policy.agent_builder.arn
 }
 
 # =============================================================================
 # Kubernetes ServiceAccount — annotated with IRSA role
 # =============================================================================
 
-resource "kubernetes_service_account" "buildkit" {
+resource "kubernetes_service_account" "agent_builder" {
   metadata {
-    name      = var.buildkit_service_account
+    name      = var.service_account_name
     namespace = kubernetes_namespace.agent_builds.metadata[0].name
     annotations = {
-      "eks.amazonaws.com/role-arn" = aws_iam_role.buildkit.arn
+      "eks.amazonaws.com/role-arn" = aws_iam_role.agent_builder.arn
     }
     labels = {
-      "app.kubernetes.io/name"       = "buildkit"
-      "app.kubernetes.io/managed-by" = "terraform"
+      "app.kubernetes.io/name"       = "agent-builder"
+      "app.kubernetes.io/managed-by" = "opentofu"
     }
   }
 }
 
 # =============================================================================
-# RBAC — Allow Canvas backend to manage Jobs in agent-builds namespace
+# RBAC — Allow the triggering service to manage Jobs in agent-builds namespace
 # =============================================================================
 
-resource "kubernetes_role" "canvas_job_creator" {
+resource "kubernetes_role" "job_creator" {
   metadata {
-    name      = "canvas-job-creator"
+    name      = "job-creator"
     namespace = kubernetes_namespace.agent_builds.metadata[0].name
   }
 
@@ -148,16 +146,16 @@ resource "kubernetes_role" "canvas_job_creator" {
   }
 }
 
-resource "kubernetes_role_binding" "canvas_job_creator" {
+resource "kubernetes_role_binding" "job_creator" {
   metadata {
-    name      = "canvas-job-creator"
+    name      = "job-creator"
     namespace = kubernetes_namespace.agent_builds.metadata[0].name
   }
 
   role_ref {
     api_group = "rbac.authorization.k8s.io"
     kind      = "Role"
-    name      = kubernetes_role.canvas_job_creator.metadata[0].name
+    name      = kubernetes_role.job_creator.metadata[0].name
   }
 
   subject {
@@ -168,18 +166,30 @@ resource "kubernetes_role_binding" "canvas_job_creator" {
 }
 
 # =============================================================================
-# NetworkPolicy — Build jobs need outbound HTTPS only; deny all ingress
-# =============================================================================
-
-# =============================================================================
 # SSM — Publish role ARN for consumption by downstream services
 # =============================================================================
 
-resource "aws_ssm_parameter" "buildkit_irsa_role_arn" {
-  name        = "${local.ssm_prefix}/buildkit/irsa/role_arn"
+resource "aws_ssm_parameter" "agent_builder_irsa_role_arn" {
+  name        = "${local.ssm_prefix}/agent-builder/irsa/role_arn"
   type        = "String"
-  value       = aws_iam_role.buildkit.arn
-  description = "IAM role ARN for BuildKit job pods (IRSA)"
+  value       = aws_iam_role.agent_builder.arn
+  description = "IAM role ARN for agent build job pods (IRSA)"
+  tags        = local.common_tags
+}
+
+resource "aws_ssm_parameter" "agent_builder_namespace" {
+  name        = "${local.ssm_prefix}/agent-builder/namespace"
+  type        = "String"
+  value       = var.namespace
+  description = "Kubernetes namespace where agent build jobs run"
+  tags        = local.common_tags
+}
+
+resource "aws_ssm_parameter" "agent_builder_service_account" {
+  name        = "${local.ssm_prefix}/agent-builder/service_account_name"
+  type        = "String"
+  value       = var.service_account_name
+  description = "Kubernetes ServiceAccount name for agent build job pods"
   tags        = local.common_tags
 }
 

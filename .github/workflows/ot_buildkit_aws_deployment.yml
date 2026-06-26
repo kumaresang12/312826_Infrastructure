@@ -1,9 +1,9 @@
 # =============================================================================
-# GitHub Actions Workflow for BuildKit Deployment
+# GitHub Actions Workflow for Agent Builder Deployment
 # =============================================================================
-# Deploys BuildKit in-cluster image builder to AWS EKS using OpenTofu.
+# Deploys agent-builder infrastructure to AWS EKS using OpenTofu.
 # Creates the agent-builds namespace, IRSA role, K8s ServiceAccount, and
-# RBAC rules that allow the build_agent_service to create BuildKit Jobs.
+# RBAC rules that allow the triggering service to create build Jobs.
 #
 # Dependency: Foundation must be applied first (reads EKS + OIDC SSM params).
 # =============================================================================
@@ -55,8 +55,8 @@ on:
 
 env:
   TOFU_VERSION: '1.10.6'
-  APPLICATION_NAME: 'buildkit'
-  WORKING_DIRECTORY: 'aws/buildkit'
+  APPLICATION_NAME: 'agent-builder'
+  WORKING_DIRECTORY: 'aws/agent-builder'
 
 permissions:
   contents: read
@@ -79,7 +79,7 @@ jobs:
         with:
           environment: ${{ inputs.environment }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          module-name: 'buildkit'
+          module-name: 'agent-builder'
           required-ssm-parameters: |
             /${{ inputs.environment }}/riai/eks/cluster_name
             /${{ inputs.environment }}/riai/eks/cluster_endpoint
@@ -274,25 +274,25 @@ jobs:
 
           mkdir -p "$OUTPUT_DIR"
 
-          echo "# BuildKit Deployment Outputs" > "$OUTPUT_DIR/buildkit.yaml"
-          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/buildkit.yaml"
-          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/buildkit.yaml"
-          echo "" >> "$OUTPUT_DIR/buildkit.yaml"
+          echo "# Agent Builder Deployment Outputs" > "$OUTPUT_DIR/agent-builder.yaml"
+          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/agent-builder.yaml"
+          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/agent-builder.yaml"
+          echo "" >> "$OUTPUT_DIR/agent-builder.yaml"
 
-          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/buildkit.yaml"
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/agent-builder.yaml"
 
-          echo "Outputs exported to $OUTPUT_DIR/buildkit.yaml"
+          echo "Outputs exported to $OUTPUT_DIR/agent-builder.yaml"
 
       - name: Commit outputs to repository
         uses: ./.github/actions/commit-outputs
         with:
-          commit_message: "chore: Update BuildKit outputs for ${{ inputs.environment }} [skip ci]"
-          file_pattern: "environments/${{ inputs.environment }}/outputs/buildkit.yaml"
+          commit_message: "chore: Update agent-builder outputs for ${{ inputs.environment }} [skip ci]"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/agent-builder.yaml"
 
       - name: Tag deployment
         continue-on-error: true
         run: |
-          TAG="buildkit-${{ inputs.environment }}"
+          TAG="agent-builder-${{ inputs.environment }}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -f -a "$TAG" \
