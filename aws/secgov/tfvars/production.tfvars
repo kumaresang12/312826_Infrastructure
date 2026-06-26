@@ -18,7 +18,7 @@ kafka_topic_min_insync_replicas = 2
 db_init_job_ttl_seconds = 120
 
 # SSL Mode - Use verify-full in production for enhanced security
-postgresql_ssl_mode = "verify-full"
+postgresql_ssl_mode = "require"
 
 # =============================================================================
 # Shared Application Configuration — Production Overrides
