@@ -73,7 +73,7 @@ litellm_model_secrets = {
 }
 
 # =============================================================================
-# Model Configuration - Mirrors dev models for realistic testing
+# Model Configuration - Test model set (kept close to dev where possible)
 # =============================================================================
 litellm_model_list = [
   {
