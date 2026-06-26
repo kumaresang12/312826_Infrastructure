@@ -73,12 +73,13 @@ spec:
             - "--server"
             - "--addr=0.0.0.0:8181"
             - "--config-file=/config/opa.yaml"
-            # Load the S3-mounted data directory at startup.
-            # Each JSON file (e.g. v1/tenants/riai-sec/product_rules/canvas.json)
-            # is loaded as the OPA data document at its corresponding path.
-            # These paths are mutable at runtime via the Data API; the
-            # data-persistence sidecar writes updates back to the same files.
-            - "--data=/var/opa/data"
+            # Load the S3-mounted data directory at startup as a positional
+            # argument. Each JSON file (e.g. v1/tenants/riai-sec/product_rules/
+            # canvas.json) is loaded into the OPA data document at its
+            # corresponding path. These paths are mutable at runtime via the
+            # Data API; the data-persistence sidecar writes updates back to
+            # the same files on the S3 mount.
+            - "/var/opa/data"
           #   - "--authentication=token"
           #   - "--authorization=basic"
           # env:
