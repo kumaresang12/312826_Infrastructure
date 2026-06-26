@@ -41,15 +41,25 @@ spec:
              set -euo pipefail
              dnf -y install awscli python3 >/dev/null
              mkdir -p /bundle
-             echo "Starting bundle sync from ${BUNDLE_S3_URI}"
-              (
+
+             # Download the initial bundle BEFORE starting the HTTP server so
+             # OPA never receives a 404 or a partial file on first poll.
+             echo "Downloading initial bundle from ${BUNDLE_S3_URI} ..."
+             aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz
+             echo "Initial bundle ready at $(date -Iseconds)"
+
+             # Background loop: refresh the bundle on the configured interval.
+             # Write to a tmp file first so the HTTP server never serves a
+             # partially-written archive.
+             (
                while true; do
-               aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz.tmp
-               mv /bundle/bundle.tar.gz.tmp /bundle/bundle.tar.gz
-               echo "Bundle updated at $(date -Iseconds)"
-               sleep "${SYNC_INTERVAL_SECONDS}"
-              done
-              ) &
+                 sleep "${SYNC_INTERVAL_SECONDS}"
+                 aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz.tmp && \
+                   mv /bundle/bundle.tar.gz.tmp /bundle/bundle.tar.gz && \
+                   echo "Bundle refreshed at $(date -Iseconds)"
+               done
+             ) &
+
              cd /bundle
              python3 -m http.server 8080
           volumeMounts:
