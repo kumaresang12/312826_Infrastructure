@@ -11,7 +11,10 @@ locals {
 
   common_tags = merge(var.tags, {
     EnvironmentName = var.environment_name
-    ManagedBy       = "opentofu"
+    ClientId        = var.client_id
+    Product         = var.product
+    Owner           = var.owner
+    ManagedBy       = var.managed_by
     Application     = "agent-builder"
   })
 }

@@ -70,6 +70,29 @@ variable "job_creator_service_account" {
 # Tags
 # =============================================================================
 
+variable "client_id" {
+  description = "Client identifier (e.g., devops03, pesb01)"
+  type        = string
+}
+
+variable "product" {
+  description = "Product name for resource tagging (e.g., common, tools, connectors)"
+  type        = string
+  default     = "common"
+}
+
+variable "owner" {
+  description = "Owner team for resource tagging (e.g., SRE, PE)"
+  type        = string
+  default     = "SRE"
+}
+
+variable "managed_by" {
+  description = "Team managing this infrastructure"
+  type        = string
+  default     = "SRE IAC DevOps"
+}
+
 variable "tags" {
   description = "Additional tags to apply to all resources"
   type        = map(string)
