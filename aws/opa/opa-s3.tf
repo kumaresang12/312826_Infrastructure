@@ -56,11 +56,18 @@ resource "aws_s3_object" "prefix_data" {
 
 # Upload OPA bundle to S3
 resource "aws_s3_object" "opa_bundle" {
-  count  = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0
+  count = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0
+
   bucket = aws_s3_bucket.opa_s3_configmap.id
   key    = "opa/bundles/bundle.tar.gz"
   source = "${path.module}/opa-config/bundle.tar.gz"
-  etag   = filemd5("${path.module}/opa-config/bundle.tar.gz")
+
+  # source_hash is the authoritative change-detection trigger for the AWS
+  # provider: whenever the local file's MD5 changes, OpenTofu re-uploads the
+  # object regardless of what is stored in state. etag mirrors the hash so the
+  # S3 object's ETag attribute stays accurate after upload.
+  source_hash = filemd5("${path.module}/opa-config/bundle.tar.gz")
+  etag        = filemd5("${path.module}/opa-config/bundle.tar.gz")
 
   # Metadata tags for tracking
   metadata = {
@@ -99,6 +106,7 @@ resource "aws_s3_object" "opa_data_seed" {
   bucket       = aws_s3_bucket.opa_s3_configmap.id
   key          = "opa/data/${each.value}"
   source       = "${path.module}/opa-config/data/${each.value}"
+  source_hash  = filemd5("${path.module}/opa-config/data/${each.value}")
   etag         = filemd5("${path.module}/opa-config/data/${each.value}")
   content_type = "application/json"
 
