@@ -178,10 +178,11 @@ resource "aws_iam_role_policy_attachment" "opa_s3_read_attach" {
   policy_arn = aws_iam_policy.opa_s3_read.arn
 }
 # =============================================================================
-# S3 Persistence Read/Write Policy (for OPA Data API via --persistence-dir)
+# S3 Persistence Read/Write Policy (for OPA Data API snapshot sidecar)
 # =============================================================================
-# The Mountpoint for Amazon S3 CSI driver mounts opa/data/ as a file system.
-# OPA needs read/write access to this prefix to persist Data API updates.
+# The Mountpoint for Amazon S3 CSI driver mounts opa/data/ as an S3 File
+# System. The data-persistence sidecar (running alongside OPA) needs
+# read/write access to this prefix to snapshot and restore Data API state.
 # =============================================================================
 data "aws_iam_policy_document" "opa_s3_persistence_rw" {
   statement {
@@ -279,17 +280,17 @@ resource "kubectl_manifest" "opa_s3_persistence_pvc" {
 # Deploy OPA server and the S3 fetcher sidecar
 resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
   yaml_body = templatefile("${path.module}/opa-config/opa-deploy-s3-sidecar.yaml", {
-    namespace                = kubernetes_namespace.opa.metadata[0].name
-    service_account          = "${lower(var.client_id)}-${var.environment_name}-opa-sa"
-    BUNDLE_S3_URI            = format("s3://%s/opa/bundles/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
-    SYNC_INTERVAL_SECONDS    = var.opa_sync_interval_seconds
-    bucket_name              = aws_s3_bucket.opa_s3_configmap.bucket
-    region                   = var.aws_region
-    opa_requests_cpu         = var.opa_requests_cpu
-    opa_requests_memory      = var.opa_requests_memory
-    opa_limits_cpu           = var.opa_limits_cpu
-    opa_limits_memory        = var.opa_limits_memory
-    persist_path             = var.opa_persist_data_path
+    namespace             = kubernetes_namespace.opa.metadata[0].name
+    service_account       = "${lower(var.client_id)}-${var.environment_name}-opa-sa"
+    BUNDLE_S3_URI         = format("s3://%s/opa/bundles/bundle.tar.gz", aws_s3_bucket.opa_s3_configmap.bucket)
+    SYNC_INTERVAL_SECONDS = var.opa_sync_interval_seconds
+    bucket_name           = aws_s3_bucket.opa_s3_configmap.bucket
+    region                = var.aws_region
+    opa_requests_cpu      = var.opa_requests_cpu
+    opa_requests_memory   = var.opa_requests_memory
+    opa_limits_cpu        = var.opa_limits_cpu
+    opa_limits_memory     = var.opa_limits_memory
+
     persist_interval_seconds = var.opa_persist_interval_seconds
   })
   wait_for_rollout = false

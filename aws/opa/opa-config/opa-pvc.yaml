@@ -2,10 +2,13 @@
 # OPA S3 Persistence - PersistentVolumeClaim
 # =============================================================================
 # Claims the opa-s3-persistence-pv-${environment} PersistentVolume backed by
-# the Mountpoint for Amazon S3 CSI driver.
+# the Mountpoint for Amazon S3 CSI driver (S3 File System).
 #
-# This volume is mounted into the OPA container at /opa/data and referenced
-# via --persistence-dir so that all Data API writes are stored in S3.
+# This volume is mounted into both the OPA container and the data-persistence
+# sidecar at /var/opa/data. The sidecar snapshots the OPA Data API state to
+# data.json on this mount and restores it on startup — persisting Data API
+# updates to S3 without requiring OPA's native disk storage (which is
+# incompatible with S3 FUSE mounts due to the rename(2) requirement).
 # =============================================================================
 
 apiVersion: v1
