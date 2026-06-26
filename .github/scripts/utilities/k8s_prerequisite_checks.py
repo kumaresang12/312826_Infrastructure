@@ -10,8 +10,10 @@ logging, results, and Kubernetes helper infrastructure out of the box.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Final
 
 from utilities.sanity_base import SanityBase    # noqa: E402  # pylint: disable=import-error
@@ -394,6 +396,9 @@ class KubernetesPrerequisiteChecks(SanityBase):
             self.results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
             return False
 
+    # Pods stuck in Terminating for longer than this are surfaced as a warning.
+    _STUCK_TERMINATING_WARN_MINUTES: int = 30
+
     def check_pod_health(
         self,
         namespace: str,
@@ -404,7 +409,14 @@ class KubernetesPrerequisiteChecks(SanityBase):
     ) -> bool:
         """Check that pods are Running and Ready; warn on high restart counts.
 
-        Returns ``True`` when all selected pods are healthy.
+        Pods that are being terminated (``deletionTimestamp`` set) are excluded
+        from the active health count.  If such a pod has been stuck terminating
+        for longer than ``_STUCK_TERMINATING_WARN_MINUTES`` a warning is emitted
+        rather than a failure, because the deployment replicas themselves may be
+        fully healthy.  Pods with ``phase=Succeeded`` and no ``deletionTimestamp``
+        (e.g. completed Job pods sharing labels) are skipped silently.
+
+        Returns ``True`` when all *active* pods are healthy.
         """
         function_name = self._prefixed_check_name(check_name_prefix, "Pod Health Check")
         self.logger.info("===> Checking pod health in namespace '%s' <===", namespace)
@@ -432,12 +444,46 @@ class KubernetesPrerequisiteChecks(SanityBase):
 
             issues: list[str] = []
             restart_warnings: list[str] = []
+            stuck_terminating_warnings: list[str] = []
             running_count = 0
             ready_count = 0
+            active_total = 0
+
+            now = datetime.now(timezone.utc)
 
             for pod in pods:
-                pod_name = pod.get("metadata", {}).get("name", "unknown")
+                metadata = pod.get("metadata", {})
+                pod_name = metadata.get("name", "unknown")
                 phase = pod.get("status", {}).get("phase", "Unknown")
+                deletion_timestamp = metadata.get("deletionTimestamp")
+
+                # --- Terminating pods (deletionTimestamp set) ---
+                # Exclude from the active health count; they belong to an old
+                # ReplicaSet being cleaned up during a rolling update.
+                if deletion_timestamp:
+                    try:
+                        # Kubernetes RFC3339 timestamps may have nanosecond
+                        # precision (>6 fractional digits). fromisoformat()
+                        # only handles up to microseconds, so truncate first.
+                        ts = re.sub(r"(\.\d{6})\d+", r"\1", deletion_timestamp.rstrip("Z"))
+                        deletion_dt = datetime.fromisoformat(ts).replace(tzinfo=timezone.utc)
+                        stuck_minutes = int((now - deletion_dt).total_seconds() / 60)
+                        if stuck_minutes > self._STUCK_TERMINATING_WARN_MINUTES:
+                            stuck_terminating_warnings.append(
+                                f"{pod_name}: stuck terminating for {stuck_minutes}m"
+                                f" (phase={phase})"
+                            )
+                    except (ValueError, AttributeError):
+                        pass
+                    continue
+
+                # --- Succeeded pods without a deletionTimestamp ---
+                # These are completed Job pods that share the same labels;
+                # they are not part of the active deployment.
+                if phase == "Succeeded":
+                    continue
+
+                active_total += 1
 
                 if phase == "Running":
                     running_count += 1
@@ -460,17 +506,26 @@ class KubernetesPrerequisiteChecks(SanityBase):
                 if all_ready and container_statuses:
                     ready_count += 1
 
-            total = len(pods)
+            # Report stuck-terminating warning (separate check entry)
+            if stuck_terminating_warnings:
+                warn_fn = self._prefixed_check_name(check_name_prefix, "Pod Stuck Terminating")
+                self.results.add_warned(warn_fn, "; ".join(stuck_terminating_warnings))
 
             # Report aggregate restart warning (single entry)
             if restart_warnings:
                 warn_fn = self._prefixed_check_name(check_name_prefix, "Pod Restart Warning")
                 self.results.add_warned(warn_fn, "; ".join(restart_warnings))
 
+            if active_total == 0:
+                selector_info = f" (selector: {label_selector})" if label_selector else ""
+                self.results.add_failed(function_name, f"no active pods found{selector_info}")
+                return False
+
             if issues:
                 truncated = issues[:5]
                 detail = (
-                    f"{running_count}/{total} running, {ready_count}/{total} ready; "
+                    f"{running_count}/{active_total} running,"
+                    f" {ready_count}/{active_total} ready; "
                     f"issues: {'; '.join(truncated)}"
                 )
                 if len(issues) > 5:
@@ -480,7 +535,7 @@ class KubernetesPrerequisiteChecks(SanityBase):
 
             self.results.add_passed(
                 function_name,
-                f"{running_count}/{total} running, {ready_count}/{total} ready",
+                f"{running_count}/{active_total} running, {ready_count}/{active_total} ready",
             )
             return True
 

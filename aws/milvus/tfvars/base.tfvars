@@ -8,7 +8,7 @@
 # Milvus Configuration
 milvus_namespace    = "milvus"
 milvus_release_name = "milvus"
-milvus_chart_version = "5.0.15"  # Pinned 2026-04-09 (app: 2.6.12)
+milvus_chart_version = "5.0.22"  # Pinned 2026-06-18 (latest - fixes etcd/pulsar CVEs)
 
 # S3 Configuration
 create_s3_bucket        = true
@@ -26,8 +26,8 @@ storage_class_name        = "ebs-gp3-sc"
 set_storage_class_default = true
 
 # Pulsar Configuration
-pulsar_enabled   = true
-pulsarv3_enabled = false
+pulsar_enabled   = false
+pulsarv3_enabled = true
 
 # ALB Integration (disabled by default)
 enable_alb_integration = false

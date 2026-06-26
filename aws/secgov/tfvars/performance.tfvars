@@ -69,10 +69,10 @@ otel_log_retention_days                = 14
 
 # Consumer resource requests/limits for performance testing
 consumer_resources = {
-  requests_cpu    = "100m"
-  requests_memory = "256Mi"
-  limits_cpu      = "250m"
-  limits_memory   = "512Mi"
+  requests_cpu    = "250m"
+  requests_memory = "512Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "1024Mi"
 }
 consumer_replicas     = 1
 consumer_log_level    = "DEBUG"
@@ -81,9 +81,9 @@ consumer_log_level    = "DEBUG"
 control_plane_api_replicas = 2
 control_plane_api_resources = {
   requests_cpu    = "250m"
-  requests_memory = "256Mi"
+  requests_memory = "512Mi"
   limits_cpu      = "500m"
-  limits_memory   = "512Mi"
+  limits_memory   = "1024Mi"
 }
 
 # =============================================================================
@@ -110,9 +110,9 @@ enable_waiver_expiry_scheduler = "true"
 maintenance_jobs_replicas      = 1
 
 maintenance_jobs_resources = {
-  requests_cpu    = "100m"
-  requests_memory = "128Mi"
-  limits_cpu      = "250m"
-  limits_memory   = "256Mi"
+  requests_cpu    = "250m"
+  requests_memory = "512Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "1024Mi"
 }
 

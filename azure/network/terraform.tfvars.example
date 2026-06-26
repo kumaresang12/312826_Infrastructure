@@ -1,0 +1,78 @@
+# =============================================================================
+# Network Module - Example Configuration (Azure)
+# =============================================================================
+# Copy this file to terraform.tfvars and customize for your environment.
+#
+# Azure equivalent of the AWS network stack. Standalone module, run once per
+# environment. Mirrors the AWS GitHub environment variables.
+# =============================================================================
+
+# =============================================================================
+# Subscription / Environment
+# =============================================================================
+
+subscription_id  = "" # empty = use the provider's current subscription
+location         = "westeurope"
+environment_name = "devops03"
+environment_type = "sandbox"
+client_id        = "riai"
+
+# Tag metadata
+product    = "riai"
+owner      = "RI.AI SRE Devops Team"
+managed_by = "SRE IAC DevOps"
+
+# =============================================================================
+# Address space (parallels VPC_BLOCK — a /16 is recommended)
+# =============================================================================
+# Leave the per-subnet prefixes empty to auto-derive an Azure-idiomatic layout:
+#   AKS /18, PODS /18, GATEWAY /24, DB /24.
+
+vnet_block = "10.112.0.0/16"
+
+# aks_subnet_prefix     = "10.112.0.0/18"
+# pods_subnet_prefix    = "10.112.64.0/18"
+# gateway_subnet_prefix = "10.112.128.0/24"
+# db_subnet_prefix      = "10.112.129.0/24"
+
+# =============================================================================
+# NAT Gateway (outbound) — parallels the AWS NAT Gateways
+# =============================================================================
+
+enable_nat_gateway = true
+nat_gateway_zones  = [] # e.g. ["1"] for zonal
+
+# =============================================================================
+# VNet Flow Logs — parallels VPC Flow Logs (optional)
+# =============================================================================
+
+enable_flow_logs = false
+# network_watcher_name                = "NetworkWatcher_westeurope"
+# network_watcher_resource_group_name = "NetworkWatcherRG"
+# flow_logs_storage_account_id        = "/subscriptions/.../storageAccounts/riaiflowlogs"
+# flow_logs_retention_days            = 14
+
+# =============================================================================
+# Hub-Spoke connectivity — parallels the Transit Gateway peering (optional)
+# =============================================================================
+
+enable_hub_peering = false
+# hub_virtual_network_id            = "/subscriptions/.../virtualNetworks/hub-vnet"
+# hub_peering_allow_gateway_transit = false
+# create_hub_side_peering           = false   # requires hub in same subscription
+# hub_virtual_network_name          = "hub-vnet"
+# hub_resource_group_name           = "hub-rg"
+
+# =============================================================================
+# Handover publish (Key Vault) — parallels SSM ssm-outputs.tf
+# =============================================================================
+
+publish_handover_outputs      = true
+key_vault_name                = "riai-sandbox-kv"
+key_vault_resource_group_name = "riai-sandbox-kv-rg"
+
+# =============================================================================
+# Tags
+# =============================================================================
+
+tags = {}

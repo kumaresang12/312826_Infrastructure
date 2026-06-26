@@ -90,6 +90,15 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
+    model_name = "gpt-image-2"
+    litellm_params = {
+      model       = "azure/gpt-image-2"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
     model_name = "gpt-5.5"
     litellm_params = {
       model       = "azure/gpt5_series/gpt-5.5"
@@ -111,6 +120,27 @@ litellm_model_list = [
     model_name = "gemini-2.5-pro"
     litellm_params = {
       model       = "vertex_ai/gemini-2.5-pro"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
+    }
+  },
+  {
+    model_name = "vertex-gemini-3-pro-image"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3-pro-image"
       vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
       vertex_location    = "global"
       vertex_credentials = {
@@ -272,7 +302,7 @@ litellm_model_list = [
       complexity_router_config = {
         tiers = {
           SIMPLE    = "vertex-gemini-3.1-flash-lite"
-          MEDIUM    = "qwen.qwen3-next-80b-a3b"
+          MEDIUM    = "bedrock-claude-sonnet-4-5"
           COMPLEX   = "gpt-5.5"
           REASONING = "bedrock-claude-opus-4-7"
         }

@@ -67,6 +67,8 @@ _base: SanityBase = SanityBase(
     KAFKA_BOOTSTRAP_SERVERS or "(from SSM)",
     full_log_pattern="%s_smoke_test",
 )
+ENVIRONMENT_TYPE: Final[str] = _base.ENVIRONMENT_TYPE
+IS_PRODUCTION: Final[bool] = _base.is_production()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -106,6 +108,12 @@ _state: dict = {
     "to_topic": "",
     "to_topic_resource_name": "",
     "to_expected_message": "",
+    "sasl_required": False,
+    "sasl_user_found": False,
+    "sasl_user_created": False,
+    "sasl_username": "",
+    "command_config_path": "",
+    "preflight_failed": False,
 }
 
 
@@ -117,6 +125,8 @@ def _log_test_config() -> None:
     lines = [
         "=== Used Kafka test configuration ===",
         f"Environment: {ENVIRONMENT_NAME or '(not set)'}",
+        f"Environment type: {ENVIRONMENT_TYPE or '(not set)'}",
+        f"Production mode: {IS_PRODUCTION}",
         f"Region: {REGION_NAME or '(not set)'}",
         f"Namespace: {_state.get('namespace') or '(not resolved)'}",
         f"Bootstrap: {_state.get('bootstrap') or '(not resolved)'}",
@@ -151,6 +161,7 @@ def _exec_in_broker_pod(
     *,
     timeout: int = EXEC_IN_BROKER_POD_TIMEOUT_SECONDS,
     check: bool = True,
+    log_command: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     """Execute command inside the selected Kafka broker pod."""
     return k8s.exec_in_pod(
@@ -161,6 +172,7 @@ def _exec_in_broker_pod(
         command=cmd,
         timeout=timeout,
         check=check,
+        log_command=log_command,
     )
 
 
@@ -228,6 +240,326 @@ def _safe_log_text(text: str) -> str:
     return "".join(parts)
 
 
+def _command_config_arg() -> str:
+    """Return '--command-config <path>' if SASL is configured, else empty string."""
+    path = _state.get("command_config_path", "")
+    return f"--command-config '{path}'" if path else ""
+
+
+def _detect_and_setup_sasl() -> None:
+    """Detect SASL on the PLAIN-9092 listener and write a client properties file if needed.
+
+    Reads the broker's server.config to check if port 9092 requires SASL.
+    If so, discovers a KafkaUser secret and writes SCRAM credentials to a
+    temporary properties file inside the broker pod for use with --command-config.
+    """
+    namespace = _state["namespace"]
+
+    # Step 1: Check listener.security.protocol.map from broker config
+    try:
+        config_result = _exec_in_broker_pod(
+            "cat /opt/kafka/custom-config/server.config 2>/dev/null || cat /opt/kafka/config/server.properties 2>/dev/null || echo ''",
+            timeout=SHORT_TIMEOUT_SECONDS,
+            check=False,
+        )
+        config_text = (config_result.stdout or "")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        logger.debug("Could not read broker config for SASL detection; assuming PLAINTEXT")
+        return
+
+    # Parse the protocol map to see if PLAIN-9092 uses SASL
+    protocol_map_match = re.search(r"listener\.security\.protocol\.map\s*=\s*(.+)", config_text)
+    if not protocol_map_match:
+        logger.debug("No listener.security.protocol.map found; assuming PLAINTEXT")
+        return
+
+    protocol_map = protocol_map_match.group(1).strip()
+    logger.debug("Detected listener.security.protocol.map: %s", protocol_map)
+
+    # Check if PLAIN-9092 maps to a SASL protocol
+    plain_sasl = False
+    sasl_mechanism = ""
+    for entry in protocol_map.split(","):
+        entry = entry.strip()
+        if entry.upper().startswith("PLAIN-9092:"):
+            protocol = entry.split(":", 1)[1].strip().upper()
+            if "SASL" in protocol:
+                plain_sasl = True
+                break
+
+    if not plain_sasl:
+        logger.debug("PLAIN-9092 listener uses PLAINTEXT; no SASL setup needed")
+        return
+
+    _state["sasl_required"] = True
+    logger.info("SASL detected on PLAIN-9092 listener; configuring credentials for smoke test")
+
+    # Step 2: Detect SASL mechanism from broker config
+    mechanism_match = re.search(
+        r"listener\.name\.plain-9092\.sasl\.enabled\.mechanisms\s*=\s*(\S+)",
+        config_text,
+        re.IGNORECASE,
+    )
+    if mechanism_match:
+        sasl_mechanism = mechanism_match.group(1).strip().upper()
+    else:
+        # Default for Strimzi SCRAM-based setups
+        sasl_mechanism = "SCRAM-SHA-512"
+
+    logger.debug("SASL mechanism: %s", sasl_mechanism)
+
+    # Step 3.1 "IS_PRODUCTION": We must stay read-only: do not create KafkaUser resources.
+    # Use an existing KafkaUser if one can be found with a readable password secret, otherwise log an error and skip SASL tests.
+    if IS_PRODUCTION:
+        logger.info("Production mode detected: trying to reuse an existing KafkaUser for SASL authentication")
+
+        try:
+            users_result = k8s.kubectl(
+                "get", "kafkauser", "-n", namespace,
+                "-o", "jsonpath={range .items[*]}{.metadata.name}{'\\n'}{end}",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+            logger.error("SASL is REQUIRED but KafkaUser discovery failed in production: %s", exc)
+            return
+
+        user_lines = (users_result.stdout or "").splitlines()
+        candidates = [u.strip() for u in user_lines if u.strip()]
+        if users_result.returncode != 0 or not candidates:
+            logger.error(
+                "SASL is REQUIRED but no existing KafkaUser was found in namespace '%s'. "
+                "Production mode does not allow creating a new user.",
+                namespace,
+            )
+            return
+
+        chosen_user = ""
+        password_b64 = ""
+        for candidate in candidates:
+            try:
+                pwd_result = k8s.kubectl(
+                    "get", "secret", candidate, "-n", namespace,
+                    "-o", "jsonpath={.data.password}",
+                    timeout=DEFAULT_TIMEOUT_SECONDS,
+                    check=False,
+                )
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+                continue
+
+            candidate_password = (pwd_result.stdout or "").strip()
+            if pwd_result.returncode == 0 and candidate_password:
+                chosen_user = candidate
+                password_b64 = candidate_password
+                break
+
+        if not chosen_user or not password_b64:
+            logger.error(
+                "SASL is REQUIRED but no existing KafkaUser with a readable password secret was found in namespace '%s'.",
+                namespace,
+            )
+            return
+
+        # Decode base64 password
+        import base64 as _b64
+        try:
+            password = _b64.b64decode(password_b64).decode("utf-8").strip()
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.error("Failed to decode password from secret for existing KafkaUser '%s'", chosen_user)
+            return
+
+        props_path = "/tmp/smoke-client.properties"
+        if "SCRAM" in sasl_mechanism:
+            jaas_module = "org.apache.kafka.common.security.scram.ScramLoginModule"
+        else:
+            jaas_module = "org.apache.kafka.common.security.plain.PlainLoginModule"
+
+        props_content = (
+            f"security.protocol=SASL_PLAINTEXT\\n"
+            f"sasl.mechanism={sasl_mechanism}\\n"
+            f"sasl.jaas.config={jaas_module} required username=\\\"{chosen_user}\\\" password=\\\"{password}\\\";\\n"
+        )
+
+        import shlex as _shlex
+        props_content_quoted = _shlex.quote(props_content)
+        props_path_quoted = _shlex.quote(props_path)
+
+        try:
+            write_result = _exec_in_broker_pod(
+                f"printf %b {props_content_quoted} > {props_path_quoted}",
+                timeout=SHORT_TIMEOUT_SECONDS,
+                check=False,
+                log_command=False,
+            )
+            if write_result.returncode != 0:
+                logger.warning("Failed to write SASL properties file inside broker pod")
+                return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            logger.warning("Exception writing SASL properties file inside broker pod")
+            return
+
+        _state["sasl_user_found"] = True
+        _state["sasl_username"] = chosen_user
+        _state["sasl_mechanism"] = sasl_mechanism
+        _state["command_config_path"] = props_path
+        _state["sasl_user_created"] = False
+        logger.debug(
+            "SASL client config written to %s using existing KafkaUser '%s' (production read-only mode)",
+            props_path,
+            chosen_user,
+        )
+        return
+
+    # Step 3.2 "NOT IS_PRODUCTION": Create a dedicated ephemeral KafkaUser with smoke-test ACLs
+    # This avoids relying on any pre-existing users and ensures the test has the necessary permissions.
+    # This is only done if SASL is required, since without SASL we can just use the unauthenticated access for testing.
+    # The user will be cleaned up at the end of the test run.
+    cluster = _state.get("strimzi_cluster", "kafka-cluster")
+    smoke_user = "kafka-smoke-test"
+
+    kafkauser_manifest = (
+        "apiVersion: kafka.strimzi.io/v1beta2\n"
+        "kind: KafkaUser\n"
+        "metadata:\n"
+        f"  name: {smoke_user}\n"
+        f"  namespace: {namespace}\n"
+        "  labels:\n"
+        f"    strimzi.io/cluster: {cluster}\n"
+        "spec:\n"
+        "  authentication:\n"
+        "    type: scram-sha-512\n"
+        "  authorization:\n"
+        "    type: simple\n"
+        "    acls:\n"
+        "      - resource:\n"
+        "          type: topic\n"
+        "          name: cli-topic-\n"
+        "          patternType: prefix\n"
+        "        operations: [Create, Describe, Read, Write, Delete, Alter, DescribeConfigs]\n"
+        "        host: \"*\"\n"
+        "      - resource:\n"
+        "          type: topic\n"
+        "          name: topicoperator-topic-\n"
+        "          patternType: prefix\n"
+        "        operations: [Create, Describe, Read, Write, Delete, Alter, DescribeConfigs]\n"
+        "        host: \"*\"\n"
+        "      - resource:\n"
+        "          type: group\n"
+        "          name: console-consumer-\n"
+        "          patternType: prefix\n"
+        "        operations: [Read, Describe]\n"
+        "        host: \"*\"\n"
+        "      - resource:\n"
+        "          type: cluster\n"
+        f"          name: {cluster}\n"
+        "          patternType: literal\n"
+        "        operations: [Create, Describe]\n"
+        "        host: \"*\"\n"
+    )
+
+    logger.info("Creating ephemeral KafkaUser '%s' with smoke-test ACLs...", smoke_user)
+    logger.debug("KafkaUser manifest:\n%s", kafkauser_manifest)
+
+    apply_cmd = f"cat <<'EOF' | kubectl apply -f -\n{kafkauser_manifest}EOF"
+
+    try:
+        apply_result = k8s.run(
+            ["bash", "-c", apply_cmd],
+            timeout=DEFAULT_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if apply_result.returncode != 0:
+            stderr = (apply_result.stderr or "").strip()
+            logger.error(
+                "Failed to create KafkaUser '%s': %s. "
+                "The test runner may lack RBAC permissions to create KafkaUser resources.",
+                smoke_user, stderr,
+            )
+            return
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+        logger.error("Exception creating KafkaUser '%s': %s", smoke_user, exc)
+        return
+
+    _state["sasl_user_created"] = True
+    logger.debug("KafkaUser '%s' applied; waiting for Strimzi to reconcile the secret...", smoke_user)
+
+    # Step 4: Wait for the secret to be created by the Strimzi User Operator
+    secret_deadline = time.time() + TOPIC_OPERATOR_RECONCILIATION_TIMEOUT_SECONDS
+    password_b64 = ""
+    while time.time() < secret_deadline:
+        try:
+            password_result = k8s.kubectl(
+                "get", "secret", smoke_user, "-n", namespace,
+                "-o", "jsonpath={.data.password}",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                check=False,
+            )
+            password_b64 = (password_result.stdout or "").strip()
+            if password_b64:
+                break
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            pass
+        time.sleep(5)
+
+    if not password_b64:
+        logger.error(
+            "SASL is REQUIRED but secret for KafkaUser '%s' was not created within timeout. "
+            "Check that the Strimzi Entity/User Operator is running.",
+            smoke_user,
+        )
+        return
+
+    # Decode base64 password
+    import base64 as _b64
+    try:
+        password = _b64.b64decode(password_b64).decode("utf-8").strip()
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.error("Failed to decode password from secret '%s'", smoke_user)
+        return
+
+    chosen_user = smoke_user
+    logger.debug("KafkaUser '%s' secret is ready; configuring SASL credentials", chosen_user)
+
+    # Step 5: Write command.properties file inside the broker pod
+    props_path = "/tmp/smoke-client.properties"
+
+    # Determine the JAAS login module based on mechanism
+    if "SCRAM" in sasl_mechanism:
+        jaas_module = "org.apache.kafka.common.security.scram.ScramLoginModule"
+    else:
+        jaas_module = "org.apache.kafka.common.security.plain.PlainLoginModule"
+
+    props_content = (
+        f"security.protocol=SASL_PLAINTEXT\\n"
+        f"sasl.mechanism={sasl_mechanism}\\n"
+        f"sasl.jaas.config={jaas_module} required username=\\\"{chosen_user}\\\" password=\\\"{password}\\\";\\n"
+    )
+
+    import shlex as _shlex
+    props_content_quoted = _shlex.quote(props_content)
+    props_path_quoted = _shlex.quote(props_path)
+
+    try:
+        write_result = _exec_in_broker_pod(
+            f"printf %b {props_content_quoted} > {props_path_quoted}",
+            timeout=SHORT_TIMEOUT_SECONDS,
+            check=False,
+            log_command=False,
+        )
+        if write_result.returncode != 0:
+            logger.warning("Failed to write SASL properties file inside broker pod")
+            return
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        logger.warning("Exception writing SASL properties file inside broker pod")
+        return
+
+    _state["sasl_user_found"] = True
+    _state["sasl_username"] = chosen_user
+    _state["sasl_mechanism"] = sasl_mechanism
+    _state["command_config_path"] = props_path
+    logger.debug("SASL client config written to %s (user=%s, mechanism=%s)", props_path, chosen_user, sasl_mechanism)
+
+
 def _topic_exists(topic: str) -> bool:
     """Check whether a topic currently exists from inside the broker pod."""
     topics_cmd = _state.get("topics_cmd")
@@ -236,9 +568,10 @@ def _topic_exists(topic: str) -> bool:
     if not topics_cmd or not bootstrap or not topic:
         return False
 
+    cmd_config = _command_config_arg()
     try:
         result = _exec_in_broker_pod(
-            f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'",
+            f"{topics_cmd} --bootstrap-server '{bootstrap}' {cmd_config} --describe --topic '{topic}'",
             timeout=DEFAULT_TIMEOUT_SECONDS,
             check=False,
         )
@@ -250,6 +583,7 @@ def _topic_exists(topic: str) -> bool:
 def _create_cli_topic(topic: str) -> tuple[bool, str]:
     topics_cmd = _state["topics_cmd"]
     bootstrap = _state["inpod_bootstrap"]
+    cmd_config = _command_config_arg()
 
     broker_count = _state.get("broker_count", 1)
     replication_factor = max(1, min(broker_count, 3))
@@ -262,7 +596,7 @@ def _create_cli_topic(topic: str) -> tuple[bool, str]:
     )
 
     create_cmd = (
-        f"{topics_cmd} --bootstrap-server '{bootstrap}' "
+        f"{topics_cmd} --bootstrap-server '{bootstrap}' {cmd_config} "
         f"--create --if-not-exists "
         f"--topic '{topic}' "
         f"--partitions 1 "
@@ -293,9 +627,18 @@ def _create_cli_topic(topic: str) -> tuple[bool, str]:
 
         if create_result.returncode != 0:
             details = create_stderr or create_stdout or f"topic creation returned code {create_result.returncode}"
+            combined = f"{create_stdout}\n{create_stderr}".lower()
+            if "authorizationexception" in combined or "authorization failed" in combined:
+                sasl_user = _state.get("sasl_username", "unknown")
+                logger.error(
+                    "Topic creation failed with AuthorizationException. "
+                    "The KafkaUser '%s' does not have sufficient ACLs to create topics. "
+                    "Verify that the Strimzi User Operator reconciled the ACLs correctly.",
+                    sasl_user,
+                )
             return False, details
 
-        describe_cmd = f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'"
+        describe_cmd = f"{topics_cmd} --bootstrap-server '{bootstrap}' {cmd_config} --describe --topic '{topic}'"
         logger.debug("CLI topic describe command: %s", describe_cmd)
 
         desc_result = _exec_in_broker_pod(describe_cmd, timeout=DEFAULT_TIMEOUT_SECONDS, check=False)
@@ -398,7 +741,7 @@ EOF"""
                 last_resource_stderr = resource_stderr
 
             describe_result = _exec_in_broker_pod(
-                f"{topics_cmd} --bootstrap-server '{bootstrap}' --describe --topic '{topic}'",
+                f"{topics_cmd} --bootstrap-server '{bootstrap}' {_command_config_arg()} --describe --topic '{topic}'",
                 timeout=DEFAULT_TIMEOUT_SECONDS,
                 check=False,
             )
@@ -449,9 +792,12 @@ def _produce_message(topic: str, message: str, mode: str) -> tuple[bool, str]:
 
     logger.info("===> Producing message '%s' to topic '%s' via %s <===", message, topic, mode)
 
+    cmd_config = _command_config_arg()
+
     exec_cmd = (
         f"printf '%s\\n' '{message}' | {producer_cmd} "
         f"--bootstrap-server '{bootstrap}' --topic '{topic}' "
+        f"{cmd_config} "
         f"--command-property acks=1"
     )
 
@@ -502,9 +848,12 @@ def _consume_and_verify(topic: str, expected: str, mode: str) -> tuple[bool, str
     )
     logger.debug("%s expected message before consume: '%s'", mode, expected)
 
+    cmd_config = _command_config_arg()
+
     exec_cmd = (
         f"{consumer_cmd} --bootstrap-server '{bootstrap}' "
         f"--topic '{topic}' --partition 0 --offset 0 "
+        f"{cmd_config} "
         f"--max-messages 1 --timeout-ms {CONSUMER_TIMEOUT_MS}"
     )
 
@@ -562,11 +911,12 @@ def _delete_cli_topic(topic: str, *, log_label: str = "CLI topic") -> bool:
     if not bootstrap or not topics_cmd:
         return True
 
+    cmd_config = _command_config_arg()
     logger.debug("Deleting %s '%s' via broker CLI...", log_label, topic)
 
     try:
         result = _exec_in_broker_pod(
-            f"{topics_cmd} --bootstrap-server '{bootstrap}' --delete --topic '{topic}'",
+            f"{topics_cmd} --bootstrap-server '{bootstrap}' {cmd_config} --delete --topic '{topic}'",
             timeout=DEFAULT_TIMEOUT_SECONDS,
             check=False,
         )
@@ -715,10 +1065,59 @@ def check_prerequisites(test_case: str = "TC-PRIVATE-KAFKA-001") -> bool:
         response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
         results.add_failed(function_name, f"SSM lookup failed: {error_msg}", response_time_ms, test_case=test_case)
         return False
+    except RuntimeError as exc:
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(function_name, str(exc), response_time_ms, test_case=test_case)
+        return False
     except (subprocess.TimeoutExpired, OSError) as exc:
         response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
         results.add_failed(function_name, f"{type(exc).__name__}: {exc}", response_time_ms, test_case=test_case)
         return False
+
+
+def check_cloud_provider_prerequisite(test_case: str = "TC-PRIVATE-KAFKA-000") -> bool:
+    """Fail fast when cloud provider detection is unavailable.
+
+    Running kubectl checks requires a working cluster context and successful
+    cloud/provider detection. If detection returns UNKNOWN, no additional Kafka
+    checks should run.
+    """
+    function_name: Final[str] = "Cloud Provider Prerequisite"
+    request_started_at: float = time.perf_counter()
+
+    logger.info("===> Validating cloud provider prerequisite for Kubernetes access <===")
+
+    try:
+        cloud_provider = k8s.get_cloud_provider(detect_if_missing=True)
+    except (subprocess.TimeoutExpired, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        _state["preflight_failed"] = True
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            function_name,
+            "Cannot run Kafka smoke tests because cloud provider detection failed before test execution. "
+            "Verify kubectl connectivity/context (for EKS: refresh kubeconfig and ensure API reachability), "
+            f"then retry. Error: {type(exc).__name__}: {exc}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return False
+
+    if str(cloud_provider) == "CloudProvider.UNKNOWN" or getattr(cloud_provider, "value", "UNKNOWN") == "UNKNOWN":
+        _state["preflight_failed"] = True
+        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            function_name,
+            "Cannot run Kafka smoke tests because cloud provider detection returned UNKNOWN. "
+            "Verify kubectl context/API access (for EKS: ensure kubeconfig is current and cluster is reachable), "
+            "then retry.",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return False
+
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    results.add_passed(function_name, f"cloud_provider={cloud_provider}", response_time_ms, test_case=test_case)
+    return True
 
 
 def check_namespace(test_case: str = "TC-PRIVATE-KAFKA-002") -> bool:
@@ -910,7 +1309,23 @@ def check_bootstrap_connectivity(test_case: str = "TC-PRIVATE-KAFKA-006") -> boo
 
     logger.info("===> Selecting a working bootstrap server <===")
 
+    # Detect and configure SASL if the broker requires it
+    _detect_and_setup_sasl()
+    cmd_config = _command_config_arg()
+
+    if _state["sasl_user_found"]:
+        logger.info("SASL authentication is ACTIVE; using KafkaUser '%s' (mechanism=%s) for all CLI operations",
+                    _state.get("sasl_username", "unknown"), _state.get("sasl_mechanism", "unknown"))
+    elif _state["sasl_required"]:
+        logger.error(
+            "SASL authentication is REQUIRED by the broker but credential setup FAILED. "
+            "All bootstrap connectivity attempts will likely fail with a SASL handshake error."
+        )
+    else:
+        logger.info("SASL authentication is NOT active; proceeding with PLAINTEXT (no credentials required)")
+
     candidates: list[str] = ["localhost:9092", "127.0.0.1:9092"]
+    candidate_failures: list[str] = []
 
     try:
         ip_result = _exec_in_broker_pod("hostname -i | awk '{print $1}'", timeout=SHORT_TIMEOUT_SECONDS, check=False)
@@ -925,33 +1340,71 @@ def check_bootstrap_connectivity(test_case: str = "TC-PRIVATE-KAFKA-006") -> boo
     for candidate in candidates:
         logger.debug("Trying bootstrap candidate: %s", candidate)
         try:
+            list_cmd = f"{topics_cmd} --bootstrap-server '{candidate}' {cmd_config} --list"
             result = _exec_in_broker_pod(
-                f"{topics_cmd} --bootstrap-server '{candidate}' --list >/dev/null 2>&1",
+                list_cmd,
                 timeout=DEFAULT_TIMEOUT_SECONDS,
                 check=False,
             )
+
+            stdout_text = (result.stdout or "").strip()
+            stderr_text = (result.stderr or "").strip()
+
+            logger.debug("Bootstrap candidate '%s' return code: %s", candidate, result.returncode)
+            if stdout_text:
+                logger.debug("Bootstrap candidate '%s' stdout: %s", candidate, _safe_log_text(stdout_text))
+            if stderr_text:
+                logger.debug("Bootstrap candidate '%s' stderr: %s", candidate, _safe_log_text(stderr_text))
+
             if result.returncode == 0:
                 _state["inpod_bootstrap"] = candidate
                 logger.debug("Using in-pod bootstrap: %s", candidate)
+
+                # Query actual registered broker count from Kafka cluster
+                broker_api_cmd = _state.get("kafka_bin", "") + "/kafka-broker-api-versions.sh"
+                try:
+                    broker_api_result = _exec_in_broker_pod(
+                        f"{broker_api_cmd} --bootstrap-server '{candidate}' {cmd_config} 2>/dev/null",
+                        timeout=DEFAULT_TIMEOUT_SECONDS,
+                        check=False,
+                    )
+                    broker_api_stdout = (broker_api_result.stdout or "").strip()
+                    broker_ids = set(re.findall(r"\(id:\s*([0-9]+)\s+rack:", broker_api_stdout))
+                    registered_count = len(broker_ids)
+                    if registered_count > 0:
+                        _state["broker_count"] = registered_count
+                        logger.debug("Registered broker count from Kafka cluster: %d", registered_count)
+                    else:
+                        logger.debug("Could not determine registered broker count; keeping pod-based count: %d", _state["broker_count"])
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError):
+                    logger.debug("Failed to query registered broker count; keeping pod-based count: %d", _state["broker_count"])
+
                 response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
-                logger.debug("--> %s bootstrap connectivity check passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
-                results.add_passed(function_name, f"working bootstrap={candidate}", response_time_ms, test_case=test_case)
+                sasl_info = " (SASL)" if _state["sasl_user_found"] else ""
+                logger.debug("--> %s bootstrap connectivity check passed successfully%s (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, sasl_info, response_time_ms)
+                results.add_passed(function_name, f"working bootstrap={candidate}, registered_brokers={_state['broker_count']}{sasl_info}", response_time_ms, test_case=test_case)
                 return True
-        except (subprocess.TimeoutExpired, OSError):
+
+            error_hint = stderr_text or stdout_text or "no output"
+            candidate_failures.append(f"{candidate} (rc={result.returncode}): {error_hint}")
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            candidate_failures.append(f"{candidate}: {type(exc).__name__}: {exc}")
             continue
 
     response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    failure_details = " | ".join(_safe_log_text(item) for item in candidate_failures) if candidate_failures else "none"
     results.add_failed(
         function_name,
         f"could not connect with any bootstrap candidate: {candidates}. "
-        "This may indicate TLS/SASL-only listeners.",
+        "This may indicate TLS/SASL-only listeners, service/DNS mismatch, or missing credentials. "
+        f"Candidate details: {failure_details}",
         response_time_ms,
         test_case=test_case,
     )
     return False
 
 
-def check_topicoperator_availability(test_case: str = "TC-PRIVATE-KAFKA-007") -> bool:
+def check_topicoperator_availability(test_case: str = "TC-PRIVATE-KAFKA-010") -> bool:
     """Verify TopicOperator prerequisite state.
 
     This is a mandatory gate for the TopicOperator path:
@@ -1007,7 +1460,7 @@ def check_topicoperator_availability(test_case: str = "TC-PRIVATE-KAFKA-007") ->
         return False
 
 
-def check_topic_creation_cli(test_case: str = "TC-PRIVATE-KAFKA-008") -> bool:
+def check_topic_creation_cli(test_case: str = "TC-PRIVATE-KAFKA-007") -> bool:
     function_name: Final[str] = "Topic Creation (CLI)"
     request_started_at: float = time.perf_counter()
     run_id = os.getenv("GITHUB_RUN_ID", "manual")
@@ -1026,7 +1479,7 @@ def check_topic_creation_cli(test_case: str = "TC-PRIVATE-KAFKA-008") -> bool:
     return False
 
 
-def check_produce_message_cli(test_case: str = "TC-PRIVATE-KAFKA-009") -> bool:
+def check_produce_message_cli(test_case: str = "TC-PRIVATE-KAFKA-008") -> bool:
     function_name: Final[str] = "Produce Message (CLI)"
     request_started_at: float = time.perf_counter()
     topic = _state["cli_topic"]
@@ -1046,7 +1499,7 @@ def check_produce_message_cli(test_case: str = "TC-PRIVATE-KAFKA-009") -> bool:
     return False
 
 
-def check_consume_and_verify_cli(test_case: str = "TC-PRIVATE-KAFKA-010") -> bool:
+def check_consume_and_verify_cli(test_case: str = "TC-PRIVATE-KAFKA-009") -> bool:
     function_name: Final[str] = "Consume & Verify (CLI)"
     topic = _state["cli_topic"]
     expected = _state["cli_expected_message"]
@@ -1142,37 +1595,168 @@ def cleanup_topics(test_case: str = "TC-PRIVATE-KAFKA-014") -> bool:
 
     logger.info("===> Cleaning up Kafka topic resources <===")
 
-    cleanup_notes: list[str] = []
-    ok = True
-
     cli_topic = _state.get("cli_topic")
-    if cli_topic:
-        if _delete_cli_topic(cli_topic, log_label="CLI topic"):
-            cleanup_notes.append(f"cli_topic={cli_topic}")
-        else:
-            ok = False
+    has_topicoperator_resources = bool(_state.get("to_topic") or _state.get("to_topic_resource_name"))
 
-    if _state.get("to_topic") or _state.get("to_topic_resource_name"):
-        if _delete_topicoperator_resources():
-            if _state.get("to_topic_resource_name"):
-                cleanup_notes.append(f"kafkatopic={_state['to_topic_resource_name']}")
-            if _state.get("to_topic"):
-                cleanup_notes.append(f"to_topic={_state['to_topic']}")
-        else:
-            ok = False
-
-    if not cleanup_notes:
+    if not cli_topic and not has_topicoperator_resources:
         results.add_skipped(function_name, "no temporary Kafka topic resources were created", None, test_case=test_case)
         return True
 
-    if ok:
-        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
-        logger.debug("--> %s topic cleanup passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
-        results.add_passed(function_name, ", ".join(cleanup_notes), response_time_ms, test_case=test_case)
-        return True
+    cleanup_notes: list[str] = []
+    max_attempts = 3
+    cli_pending = bool(cli_topic)
+    topicoperator_pending = has_topicoperator_resources
+    last_error = ""
+
+    for attempt in range(1, max_attempts + 1):
+        if cli_pending and cli_topic:
+            if _delete_cli_topic(cli_topic, log_label="CLI topic"):
+                cleanup_notes.append(f"cli_topic={cli_topic}")
+                cli_pending = False
+            else:
+                last_error = f"failed to delete CLI topic '{cli_topic}' (attempt {attempt}/{max_attempts})"
+                logger.warning("%s", last_error)
+
+        if topicoperator_pending:
+            if _delete_topicoperator_resources():
+                if _state.get("to_topic_resource_name"):
+                    cleanup_notes.append(f"kafkatopic={_state['to_topic_resource_name']}")
+                if _state.get("to_topic"):
+                    cleanup_notes.append(f"to_topic={_state['to_topic']}")
+                topicoperator_pending = False
+            else:
+                last_error = (
+                    "failed to delete TopicOperator resources "
+                    f"(attempt {attempt}/{max_attempts})"
+                )
+                logger.warning("%s", last_error)
+
+        if not cli_pending and not topicoperator_pending:
+            response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+            logger.debug("--> %s topic cleanup passed successfully (Response Time: %d ms)!", COMPONENT_NAME_FRIENDLY, response_time_ms)
+            results.add_passed(function_name, ", ".join(cleanup_notes), response_time_ms, test_case=test_case)
+            return True
+
+        if attempt < max_attempts:
+            time.sleep(5)
+
+    pending_items: list[str] = []
+    if cli_pending and cli_topic:
+        pending_items.append(f"cli_topic={cli_topic}")
+    if topicoperator_pending:
+        if _state.get("to_topic_resource_name"):
+            pending_items.append(f"kafkatopic={_state['to_topic_resource_name']}")
+        if _state.get("to_topic"):
+            pending_items.append(f"to_topic={_state['to_topic']}")
 
     response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
-    results.add_failed(function_name, "one or more cleanup operations failed", response_time_ms, test_case=test_case)
+    results.add_failed(
+        function_name,
+        "one or more cleanup operations failed after "
+        f"{max_attempts} attempts. Pending: {', '.join(pending_items) or 'unknown'}. "
+        f"Last error: {last_error or 'n/a'}",
+        response_time_ms,
+        test_case=test_case,
+    )
+    return False
+
+
+def cleanup_sasl_user(test_case: str = "TC-PRIVATE-KAFKA-015") -> bool:
+    """Delete the ephemeral KafkaUser created for SASL authentication.
+
+    SECURITY-CRITICAL: The ephemeral KafkaUser has broad topic management ACLs
+    (Create, Write, Read, Delete on smoke-test prefixes + cluster-level Create).
+    Leaving it behind is a security risk. This step MUST succeed; failure is
+    treated as a hard error that fails the overall test run.
+    """
+    function_name: Final[str] = "SASL User Cleanup"
+    request_started_at: float = time.perf_counter()
+
+    if not _state.get("sasl_user_created"):
+        results.add_skipped(
+            function_name,
+            "no ephemeral KafkaUser was created (SASL not active or setup failed)",
+            None,
+            test_case=test_case,
+        )
+        return True
+
+    smoke_user = _state.get("sasl_username", "kafka-smoke-test")
+    namespace = _state.get("namespace", "kafka")
+
+    logger.info("===> [SECURITY] Deleting ephemeral KafkaUser '%s' from namespace '%s' <===", smoke_user, namespace)
+
+    # Attempt deletion with retries for robustness
+    max_attempts = 3
+    last_error = ""
+
+    for attempt in range(1, max_attempts + 1):
+        try:
+            del_result = k8s.kubectl(
+                "delete", "kafkauser", smoke_user, "-n", namespace,
+                "--ignore-not-found=true",
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                check=False,
+            )
+            if del_result.returncode == 0:
+                # Verify the resource is actually gone
+                verify_result = k8s.kubectl(
+                    "get", "kafkauser", smoke_user, "-n", namespace,
+                    timeout=SHORT_TIMEOUT_SECONDS,
+                    check=False,
+                )
+                if verify_result.returncode != 0:
+                    # Resource is gone — success
+                    response_time_ms = int((time.perf_counter() - request_started_at) * 1000)
+                    logger.info(
+                        "[SECURITY] Ephemeral KafkaUser '%s' deleted and verified gone (attempt %d)",
+                        smoke_user, attempt,
+                    )
+                    results.add_passed(
+                        function_name,
+                        f"kafkauser={smoke_user} deleted successfully",
+                        response_time_ms,
+                        test_case=test_case,
+                    )
+                    return True
+                else:
+                    last_error = f"delete returned success but resource still exists (attempt {attempt})"
+                    logger.warning("[SECURITY] %s", last_error)
+            else:
+                last_error = (del_result.stderr or "").strip() or f"kubectl delete returned code {del_result.returncode}"
+                logger.warning(
+                    "[SECURITY] Failed to delete KafkaUser '%s' (attempt %d/%d): %s",
+                    smoke_user, attempt, max_attempts, last_error,
+                )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+            logger.warning(
+                "[SECURITY] Exception deleting KafkaUser '%s' (attempt %d/%d): %s",
+                smoke_user, attempt, max_attempts, last_error,
+            )
+
+        if attempt < max_attempts:
+            time.sleep(5)
+
+    # All attempts failed — this is a SECURITY ERROR
+    response_time_ms = int((time.perf_counter() - request_started_at) * 1000)
+    logger.error(
+        "============================================================\n"
+        "  SECURITY WARNING: Ephemeral KafkaUser '%s' could NOT be deleted!\n"
+        "  This user has broad topic management ACLs and MUST be removed manually:\n"
+        "    kubectl delete kafkauser %s -n %s\n"
+        "  Failure reason: %s\n"
+        "============================================================",
+        smoke_user, smoke_user, namespace, last_error,
+    )
+    results.add_failed(
+        function_name,
+        f"SECURITY: KafkaUser '{smoke_user}' could not be deleted after {max_attempts} attempts. "
+        f"MANUAL REMOVAL REQUIRED: kubectl delete kafkauser {smoke_user} -n {namespace}. "
+        f"Last error: {last_error}",
+        response_time_ms,
+        test_case=test_case,
+    )
     return False
 
 
@@ -1184,48 +1768,61 @@ def kafka_sanity_main() -> None:
     """Main function for Kafka smoke test."""
     _base.context_info()
 
-    # Mandatory smoke-test gates. "TopicOperator Availability" is required and
-    # contributes a failure when missing/unreachable.
-    mandatory_steps = [
+    # Connectivity-only checks that are safe on production.
+    connectivity_steps = [
+        ("Cloud Provider Prerequisite", check_cloud_provider_prerequisite, "TC-PRIVATE-KAFKA-000"),
         ("Prerequisites", check_prerequisites, "TC-PRIVATE-KAFKA-001"),
         ("Namespace Check", check_namespace, "TC-PRIVATE-KAFKA-002"),
         ("Broker Discovery", check_broker_discovery, "TC-PRIVATE-KAFKA-003"),
         ("Broker Readiness", check_broker_readiness, "TC-PRIVATE-KAFKA-004"),
         ("Kafka CLI Detection", check_kafka_cli, "TC-PRIVATE-KAFKA-005"),
         ("Bootstrap Connectivity", check_bootstrap_connectivity, "TC-PRIVATE-KAFKA-006"),
-        ("Topic Creation (CLI)", check_topic_creation_cli, "TC-PRIVATE-KAFKA-008"),
-        ("Produce Message (CLI)", check_produce_message_cli, "TC-PRIVATE-KAFKA-009"),
-        ("Consume & Verify (CLI)", check_consume_and_verify_cli, "TC-PRIVATE-KAFKA-010"),
-        ("TopicOperator Availability", check_topicoperator_availability, "TC-PRIVATE-KAFKA-007"),
     ]
 
-    # Dependent TopicOperator path. These are skipped when the mandatory
-    # "TopicOperator Availability" gate fails.
-    topicoperator_steps = [
+    # Mutating checks (topic/user creation and TopicOperator path), non-production only.
+    mutation_steps = [
+        ("Topic Creation (CLI)", check_topic_creation_cli, "TC-PRIVATE-KAFKA-007"),
+        ("Produce Message (CLI)", check_produce_message_cli, "TC-PRIVATE-KAFKA-008"),
+        ("Consume & Verify (CLI)", check_consume_and_verify_cli, "TC-PRIVATE-KAFKA-009"),
+        ("TopicOperator Availability", check_topicoperator_availability, "TC-PRIVATE-KAFKA-010"),
         ("Topic Creation (TopicOperator)", check_topic_creation_topicoperator, "TC-PRIVATE-KAFKA-011"),
         ("Produce Message (TopicOperator)", check_produce_message_topicoperator, "TC-PRIVATE-KAFKA-012"),
         ("Consume & Verify (TopicOperator)", check_consume_and_verify_topicoperator, "TC-PRIVATE-KAFKA-013"),
     ]
 
     try:
-        for step_name, step_fn, step_tc in mandatory_steps:
+        for step_name, step_fn, step_tc in connectivity_steps:
             if not step_fn(test_case=step_tc):
-                remaining = mandatory_steps[mandatory_steps.index((step_name, step_fn, step_tc)) + 1:]
+                remaining = connectivity_steps[connectivity_steps.index((step_name, step_fn, step_tc)) + 1:]
                 for skip_name, _, skip_tc in remaining:
                     results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
-                for skip_name, _, skip_tc in topicoperator_steps:
+                for skip_name, _, skip_tc in mutation_steps:
                     results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
                 return
 
-        for step_name, step_fn, step_tc in topicoperator_steps:
+        if IS_PRODUCTION:
+            for skip_name, _, skip_tc in mutation_steps:
+                results.add_skipped(
+                    skip_name,
+                    "Skipped in production mode (read-only): only connectivity checks TC-PRIVATE-KAFKA-001..006 are executed",
+                    None,
+                    test_case=skip_tc,
+                )
+            return
+
+        for step_name, step_fn, step_tc in mutation_steps:
             if not step_fn(test_case=step_tc):
-                remaining = topicoperator_steps[topicoperator_steps.index((step_name, step_fn, step_tc)) + 1:]
+                remaining = mutation_steps[mutation_steps.index((step_name, step_fn, step_tc)) + 1:]
                 for skip_name, _, skip_tc in remaining:
                     results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
                 break
 
     finally:
-        cleanup_topics(test_case="TC-PRIVATE-KAFKA-014")
+        if _state.get("preflight_failed"):
+            logger.info("Skipping cleanup checks because preflight failed before any Kafka test actions started.")
+        else:
+            cleanup_topics(test_case="TC-PRIVATE-KAFKA-014")
+            cleanup_sasl_user(test_case="TC-PRIVATE-KAFKA-015")
         _log_test_config()
         results.print_results()
 

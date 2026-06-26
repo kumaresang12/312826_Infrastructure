@@ -1,0 +1,29 @@
+name: Environment Comparison
+run-name: "Environment Comparison (bootstrap)"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  placeholder:
+    name: Bootstrap Placeholder
+    runs-on: ubuntu-latest
+    steps:
+      - name: Placeholder
+        run: |
+          echo "This workflow is a bootstrap for the Environment Comparison MVP."
+          echo "Future iterations will add environment inputs, AWS access, and comparison logic."
+
+          echo "## Environment Comparison" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "This is the bootstrap workflow. No comparison logic has been implemented yet." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Next steps:" >> $GITHUB_STEP_SUMMARY
+          echo "- Add source/target environment inputs" >> $GITHUB_STEP_SUMMARY
+          echo "- Add AWS OIDC authentication" >> $GITHUB_STEP_SUMMARY
+          echo "- Add SSM parameter comparison" >> $GITHUB_STEP_SUMMARY
+          echo "- Add Kubernetes resource comparison" >> $GITHUB_STEP_SUMMARY
+          echo "- Add structured diff report output" >> $GITHUB_STEP_SUMMARY

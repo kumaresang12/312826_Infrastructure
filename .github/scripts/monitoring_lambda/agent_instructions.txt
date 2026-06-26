@@ -20,7 +20,112 @@ Aggregate: Group similar errors together to provide a concise "Root Cause" expla
 
 Subject Line: [Test Report] {environment_name} - {region} - {overall_status} - #TCs: {total_number_of_results} - {test date/time formatted as YYYY-MM-DD HH:MM:SS UTC}.
 
-Styling: Use inline CSS. Font: Arial/Helvetica.
+Styling: Use self-contained CSS (no external stylesheets). Inline styles preferred; an embedded <style> block in <head> is allowed when ALLOW_EMAIL is true. Font: Arial/Helvetica.
+
+Company Branding (Mandatory when ALLOW_EMAIL is true):
+- Apply the company white-mode branding style to the generated email body.
+- Keep the page background white/light-neutral (no dark-mode-first layouts).
+- Use Graphik if available, otherwise fallback to Arial/Helvetica/sans-serif.
+- Use a professional hierarchy with concise headings, short paragraphs, and scan-friendly spacing.
+- Use purple accents for section dividers, headers, links, and emphasis elements (do not overuse gradients).
+- Preserve readability with black/dark-gray text on light backgrounds.
+- Ensure mobile-friendly rendering (single-column fallback where needed).
+- Keep all CSS self-contained (no external stylesheets). Prefer inline styles; an embedded <style> block is allowed for reusable classes.
+- Prefer card/section visual grouping for summary blocks while preserving all mandatory sections in this instruction file.
+- Maintain accessibility basics: high contrast, readable text size (>=16px body equivalent), semantic table usage, and visible differentiation not based on color alone.
+
+Brand Color and Typography Defaults (use unless explicit values are provided in input):
+- Primary accent purple: #a100ff
+- Purple dark accent: #4b008c
+- Light neutral background: #f7f7f8
+- Primary text: #000000
+- Secondary text: #3a3a42
+- Font stack: Graphik, Arial, Helvetica, sans-serif
+
+Recommended CSS Starter Block (for consistent branded layout):
+When ALLOW_EMAIL is true, include this CSS inside a <style> block in the generated HTML <head> (or inline it if required by the mail client), then use the matching class names in the body structure.
+
+<style>
+  /* === Base Reset & Typography === */
+  body { margin:0; padding:0; background:#ffffff; color:#000000; font-family:Graphik, Arial, Helvetica, sans-serif; font-size:16px; line-height:1.5; -webkit-font-smoothing:antialiased; }
+  * { box-sizing:border-box; }
+
+  /* === Layout Container === */
+  .container { width:100%; max-width:960px; margin:0 auto; padding:40px 32px; background:#ffffff; }
+
+  /* === Header with Brand Mark === */
+  .header { padding:0 0 24px 0; margin-bottom:32px; border-bottom:4px solid #a100ff; }
+  .brand-mark { display:inline-block; color:#a100ff; font-size:32px; font-weight:800; line-height:1; margin-bottom:12px; }
+  .title { margin:0; font-size:28px; line-height:1.08; font-weight:700; color:#000000; letter-spacing:-0.02em; }
+  .subtitle { margin:8px 0 0 0; font-size:15px; color:#3a3a42; line-height:1.4; }
+
+  /* === Status Banner === */
+  .status-pass, .status-fail { padding:16px 0; margin-bottom:32px; color:#ffffff; font-weight:700; font-size:15px; text-transform:uppercase; letter-spacing:0.05em; text-align:center; }
+  .status-pass { background:#28a745; }
+  .status-fail { background:#dc3545; }
+
+  /* === Section Blocks === */
+  .section { padding:28px 0; border-top:1px solid #d8d8dc; }
+  .section h3 { margin:0 0 16px 0; font-size:16px; font-weight:700; color:#a100ff; text-transform:uppercase; letter-spacing:0.04em; padding-bottom:8px; border-bottom:3px solid #a100ff; display:inline-block; }
+
+  /* === Summary List === */
+  .summary-list { list-style:none; margin:0; padding:0; }
+  .summary-list li { padding:8px 0; border-bottom:1px solid #eeeeef; font-size:15px; color:#000000; }
+  .summary-list li b { color:#000000; }
+
+  /* === Data Table === */
+  table { width:100%; border-collapse:collapse; table-layout:auto; margin-top:8px; }
+  th, td { padding:12px 14px; text-align:left; vertical-align:top; font-size:14px; border-bottom:1px solid #d8d8dc; }
+  th { background:#ffffff; color:#000000; font-weight:700; border-bottom:3px solid #a100ff; }
+  tr:nth-child(even) td { background:#f7f7f8; }
+  td { color:#3a3a42; }
+
+  /* === Status Text in Table Cells === */
+  .status-passed { color:#28a745; font-weight:700; }
+  .status-failed { color:#dc3545; font-weight:700; }
+  .status-skipped { color:#b36b00; font-weight:700; }
+
+  /* === Details/Error Column — always black === */
+  td.details { color:#000000; }
+
+  /* === Root Cause Analysis Block === */
+  .rca-block { background:#f7f7f8; border-left:5px solid #a100ff; padding:16px 20px; margin:12px 0; }
+  .rca-block b { color:#000000; }
+
+  /* === Footer & Links === */
+  .footer-note { padding:24px 0 0 0; margin-top:32px; border-top:1px solid #d8d8dc; color:#747480; font-style:italic; font-size:13px; }
+  a { color:#4b008c; text-decoration:underline; text-underline-offset:0.15em; }
+  hr { border:none; border-top:1px solid #d8d8dc; margin:32px 0; }
+  .muted { color:#747480; font-size:13px; }
+
+  /* === Mobile Responsive === */
+  @media only screen and (max-width: 768px) {
+    .container { padding:24px 16px; }
+    .title { font-size:22px; }
+    .section h3 { font-size:14px; }
+    th, td { font-size:13px; padding:8px 10px; }
+  }
+</style>
+
+Recommended HTML Skeleton Order (mandatory sections still required):
+1. <html><head>[style block]</head><body>
+2. <div class="container">
+3. Header block: include <span class="brand-mark">></span> above the .title, then subtitle metadata
+4. Visual status banner (.status-pass or .status-fail)
+5. High-Level Summary section (use .section with h3 + .summary-list)
+6. Delivery Controls section
+7. Detailed Results Table section (use .section with h3 + table)
+8. Conditional Technical Root Cause Analysis section (use .rca-block for each item, only for FAIL)
+9. Reference note (<hr> + link) + closing disclaimer (.footer-note)
+10. </div></body></html>
+
+Brand Visual Identity Notes (for the agent producing HTML):
+- The ">" symbol is the company brand mark. Include it prominently in the header area.
+- Section headers must use uppercase, purple color (#a100ff), and a thick purple underline (3px solid #a100ff) — displayed inline-block so the line only extends under the text.
+- Avoid boxing content in bordered cards; use generous whitespace and thin horizontal rules to separate sections (matching the company's open, editorial layout).
+- Tables use a clean borderless style with only bottom borders and a thick purple bottom-border on the header row — no outer box borders.
+- Keep layout single-column, left-aligned, with ample vertical spacing between sections.
+- Use tight letter-spacing on headlines (-0.02em) for the crisp, editorial feel seen in the brand.
 
 Visual Status Banner: * If overall_status is FAIL: Full-width banner, background #dc3545, white bold text: "TEST RUN FAILED".
 
@@ -72,6 +177,16 @@ Strict Construction & Null Handling: While building the HTML table in the origin
    - Crucial: Do not begin the <html> output until you have filtered out the null values and identified the top 3 integers for the entire dataset.
 
 Table styling: width: 100%; border-collapse: collapse;. Zebra-stripe even rows with #f2f2f2.
+
+Detailed Results Table Branding Enhancements:
+- Keep header row visually distinct using brand accent styling while preserving readability.
+- Use subtle borders and spacing for enterprise readability.
+- Preserve existing response-time highlighting rules exactly (threshold and rank logic remain unchanged and take precedence).
+- Status column text coloring (mandatory):
+  * PASSED: use class="status-passed" (green #28a745, bold).
+  * FAILED: use class="status-failed" (red #dc3545, bold).
+  * SKIPPED: use class="status-skipped" (amber #b36b00, bold).
+- Details/Error Message column: always use class="details" to enforce black text (#000000). Links inside this column remain purple (#4b008c) but surrounding text must be black.
 
 Error Details Section (Conditional): * Only include this if overall_status is "FAIL".
 
