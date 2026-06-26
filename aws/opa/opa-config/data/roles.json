@@ -1,0 +1,32 @@
+{
+  "journey-admin": {
+    "can_start_journey": true,
+    "can_edit_journey": true,
+    "can_view_journey": true,
+    "can_delete_journey": true
+  },
+  "journey-editor": {
+    "can_start_journey": false,
+    "can_edit_journey": true,
+    "can_view_journey": true
+  },
+  "journey-viewer": {
+    "can_start_journey": false,
+    "can_view_journey": true
+  },
+  "marketplace-publisher": {
+    "can_publish_journey": true
+  },
+  "sre": {
+    "can_view_all_clients": true,
+    "can_manage_platform": true
+  },
+  "secops": {
+    "can_view_all_clients": true,
+    "can_view_security_data": true
+  },
+  "agent-runtime": {
+    "can_write_agent_events": true,
+    "can_read_agent_events": true
+  }
+}

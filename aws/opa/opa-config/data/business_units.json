@@ -1,0 +1,18 @@
+{
+  "strategy": {
+    "region": "eu",
+    "status": "active"
+  },
+  "technology": {
+    "region": "apac",
+    "status": "active"
+  },
+  "operations": {
+    "region": "apac",
+    "status": "active"
+  },
+  "operations_apac": {
+    "region": "apac",
+    "status": "inactive"
+  }
+}

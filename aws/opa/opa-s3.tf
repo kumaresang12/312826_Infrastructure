@@ -78,19 +78,28 @@ resource "aws_s3_object" "opa_bundle" {
 # =============================================================================
 # Seed sample OPA data to the S3 File System prefix (opa/data/)
 # =============================================================================
-# opa-config/data/data.json is a single sample data file versioned in this
-# repo. It is uploaded to opa/data/data.json in S3, which the Mountpoint S3
-# CSI driver exposes at /var/opa/data/data.json inside the OPA pod.
+# Each JSON file under opa-config/data/ is uploaded to S3 at opa/data/<name>
+# and exposed at /var/opa/data/<name> by the Mountpoint S3 CSI driver.
 #
-# OPA loads it at startup via the positional argument /var/opa/data, making
-# the document available at data.poc, data.business_units, data.roles, etc.
-# The data-persistence sidecar keeps it in sync with runtime Data API writes.
+# File-to-OPA-path convention (how the sidecar derives the REST path):
+#   poc.json           -> GET /v1/data/poc           -> data.poc
+#   business_units.json-> GET /v1/data/business_units-> data.business_units
+#   roles.json         -> GET /v1/data/roles         -> data.roles
+#
+# Do NOT add files named data.json at the root — OPA merges those at root
+# level but the sidecar would derive path "data" (data.data) which is wrong.
 # =============================================================================
+locals {
+  opa_data_files = fileset("${path.module}/opa-config/data", "**/*.json")
+}
+
 resource "aws_s3_object" "opa_data_seed" {
+  for_each = local.opa_data_files
+
   bucket       = aws_s3_bucket.opa_s3_configmap.id
-  key          = "opa/data/data.json"
-  source       = "${path.module}/opa-config/data/data.json"
-  etag         = filemd5("${path.module}/opa-config/data/data.json")
+  key          = "opa/data/${each.value}"
+  source       = "${path.module}/opa-config/data/${each.value}"
+  etag         = filemd5("${path.module}/opa-config/data/${each.value}")
   content_type = "application/json"
 
   tags = merge(local.common_tags, {
