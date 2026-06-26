@@ -75,6 +75,29 @@ resource "aws_s3_object" "opa_bundle" {
   tags = local.common_tags
 }
 
+# =============================================================================
+# Seed sample OPA data to the S3 File System prefix (opa/data/)
+# =============================================================================
+# opa-config/data/data.json is a single sample data file versioned in this
+# repo. It is uploaded to opa/data/data.json in S3, which the Mountpoint S3
+# CSI driver exposes at /var/opa/data/data.json inside the OPA pod.
+#
+# OPA loads it at startup via the positional argument /var/opa/data, making
+# the document available at data.poc, data.business_units, data.roles, etc.
+# The data-persistence sidecar keeps it in sync with runtime Data API writes.
+# =============================================================================
+resource "aws_s3_object" "opa_data_seed" {
+  bucket       = aws_s3_bucket.opa_s3_configmap.id
+  key          = "opa/data/data.json"
+  source       = "${path.module}/opa-config/data/data.json"
+  etag         = filemd5("${path.module}/opa-config/data/data.json")
+  content_type = "application/json"
+
+  tags = merge(local.common_tags, {
+    "data-type" = "opa-sample-data"
+  })
+}
+
 data "aws_caller_identity" "current" {}
 
 # =============================================================================

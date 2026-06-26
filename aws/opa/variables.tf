@@ -48,6 +48,8 @@ variable "opa_persist_interval_seconds" {
   default     = 30
 }
 
+
+
 variable "opa_policy_version" {
   description = "OPA policy version (e.g., v1, v2)"
   type        = string
