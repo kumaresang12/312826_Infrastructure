@@ -151,7 +151,7 @@ spec:
         #   maps to OPA path  GET /v1/data/v1/tenants/riai-sec/product_rules/canvas
         #   and is written back to the same file on each snapshot cycle.
         - name: data-persistence
-          image: amazonlinux:2023.11.20260505.0
+          image: alpine:3.20
           env:
             - name: OPA_URL
               value: "http://127.0.0.1:8181"
@@ -163,7 +163,7 @@ spec:
           args:
             - |
               set -uo pipefail
-              dnf -y install jq curl >/dev/null
+              apk add --no-cache curl jq >/dev/null
 
               echo "Waiting for OPA to become healthy at $${OPA_URL}/health ..."
               until curl -sf "$${OPA_URL}/health" >/dev/null 2>&1; do
