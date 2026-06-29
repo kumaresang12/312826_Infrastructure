@@ -79,6 +79,9 @@ resource "keycloak_openid_client" "construct_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
+
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
   ]
