@@ -9,3 +9,8 @@
 # Marketplace Configuration
 # =============================================================================
 
+# =============================================================================
+# Construct ASL Configuration
+# =============================================================================
+enable_construct_asl         = true
+construct_asl_ecr_repo_name  = "reinvention-ai/construct-adaptive-agent-images"

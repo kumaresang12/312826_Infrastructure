@@ -15,6 +15,11 @@
 canvas_enable_irsa = true
 
 # =============================================================================
+# Construct ASL Configuration
+# =============================================================================
+enable_construct_asl = false
+
+# =============================================================================
 # Canvas Codegen-Apps Configuration
 # ECS Fargate substrate for user-provided codegen apps (see canvas-codegen.tf).
 # Required per-env GitHub Environment variable passed by pipeline as -var:
