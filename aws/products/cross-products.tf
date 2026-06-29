@@ -108,15 +108,15 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
 resource "keycloak_generic_role_mapper" "construct_backend_construct_web_manager" {
   count     = var.enable_construct ? 1 : 0
   realm_id  = local.keycloak_realm_name
-  client_id = module.construct[0].keycloak_backend_client_uuid
-  role_id   = module.construct_web[0].construct_web_manager_role_id
+  client_id = keycloak_openid_client.construct_backend[0].id
+  role_id   = keycloak_role.construct_manager[0].id
 }
 
 resource "keycloak_generic_role_mapper" "construct_backend_construct_web_viewer" {
   count     = var.enable_construct ? 1 : 0
   realm_id  = local.keycloak_realm_name
-  client_id = module.construct[0].keycloak_backend_client_uuid
-  role_id   = module.construct_web[0].construct_web_viewer_role_id
+  client_id = keycloak_openid_client.construct_backend[0].id
+  role_id   = keycloak_role.construct_viewer[0].id
 }
 
 # Enterprise Memory Backend <-> UMP Backend Integration
