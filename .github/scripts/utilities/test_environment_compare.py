@@ -2712,14 +2712,9 @@ class TestUserFacingComparison:
         assert user["summary"]["status_counts"]["ignored"] == len(bucket["ignored"])
         assert user["summary"]["status_counts"]["warning"] == 1
         assert user["summary"]["status_counts"]["info"] == 1
-        assert user["summary"]["status_counts"]["pass"] == 0
+        assert user["summary"]["status_counts"]["pass"] == 1
         assert user["summary"]["status_counts"]["ignored"] == 1
-
-        user_with_pass = build_user_facing_comparison(internal, report_level="pass")
-        pass_bucket = user_with_pass["components"]["keycloak"]["pass"]
-        assert user_with_pass["summary"]["status_counts"]["pass"] == 1
-        assert len(pass_bucket) == 1
-        assert list(pass_bucket[0].keys())[0:2] == ["status", "key"]
+        assert list(bucket["pass"][0].keys())[0:2] == ["status", "key"]
 
 
 # ===========================================================================

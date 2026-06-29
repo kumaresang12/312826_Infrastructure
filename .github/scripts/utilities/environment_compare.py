@@ -2369,16 +2369,13 @@ def _add_findings_to_component_bucket(
     src_env: str,
     tgt_env: str,
     forced_status: str | None = None,
-    report_level: str = "ignored",
 ) -> None:
     for finding in findings:
         status = _finding_status_group(finding, forced=forced_status)
-        if status == STATUS_PASS and report_level != STATUS_PASS:
-            continue
         component_bucket[status].append(_to_user_finding(finding, status, src_env, tgt_env))
 
 
-def build_user_facing_comparison(internal_comparison: dict[str, Any], report_level: str = "ignored") -> dict[str, Any]:
+def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[str, Any]:
     """Build simplified user-facing comparison grouped by component and status."""
     source_env = internal_comparison.get("source_environment", "")
     target_env = internal_comparison.get("target_environment", "")
@@ -2396,7 +2393,6 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any], report_lev
                 comp.get("all_differences", []),
                 source_env,
                 target_env,
-                report_level=report_level,
             )
             _add_findings_to_component_bucket(
                 bucket,
@@ -2404,7 +2400,6 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any], report_lev
                 source_env,
                 target_env,
                 forced_status="ignored",
-                report_level=report_level,
             )
             components_map[comp_name] = bucket
     else:
@@ -2416,7 +2411,6 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any], report_lev
             internal_comparison.get("all_differences", []),
             source_env,
             target_env,
-            report_level=report_level,
         )
         _add_findings_to_component_bucket(
             bucket,
@@ -2424,7 +2418,6 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any], report_lev
             source_env,
             target_env,
             forced_status="ignored",
-            report_level=report_level,
         )
         components_map[comp_name] = bucket
 
@@ -2630,7 +2623,7 @@ def generate_markdown_report(comparison: dict[str, Any], source: dict[str, Any],
     return "\n".join(lines)
 
 
-def generate_step_summary(comparison: dict[str, Any], scope_label: str = "", report_level: str = "ignored") -> str:
+def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> str:
     """Generate concise GitHub Step Summary."""
     lines: list[str] = []
     src_env = comparison.get("source_environment", "")
@@ -2646,7 +2639,6 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "", rep
         comparison.get("all_differences", []),
         src_env=src_env,
         tgt_env=tgt_env,
-        report_level=report_level,
     )
     _add_findings_to_component_bucket(
         status_buckets,
@@ -2654,7 +2646,6 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "", rep
         src_env=src_env,
         tgt_env=tgt_env,
         forced_status="ignored",
-        report_level=report_level,
     )
     status_counts = {status: len(items) for status, items in status_buckets.items()}
 
@@ -2767,7 +2758,7 @@ def generate_all_markdown_report(aggregate: dict[str, Any], scope_label: str = "
     return "\n".join(lines)
 
 
-def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "", report_level: str = "ignored") -> str:
+def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "") -> str:
     """Generate GitHub Step Summary for all/multi-component mode."""
     lines: list[str] = []
     src_env = aggregate["source_environment"]
@@ -2775,7 +2766,7 @@ def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "", 
     components = aggregate["components"]
     scope = scope_label or "all components"
     schema_enabled = aggregate.get("schema_registry_enabled", False)
-    user_aggregate = build_user_facing_comparison(aggregate, report_level=report_level)
+    user_aggregate = build_user_facing_comparison(aggregate)
     summary = user_aggregate.get("summary", {})
     status_counts = summary.get("status_counts", {})
 
@@ -3806,7 +3797,6 @@ def cmd_compare(args: argparse.Namespace) -> int:
     schema = schema_registry.get(component)
     if schema:
         print(f"  Schema loaded for component: {component}")
-    report_level = getattr(args, "report_level", "ignored")
 
     # Load flat rules (backward compat)
     rules_file = getattr(args, "rules_file", None)
@@ -3815,7 +3805,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
         print(f"  Loaded {len(comp_rules)} comparison rules from {rules_file}")
 
     comparison = compare_snapshots(source, target, comparison_rules=comp_rules, schema=schema)
-    user_comparison = build_user_facing_comparison(comparison, report_level=report_level)
+    user_comparison = build_user_facing_comparison(comparison)
 
     # Optional value validation (backward compat)
     enable_validation = getattr(args, "enable_value_validation", False)
@@ -3864,7 +3854,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
     # Write step summary
     if args.step_summary:
-        summary = generate_step_summary(comparison, report_level=report_level)
+        summary = generate_step_summary(comparison)
         if enable_validation and comparison.get("value_validation"):
             try:
                 from environment_compare_validation import generate_validation_step_summary
@@ -4059,8 +4049,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
         },
         "components": component_results,
     }
-    report_level = getattr(args, "report_level", "ignored")
-    user_aggregate = build_user_facing_comparison(aggregate, report_level=report_level)
+    user_aggregate = build_user_facing_comparison(aggregate)
 
     # Determine scope label
     selected_components = source.get("run", {}).get("selected_components", [])
@@ -4099,7 +4088,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
     print(f"Aggregate comparison markdown saved to {args.output_md}")
 
     if args.step_summary:
-        summary = generate_all_step_summary(aggregate, scope_label=scope_label, report_level=report_level)
+        summary = generate_all_step_summary(aggregate, scope_label=scope_label)
         with open(args.step_summary, "a", encoding="utf-8") as f:
             f.write(summary)
         print(f"Step summary appended to {args.step_summary}")
@@ -4300,13 +4289,6 @@ def main() -> int:
     cmp_parser.add_argument("--output-md", required=True)
     cmp_parser.add_argument("--output-csv", default=None, dest="output_csv")
     cmp_parser.add_argument("--step-summary", default=None)
-    cmp_parser.add_argument(
-        "--report-level",
-        choices=["ignored", "pass"],
-        default="ignored",
-        dest="report_level",
-        help="Lowest user-facing reporting level. Use 'pass' to include passed checks for debugging.",
-    )
     cmp_parser.add_argument("--fail-on-critical", action="store_true", default=False)
     cmp_parser.add_argument("--enable-value-validation", action="store_true", default=False, dest="enable_value_validation")
     cmp_parser.add_argument("--rules-file", default=None, dest="rules_file",
