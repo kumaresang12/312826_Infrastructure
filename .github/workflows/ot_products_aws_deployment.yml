@@ -10,8 +10,8 @@
 # Available products: marketplace, canvas, control_tower, ent_memory,
 #                     integration_hub, tools, connectors, ump, construct
 #
-# This workflow deploys to EKS (Canvas DB init) and configures Keycloak clients
-# and related resources via external APIs.
+# This workflow can optionally deploy Kubernetes resources in EKS (module DB init jobs/namespaces)
+# and configures Keycloak clients and related resources via external APIs.
 # =============================================================================
 
 name: OT Products AWS Deployment
