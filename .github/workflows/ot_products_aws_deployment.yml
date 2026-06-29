@@ -73,7 +73,7 @@ on:
         type: string
         default: ''
       database_setup:
-        description: 'Enable database setup (EKS cluster access for Canvas DB init)'
+        description: 'Enable database setup (EKS cluster access for module DB init jobs)'
         required: false
         type: string
         default: 'no'
