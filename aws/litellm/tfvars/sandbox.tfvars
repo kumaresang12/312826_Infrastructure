@@ -259,14 +259,14 @@ litellm_model_list = [
     model_name = "bedrock-mantle-openai.gpt-oss-120b"
     litellm_params = {
       model           = "bedrock_mantle/openai.gpt-oss-120b"
-      aws_region_name = "us-east-1"
+      aws_region_name = "us-east-2"
     }
   },
   {
     model_name = "bedrock-mantle-qwen.qwen3-next-80b-a3b-instruct"
     litellm_params = {
       model           = "bedrock_mantle/qwen.qwen3-next-80b-a3b-instruct"
-      aws_region_name = "us-east-1"
+      aws_region_name = "us-east-2"
     }
   },
   {
@@ -275,6 +275,7 @@ litellm_model_list = [
       model           = "bedrock_mantle/openai.gpt-5.4"
       api_key           = "os.environ/BEDROCK_MANTLE_OPENAI_API_KEY"
       api_base          = "os.environ/BEDROCK_MANTLE_OPENAI_ENDPOINT"
+      aws_region_name = "us-east-2"
     }
   },
   {
@@ -283,6 +284,7 @@ litellm_model_list = [
       model           = "bedrock_mantle/openai.gpt-5.5"
       api_key           = "os.environ/BEDROCK_MANTLE_OPENAI_API_KEY"
       api_base          = "os.environ/BEDROCK_MANTLE_OPENAI_ENDPOINT"
+      aws_region_name = "us-east-2"
     }
   },
   {
