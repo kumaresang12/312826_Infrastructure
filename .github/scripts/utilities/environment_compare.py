@@ -2345,15 +2345,22 @@ def _to_user_finding(finding: dict[str, Any], status: str, src_env: str, tgt_env
     }
 
     key = finding.get("key") or finding.get("key_path")
+    resource = {
+        "kind": finding.get("category", finding.get("resource_type", "")),
+        "name": finding.get("resource_name", ""),
+    }
     result: dict[str, Any] = {
         "status": status,
         "key": key,
         "difference_types": difference_types,
         "message": _short_user_message(status, difference_types, str(finding.get("message", ""))),
         "namespace": finding.get("namespace", ""),
-        "resource": {
-            "kind": finding.get("category", finding.get("resource_type", "")),
-            "name": finding.get("resource_name", ""),
+        "resource": resource,
+        "lookup": {
+            "resource": f"{resource.get('kind', '')}/{resource.get('name', '')}",
+            "key": key,
+            "source": finding.get("how_to_check_source", ""),
+            "target": finding.get("how_to_check_target", ""),
         },
         "schema_check": schema_check,
         "source": _build_side_block(finding, "source", src_env, source_obs, target_obs),
@@ -2444,6 +2451,10 @@ def generate_user_friendly_markdown(user_comparison: dict[str, Any]) -> str:
     summary = user_comparison.get("summary", {})
     components = user_comparison.get("components", {})
 
+    def _md_cell(value: Any, max_len: int = 120) -> str:
+        text = str(value or "")[:max_len]
+        return text.replace("|", "\\|").replace("\n", " ")
+
     lines.append("# Environment Comparison Report")
     lines.append("")
     lines.append(f"Source: {summary.get('source', '')}  ")
@@ -2471,17 +2482,19 @@ def generate_user_friendly_markdown(user_comparison: dict[str, Any]) -> str:
                 continue
             lines.append(f"### {status} ({len(findings)})")
             lines.append("")
-            lines.append("| Difference types | Resource | Key | Message | Source observation | Target observation |")
-            lines.append("|---|---|---|---|---|---|")
+            lines.append("| Difference types | Resource | Key | Lookup | Message | Source observation | Target observation |")
+            lines.append("|---|---|---|---|---|---|---|")
             for finding in findings:
                 resource = finding.get("resource", {})
                 resource_label = f"{resource.get('kind', '')}/{resource.get('name', '')}"
                 key = finding.get("key", "")
-                diff_types = ", ".join(finding.get("difference_types", []))
-                message = str(finding.get("message", ""))[:120]
-                source_obs = "; ".join(finding.get("source", {}).get("observation", []))[:120]
-                target_obs = "; ".join(finding.get("target", {}).get("observation", []))[:120]
-                lines.append(f"| {diff_types} | {resource_label} | {key} | {message} | {source_obs} | {target_obs} |")
+                lookup = finding.get("lookup", {})
+                lookup_label = _md_cell(lookup.get("source") or lookup.get("target") or "")
+                diff_types = _md_cell(", ".join(finding.get("difference_types", [])))
+                message = _md_cell(finding.get("message", ""))
+                source_obs = _md_cell("; ".join(finding.get("source", {}).get("observation", [])))
+                target_obs = _md_cell("; ".join(finding.get("target", {}).get("observation", [])))
+                lines.append(f"| {diff_types} | {resource_label} | {key} | {lookup_label} | {message} | {source_obs} | {target_obs} |")
             lines.append("")
 
     return "\n".join(lines)

@@ -2522,6 +2522,66 @@ class TestUserFacingComparison:
                 "target_only",
             ].index(x))
 
+    def test_user_facing_finding_includes_lookup_metadata(self):
+        finding = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "Pattern matched",
+            component="keycloak", namespace="keycloak", resource_name="keycloak-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="pass", key_path="AURORA_ENDPOINT",
+            compare_mode="pattern", schema_severity="warning",
+        )
+        finding["how_to_check_source"] = "kubectl get configmap keycloak-config -n keycloak -o yaml"
+        finding["how_to_check_target"] = "kubectl get configmap keycloak-config -n keycloak -o yaml"
+
+        user = build_user_facing_comparison({
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "schema_registry_enabled": True,
+            "components": [{
+                "name": "keycloak",
+                "namespace": "keycloak",
+                "all_differences": [finding],
+                "ignored_findings": [],
+            }],
+        })
+
+        user_finding = user["components"]["keycloak"]["pass"][0]
+        assert user_finding["key"] == "AURORA_ENDPOINT"
+        assert user_finding["lookup"]["key"] == "AURORA_ENDPOINT"
+        assert user_finding["lookup"]["resource"] == "ConfigMap/keycloak-config"
+        assert user_finding["lookup"]["source"] == "kubectl get configmap keycloak-config -n keycloak -o yaml"
+        assert user_finding["lookup"]["target"] == "kubectl get configmap keycloak-config -n keycloak -o yaml"
+
+        markdown = generate_user_friendly_markdown(user)
+        assert "| Difference types | Resource | Key | Lookup | Message | Source observation | Target observation |" in markdown
+        assert "kubectl get configmap keycloak-config -n keycloak -o yaml" in markdown
+
+    def test_user_friendly_markdown_escapes_lookup_pipes(self):
+        finding = _diff_entry(
+            SEVERITY_CRITICAL, "Secret", "Policy failed",
+            component="keycloak", namespace="keycloak", resource_name="keycloak-secret",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="policy_mismatch", key_path="smtppassword",
+            compare_mode="policy", schema_severity="critical",
+        )
+        finding["how_to_check_source"] = "kubectl get secret keycloak-secret -n keycloak -o jsonpath='{.data}' | jq 'keys'"
+        finding["how_to_check_target"] = finding["how_to_check_source"]
+
+        user = build_user_facing_comparison({
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "schema_registry_enabled": True,
+            "components": [{
+                "name": "keycloak",
+                "namespace": "keycloak",
+                "all_differences": [finding],
+                "ignored_findings": [],
+            }],
+        })
+
+        markdown = generate_user_friendly_markdown(user)
+        assert "jsonpath='{.data}' \\| jq 'keys'" in markdown
+
     def test_build_user_facing_difference_types_optional_required_handling(self):
         required = _diff_entry(
             SEVERITY_WARNING, "ConfigMap", "Required key missing",
@@ -2660,7 +2720,7 @@ class TestUserFacingComparison:
         assert "| warning | 1 |" in md
         assert "## Component: keycloak" in md
         assert "### warning (1)" in md
-        assert "| Difference types | Resource | Key | Message | Source observation | Target observation |" in md
+        assert "| Difference types | Resource | Key | Lookup | Message | Source observation | Target observation |" in md
 
     def test_status_counts_match_visible_buckets(self):
         warning_finding = _diff_entry(
