@@ -303,13 +303,13 @@ variable "enable_network_access" {
 # =============================================================================
 
 variable "enable_codeartifact_read_access" {
-  description = "Enable permissions for authenticating and installing npm/Python packages from CodeArtifact. Enable for any account whose build workflows run 'npm install' or 'pip install' with internal packages."
+  description = "Enable permissions for authenticating and installing npm and Python (PyPI) packages from CodeArtifact. Enable for any account whose build workflows run 'npm install' or 'pip install' with internal packages."
   type        = bool
   default     = false
 }
 
 variable "enable_codeartifact_publish_access" {
-  description = "Enable permissions for publishing npm/Python packages to CodeArtifact. Only needed for library/shared-component repos — not for application repos that only consume packages."
+  description = "Enable permissions for publishing npm and Python (PyPI) packages to CodeArtifact. Only needed for library/shared-component repos — not for application repos that only consume packages."
   type        = bool
   default     = false
 }

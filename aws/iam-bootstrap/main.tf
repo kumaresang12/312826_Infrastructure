@@ -1630,7 +1630,7 @@ resource "aws_iam_role_policy_attachment" "serverless_access" {
 # =============================================================================
 # CodeArtifact Access Policy (npm and PyPI Registries)
 # =============================================================================
-# Read access: authenticate and install npm/Python packages from CodeArtifact.
+# Read access: authenticate and install npm and Python (PyPI) packages from CodeArtifact.
 # Publish access: additionally allows publishing new package versions.
 #
 # sts:GetServiceBearerToken is required to exchange the AWS token for a
