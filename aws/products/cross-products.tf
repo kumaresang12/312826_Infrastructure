@@ -102,6 +102,23 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
   role_id   = module.canvas[0].canvas_backend_viewer_role_id
 }
 
+# Construct Backend <-> Construct Web Integration
+# Adds Construct Web client roles to Construct Backend client scope.
+
+resource "keycloak_generic_role_mapper" "construct_backend_construct_web_manager" {
+  count     = var.enable_construct ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.construct[0].keycloak_backend_client_uuid
+  role_id   = module.construct_web[0].construct_web_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "construct_backend_construct_web_viewer" {
+  count     = var.enable_construct ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.construct[0].keycloak_backend_client_uuid
+  role_id   = module.construct_web[0].construct_web_viewer_role_id
+}
+
 # Enterprise Memory Backend <-> UMP Backend Integration
 # Adds an audience mapper to UMP Backend so access tokens include
 # enterprise-memory-backend-core in aud.
