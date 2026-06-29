@@ -141,6 +141,25 @@ module "canvas_ide" {
 }
 
 # =============================================================================
+# Construct ASL Module
+# =============================================================================
+
+module "construct_asl" {
+  source = "./modules/construct-asl"
+  count  = var.enable_construct_asl ? 1 : 0
+
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  namespace            = var.construct_asl_build_namespace
+  service_account_name = var.construct_asl_build_service_account
+  ecr_repo_name        = var.construct_asl_ecr_repo_name
+
+  tags = local.common_tags
+}
+
+# =============================================================================
 # Control Tower Module
 # =============================================================================
 

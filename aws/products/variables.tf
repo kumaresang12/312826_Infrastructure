@@ -62,6 +62,30 @@ variable "canvas_ide_service_account_name" {
   default     = "construct-asl"
 }
 
+variable "enable_construct_asl" {
+  description = "Enable Construct ASL product deployment (build infrastructure for agent services)"
+  type        = bool
+  default     = false
+}
+
+variable "construct_asl_build_namespace" {
+  description = "Kubernetes namespace where construct-asl build jobs run (scopes the IRSA trust policy)"
+  type        = string
+  default     = "construct-asl"
+}
+
+variable "construct_asl_build_service_account" {
+  description = "Kubernetes ServiceAccount name for construct-asl build job pods (scopes the IRSA trust policy)"
+  type        = string
+  default     = "construct-asl-builder"
+}
+
+variable "construct_asl_ecr_repo_name" {
+  description = "ECR repository name that construct-asl build jobs push agent images to"
+  type        = string
+  default     = "reinvention-ai/construct-adaptive-agent-images"
+}
+
 variable "enable_control_tower" {
   description = "Enable Control Tower product deployment"
   type        = bool
