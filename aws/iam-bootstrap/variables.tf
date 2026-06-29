@@ -30,12 +30,15 @@ variable "account_type" {
     - engineering: Branches 'main', 'release/*', and 'dev', deploys to dev01/test
     - sandbox:     All branches allowed, deploys to devops* environments
     - adobe:       Adobe-specific account
+    - adgp:        ADGP-specific account
+    - sap:         SAP-specific account, deploys to the 'sap' environment
+    - oracle:      Oracle-specific account, deploys to the 'oracle' environment
   EOT
   type        = string
 
   validation {
-    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe"], var.account_type)
-    error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe."
+    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe", "adgp", "sap", "oracle"], var.account_type)
+    error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe, adgp, sap, oracle."
   }
 }
 
@@ -296,17 +299,17 @@ variable "enable_network_access" {
 }
 
 # =============================================================================
-# Permission Configuration - CodeArtifact (npm Registry)
+# Permission Configuration - CodeArtifact (npm and PyPI Registries)
 # =============================================================================
 
 variable "enable_codeartifact_read_access" {
-  description = "Enable permissions for authenticating and installing npm packages from CodeArtifact. Enable for any account whose build workflows run 'npm install' with internal packages."
+  description = "Enable permissions for authenticating and installing npm and Python (PyPI) packages from CodeArtifact. Enable for any account whose build workflows run 'npm install' or 'pip install' with internal packages."
   type        = bool
   default     = false
 }
 
 variable "enable_codeartifact_publish_access" {
-  description = "Enable permissions for publishing npm packages to CodeArtifact. Only needed for library/shared-component repos — not for application repos that only consume packages."
+  description = "Enable permissions for publishing npm and Python (PyPI) packages to CodeArtifact. Only needed for library/shared-component repos — not for application repos that only consume packages."
   type        = bool
   default     = false
 }
@@ -321,6 +324,12 @@ variable "codeartifact_repository_name" {
   description = "CodeArtifact npm repository name. Used to scope package read/publish permissions."
   type        = string
   default     = "npm-internal"
+}
+
+variable "codeartifact_pypi_repository_name" {
+  description = "CodeArtifact PyPI repository name. Used to scope Python package read/publish permissions."
+  type        = string
+  default     = "pypi-internal"
 }
 
 variable "codeartifact_domain_owner" {

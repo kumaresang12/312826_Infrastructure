@@ -17,6 +17,11 @@ output "keycloak_client_uuid" {
   value       = keycloak_openid_client.canvas.id
 }
 
+output "keycloak_backend_client_uuid" {
+  description = "Keycloak client internal UUID for Canvas Backend client"
+  value       = keycloak_openid_client.canvas_backend.id
+}
+
 output "keycloak_backend_service_account_user_id" {
   description = "Keycloak service account user ID for Canvas Backend client"
   value       = keycloak_openid_client.canvas_backend.service_account_user_id

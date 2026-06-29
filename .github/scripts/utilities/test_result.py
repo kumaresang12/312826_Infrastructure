@@ -95,9 +95,13 @@ class TestResult:
         self.__logger.info("=" * 80)
 
     def get_return_code(self) -> int:
-        """Return 0 for PASSED/SKIPPED-only runs, 1 if any check FAILED."""
+        """Return code mapping: PASSED/SKIPPED=0, FAILED=1, WARNED=2."""
         overall = self.__derive_overall_status()
-        return 1 if overall == TestStatus.FAILED else 0
+        if overall == TestStatus.FAILED:
+            return 1
+        if overall == TestStatus.WARNED:
+            return 2
+        return 0
 
     def get_overall_status(self) -> str:
         """Return overall status as a string value for integration payloads."""
@@ -138,11 +142,14 @@ class TestResult:
 
         Rules:
           1. If ANY check FAILED  -> FAILED  (short-circuit)
-          2. If at least one PASSED (regardless of warned/skipped) -> PASSED
-          3. If ONLY warned (no passed, no failed) -> WARNED
+          2. If ANY check WARNED (and none failed) -> WARNED
+          3. If at least one PASSED (and none failed/warned) -> PASSED
           4. If ONLY skipped (no passed, no failed, no warned) -> SKIPPED
           5. Empty result set -> PASSED
         """
+        if not self.__results:
+            return TestStatus.PASSED
+
         has_passed = False
         has_warned = False
         for details in self.__results.values():
@@ -153,8 +160,8 @@ class TestResult:
                 has_passed = True
             if status == TestStatus.WARNED:
                 has_warned = True
-        if has_passed:
-            return TestStatus.PASSED
         if has_warned:
             return TestStatus.WARNED
+        if has_passed:
+            return TestStatus.PASSED
         return TestStatus.SKIPPED
