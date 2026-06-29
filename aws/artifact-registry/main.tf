@@ -104,6 +104,18 @@ variable "enable_npm_upstream" {
   default     = true
 }
 
+variable "codeartifact_pypi_repo_name" {
+  description = "Name for the internal PyPI package repository in CodeArtifact"
+  type        = string
+  default     = "pypi-internal"
+}
+
+variable "enable_pypi_upstream" {
+  description = "Create a proxy repository for the public PyPI registry (pypi.org). Allows internal and public packages to be resolved from a single registry URL."
+  type        = bool
+  default     = true
+}
+
 locals {
   bucket_name = "${var.project_name}-deployment-artifacts"
   
@@ -647,6 +659,38 @@ resource "aws_codeartifact_repository" "npm_internal" {
   })
 }
 
+# Proxy repository for the public PyPI registry — allows resolving public
+# packages through CodeArtifact when consumed via the internal registry URL.
+resource "aws_codeartifact_repository" "pypi_upstream" {
+  count      = var.enable_pypi_upstream ? 1 : 0
+  domain     = aws_codeartifact_domain.main.domain
+  repository = "pypi-public"
+
+  external_connections {
+    external_connection_name = "public:pypi"
+  }
+
+  tags = merge(local.common_tags, {
+    Name = "pypi-public"
+  })
+}
+
+resource "aws_codeartifact_repository" "pypi_internal" {
+  domain     = aws_codeartifact_domain.main.domain
+  repository = var.codeartifact_pypi_repo_name
+
+  dynamic "upstream" {
+    for_each = var.enable_pypi_upstream ? [1] : []
+    content {
+      repository_name = aws_codeartifact_repository.pypi_upstream[0].repository
+    }
+  }
+
+  tags = merge(local.common_tags, {
+    Name = var.codeartifact_pypi_repo_name
+  })
+}
+
 # Domain policy: grants cross-account principals the ability to get an auth
 # token for this domain (needed to authenticate before installing packages).
 resource "aws_codeartifact_domain_permissions_policy" "main" {
@@ -678,6 +722,38 @@ resource "aws_codeartifact_repository_permissions_policy" "npm_internal" {
   count      = length(local.cross_account_ids) > 0 ? 1 : 0
   domain     = aws_codeartifact_domain.main.domain
   repository = aws_codeartifact_repository.npm_internal.repository
+
+  policy_document = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "CrossAccountReadAccess"
+        Effect = "Allow"
+        Principal = {
+          AWS = [for id in local.cross_account_ids : "arn:aws:iam::${id}:root"]
+        }
+        Action = [
+          "codeartifact:ReadFromRepository",
+          "codeartifact:GetRepositoryEndpoint",
+          "codeartifact:ListPackages",
+          "codeartifact:ListPackageVersions",
+          "codeartifact:ListPackageVersionAssets",
+          "codeartifact:ListPackageVersionDependencies",
+          "codeartifact:DescribePackageVersion",
+          "codeartifact:DescribeRepository",
+          "codeartifact:GetPackageVersionAsset",
+          "codeartifact:GetPackageVersionReadme"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_codeartifact_repository_permissions_policy" "pypi_internal" {
+  count      = length(local.cross_account_ids) > 0 ? 1 : 0
+  domain     = aws_codeartifact_domain.main.domain
+  repository = aws_codeartifact_repository.pypi_internal.repository
 
   policy_document = jsonencode({
     Version = "2012-10-17"
@@ -753,7 +829,11 @@ resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_publish" {
           "codeartifact:PutPackageOriginConfiguration",
           "codeartifact:UpdatePackageVersionsStatus"
         ]
-        Resource = concat([aws_codeartifact_repository.npm_internal.arn], local.codeartifact_pkg_arns)
+        Resource = concat(
+          [aws_codeartifact_repository.npm_internal.arn],
+          [aws_codeartifact_repository.pypi_internal.arn],
+          local.codeartifact_pkg_arns
+        )
       }
     ]
   })
@@ -764,12 +844,17 @@ resource "aws_iam_role_policy" "github_actions_ecr_push_codeartifact_publish" {
 # the domain doesn't exist in AWS yet when its name input is a known constant.
 locals {
   codeartifact_npm_endpoint = "https://${var.codeartifact_domain_name}-${data.aws_caller_identity.current.account_id}.d.codeartifact.${data.aws_region.current.name}.amazonaws.com/npm/${var.codeartifact_npm_repo_name}/"
+  codeartifact_pypi_endpoint = "https://${var.codeartifact_domain_name}-${data.aws_caller_identity.current.account_id}.d.codeartifact.${data.aws_region.current.name}.amazonaws.com/pypi/${var.codeartifact_pypi_repo_name}/simple/"
 
-  # Package ARNs derived from the repository ARN — used to scope read permissions.
-  # Two entries cover the npm scoped-package wildcard quirk (trailing slash variant).
+  # Package ARNs derived from the repository ARN — used to scope read/publish permissions.
+  # Two entries per format cover scoped-package wildcard quirks.
   codeartifact_pkg_arns = [
+    # npm packages (scoped and unscoped)
     "${replace(aws_codeartifact_repository.npm_internal.arn, ":repository/", ":package/")}/npm/*/*",
     "${replace(aws_codeartifact_repository.npm_internal.arn, ":repository/", ":package/")}/npm//*",
+    # pypi packages
+    "${replace(aws_codeartifact_repository.pypi_internal.arn, ":repository/", ":package/")}/pypi/*/*",
+    "${replace(aws_codeartifact_repository.pypi_internal.arn, ":repository/", ":package/")}/pypi//*",
   ]
 }
 
@@ -857,4 +942,19 @@ output "codeartifact_npm_repo_arn" {
 output "codeartifact_npm_endpoint" {
   description = "CodeArtifact npm registry endpoint URL — use as the registry in .npmrc for your internal package scope"
   value       = local.codeartifact_npm_endpoint
+}
+
+output "codeartifact_pypi_repo_name" {
+  description = "CodeArtifact internal PyPI repository name"
+  value       = aws_codeartifact_repository.pypi_internal.repository
+}
+
+output "codeartifact_pypi_repo_arn" {
+  description = "CodeArtifact internal PyPI repository ARN"
+  value       = aws_codeartifact_repository.pypi_internal.arn
+}
+
+output "codeartifact_pypi_endpoint" {
+  description = "CodeArtifact PyPI registry endpoint URL — use as the index URL in pip.conf or with pip install --index-url"
+  value       = local.codeartifact_pypi_endpoint
 }

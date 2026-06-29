@@ -1628,9 +1628,9 @@ resource "aws_iam_role_policy_attachment" "serverless_access" {
 }
 
 # =============================================================================
-# CodeArtifact Access Policy (npm Registry)
+# CodeArtifact Access Policy (npm and PyPI Registries)
 # =============================================================================
-# Read access: authenticate and install npm packages from CodeArtifact.
+# Read access: authenticate and install npm and Python (PyPI) packages from CodeArtifact.
 # Publish access: additionally allows publishing new package versions.
 #
 # sts:GetServiceBearerToken is required to exchange the AWS token for a
@@ -1638,14 +1638,19 @@ resource "aws_iam_role_policy_attachment" "serverless_access" {
 # to prevent misuse of the bearer-token action for other services.
 
 locals {
-  codeartifact_domain_owner = coalesce(var.codeartifact_domain_owner, local.aws_account_id)
-  codeartifact_domain_arn   = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:domain/${var.codeartifact_domain_name}"
-  codeartifact_repo_arn     = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}"
-  # Two ARN patterns cover both scoped (@scope/pkg → namespace=scope) and
-  # unscoped (pkg → namespace is empty) npm packages in the repository.
+  codeartifact_domain_owner   = coalesce(var.codeartifact_domain_owner, local.aws_account_id)
+  codeartifact_domain_arn     = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:domain/${var.codeartifact_domain_name}"
+  codeartifact_npm_repo_arn   = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}"
+  codeartifact_pypi_repo_arn  = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}"
+  # ARN patterns for both npm and PyPI packages. Two entries per format cover
+  # scoped (@scope/pkg) and unscoped package wildcards.
   codeartifact_pkg_arns = [
+    # npm packages (scoped and unscoped)
     "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm/*/*",
-    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm//*"
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm//*",
+    # PyPI packages
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}/pypi/*/*",
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}/pypi//*"
   ]
 }
 
@@ -1686,7 +1691,7 @@ data "aws_iam_policy_document" "codeartifact_read_access" {
       "codeartifact:DescribePackageVersion",
       "codeartifact:DescribeRepository"
     ]
-    resources = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
+    resources = concat([local.codeartifact_npm_repo_arn, local.codeartifact_pypi_repo_arn], local.codeartifact_pkg_arns)
   }
 }
 
@@ -1710,7 +1715,7 @@ data "aws_iam_policy_document" "codeartifact_publish_access" {
       "codeartifact:PutPackageOriginConfiguration",
       "codeartifact:UpdatePackageVersionsStatus"
     ]
-    resources = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
+    resources = concat([local.codeartifact_npm_repo_arn, local.codeartifact_pypi_repo_arn], local.codeartifact_pkg_arns)
   }
 }
 
