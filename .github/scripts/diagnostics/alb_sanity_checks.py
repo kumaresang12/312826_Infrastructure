@@ -209,6 +209,7 @@ def t3_cname_matches_alb(
     reverse PTR lookup and returns EC2 instance names, not ALB DNS names.
     """
     check_name = "T3: CNAME overlaps IPs with SSM alb_dns_name"
+    tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 
     if not cname_ips:
