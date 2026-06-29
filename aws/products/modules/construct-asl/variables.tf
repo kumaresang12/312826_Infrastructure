@@ -30,6 +30,12 @@ variable "ecr_repo_name" {
   type        = string
 }
 
+variable "s3_bucket_name" {
+  description = "S3 bucket containing build context tarballs"
+  type        = string
+  default     = ""
+}
+
 variable "tags" {
   description = "Tags to apply to all resources"
   type        = map(string)

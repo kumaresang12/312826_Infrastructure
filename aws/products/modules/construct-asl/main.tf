@@ -27,6 +27,8 @@ locals {
   eks_oidc_provider_url = data.aws_ssm_parameter.eks_oidc_provider_url.value
   oidc_issuer_id        = replace(local.eks_oidc_provider_url, "https://", "")
 
+  s3_bucket_name = var.s3_bucket_name != "" ? var.s3_bucket_name : "riai-${var.environment_name}-vscode-uploads"
+
   module_tags = merge(var.tags, {
     Application = "construct-asl"
   })
@@ -105,7 +107,7 @@ data "aws_iam_policy_document" "build" {
       "s3:GetObject",
       "s3:HeadObject",
     ]
-    resources = ["arn:aws:s3:::riai-${var.environment_name}-vscode-uploads/*"]
+    resources = ["arn:aws:s3:::${local.s3_bucket_name}/*"]
   }
 }
 
@@ -154,5 +156,13 @@ resource "aws_ssm_parameter" "build_ecr_repo_name" {
   type        = "String"
   value       = var.ecr_repo_name
   description = "ECR repository name for construct-asl agent images"
+  tags        = local.module_tags
+}
+
+resource "aws_ssm_parameter" "build_s3_bucket_name" {
+  name        = "${local.ssm_prefix}/construct-asl/build/s3_bucket_name"
+  type        = "String"
+  value       = local.s3_bucket_name
+  description = "S3 bucket containing build context tarballs for construct-asl build jobs"
   tags        = local.module_tags
 }
