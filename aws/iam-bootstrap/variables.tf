@@ -34,7 +34,7 @@ variable "account_type" {
     - sap:         SAP-specific account, deploys to the 'sap' environment
     - oracle:      Oracle-specific account, deploys to the 'oracle' environment
     - pega:        Pega-specific account, deploys to the 'pega' environment
-    - myisp:       MyISP-specific account, deploys to the 'MyISP' environment
+    - myisp:       MyISP-specific account, deploys to the 'myisp' environment
   EOT
   type        = string
 
