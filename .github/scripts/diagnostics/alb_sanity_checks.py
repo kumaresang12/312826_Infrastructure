@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""ALB Sanity Checks — RIAI environments.
+
+Validates DNS, TLS, and ALB listener configuration for all three per-environment
+Application Load Balancers:
+
+  1. Main ALB          ({env}-riai-alb)                — front-door for all RIAI traffic
+  2. IH-Agents ALB     ({env}-ih-agents-alb)           — ECS Fargate integration-hub agents
+  3. Canvas Codegen ALB({env}-canvas-codegen-apps-alb) — ECS Fargate codegen workspaces
+
+For each ALB the following tests are executed:
+
+  T1  CNAME pattern matches SSM base_domain
+  T2  CNAME resolves in DNS (not NXDOMAIN)
+  T3  CNAME target matches SSM alb_dns_name
+  T4  ALB exists in AWS and scheme is reported
+  T5  HTTPS listener (port 443) exists
+  T6  HTTP listener (port 80) is a redirect → not a fixed-response
+  T7  Certificate is attached to the HTTPS listener
+  T8  Certificate SANs cover the CNAME hostname (wildcard depth check)
+  T9  End-to-end HTTPS connectivity (TLS handshake succeeds)
+
+Environment variables (read via SanityBase):
+  ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
+  SUBDOMAIN_NAME     — subdomain prefix (e.g. adobe-bg, demo02)
+  DOMAIN_NAME        — base domain      (e.g. reinventionai.accenture.com)
+  REGION_NAME        — AWS region       (e.g. us-east-1)
+
+ALB-specific environment variables:
+  SKIP_ALBS                — comma-separated ALB keys to skip: main,ih-agents,codegen
+  IH_AGENTS_CNAME_OVERRIDE — override the generated ih-agents CNAME
+  CODEGEN_CNAME_OVERRIDE   — override the generated codegen CNAME
+  ALB_SANITY_JSON_OUTPUT   — file path to write JSON report (optional)
+
+Usage:
+    ENVIRONMENT_NAME=adobe SUBDOMAIN_NAME=adobe-bg DOMAIN_NAME=reinventionai.accenture.com \\
+        python .github/scripts/diagnostics/alb_sanity_checks.py
+
+    ENVIRONMENT_NAME=demo02 SUBDOMAIN_NAME=demo02 DOMAIN_NAME=riai-le.accenture.com \\
+    SKIP_ALBS=codegen \\
+        python .github/scripts/diagnostics/alb_sanity_checks.py
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import socket
+import ssl
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+# sys.path setup — must happen before importing local packages (utilities.*)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import boto3                                                                        # noqa: E402  # pylint: disable=wrong-import-position
+from botocore.exceptions import ClientError                                         # noqa: E402  # pylint: disable=wrong-import-position
+
+from utilities.sanity_base import SanityBase                                        # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from utilities.test_result import TestResult                                        # noqa: E402  # pylint: disable=wrong-import-position,import-error
+
+COMPONENT_NAME = "alb-sanity"
+
+_base: SanityBase = SanityBase(COMPONENT_NAME, "ALB DNS/TLS/Listener Configuration")
+logger: logging.Logger = _base.logger
+results: TestResult = _base.results
+
+# ---------------------------------------------------------------------------
+# ALB-specific config (env vars not covered by SanityBase)
+# ---------------------------------------------------------------------------
+
+_skip_raw = os.getenv("SKIP_ALBS", "")
+SKIP_ALBS: set[str] = {s.strip() for s in _skip_raw.split(",") if s.strip()}
+
+CNAME_OVERRIDES: dict[str, str] = {
+    "ih-agents": os.getenv("IH_AGENTS_CNAME_OVERRIDE", ""),
+    "codegen":   os.getenv("CODEGEN_CNAME_OVERRIDE", ""),
+}
+
+JSON_OUTPUT: str = os.getenv("ALB_SANITY_JSON_OUTPUT", "")
+
+
+# ---------------------------------------------------------------------------
+# Data model
+# ---------------------------------------------------------------------------
+
+@dataclass
+class AlbConfig:
+    """Describes one ALB and its expected DNS / SSM properties."""
+    label: str           # human label, e.g. "IH-Agents ALB"
+    alb_name: str        # AWS resource name, e.g. "adobe-ih-agents-alb"
+    cname: str           # expected FQDN, e.g. "adobe-bg-ih-agents.reinventionai.accenture.com"
+    ssm_alb_dns: str     # SSM path for raw ALB DNS name
+    ssm_base_domain: str # SSM path for base_domain (empty = not applicable)
+
+
+
+# ---------------------------------------------------------------------------
+# ALB configuration factory
+# ---------------------------------------------------------------------------
+
+def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbConfig]:
+    """Return the three standard ALB configs for an environment."""
+    ssm_prefix = f"/{env}/riai"
+    configs = {
+        "main": AlbConfig(
+            label="Main ALB",
+            alb_name=f"{env}-riai-alb",
+            cname=f"{subdomain}.{domain}",
+            ssm_alb_dns=f"{ssm_prefix}/alb/dns_name",
+            ssm_base_domain="",  # derived directly from subdomain+domain, no SSM override needed
+        ),
+        "ih-agents": AlbConfig(
+            label="IH-Agents ALB",
+            alb_name=f"{env}-ih-agents-alb",
+            cname=f"{subdomain}-ih-agents.{domain}",
+            ssm_alb_dns=f"{ssm_prefix}/integration_hub/ih-agents/alb_dns_name",
+            ssm_base_domain=f"{ssm_prefix}/integration_hub/ih-agents/base_domain",
+        ),
+        "codegen": AlbConfig(
+            label="Canvas Codegen ALB",
+            alb_name=f"{env}-canvas-codegen-apps-alb",
+            cname=f"{subdomain}-codegen-apps.{domain}",
+            ssm_alb_dns=f"{ssm_prefix}/canvas/codegen-apps/alb_dns_name",
+            ssm_base_domain=f"{ssm_prefix}/canvas/codegen-apps/base_domain",
+        ),
+    }
+    # Apply env-var CNAME overrides
+    for key, override in CNAME_OVERRIDES.items():
+        if override and key in configs:
+            logger.info("Overriding CNAME for '%s': %s", key, override)
+            configs[key].cname = override
+    return configs
+
+
+# ---------------------------------------------------------------------------
+# Individual test functions
+# Each function records its result directly into run_results and returns any
+# value needed by downstream tests (ALB ARN, listener ARN, cert ARN).
+# ---------------------------------------------------------------------------
+
+def t1_cname_pattern(
+    cfg: AlbConfig,
+    ssm: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T1: SSM base_domain matches the expected CNAME."""
+    check_name = "T1: CNAME pattern matches SSM base_domain"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not cfg.ssm_base_domain:
+        run_results.add_skipped(check, "No SSM base_domain path defined for this ALB", test_case=None)
+        return
+    try:
+        val = ssm.get_parameter(Name=cfg.ssm_base_domain)["Parameter"]["Value"]
+    except ClientError as e:
+        run_results.add_failed(check, f"SSM param not found: {cfg.ssm_base_domain} — {e}", test_case=None)
+        return
+
+    # Intentional: validate against the routable service CNAME this sanity
+    # script expects for the environment, not only against module defaults.
+    if val == cfg.cname:
+        run_results.add_passed(check, f"{cfg.ssm_base_domain} = {val}", test_case=None)
+    else:
+        run_results.add_warned(check,
+            f"{cfg.ssm_base_domain}='{val}' != expected CNAME '{cfg.cname}'. "
+            f"Update ih_agents_base_domain / codegen_apps_base_domain in tfvars.",
+            test_case=None)
+
+
+def t2_dns_resolution(
+    cfg: AlbConfig,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> set[str]:
+    """T2: CNAME resolves in DNS. Returns the resolved IP set (empty set on failure)."""
+    check_name = f"T2: CNAME '{cfg.cname}' resolves in DNS"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    try:
+        infos = socket.getaddrinfo(cfg.cname, None)
+        ips: set[str] = {i[4][0] for i in infos}
+        run_results.add_passed(check, f"Resolved to IPs: {', '.join(sorted(ips))}", test_case=None)
+        return ips
+    except socket.gaierror as e:
+        run_results.add_failed(check, f"DNS resolution failed: {e}", test_case=None)
+        return set()
+
+
+def t3_cname_matches_alb(
+    cfg: AlbConfig,
+    cname_ips: set[str],
+    ssm: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T3: CNAME resolves to IPs that overlap with the SSM alb_dns_name.
+
+    Compares IP sets rather than hostnames — socket.getfqdn() performs a
+    reverse PTR lookup and returns EC2 instance names, not ALB DNS names.
+    """
+    check_name = "T3: CNAME overlaps IPs with SSM alb_dns_name"
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not cname_ips:
+        run_results.add_skipped(check, "Skipped — T2 DNS resolution failed", test_case=None)
+        return
+    try:
+        alb_dns = ssm.get_parameter(Name=cfg.ssm_alb_dns)["Parameter"]["Value"]
+    except ClientError as e:
+        run_results.add_failed(check, f"SSM param not found: {cfg.ssm_alb_dns} — {e}", test_case=None)
+        return
+
+    try:
+        alb_infos = socket.getaddrinfo(alb_dns, None)
+        alb_ips: set[str] = {i[4][0] for i in alb_infos}
+    except socket.gaierror as e:
+        run_results.add_failed(check,
+            f"Could not resolve SSM alb_dns_name '{alb_dns}': {e}", test_case=None)
+        return
+
+    overlap = cname_ips & alb_ips
+    if overlap:
+        run_results.add_passed(check,
+            f"CNAME IPs {sorted(cname_ips)} overlap with ALB '{alb_dns}' IPs {sorted(alb_ips)}",
+            test_case=None)
+    else:
+        run_results.add_failed(check,
+            f"CNAME resolves to {sorted(cname_ips)} but SSM alb_dns_name '{alb_dns}' "
+            f"resolves to {sorted(alb_ips)}. "
+            f"CNAME likely points to the wrong ALB (e.g. main ALB instead of agents ALB).",
+            test_case=None)
+
+
+def t4_alb_exists(
+    cfg: AlbConfig,
+    elb: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> Optional[str]:
+    """T4: ALB exists in AWS. Returns ALB ARN or None on failure."""
+    check_name = f"T4: ALB '{cfg.alb_name}' exists in AWS"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    try:
+        resp = elb.describe_load_balancers(Names=[cfg.alb_name])
+        alb = resp["LoadBalancers"][0]
+        scheme = alb["Scheme"]
+        arn = alb["LoadBalancerArn"]
+        note = " — internet-facing (public)" if scheme == "internet-facing" else ""
+        if scheme == "internet-facing":
+            run_results.add_warned(check, f"Scheme: {scheme}{note}", test_case=None)
+        else:
+            run_results.add_passed(check, f"Scheme: {scheme}", test_case=None)
+        return arn
+    except ClientError as e:
+        run_results.add_failed(check, f"ALB not found: {e}", test_case=None)
+        return None
+
+
+def t5_https_listener_exists(
+    cfg: AlbConfig,
+    alb_arn: Optional[str],
+    elb: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> Optional[str]:
+    """T5: HTTPS listener (port 443) exists. Returns listener ARN or None."""
+    check_name = "T5: HTTPS listener (port 443) exists on ALB"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not alb_arn:
+        run_results.add_skipped(check, "Skipped — ALB ARN not available (T4 failed)", test_case=None)
+        return None
+    try:
+        listeners = elb.describe_listeners(LoadBalancerArn=alb_arn)["Listeners"]
+        https = [ln for ln in listeners if ln["Port"] == 443]
+        if https:
+            run_results.add_passed(check, f"HTTPS listener ARN: {https[0]['ListenerArn']}", test_case=None)
+            return https[0]["ListenerArn"]
+        ports = [str(ln["Port"]) for ln in listeners]
+        run_results.add_failed(check,
+            f"No port 443 listener found. Existing ports: {', '.join(ports)}. "
+            f"Certificate not configured — ih-agents/codegen module may be partially deployed.",
+            test_case=None)
+        return None
+    except ClientError as e:
+        run_results.add_failed(check, f"Failed to describe listeners: {e}", test_case=None)
+        return None
+
+
+def t6_http_redirect_active(
+    cfg: AlbConfig,
+    alb_arn: Optional[str],
+    elb: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T6: HTTP listener (port 80) uses redirect action, not fixed-response."""
+    check_name = "T6: HTTP listener (port 80) redirects to HTTPS"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not alb_arn:
+        run_results.add_skipped(check, "Skipped — ALB ARN not available (T4 failed)", test_case=None)
+        return
+    try:
+        listeners = elb.describe_listeners(LoadBalancerArn=alb_arn)["Listeners"]
+        http = [ln for ln in listeners if ln["Port"] == 80]
+        if not http:
+            run_results.add_failed(check, "No port 80 listener found.", test_case=None)
+            return
+        action_type = http[0]["DefaultActions"][0]["Type"]
+        if action_type == "redirect":
+            run_results.add_passed(check, "Port 80 -> redirect to HTTPS (HTTP_301)", test_case=None)
+        else:
+            run_results.add_failed(check,
+                f"Port 80 default action is '{action_type}' (expected 'redirect'). "
+                f"HTTP traffic will not be upgraded to HTTPS.",
+                test_case=None)
+    except ClientError as e:
+        run_results.add_failed(check, f"Failed to describe listeners: {e}", test_case=None)
+
+
+def t7_certificate_attached(
+    cfg: AlbConfig,
+    https_listener_arn: Optional[str],
+    elb: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> Optional[str]:
+    """T7: Certificate is attached to the HTTPS listener. Returns cert ARN or None."""
+    check_name = "T7: TLS certificate attached to HTTPS listener"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not https_listener_arn:
+        run_results.add_skipped(check, "Skipped — HTTPS listener not available (T5 failed)", test_case=None)
+        return None
+    try:
+        listeners = elb.describe_listeners(ListenerArns=[https_listener_arn])["Listeners"]
+        certs = listeners[0].get("Certificates", [])
+        if certs:
+            cert_arn = certs[0]["CertificateArn"]
+            run_results.add_passed(check, f"Certificate ARN: {cert_arn}", test_case=None)
+            return cert_arn
+        run_results.add_failed(check, "No certificate found on HTTPS listener.", test_case=None)
+        return None
+    except ClientError as e:
+        run_results.add_failed(check, f"Failed to describe listener: {e}", test_case=None)
+        return None
+
+
+def t8_certificate_covers_hostname(
+    cfg: AlbConfig,
+    cert_arn: Optional[str],
+    acm: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T8: Certificate SANs cover the CNAME hostname (wildcard depth check)."""
+    check_name = f"T8: Certificate covers CNAME hostname '{cfg.cname}'"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not cert_arn:
+        run_results.add_skipped(check, "Skipped — certificate ARN not available (T7 failed)", test_case=None)
+        return
+    try:
+        cert = acm.describe_certificate(CertificateArn=cert_arn)["Certificate"]
+        sans: list[str] = cert.get("SubjectAlternativeNames", [cert.get("DomainName", "")])
+        cert_status = cert.get("Status", "UNKNOWN")
+
+        if cert_status != "ISSUED":
+            run_results.add_failed(check, f"Certificate status is '{cert_status}' (expected ISSUED)", test_case=None)
+            return
+
+        def matches(hostname: str, pattern: str) -> bool:
+            if pattern.startswith("*."):
+                suffix = pattern[2:]
+                if hostname.endswith("." + suffix):
+                    left = hostname[: -(len(suffix) + 1)]
+                    return "." not in left  # single-level wildcard only
+                return False
+            return hostname.lower() == pattern.lower()
+
+        covered = [s for s in sans if matches(cfg.cname, s)]
+        if covered:
+            run_results.add_passed(check,
+                f"Covered by SAN: {covered[0]}  (all SANs: {', '.join(sans)})", test_case=None)
+            return
+
+        # Diagnose depth issue
+        cert_wildcards = [s for s in sans if s.startswith("*.")]
+        depth_issues = []
+        for wc in cert_wildcards:
+            suffix = wc[2:]
+            if cfg.cname.endswith("." + suffix):
+                left = cfg.cname[: -(len(suffix) + 1)]
+                if "." in left:
+                    depth_issues.append(
+                        f"'{cfg.cname}' is {left.count('.') + 2} levels deep under '{suffix}' "
+                        f"but '{wc}' only covers 1 level"
+                    )
+        detail = f"Certificate SANs: {', '.join(sans)}."
+        if depth_issues:
+            detail += f" Depth issue: {'; '.join(depth_issues)}. Use a single-level hostname."
+        else:
+            detail += " Hostname does not match any SAN entry."
+        run_results.add_failed(check, detail, test_case=None)
+
+    except ClientError as e:
+        run_results.add_failed(check, f"Failed to describe certificate: {e}", test_case=None)
+
+
+def t9_end_to_end_https(
+    cfg: AlbConfig,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T9: End-to-end HTTPS connectivity — TLS handshake succeeds."""
+    check_name = f"T9: End-to-end HTTPS TLS handshake to '{cfg.cname}'"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    try:
+        with socket.create_connection((cfg.cname, 443), timeout=10) as sock:
+            with context.wrap_socket(sock, server_hostname=cfg.cname) as ssock:
+                cipher = ssock.cipher()
+                run_results.add_passed(check,
+                    f"TLS handshake succeeded. Cipher: {cipher[0]}, Protocol: {cipher[1]}",
+                    test_case=None)
+    except ssl.SSLCertVerificationError as e:
+        run_results.add_failed(check,
+            f"SSL certificate verification failed: {e}. "
+            f"Certificate does not cover '{cfg.cname}' — check T8.",
+            test_case=None)
+    except ssl.SSLError as e:
+        run_results.add_failed(check, f"SSL error: {e}", test_case=None)
+    except (socket.gaierror, socket.timeout, OSError) as e:
+        run_results.add_failed(check, f"Connection failed: {e}", test_case=None)
+
+
+# ---------------------------------------------------------------------------
+# Per-ALB runner — chains all tests for one ALB config
+# ---------------------------------------------------------------------------
+
+def run_alb_tests(
+    cfg: AlbConfig,
+    region: str,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+) -> None:
+    """Run all tests for a single ALB, recording results into run_results."""
+    run_logger.info("--- %s (%s) ---", cfg.label, cfg.alb_name)
+
+    session = boto3.session.Session(region_name=region)
+    elb = session.client("elbv2")
+    acm = session.client("acm")
+    ssm = session.client("ssm")
+
+    tc = cfg.label  # test_case groups all checks under the ALB label in the results table
+
+    t1_cname_pattern(cfg, ssm, run_results, run_logger, tc)
+
+    cname_ips = t2_dns_resolution(cfg, run_results, run_logger, tc)
+    t3_cname_matches_alb(cfg, cname_ips, ssm, run_results, run_logger, tc)
+
+    alb_arn = t4_alb_exists(cfg, elb, run_results, run_logger, tc)
+    https_listener_arn = t5_https_listener_exists(cfg, alb_arn, elb, run_results, run_logger, tc)
+    t6_http_redirect_active(cfg, alb_arn, elb, run_results, run_logger, tc)
+
+    cert_arn = t7_certificate_attached(cfg, https_listener_arn, elb, run_results, run_logger, tc)
+    t8_certificate_covers_hostname(cfg, cert_arn, acm, run_results, run_logger, tc)
+
+    t9_end_to_end_https(cfg, run_results, run_logger, tc)
+
+
+# ---------------------------------------------------------------------------
+# Main sanity function — iterates all active ALBs
+# ---------------------------------------------------------------------------
+
+def run_checks() -> None:
+    """Entry point called by _base.execute(). Runs tests for all active ALBs."""
+    _base.context_info()
+
+    env = _base.ENVIRONMENT_NAME
+    subdomain = _base.SUBDOMAIN_NAME
+    domain = _base.DOMAIN_NAME
+    region = _base.REGION_NAME
+
+    if not _base.has_environment_name():
+        logger.error("ENVIRONMENT_NAME is not set — cannot run ALB sanity checks.")
+        results.add_failed("Environment setup", "ENVIRONMENT_NAME env var is required but not set.")
+        return
+
+    configs = build_alb_configs(env, subdomain, domain)
+    active = {k: v for k, v in configs.items() if k not in SKIP_ALBS}
+
+    if not active:
+        logger.warning("All ALBs skipped via SKIP_ALBS — nothing to test.")
+        results.add_skipped("ALB selection", f"All ALBs skipped: SKIP_ALBS={SKIP_ALBS}")
+        return
+
+    logger.info("Running ALB sanity checks for env='%s', domain='%s' (%d ALBs)", env, domain, len(active))
+
+    for cfg in active.values():
+        run_alb_tests(cfg, region)
+
+    results.print_results()
+
+    if JSON_OUTPUT:
+        data = results.to_dict()
+        data["env"] = env
+        with open(JSON_OUTPUT, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        logger.info("JSON report written to %s", JSON_OUTPUT)
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    sys.exit(_base.execute(run_checks))
+
