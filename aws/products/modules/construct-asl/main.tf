@@ -105,7 +105,6 @@ data "aws_iam_policy_document" "build" {
     effect = "Allow"
     actions = [
       "s3:GetObject",
-      "s3:HeadObject",
     ]
     resources = ["arn:aws:s3:::${local.s3_bucket_name}/*"]
   }
