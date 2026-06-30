@@ -167,3 +167,13 @@ variable "opa_limits_memory" {
   type        = string
   default     = "384Mi"
 }
+
+# =============================================================================
+# OPA Policies S3 Sync
+# =============================================================================
+
+variable "sync_opa_policies_s3" {
+  description = "Whether to sync OPA policy files from the policies repository to S3 during deployment. Default true for fresh deployments; set false to skip on redeployments."
+  type        = bool
+  default     = true
+}

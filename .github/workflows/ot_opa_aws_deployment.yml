@@ -271,6 +271,22 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
+      - name: Read sync_opa_policies_s3 flag from Terraform output
+        id: sync-flag
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          SYNC_FLAG=$(tofu output -raw sync_opa_policies_s3 2>/dev/null || echo "true")
+          echo "sync_opa_policies_s3=${SYNC_FLAG}" >> $GITHUB_OUTPUT
+          echo "📋 sync_opa_policies_s3 = ${SYNC_FLAG}"
+
+      - name: Sync OPA Policies to S3 File System
+        if: steps.sync-flag.outputs.sync_opa_policies_s3 == 'true'
+        uses: ./.github/actions/sync-opa-policies
+        with:
+          environment: ${{ inputs.environment }}
+          client-id: ${{ vars.CLIENT_ID }}
+          git-token: ${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}
+
       - name: Restart OPA Deployment
         run: |
           echo "=> Restarting OPA deployment to apply latest ConfigMap..."

@@ -48,6 +48,11 @@ output "opa_external_url" {
   sensitive   = true
 }
 
+output "sync_opa_policies_s3" {
+  description = "Whether to sync OPA policies from the repository to S3 after deployment"
+  value       = var.sync_opa_policies_s3
+}
+
 output "opa_bearer_token_ssm_path" {
   description = "SSM Parameter Store path for the OPA bearer token (SecureString)"
   value       = aws_ssm_parameter.opa_bearer_token.name

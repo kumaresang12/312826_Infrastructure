@@ -1,0 +1,126 @@
+# =============================================================================
+# Composite Action: Sync OPA Policies to S3 via In-Cluster Job
+# =============================================================================
+# Creates a Kubernetes Job that clones the 312826_OPA_Policies repository
+# (environment branch) and copies policy files into the S3-backed PVC
+# (/var/opa/data).
+#
+# The Job runs under the existing OPA service account (IRSA) so all S3
+# writes happen through IAM — no extra AWS credentials required.
+# The git-token is only used to clone the private repository.
+# =============================================================================
+
+name: 'Sync OPA Policies to S3'
+description: 'Runs an in-cluster Job (IRSA) that clones the environment branch of 312826_OPA_Policies and syncs policy files to the S3-backed PVC'
+
+inputs:
+  environment:
+    description: 'Target environment name (also the branch to clone from 312826_OPA_Policies)'
+    required: true
+  client-id:
+    description: 'Client identifier used to derive the OPA service account name'
+    required: true
+  opa-namespace:
+    description: 'Kubernetes namespace where OPA is deployed'
+    required: false
+    default: 'opa'
+  git-token:
+    description: 'Token with read access to 312826_OPA_Policies (RIAI_CICD_CROSS_REPO_TOKEN_312826)'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Run OPA Policies Sync Job
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        NAMESPACE="${{ inputs.opa-namespace }}"
+        ENVIRONMENT="${{ inputs.environment }}"
+        CLIENT_ID_LOWER="$(echo '${{ inputs.client-id }}' | tr '[:upper:]' '[:lower:]')"
+        OPA_SERVICE_ACCOUNT="${CLIENT_ID_LOWER}-${ENVIRONMENT}-opa-sa"
+        BRANCH="${ENVIRONMENT}"
+
+        echo "==> OPA Policies Sync (in-cluster Job via IRSA service account)"
+        echo "    Namespace:       $NAMESPACE"
+        echo "    ServiceAccount:  $OPA_SERVICE_ACCOUNT"
+        echo "    Branch:          $BRANCH"
+
+        # Store the Git token as a short-lived Kubernetes secret.
+        kubectl -n "$NAMESPACE" create secret generic opa-policies-repo-token \
+          --from-literal=token='${{ inputs.git-token }}' \
+          --dry-run=client -o yaml | kubectl apply -f -
+
+        # Remove any leftover Job from a previous run.
+        kubectl -n "$NAMESPACE" delete job opa-policies-sync --ignore-not-found=true
+
+        cat <<EOF | kubectl apply -f -
+        apiVersion: batch/v1
+        kind: Job
+        metadata:
+          name: opa-policies-sync
+          namespace: ${NAMESPACE}
+        spec:
+          backoffLimit: 1
+          template:
+            spec:
+              serviceAccountName: ${OPA_SERVICE_ACCOUNT}
+              restartPolicy: Never
+              volumes:
+                - name: opa-s3-persistence
+                  persistentVolumeClaim:
+                    claimName: opa-s3-persistence-pvc
+                - name: git-token
+                  secret:
+                    secretName: opa-policies-repo-token
+              containers:
+                - name: sync
+                  image: alpine/git:2.47.2
+                  command:
+                    - /bin/sh
+                    - -c
+                    - |
+                      set -eu
+                      WORK_DIR="/tmp/opa-policies"
+                      TARGET_DIR="/var/opa/data"
+                      TOKEN=\$(cat /etc/opa-policies/token)
+                      REPO_URL="https://x-access-token:\${TOKEN}@github.com/Accenture-NEU/312826_OPA_Policies.git"
+
+                      rm -rf "\$WORK_DIR"
+                      git clone --depth 1 --branch "${BRANCH}" "\$REPO_URL" "\$WORK_DIR"
+
+                      # Empty the S3-backed mount (clean before update).
+                      find "\$TARGET_DIR" -mindepth 1 -delete
+                      cp -a "\$WORK_DIR"/. "\$TARGET_DIR"/
+
+                      # Remove repo metadata that should not be on the S3 volume.
+                      rm -rf "\$TARGET_DIR/.git" "\$TARGET_DIR/.github"
+                      rm -f "\$TARGET_DIR/README.md"
+                  volumeMounts:
+                    - name: opa-s3-persistence
+                      mountPath: /var/opa/data
+                    - name: git-token
+                      mountPath: /etc/opa-policies
+                      readOnly: true
+        EOF
+
+        # Wait for the Job to complete (10 min timeout).
+        if ! kubectl -n "$NAMESPACE" wait --for=condition=complete job/opa-policies-sync --timeout=600s; then
+          echo "❌ Sync job failed — printing logs and events for diagnosis:"
+          kubectl -n "$NAMESPACE" logs job/opa-policies-sync --tail=200 || true
+          kubectl -n "$NAMESPACE" describe job opa-policies-sync || true
+          kubectl -n "$NAMESPACE" get events --sort-by='.lastTimestamp' | tail -20 || true
+          kubectl -n "$NAMESPACE" delete secret opa-policies-repo-token --ignore-not-found=true
+          kubectl -n "$NAMESPACE" delete job opa-policies-sync --ignore-not-found=true
+          exit 1
+        fi
+
+        echo "==> Sync job logs:"
+        kubectl -n "$NAMESPACE" logs job/opa-policies-sync --tail=200
+
+        # Clean up ephemeral artifacts.
+        kubectl -n "$NAMESPACE" delete secret opa-policies-repo-token --ignore-not-found=true
+        kubectl -n "$NAMESPACE" delete job opa-policies-sync --ignore-not-found=true
+
+        echo "✅ OPA Policies Sync complete."
