@@ -3639,6 +3639,67 @@ class TestSchemaBootstrap:
         assert "NEVER output raw secrets" in prompt
         assert "severity: critical|warning|info|ignore" in prompt
 
+    def test_generate_agent_prompt_has_terraform_alignment_block(self):
+        bootstrap = {
+            "keys": [
+                {"key": "rootPassword", "resource_type": "Secret", "resource_name": "minio-credentials",
+                 "value_type": "secret_fingerprint", "fingerprint": {"_type": "secret_fingerprint"}},
+            ],
+        }
+        tf_ctx = {
+            "enabled": True,
+            "terraform_root": "aws",
+            "component_dir": "aws/minio",
+            "files": ["main.tf", "minio-core.tf", "minio-ingress.tf", "minio-alb.tf", "variables.tf", "outputs.tf"],
+            "variables": ["minio_release_name", "minio_storage_size", "minio_console_port"],
+            "resource_types": ["helm_release", "kubernetes_namespace", "kubernetes_secret", "kubernetes_service", "kubernetes_ingress_v1"],
+            "resource_names": ["minio", "minio-credentials", "minio-nodeport"],
+            "helm_releases": ["minio"],
+            "source_refs": [
+                {
+                    "type": "terraform_resource",
+                    "file": "aws/minio/minio-core.tf",
+                    "line": 52,
+                    "resource_type": "kubernetes_secret",
+                    "name": "minio_credentials",
+                },
+            ],
+        }
+        prompt = generate_agent_prompt("minio", bootstrap, terraform_context=tf_ctx)
+        assert "## Terraform Alignment" in prompt
+        assert "Terraform root:" in prompt
+        assert "minio_release_name" in prompt
+        assert "Prioritize values intentionally set in Terraform" in prompt
+        assert "source_refs" in prompt
+        assert "aws/minio/minio-core.tf:52" in prompt
+        assert "metadata-only" in prompt
+
+    def test_collect_terraform_context_for_minio(self):
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[3]
+        ctx = ec.collect_terraform_alignment_context("minio", terraform_root=str(repo_root / "aws"))
+        assert ctx["enabled"] is True
+        assert ctx["component_dir"] == str(repo_root / "aws" / "minio")
+        assert "minio-core.tf" in ctx["files"]
+        assert "minio_release_name" in ctx["variables"]
+        assert any(r["type"] == "helm_release" and r["name"] == "minio" for r in ctx["resources"])
+        assert "minio" in ctx["helm_releases"]
+        assert any(
+            ref["file"] == "aws/minio/minio-core.tf"
+            and ref["line"] == 52
+            and ref["type"] == "terraform_resource"
+            and ref["name"] == "minio_credentials"
+            for ref in ctx.get("source_refs", [])
+        )
+
+    def test_compare_runtime_does_not_use_terraform_context(self):
+        import inspect
+
+        src = inspect.getsource(ec.cmd_compare)
+        assert "collect_terraform_alignment_context" not in src
+        assert "terraform_root" not in src
+
 
 class TestReportSchemaFields:
     """Tests that reports include schema-related fields."""
@@ -4822,6 +4883,123 @@ class TestKeycloakSchemaTuning:
         settings = schema.get("settings", {})
         for key in real_keys:
             assert key in settings, f"Key '{key}' not in keycloak schema"
+
+
+# ===========================================================================
+# MinIO Schema Tests
+# ===========================================================================
+
+
+class TestMinioSchema:
+    """Tests validating the new MinIO schema and ensuring it stays environment-neutral."""
+
+    def _load_minio_schema(self):
+        import os
+
+        schema_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+        return ec.load_schema_registry(schema_dir=schema_dir, component="minio").get("minio", {})
+
+    def test_minio_schema_exists_and_has_settings(self):
+        schema = self._load_minio_schema()
+        assert "settings" in schema, "minio schema file is missing a settings block"
+        assert isinstance(schema.get("settings", {}), dict)
+        assert schema["settings"], "minio schema should define at least one key rule"
+
+    def test_minio_schema_expected_keys_present(self):
+        schema = self._load_minio_schema()
+        settings = schema.get("settings", {})
+        required_keys = {
+            "rootUser", "rootPassword", "add-policy", "add-svcacct",
+            "add-user", "custom-command", "initialize",
+        }
+        missing = required_keys.difference(settings.keys())
+        assert not missing, f"Missing keys in minio schema: {sorted(missing)}"
+
+    def test_minio_schema_root_password_uses_policy(self):
+        schema = self._load_minio_schema()
+        entry = ec.get_schema_entry(schema, "rootPassword")
+        assert entry["compare_mode"] == "policy"
+        assert entry["severity"] in {"warning", "critical"}
+        assert entry.get("policy", {}).get("min_length", 0) >= 16
+        classes = entry.get("policy", {}).get("required_classes", [])
+        assert "upper" in classes
+        assert "lower" in classes
+        assert "digit" in classes
+        # Do not require special chars because Terraform random password defaults are numeric-alphabetic.
+        assert "special" not in classes
+
+    def test_minio_schema_has_terraform_source_refs(self):
+        schema = self._load_minio_schema()
+        root_password = ec.get_schema_entry(schema, "rootPassword")
+        refs = root_password.get("source_refs", [])
+        assert any(
+            ref["file"] == "aws/minio/minio-core.tf"
+            and ref["line"] == 60
+            and ref["type"] == "terraform"
+            for ref in refs
+        )
+
+        top_level_refs = schema.get("terraform_source_refs", [])
+        expected_refs = {
+            ("aws/minio/variables.tf", 195),      # API service port
+            ("aws/minio/variables.tf", 201),      # Console service port
+            ("aws/minio/minio-ingress.tf", 65),   # Console ingress path
+            ("aws/minio/minio-alb.tf", 254),      # Dynamic node_port lookup
+            ("aws/minio/minio-core.tf", 103),     # PVC persistence size
+        }
+        actual_refs = {(ref.get("file"), ref.get("line")) for ref in top_level_refs}
+        assert expected_refs.issubset(actual_refs)
+
+    def test_source_refs_do_not_change_runtime_comparison_result(self):
+        base_entry = {
+            "severity": "warning",
+            "compare_mode": "pattern",
+            "pattern": r"^[A-Za-z0-9._-]+$",
+        }
+        metadata_entry = {
+            **base_entry,
+            "source_refs": [
+                {
+                    "type": "terraform",
+                    "file": "aws/minio/minio-core.tf",
+                    "line": 59,
+                    "reason": "Metadata-only source reference.",
+                },
+            ],
+        }
+        finding_without_refs = {
+            "key": "rootUser",
+            "difference_type": "value_mismatch",
+            "source_value": "admin",
+            "target_value": "admin_2",
+        }
+        finding_with_refs = dict(finding_without_refs)
+
+        ec._apply_schema_to_findings([finding_without_refs], {"settings": {"rootUser": base_entry}})
+        ec._apply_schema_to_findings([finding_with_refs], {"settings": {"rootUser": metadata_entry}})
+
+        ignored_keys = {"schema_notes"}
+        normalized_without = {k: v for k, v in finding_without_refs.items() if k not in ignored_keys}
+        normalized_with = {k: v for k, v in finding_with_refs.items() if k not in ignored_keys}
+        assert normalized_with == normalized_without
+
+    def test_minio_schema_script_keys_use_safe_metadata_pattern(self):
+        schema = self._load_minio_schema()
+        script_keys = {"add-policy", "add-svcacct", "add-user", "custom-command", "initialize"}
+        for key in sorted(script_keys):
+            entry = ec.get_schema_entry(schema, key)
+            assert entry["compare_mode"] == "pattern", f"{key} should use pattern mode"
+            assert entry["severity"] in {"info", "warning"}
+            assert entry.get("pattern", "").startswith("^.+$")
+
+    def test_minio_schema_no_hardcoded_environment_names(self):
+        import os
+        from pathlib import Path
+        import re
+
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas", "minio.schema.yaml")
+        content = Path(path).read_text(encoding="utf-8").lower()
+        assert re.search(r"\b(devops14|devops15|devops18)\b", content) is None
 
 
 # ===========================================================================

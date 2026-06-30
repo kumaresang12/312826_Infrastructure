@@ -78,6 +78,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Final
 
@@ -2999,8 +3000,95 @@ def generate_schema_template(
     return {"settings": settings}
 
 
+def collect_terraform_alignment_context(
+    component: str, *,
+    terraform_root: str = "",
+) -> dict[str, Any]:
+    """Collect non-sensitive Terraform alignment hints for a component."""
+    base_root = Path(terraform_root).expanduser()
+    if not base_root.exists() or not terraform_root:
+        return {
+            "enabled": False,
+            "reason": "Terraform root path not provided or not found",
+        }
+
+    component_dir = base_root / component
+    if not component_dir.exists():
+        return {
+            "enabled": False,
+            "reason": f"Terraform component directory not found: {component_dir}",
+        }
+
+    tf_files = sorted(component_dir.glob("*.tf"))
+    if not tf_files:
+        return {
+            "enabled": False,
+            "reason": f"No Terraform files found under {component_dir}",
+        }
+
+    var_re = re.compile(r"^\s*variable\s+\"([^\"]+)\"")
+    resource_re = re.compile(r"^\s*resource\s+\"([^\"]+)\"\s+\"([^\"]+)\"")
+
+    variables: set[str] = set()
+    resources: set[tuple[str, str]] = set()
+    helm_resources: list[str] = []
+    source_refs: list[dict[str, Any]] = []
+
+    for path in tf_files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        try:
+            display_path = str(path.relative_to(base_root.parent)).replace("\\", "/")
+        except ValueError:
+            display_path = str(path).replace("\\", "/")
+
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            var_match = var_re.match(line)
+            if var_match:
+                var_name = var_match.group(1).strip()
+                variables.add(var_name)
+                source_refs.append({
+                    "type": "terraform_variable",
+                    "file": display_path,
+                    "line": line_no,
+                    "name": var_name,
+                })
+                continue
+
+            resource_match = resource_re.match(line)
+            if resource_match:
+                resource_type = resource_match.group(1).strip()
+                resource_name = resource_match.group(2).strip()
+                resources.add((resource_type, resource_name))
+                source_refs.append({
+                    "type": "terraform_resource",
+                    "file": display_path,
+                    "line": line_no,
+                    "resource_type": resource_type,
+                    "name": resource_name,
+                })
+                if resource_type == "helm_release":
+                    helm_resources.append(resource_name)
+
+    return {
+        "enabled": True,
+        "terraform_root": str(base_root),
+        "component_dir": str(component_dir),
+        "files": [path.name for path in tf_files],
+        "variables": sorted(variables),
+        "resource_types": sorted({r[0] for r in resources}),
+        "resource_names": sorted({r[1] for r in resources}),
+        "resources": [{"type": rtype, "name": name} for rtype, name in sorted(resources)],
+        "helm_releases": sorted(set(helm_resources)),
+        "source_refs": sorted(source_refs, key=lambda r: (r.get("file", ""), r.get("line", 0), r.get("name", ""))),
+    }
+
+
 def generate_schema_bootstrap(
     snapshots: list[dict[str, Any]], component: str = "",
+    terraform_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Generate a GenAI-ready schema bootstrap package from snapshots.
 
@@ -3056,17 +3144,24 @@ def generate_schema_bootstrap(
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "keys_count": len(keys_data),
         "keys": keys_data,
+        "terraform_context": terraform_context or {"enabled": False, "reason": "Not provided"},
         "instructions": (
             "Use this file as input for a GenAI agent to generate a schema file. "
             "The agent should classify each key with severity, compare_mode, and notes. "
             "Raw secret values are never included. ConfigMap values include safe metadata "
             "(value, hash, truncation flag). Secret values include real fingerprints "
-            "(length, character classes) for policy validation."
+            "(length, character classes) for policy validation. If Terraform context is enabled, "
+            "derive schema rules from both Kubernetes snapshots and Terraform usage, and add "
+            "metadata-only source_refs with Terraform file names, line numbers, and short reasons "
+            "where the source line is clear."
         ),
     }
 
 
-def generate_agent_prompt(component: str, bootstrap: dict[str, Any]) -> str:
+def generate_agent_prompt(
+    component: str, bootstrap: dict[str, Any], *,
+    terraform_context: dict[str, Any] | None = None,
+) -> str:
     """Generate a GenAI prompt for schema classification."""
     lines = [
         f"# Schema Classification Task: {component}",
@@ -3079,6 +3174,7 @@ def generate_agent_prompt(component: str, bootstrap: dict[str, Any]) -> str:
         "- pattern: (regex if compare_mode=pattern)",
         "- env_tokens: (list of {pattern, placeholder} if compare_mode=template)",
         "- policy: (dict with min_length, required_classes if compare_mode=policy)",
+        "- source_refs: (optional metadata-only list of Terraform file/line references with reasons)",
         "- review_needed: true|false",
         "- notes: explaining the decision",
         "",
@@ -3092,6 +3188,12 @@ def generate_agent_prompt(component: str, bootstrap: dict[str, Any]) -> str:
         "- Descriptions/metadata usually become info or ignore",
         "- Environment-specific values (containing dev01, prod02, etc.) suggest template mode",
         "- Passwords and tokens always use policy mode with fingerprint validation",
+        "- Use Terraform only during schema creation/bootstrap; do not require Terraform at compare runtime",
+        "- Add source_refs when Terraform clearly defines or templates a schema rule",
+        "- source_refs must be metadata only and must not affect severity, compare_mode, fingerprints, ignore logic, or matching",
+        "- Include Terraform file name plus line number or line range when possible",
+        "- Include a short reason for each Terraform reference when useful",
+        "- Do not invent Terraform references when the source line is unclear",
         "",
         "## Keys to classify",
         "",
@@ -3112,6 +3214,41 @@ def generate_agent_prompt(component: str, bootstrap: dict[str, Any]) -> str:
             fp = entry["fingerprint"]
             lines.append(f"  Fingerprint: length={fp.get('length', '?')}, classes={fp.get('classes', {})}")
         lines.append("")
+
+    tf_ctx = terraform_context or bootstrap.get("terraform_context")
+    if tf_ctx:
+        lines.append("")
+        lines.append("## Terraform Alignment")
+        if tf_ctx.get("enabled"):
+            lines.append(f"- Terraform root: `{tf_ctx.get('terraform_root', '')}`")
+            lines.append(f"- Component directory: `{tf_ctx.get('component_dir', '')}`")
+            lines.append(f"- Files: {', '.join(tf_ctx.get('files', [])) or 'none'}")
+            vars_found = ", ".join(tf_ctx.get("variables", []))
+            lines.append(f"- Variables: {vars_found or 'none'}")
+            r_types = ", ".join(tf_ctx.get("resource_types", []))
+            lines.append(f"- Resource types: {r_types or 'none'}")
+            r_names = ", ".join(tf_ctx.get("resource_names", []))
+            lines.append(f"- Resource names: {r_names or 'none'}")
+            helm_releases = ", ".join(tf_ctx.get("helm_releases", []))
+            lines.append(f"- Helm releases: {helm_releases or 'none'}")
+            refs = tf_ctx.get("source_refs", [])
+            if refs:
+                lines.append("- Terraform source references available for schema metadata:")
+                for ref in refs[:50]:
+                    label = ref.get("name") or ref.get("resource_type") or "terraform"
+                    lines.append(f"  - {ref.get('file', '')}:{ref.get('line', '')} ({ref.get('type', '')}: {label})")
+                if len(refs) > 50:
+                    lines.append(f"  - ... {len(refs) - 50} additional Terraform references omitted from prompt")
+            lines.append("- Prioritize values intentionally set in Terraform when classifying/justifying schema entries.")
+            lines.append("- Add metadata-only source_refs to generated schema rules, for example:")
+            lines.append("  source_refs:")
+            lines.append("    - type: terraform")
+            lines.append("      file: aws/minio/minio-core.tf")
+            lines.append("      line: 52")
+            lines.append("      reason: kubernetes_secret.minio_credentials defines MinIO root credentials")
+        else:
+            lines.append(f"- Terraform context unavailable: {tf_ctx.get('reason', 'not provided')}")
+            lines.append("- Validate schema against Terraform/Infrastructure assumptions during review.")
 
     return "\n".join(lines)
 
@@ -4189,7 +4326,17 @@ def cmd_generate_schema_bootstrap(args: argparse.Namespace) -> int:
             snapshots.append(json.load(f))
 
     component = args.component or ""
-    bootstrap = generate_schema_bootstrap(snapshots, component=component)
+    tf_ctx = collect_terraform_alignment_context(
+        component=component, terraform_root=args.terraform_root
+    ) if component else collect_terraform_alignment_context(
+        component="", terraform_root=args.terraform_root
+    ) if getattr(args, "terraform_root", None) else {"enabled": False, "reason": "Not provided"}
+    if component == "" and args.terraform_root:
+        tf_ctx = {"enabled": False, "reason": "Component not specified; Terraform context unavailable"}
+
+    bootstrap = generate_schema_bootstrap(
+        snapshots, component=component, terraform_context=tf_ctx,
+    )
 
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(bootstrap, f, indent=2, default=str)
@@ -4198,7 +4345,7 @@ def cmd_generate_schema_bootstrap(args: argparse.Namespace) -> int:
 
     # Generate agent prompt if output path ends with .json
     prompt_path = args.output.replace(".json", "_agent_prompt.md")
-    prompt = generate_agent_prompt(component, bootstrap)
+    prompt = generate_agent_prompt(component, bootstrap, terraform_context=tf_ctx)
     with open(prompt_path, "w", encoding="utf-8") as f:
         f.write(prompt)
     print(f"Agent prompt saved to {prompt_path}")
@@ -4330,6 +4477,11 @@ def main() -> int:
     boot_parser.add_argument("--snapshots", nargs="+", required=True)
     boot_parser.add_argument("--component", default=None)
     boot_parser.add_argument("--output", required=True)
+    boot_parser.add_argument(
+        "--terraform-root",
+        default="",
+        help="Terraform directory root (for schema generation context, e.g. ./aws)",
+    )
 
     args = parser.parse_args()
 
