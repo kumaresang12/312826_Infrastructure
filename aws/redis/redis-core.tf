@@ -1,20 +1,20 @@
 # =============================================================================
-# Redis Core Deployment
+# Self-hosted Redis Core Deployment
 # =============================================================================
-# Deploys Redis using Kubernetes manifests (like Keycloak pattern)
-# Based on project manifests from devops/kubernetes/infrastructure/redis
-# Features: redis:8-alpine image, security context, network policy, custom config
+# Deploys Redis using Kubernetes manifests (StatefulSet on EKS).
+# This will be decommissioned once all consumers migrate to managed ElastiCache.
 # =============================================================================
 
-# Generate random password if not provided
+# Generate random password for Redis
 resource "random_password" "redis_password" {
-  count   = var.redis_password == "" ? 1 : 0
   length  = 24
   special = false
 }
 
-locals {
-  redis_password = var.redis_password != "" ? var.redis_password : random_password.redis_password[0].result
+# State migration: the original resource used count, new version does not
+moved {
+  from = random_password.redis_password[0]
+  to   = random_password.redis_password
 }
 
 # =============================================================================
@@ -40,7 +40,7 @@ resource "kubectl_manifest" "redis_configmap" {
     tcp_keepalive    = var.redis_tcp_keepalive
     timeout          = var.redis_timeout
     loglevel         = var.redis_loglevel
-    redis_password   = local.redis_password
+    redis_password   = local.selfhosted_redis_password
   })
 
   depends_on = [kubectl_manifest.redis_namespace]
@@ -52,7 +52,7 @@ resource "kubectl_manifest" "redis_configmap" {
 resource "kubectl_manifest" "redis_secret" {
   yaml_body = templatefile("${path.module}/redis-config/secret.yaml", {
     namespace          = var.redis_namespace
-    redis_password_b64 = base64encode(local.redis_password)
+    redis_password_b64 = base64encode(local.selfhosted_redis_password)
   })
 
   depends_on = [kubectl_manifest.redis_namespace]

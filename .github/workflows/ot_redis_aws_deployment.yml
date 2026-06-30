@@ -1,12 +1,14 @@
 # =============================================================================
 # GitHub Actions Workflow for Redis Deployment
 # =============================================================================
-# Deploys Redis to AWS EKS using OpenTofu
-# Reads configuration from environment settings and SSM Parameter Store
+# Deploys BOTH:
+#   - Self-hosted Redis on EKS (Kubernetes StatefulSet)
+#   - AWS ElastiCache Serverless (Valkey 8)
 #
-# Redis Version: 8-alpine (lightweight Alpine-based image)
+# Both resources are provisioned in parallel during the migration period.
+# The self-hosted Redis will be decommissioned after consumers migrate.
 #
-# Refactored to use reusable composite actions for maintainability.
+# Reads configuration from environment settings and SSM Parameter Store.
 # See .github/docs/reusable-actions.md for action documentation.
 # =============================================================================
 
@@ -86,7 +88,9 @@ jobs:
           required-ssm-parameters: |
             /${{ inputs.environment }}/riai/eks/cluster_name
             /${{ inputs.environment }}/riai/eks/cluster_endpoint
-            /${{ inputs.environment }}/riai/vpc/id
+            /${{ inputs.environment }}/riai/network/vpc_id
+            /${{ inputs.environment }}/riai/network/vpc_cidr
+            /${{ inputs.environment }}/riai/network/sql_subnet_ids
 
   # ============================================
   # JOB 1: OPENTOFU PLAN
@@ -269,13 +273,13 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-args: ${{ inputs.ot_command_arguments }}
 
-      - name: Verify Redis Deployment
+      - name: Verify Self-hosted Redis Deployment
         run: |
           NAMESPACE="redis"
           MAX_WAIT=300  # 5 minutes timeout
           INTERVAL=15
           
-          echo "=> Verifying Redis deployment in namespace: $NAMESPACE"
+          echo "=> Verifying self-hosted Redis deployment in namespace: $NAMESPACE"
           echo "=> Waiting up to ${MAX_WAIT}s for pods to stabilize..."
           
           # Wait for pods to exist
@@ -342,7 +346,36 @@ jobs:
             kubectl exec -n "$NAMESPACE" "$REDIS_POD" -- redis-cli ping || echo "⚠️ Redis ping failed (may require auth)"
           fi
           
-          echo "✅ All Redis pods are in stable state!"
+          echo "✅ Self-hosted Redis pods are in stable state!"
+
+      - name: Verify Managed ElastiCache Deployment
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          CACHE_NAME="${ENV_NAME}-riai-redis"
+          REGION="${{ vars.AWS_REGION }}"
+          
+          echo "=> Verifying ElastiCache Serverless cache: $CACHE_NAME"
+          
+          STATUS=$(aws elasticache describe-serverless-caches \
+            --serverless-cache-name "$CACHE_NAME" \
+            --region "$REGION" \
+            --query 'ServerlessCaches[0].Status' \
+            --output text 2>/dev/null || echo "NOT_FOUND")
+          
+          if [ "$STATUS" = "available" ]; then
+            echo "✅ ElastiCache Serverless cache '$CACHE_NAME' is available!"
+            
+            # Show endpoint info
+            aws elasticache describe-serverless-caches \
+              --serverless-cache-name "$CACHE_NAME" \
+              --region "$REGION" \
+              --query 'ServerlessCaches[0].{Name:ServerlessCacheName,Status:Status,Engine:Engine,Endpoint:Endpoint}' \
+              --output table
+          elif [ "$STATUS" = "creating" ]; then
+            echo "⏳ ElastiCache Serverless cache '$CACHE_NAME' is still creating (this is expected, takes 2-3 min)"
+          else
+            echo "⚠️ ElastiCache Serverless cache status: $STATUS"
+          fi
 
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -356,6 +389,7 @@ jobs:
           echo "# Redis Deployment Outputs" > "$OUTPUT_DIR/redis.yaml"
           echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/redis.yaml"
           echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/redis.yaml"
+          echo "# Includes: Self-hosted Redis + Managed ElastiCache Serverless" >> "$OUTPUT_DIR/redis.yaml"
           echo "" >> "$OUTPUT_DIR/redis.yaml"
           
           tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/redis.yaml"

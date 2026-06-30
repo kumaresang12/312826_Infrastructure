@@ -26,3 +26,10 @@ redis_maxmemory = "1gb"
 # Persistence - AOF enabled
 redis_appendonly  = true
 redis_appendfsync = "everysec"
+
+# =============================================================================
+# Managed Redis (ElastiCache Serverless) - Performance
+# =============================================================================
+elasticache_data_storage_max = 10
+elasticache_ecpu_max         = 10000
+elasticache_snapshot_retention = 7

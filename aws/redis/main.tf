@@ -1,28 +1,31 @@
 # =============================================================================
 # Redis Deployment
 # =============================================================================
-# This module deploys Redis to AWS EKS using Kubernetes manifests.
+# This module deploys BOTH:
+#   - Self-hosted Redis on EKS (Kubernetes StatefulSet) — existing workload
+#   - AWS managed ElastiCache Serverless (Valkey 8) — new replacement
 #
-# Redis is an in-memory data structure store, used as a database, cache,
-# message broker, and queue.
-#
-# Version: 8-alpine (lightweight Alpine-based image)
+# Both run in parallel during migration. The self-hosted Redis will be
+# decommissioned once all consumers have migrated to the managed endpoint.
 #
 # Prerequisites:
 #   - EKS cluster deployed (Foundation pipeline)
-#   - SSM parameters populated by Foundation
+#   - VPC/subnets deployed (Network pipeline)
+#   - SSM parameters populated by upstream pipelines
 #
 # Usage:
 #   tofu init
-#   tofu plan -var-file="tfvars/devops03.tfvars"
-#   tofu apply -var-file="tfvars/devops03.tfvars"
+#   tofu plan -var-file="tfvars/base.tfvars" -var-file="tfvars/sandbox.tfvars" \
+#     -var="environment_name=devops03" -var="aws_region=us-east-1"
+#   tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/sandbox.tfvars" \
+#     -var="environment_name=devops03" -var="aws_region=us-east-1"
 # =============================================================================
 
 terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 5.0"  # Minimum 5.34.0 required for aws_elasticache_serverless_cache
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"

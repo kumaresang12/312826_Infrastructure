@@ -1,14 +1,10 @@
 # =============================================================================
-# Redis production Environment Configuration
-# =============================================================================
-# Configuration for production environments.
-# Pre-production configuration nearby production settings.
+# Redis Production Environment Configuration
 # =============================================================================
 
-# Storage Configuration
+# Self-hosted Redis Resources
 redis_persistence_size = "10Gi"
 
-# Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 redis_master_resources = {
   requests = {
     memory = "14Gi"
@@ -20,9 +16,13 @@ redis_master_resources = {
   }
 }
 
-# Redis Memory Limit - High for production testing
 redis_maxmemory = "12gb"
-
-# Persistence - AOF enabled
 redis_appendonly  = true
 redis_appendfsync = "everysec"
+
+# =============================================================================
+# Managed Redis (ElastiCache Serverless) - Production
+# =============================================================================
+elasticache_data_storage_max   = 15
+elasticache_ecpu_max           = 15000
+elasticache_snapshot_retention = 7

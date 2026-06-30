@@ -25,7 +25,7 @@ variable "eks_cluster_name" {
 }
 
 # =============================================================================
-# Redis Configuration
+# Self-hosted Redis Configuration (K8s StatefulSet)
 # =============================================================================
 
 variable "redis_namespace" {
@@ -58,7 +58,7 @@ variable "store_credentials_in_ssm" {
 }
 
 # =============================================================================
-# Redis Resources
+# Self-hosted Redis Resources
 # =============================================================================
 
 variable "redis_master_resources" {
@@ -86,7 +86,7 @@ variable "redis_master_resources" {
 }
 
 # =============================================================================
-# Redis Persistence
+# Self-hosted Redis Persistence
 # =============================================================================
 
 variable "redis_persistence_enabled" {
@@ -142,8 +142,7 @@ variable "tags" {
 }
 
 # =============================================================================
-# Redis Configuration (based on project configmap.yaml)
-# Memory management, persistence, security, performance settings
+# Self-hosted Redis Configuration (configmap settings)
 # =============================================================================
 
 variable "redis_maxmemory" {
@@ -204,7 +203,7 @@ variable "redis_loglevel" {
 }
 
 # =============================================================================
-# Security Context (based on project statefulset.yaml)
+# Self-hosted Security Context
 # =============================================================================
 
 variable "redis_readonly_rootfs" {
@@ -214,11 +213,51 @@ variable "redis_readonly_rootfs" {
 }
 
 # =============================================================================
-# Network Policy (based on project network-policy.yaml)
+# Self-hosted Network Policy
 # =============================================================================
 
 variable "redis_network_policy_enabled" {
   description = "Enable NetworkPolicy for Redis (restrict access to reinvention-ai namespaces)"
   type        = bool
   default     = true
+}
+
+# =============================================================================
+# Managed Redis (ElastiCache Serverless Valkey 8) Configuration
+# =============================================================================
+
+variable "elasticache_data_storage_max" {
+  description = "Maximum data storage for ElastiCache Serverless in GB"
+  type        = number
+  default     = 1
+}
+
+variable "elasticache_ecpu_max" {
+  description = "Maximum ECPUs per second for ElastiCache Serverless"
+  type        = number
+  default     = 5000
+}
+
+variable "elasticache_snapshot_retention" {
+  description = "Number of days to retain ElastiCache snapshots (0 to disable)"
+  type        = number
+  default     = 7
+}
+
+variable "elasticache_daily_snapshot_time" {
+  description = "Daily time for ElastiCache snapshots in UTC (HH:MM format)"
+  type        = string
+  default     = "03:00"
+}
+
+variable "vpn_cidr" {
+  description = "VPN CIDR block for security group access (Hub VPN)"
+  type        = string
+  default     = "172.16.0.0/21"
+}
+
+variable "elasticache_major_engine_version" {
+  description = "Major engine version for ElastiCache Serverless (e.g., 8)"
+  type        = string
+  default     = "8"
 }
