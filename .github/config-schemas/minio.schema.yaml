@@ -176,7 +176,7 @@ settings:
   add-policy:
     severity: warning
     compare_mode: pattern
-    pattern: "^.+$"
+    pattern: "^[\\s\\S]+$"
     source_refs:
       - type: terraform
         file: aws/minio/minio-core.tf
@@ -187,7 +187,7 @@ settings:
   add-svcacct:
     severity: warning
     compare_mode: pattern
-    pattern: "^.+$"
+    pattern: "^[\\s\\S]+$"
     source_refs:
       - type: terraform
         file: aws/minio/minio-core.tf
@@ -198,7 +198,7 @@ settings:
   add-user:
     severity: warning
     compare_mode: pattern
-    pattern: "^.+$"
+    pattern: "^[\\s\\S]+$"
     source_refs:
       - type: terraform
         file: aws/minio/minio-core.tf
@@ -209,7 +209,7 @@ settings:
   custom-command:
     severity: warning
     compare_mode: pattern
-    pattern: "^.+$"
+    pattern: "^[\\s\\S]+$"
     source_refs:
       - type: terraform
         file: aws/minio/minio-core.tf
@@ -220,10 +220,29 @@ settings:
   initialize:
     severity: warning
     compare_mode: pattern
-    pattern: "^.+$"
+    pattern: "^[\\s\\S]+$"
     source_refs:
       - type: terraform
         file: aws/minio/minio-core.tf
         line: 207
         reason: Helm values block configures MinIO bootstrap behavior that generates initialization scripts.
     notes: "MinIO initialization script template. Validate safely via safe value metadata."
+
+  # --- Kubernetes / Helm-generated metadata noise ---
+  ca.crt:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    source_refs:
+      - type: policy
+        reason: kube-root-ca.crt is Kubernetes-generated cluster metadata and differs per cluster.
+    notes: "Ignore Kubernetes-generated root CA bundle differences for MinIO namespace."
+
+  release:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    source_refs:
+      - type: policy
+        reason: Helm release secrets are generated metadata and differ by release revision/environment.
+    notes: "Ignore Helm release metadata secret payload differences such as sh.helm.release.v1.minio.*."

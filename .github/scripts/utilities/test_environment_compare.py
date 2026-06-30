@@ -4872,6 +4872,81 @@ class TestKeycloakSchemaTuning:
         assert entry["compare_mode"] == "policy"
         assert entry.get("policy", {}).get("min_length", 0) >= 8
 
+    def test_keycloak_schema_has_terraform_source_refs(self):
+        schema = self._load_keycloak_schema()
+        assert schema.get("terraform_source_refs"), "keycloak schema should include top-level Terraform references"
+
+        keycloak_password = ec.get_schema_entry(schema, "keycloakpassword")
+        assert any(
+            ref.get("file") == "aws/keycloak/keycloak-config/keycloak-secret.yaml"
+            and ref.get("line") == 11
+            and ref.get("type") == "terraform"
+            for ref in keycloak_password.get("source_refs", [])
+        )
+
+        smtp_password = ec.get_schema_entry(schema, "smtppassword")
+        assert any(
+            ref.get("file") == "aws/keycloak/keycloak-setup.tf"
+            and ref.get("line") == 201
+            and ref.get("type") == "terraform"
+            for ref in smtp_password.get("source_refs", [])
+        )
+
+    def test_keycloak_source_refs_do_not_change_runtime_comparison_result(self):
+        base_entry = {
+            "severity": "critical",
+            "compare_mode": "policy",
+            "policy": {"min_length": 12, "required_classes": ["upper", "lower", "digit", "special"]},
+            "review_needed": False,
+        }
+        metadata_entry = {
+            **base_entry,
+            "source_refs": [
+                {
+                    "type": "terraform",
+                    "file": "aws/keycloak/keycloak-setup.tf",
+                    "line": 142,
+                    "reason": "Metadata-only password policy reference.",
+                },
+            ],
+        }
+        finding_without_refs = {
+            "key": "keycloakpassword",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": {
+                "_type": "secret_fingerprint",
+                "length": 14,
+                "classes": {"upper": True, "lower": True, "digit": True, "special": True},
+            },
+            "target_fingerprint": {
+                "_type": "secret_fingerprint",
+                "length": 14,
+                "classes": {"upper": True, "lower": True, "digit": True, "special": True},
+            },
+        }
+        finding_with_refs = {
+            "key": "keycloakpassword",
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": {
+                "_type": "secret_fingerprint",
+                "length": 14,
+                "classes": {"upper": True, "lower": True, "digit": True, "special": True},
+            },
+            "target_fingerprint": {
+                "_type": "secret_fingerprint",
+                "length": 14,
+                "classes": {"upper": True, "lower": True, "digit": True, "special": True},
+            },
+        }
+
+        ec._apply_schema_to_findings([finding_without_refs], {"settings": {"keycloakpassword": base_entry}})
+        ec._apply_schema_to_findings([finding_with_refs], {"settings": {"keycloakpassword": metadata_entry}})
+
+        ignored_keys = {"schema_notes"}
+        normalized_without = {k: v for k, v in finding_without_refs.items() if k not in ignored_keys}
+        normalized_with = {k: v for k, v in finding_with_refs.items() if k not in ignored_keys}
+        assert normalized_with == normalized_without
+
     def test_keycloak_real_keys_no_fallback(self):
         """All real observed Keycloak keys have explicit schema entries (not fallback)."""
         schema = self._load_keycloak_schema()
@@ -4910,7 +4985,7 @@ class TestMinioSchema:
         settings = schema.get("settings", {})
         required_keys = {
             "rootUser", "rootPassword", "add-policy", "add-svcacct",
-            "add-user", "custom-command", "initialize",
+            "add-user", "custom-command", "initialize", "ca.crt", "release",
         }
         missing = required_keys.difference(settings.keys())
         assert not missing, f"Missing keys in minio schema: {sorted(missing)}"
@@ -4990,7 +5065,20 @@ class TestMinioSchema:
             entry = ec.get_schema_entry(schema, key)
             assert entry["compare_mode"] == "pattern", f"{key} should use pattern mode"
             assert entry["severity"] in {"info", "warning"}
-            assert entry.get("pattern", "").startswith("^.+$")
+            assert entry.get("pattern") == r"^[\s\S]+$"
+
+            script = "#!/bin/sh\nset -e\nmc admin user add"
+            result = ec.compare_pattern(script, script, entry, key=key)
+            assert result["difference_type"] == "pass"
+
+    def test_minio_schema_ignores_generated_kubernetes_and_helm_noise(self):
+        schema = self._load_minio_schema()
+        ca_entry = ec.get_schema_entry(schema, "ca.crt")
+        release_entry = ec.get_schema_entry(schema, "release")
+        assert ca_entry["compare_mode"] == "ignore"
+        assert ca_entry["severity"] == "ignore"
+        assert release_entry["compare_mode"] == "ignore"
+        assert release_entry["severity"] == "ignore"
 
     def test_minio_schema_no_hardcoded_environment_names(self):
         import os

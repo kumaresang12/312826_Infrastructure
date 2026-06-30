@@ -19,6 +19,46 @@
 #   warning  -> status: warning
 #   info     -> status: info
 #   ignore   -> goes to ignored_findings artifact
+#
+# Terraform source references are metadata only. They help reviewers debug why a
+# rule exists, and must not affect runtime comparison behavior.
+
+terraform_source_refs:
+  - type: terraform
+    file: aws/keycloak/keycloak-core.tf
+    line: 2
+    name: kubernetes_namespace.keycloak
+    reason: Defines the Keycloak Kubernetes namespace.
+  - type: terraform
+    file: aws/keycloak/keycloak-core.tf
+    line: 15
+    name: kubectl_manifest.keycloak_config
+    reason: Renders keycloak-config ConfigMap from Terraform inputs.
+  - type: terraform
+    file: aws/keycloak/keycloak-core.tf
+    line: 32
+    name: kubectl_manifest.keycloak_secret
+    reason: Renders keycloak-secret Secret from Terraform inputs.
+  - type: terraform
+    file: aws/keycloak/keycloak-core.tf
+    line: 63
+    name: kubectl_manifest.keycloak_service
+    reason: Renders the Keycloak Kubernetes Service.
+  - type: terraform
+    file: aws/keycloak/keycloak-core.tf
+    line: 87
+    name: kubectl_manifest.keycloak_deployment
+    reason: Renders the Keycloak Deployment manifest.
+  - type: terraform
+    file: aws/keycloak/keycloak-core.tf
+    line: 109
+    name: aws_lb_target_group.keycloak
+    reason: Defines optional ALB target group for Keycloak NodePort routing.
+  - type: terraform
+    file: aws/keycloak/keycloak-core.tf
+    line: 145
+    name: aws_lb_listener_rule.keycloak
+    reason: Defines optional ALB listener rule for /keycloak paths.
 
 settings:
   # --- Critical settings ---
@@ -28,11 +68,43 @@ settings:
     env_tokens:
       - pattern: "(dev|devops|prod|demo)\\d{2,}"
         placeholder: "{ENV}"
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml
+        line: 115
+        name: KC_DB_URL
+        reason: Deployment template defines KC_DB_URL from the Aurora endpoint.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 90
+        name: aurora_endpoint
+        reason: Terraform injects local.aurora_endpoint into the deployment template.
+      - type: terraform
+        file: aws/keycloak/ssm-inputs.tf
+        line: 95
+        name: aurora_endpoint
+        reason: Aurora endpoint is resolved from SSM or Terraform variable.
     notes: "Database URL must follow environment naming pattern"
 
   KC_DB_USERNAME:
     severity: critical
     compare_mode: exact
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml
+        line: 117
+        name: KC_DB_USERNAME
+        reason: Deployment template sources KC_DB_USERNAME from keycloak-secret.
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-secret.yaml
+        line: 8
+        name: psqlusername
+        reason: Secret template defines the psqlusername key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 35
+        name: psql_username
+        reason: Terraform renders psqlusername from var.postgresql_user.
     notes: "Database username must match across environments"
 
   KC_DB_PASSWORD:
@@ -41,6 +113,22 @@ settings:
     policy:
       min_length: 16
       required_classes: [upper, lower, digit, special]
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml
+        line: 122
+        name: KC_DB_PASSWORD
+        reason: Deployment template sources KC_DB_PASSWORD from keycloak-secret.
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-secret.yaml
+        line: 9
+        name: psqlpassword
+        reason: Secret template defines the psqlpassword key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 36
+        name: psql_password
+        reason: Terraform renders psqlpassword from var.postgresql_password.
     notes: "Validate password strength using fingerprint only"
 
   KEYCLOAK_ADMIN_PASSWORD:
@@ -49,6 +137,22 @@ settings:
     policy:
       min_length: 16
       required_classes: [upper, lower, digit, special]
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml
+        line: 76
+        name: KEYCLOAK_ADMIN_PASSWORD
+        reason: Deployment template sources KEYCLOAK_ADMIN_PASSWORD from keycloak-secret.
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-secret.yaml
+        line: 11
+        name: keycloakpassword
+        reason: Secret template defines the keycloakpassword key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 38
+        name: keycloak_password
+        reason: Terraform initially renders keycloakpassword from var.keycloak_admin_password.
     notes: "Admin password strength validation via fingerprint"
 
   KC_DB_DRIVER:
@@ -73,11 +177,23 @@ settings:
   KC_HTTP_ENABLED:
     severity: warning
     compare_mode: exact
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml
+        line: 83
+        name: KC_HTTP_ENABLED
+        reason: Deployment template sets KC_HTTP_ENABLED.
     notes: "HTTP enabled setting should typically match"
 
   KC_HEALTH_ENABLED:
     severity: warning
     compare_mode: exact
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml
+        line: 137
+        name: KC_HEALTH_ENABLED
+        reason: Deployment template sets KC_HEALTH_ENABLED.
     notes: "Health endpoint setting should match"
 
   KC_METRICS_ENABLED:
@@ -116,29 +232,109 @@ settings:
     severity: warning
     compare_mode: pattern
     pattern: "[\\w-]+\\.[\\w.-]+\\s+\\[sha256:[0-9a-f]+\\]"
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-config.yaml
+        line: 7
+        name: AURORA_ENDPOINT
+        reason: ConfigMap template defines the AURORA_ENDPOINT key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 18
+        name: aurora_endpoint
+        reason: Terraform renders AURORA_ENDPOINT from local.aurora_endpoint.
+      - type: terraform
+        file: aws/keycloak/ssm-inputs.tf
+        line: 95
+        name: aurora_endpoint
+        reason: Aurora endpoint is resolved from SSM or Terraform variable.
     notes: "Aurora endpoint is expected to differ per environment; validate the safe value preview structure only."
 
   CLIENT_ALIAS:
     severity: info
     compare_mode: pattern
     pattern: "\\w+\\s+\\[sha256:[0-9a-f]+\\]"
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-config.yaml
+        line: 8
+        name: CLIENT_ALIAS
+        reason: ConfigMap template defines the CLIENT_ALIAS key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 19
+        name: client_alias
+        reason: Terraform renders CLIENT_ALIAS from var.client_alias.
+      - type: terraform
+        file: aws/keycloak/variables.tf
+        line: 133
+        name: client_alias
+        reason: Terraform variable defines the Keycloak client/realm alias input.
     notes: "Client alias is expected to differ per environment; validate the safe value preview structure only."
 
   SMTP_HOST:
     severity: warning
     compare_mode: exact
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-config.yaml
+        line: 9
+        name: SMTP_HOST
+        reason: ConfigMap template defines the SMTP_HOST key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 20
+        name: smtp_host
+        reason: Terraform renders SMTP_HOST from var.smtp_host.
+      - type: terraform
+        file: aws/keycloak/keycloak-setup.tf
+        line: 190
+        name: smtp_server.host
+        reason: Keycloak realm SMTP configuration uses var.smtp_host.
     notes: "SMTP host should be consistent across comparable environments"
 
   SMTP_PORT:
     severity: warning
     compare_mode: pattern
     pattern: "^\\d+$"
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-config.yaml
+        line: 10
+        name: SMTP_PORT
+        reason: ConfigMap template defines the SMTP_PORT key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 21
+        name: smtp_port
+        reason: Terraform renders SMTP_PORT from var.smtp_port.
+      - type: terraform
+        file: aws/keycloak/keycloak-setup.tf
+        line: 191
+        name: smtp_server.port
+        reason: Keycloak realm SMTP configuration uses var.smtp_port.
     notes: "SMTP port must be numeric"
 
   SMTP_USER:
     severity: info
     compare_mode: pattern
     pattern: "^.*$"
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-config.yaml
+        line: 11
+        name: SMTP_USER
+        reason: ConfigMap template defines the SMTP_USER key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 22
+        name: smtp_user
+        reason: Terraform renders SMTP_USER from var.smtp_user.
+      - type: terraform
+        file: aws/keycloak/keycloak-setup.tf
+        line: 200
+        name: smtp_server.auth.username
+        reason: Keycloak realm SMTP auth uses var.smtp_user when provided.
     notes: "SMTP user may be empty or differ per environment; informational"
 
   # --- Kubernetes-generated resources (noise) ---
@@ -188,6 +384,22 @@ settings:
       min_length: 12
       required_classes: [upper, lower, digit, special]
     review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-secret.yaml
+        line: 11
+        name: keycloakpassword
+        reason: Secret template defines the Keycloak admin password key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 38
+        name: keycloak_password
+        reason: Terraform initially renders keycloakpassword from var.keycloak_admin_password.
+      - type: terraform
+        file: aws/keycloak/keycloak-setup.tf
+        line: 142
+        name: password_policy
+        reason: Keycloak realm password policy defines minimum complexity expectations.
     notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
 
   psqlpassword:
@@ -197,6 +409,22 @@ settings:
       min_length: 12
       required_classes: [upper, lower, digit, special]
     review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-secret.yaml
+        line: 9
+        name: psqlpassword
+        reason: Secret template defines the PostgreSQL password key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 36
+        name: psql_password
+        reason: Terraform renders psqlpassword from var.postgresql_password.
+      - type: terraform
+        file: aws/keycloak/keycloak-setup.tf
+        line: 142
+        name: password_policy
+        reason: Keycloak password policy is used as the existing schema complexity baseline.
     notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
 
   smtppassword:
@@ -206,6 +434,27 @@ settings:
       min_length: 12
       required_classes: [upper, lower, digit, special]
     review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-secret.yaml
+        line: 12
+        name: smtppassword
+        reason: Secret template defines the SMTP password key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 39
+        name: smtp_password
+        reason: Terraform renders smtppassword from var.smtp_password.
+      - type: terraform
+        file: aws/keycloak/keycloak-setup.tf
+        line: 201
+        name: smtp_server.auth.password
+        reason: Keycloak realm SMTP auth uses var.smtp_password when provided.
+      - type: terraform
+        file: aws/keycloak/keycloak-setup.tf
+        line: 142
+        name: password_policy
+        reason: Keycloak password policy is used as the existing schema complexity baseline.
     notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
 
   keycloakuser:
@@ -213,6 +462,17 @@ settings:
     compare_mode: pattern
     pattern: "^[a-zA-Z0-9._-]+$"
     review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-secret.yaml
+        line: 10
+        name: keycloakuser
+        reason: Secret template defines the Keycloak admin username key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 37
+        name: keycloak_user
+        reason: Terraform renders keycloakuser from var.keycloak_admin_user.
     notes: "Username format validation only; do not compare across environments."
 
   psqlusername:
@@ -220,6 +480,17 @@ settings:
     compare_mode: pattern
     pattern: "^[a-zA-Z0-9._-]+$"
     review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/keycloak/keycloak-config/keycloak-secret.yaml
+        line: 8
+        name: psqlusername
+        reason: Secret template defines the PostgreSQL username key.
+      - type: terraform
+        file: aws/keycloak/keycloak-core.tf
+        line: 35
+        name: psql_username
+        reason: Terraform renders psqlusername from var.postgresql_user.
     notes: "Username format validation only; do not compare across environments."
 
   # --- Legacy secret keys (policy validation) ---
