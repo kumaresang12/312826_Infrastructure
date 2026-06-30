@@ -170,6 +170,12 @@ variable "marketplace_path" {
   default     = "/riai/marketplace"
 }
 
+variable "marketplace_cdn_cors_origins" {
+  description = "List of allowed CORS origins for the marketplace CloudFront CDN distribution"
+  type        = list(string)
+  default     = []
+}
+
 # -----------------------------------------------------------------------------
 # Canvas Configuration
 # -----------------------------------------------------------------------------

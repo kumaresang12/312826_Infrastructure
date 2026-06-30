@@ -72,6 +72,9 @@ module "marketplace" {
   nginx_ingress_target_group_arn = local.nginx_ingress_target_group_arn
   name_prefix                    = "${var.environment_name}-riai"
 
+  # CDN configuration
+  marketplace_cdn_cors_origins = var.marketplace_cdn_cors_origins
+
   # Tags
   tags = local.common_tags
 }
