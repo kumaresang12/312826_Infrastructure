@@ -5,19 +5,6 @@
 # Currently a placeholder - resources will be added as needed.
 # =============================================================================
 
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-    keycloak = {
-      source  = "keycloak/keycloak"
-      version = "~> 5.0"
-    }
-  }
-}
-
 # =============================================================================
 # Local Values
 # =============================================================================
