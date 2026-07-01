@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, prod01). Must match a branch in 312826_OPA_Policies.'
+        description: 'Target Environment (e.g., devops01, devops03, prod01). Must match a tag in 312826_OPA_Policies.'
         required: true
         type: string
 

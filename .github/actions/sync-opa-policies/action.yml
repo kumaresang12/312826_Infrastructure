@@ -2,7 +2,7 @@
 # Composite Action: Sync OPA Policies to S3 via In-Cluster Job
 # =============================================================================
 # Creates a Kubernetes Job that clones the 312826_OPA_Policies repository
-# (environment branch) and copies policy files into the S3-backed PVC
+# (environment tag) and copies policy files into the S3-backed PVC
 # (/var/opa/data).
 #
 # The Job runs under the existing OPA service account (IRSA) so all S3
@@ -11,11 +11,11 @@
 # =============================================================================
 
 name: 'Sync OPA Policies to S3'
-description: 'Runs an in-cluster Job (IRSA) that clones the environment branch of 312826_OPA_Policies and syncs policy files to the S3-backed PVC'
+description: 'Runs an in-cluster Job (IRSA) that clones the environment tag of 312826_OPA_Policies and syncs policy files to the S3-backed PVC'
 
 inputs:
   environment:
-    description: 'Target environment name (also the branch to clone from 312826_OPA_Policies)'
+    description: 'Target environment name (also the tag to clone from 312826_OPA_Policies)'
     required: true
   client-id:
     description: 'Client identifier used to derive the OPA service account name'
@@ -40,12 +40,12 @@ runs:
         ENVIRONMENT="${{ inputs.environment }}"
         CLIENT_ID_LOWER="$(echo '${{ inputs.client-id }}' | tr '[:upper:]' '[:lower:]')"
         OPA_SERVICE_ACCOUNT="${CLIENT_ID_LOWER}-${ENVIRONMENT}-opa-sa"
-        BRANCH="${ENVIRONMENT}"
+        TAG="${ENVIRONMENT}"
 
         echo "==> OPA Policies Sync (in-cluster Job via IRSA service account)"
         echo "    Namespace:       $NAMESPACE"
         echo "    ServiceAccount:  $OPA_SERVICE_ACCOUNT"
-        echo "    Branch:          $BRANCH"
+        echo "    Tag:             $TAG"
 
         # Store the Git token as a short-lived Kubernetes secret.
         kubectl -n "$NAMESPACE" create secret generic opa-policies-repo-token \
@@ -88,7 +88,7 @@ runs:
                       REPO_URL="https://x-access-token:\${TOKEN}@github.com/Accenture-NEU/312826_OPA_Policies.git"
 
                       rm -rf "\$WORK_DIR"
-                      git clone --depth 1 --branch "${BRANCH}" "\$REPO_URL" "\$WORK_DIR"
+                      git clone --depth 1 --branch "${TAG}" "\$REPO_URL" "\$WORK_DIR"
 
                       # Empty the S3-backed mount (clean before update).
                       find "\$TARGET_DIR" -mindepth 1 -delete
