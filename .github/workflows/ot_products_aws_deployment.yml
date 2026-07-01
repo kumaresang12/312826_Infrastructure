@@ -114,6 +114,7 @@ jobs:
       enable_ump: ${{ steps.resolve.outputs.enable_ump }}
       enable_construct: ${{ steps.resolve.outputs.enable_construct }}
       enabled_products: ${{ steps.resolve.outputs.enabled_products }}
+      needs_eks_access: ${{ steps.resolve.outputs.needs_eks_access }}
     steps:
       - name: Resolve Products from PRODUCTS_INSTALLED
         id: resolve
@@ -256,6 +257,16 @@ jobs:
           echo "enable_ump=$UMP" >> $GITHUB_OUTPUT
           echo "enable_construct=$CONSTRUCT" >> $GITHUB_OUTPUT
           echo "enabled_products=$ENABLED_PRODUCTS" >> $GITHUB_OUTPUT
+          
+          # Determine if EKS access is needed (products with K8s namespaces)
+          # canvas, control_tower, enterprise_memory, integration_hub, tools create K8s resources
+          if [ "$CANVAS" = "true" ] || [ "$CONTROL_TOWER" = "true" ] || [ "$ENTERPRISE_MEMORY" = "true" ] || [ "$INTEGRATION_HUB" = "true" ] || [ "$TOOLS" = "true" ]; then
+            echo "needs_eks_access=true" >> $GITHUB_OUTPUT
+            echo "  🔐 EKS access required: Products with K8s namespaces enabled"
+          else
+            echo "needs_eks_access=false" >> $GITHUB_OUTPUT
+            echo "  ℹ️ EKS access not required: No products with K8s namespaces"
+          fi
           
           # Validate at least one product was selected
           if [ -z "$ENABLED_PRODUCTS" ]; then
@@ -400,6 +411,8 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
+      # EKS access is optional for plan (only needed for database_setup)
+      # For apply/destroy, EKS access is always enabled (see those jobs)
       - name: Setup EKS Access
         if: inputs.database_setup == 'yes'
         id: eks-access
@@ -585,14 +598,14 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Update kubeconfig for EKS
-        if: inputs.database_setup == 'yes'
+        if: needs.resolve-products.outputs.needs_eks_access == 'true'
         run: |
           aws eks update-kubeconfig \
             --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
+        if: needs.resolve-products.outputs.needs_eks_access == 'true'
         id: whitelist-ip-apply
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -601,7 +614,7 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
+        if: needs.resolve-products.outputs.needs_eks_access == 'true'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
@@ -727,7 +740,7 @@ jobs:
           git push origin "$TAG" --force
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always() && needs.resolve-products.outputs.needs_eks_access == 'true'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
@@ -777,14 +790,14 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Update kubeconfig for EKS
-        if: inputs.database_setup == 'yes'
+        if: needs.resolve-products.outputs.needs_eks_access == 'true'
         run: |
           aws eks update-kubeconfig \
             --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
+        if: needs.resolve-products.outputs.needs_eks_access == 'true'
         id: whitelist-ip-destroy
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -793,7 +806,7 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
+        if: needs.resolve-products.outputs.needs_eks_access == 'true'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
@@ -881,7 +894,7 @@ jobs:
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always() && needs.resolve-products.outputs.needs_eks_access == 'true'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
