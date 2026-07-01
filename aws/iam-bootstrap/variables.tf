@@ -314,6 +314,12 @@ variable "enable_codeartifact_publish_access" {
   default     = false
 }
 
+variable "enable_cloudfront_access" {
+  description = "Enable CloudFront permissions for CDN deployment (distributions, OAC, key groups, policies)"
+  type        = bool
+  default     = false
+}
+
 variable "codeartifact_domain_name" {
   description = "CodeArtifact domain name. Used to scope the GetAuthorizationToken permission."
   type        = string

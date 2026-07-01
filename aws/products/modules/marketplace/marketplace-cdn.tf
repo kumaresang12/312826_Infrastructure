@@ -101,7 +101,7 @@ resource "aws_cloudfront_response_headers_policy" "marketplace" {
     }
 
     access_control_allow_origins {
-      items = var.marketplace_cdn_cors_origins
+      items = [var.environment_base_url]
     }
   }
 

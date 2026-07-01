@@ -142,13 +142,3 @@ variable "marketplace_service_account_name" {
   type        = string
   default     = "secretstoremcp-sa"
 }
-
-# -----------------------------------------------------------------------------
-# CDN Configuration
-# -----------------------------------------------------------------------------
-
-variable "marketplace_cdn_cors_origins" {
-  description = "List of allowed CORS origins for the marketplace CloudFront distribution"
-  type        = list(string)
-  default     = []
-}

@@ -1726,3 +1726,59 @@ resource "aws_iam_role_policy" "codeartifact_publish_access" {
   role   = aws_iam_role.github_actions.name
   policy = data.aws_iam_policy_document.codeartifact_publish_access[0].json
 }
+
+# =============================================================================
+# CloudFront Access Policy
+# =============================================================================
+# Required for marketplace CDN deployment (S3 + CloudFront distribution)
+# Created as inline policy to stay within managed policy quotas
+
+data "aws_iam_policy_document" "cloudfront_access" {
+  count = var.enable_cloudfront_access ? 1 : 0
+
+  statement {
+    sid    = "CloudFrontFullAccess"
+    effect = "Allow"
+    actions = [
+      "cloudfront:CreatePublicKey",
+      "cloudfront:GetPublicKey",
+      "cloudfront:DeletePublicKey",
+      "cloudfront:UpdatePublicKey",
+      "cloudfront:ListPublicKeys",
+      "cloudfront:CreateKeyGroup",
+      "cloudfront:GetKeyGroup",
+      "cloudfront:DeleteKeyGroup",
+      "cloudfront:UpdateKeyGroup",
+      "cloudfront:CreateOriginAccessControl",
+      "cloudfront:GetOriginAccessControl",
+      "cloudfront:DeleteOriginAccessControl",
+      "cloudfront:UpdateOriginAccessControl",
+      "cloudfront:ListOriginAccessControls",
+      "cloudfront:CreateOriginRequestPolicy",
+      "cloudfront:GetOriginRequestPolicy",
+      "cloudfront:DeleteOriginRequestPolicy",
+      "cloudfront:UpdateOriginRequestPolicy",
+      "cloudfront:CreateResponseHeadersPolicy",
+      "cloudfront:GetResponseHeadersPolicy",
+      "cloudfront:DeleteResponseHeadersPolicy",
+      "cloudfront:UpdateResponseHeadersPolicy",
+      "cloudfront:CreateDistribution",
+      "cloudfront:GetDistribution",
+      "cloudfront:UpdateDistribution",
+      "cloudfront:DeleteDistribution",
+      "cloudfront:ListDistributions",
+      "cloudfront:TagResource",
+      "cloudfront:UntagResource",
+      "cloudfront:ListTagsForResource"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "cloudfront_access" {
+  count = var.enable_cloudfront_access ? 1 : 0
+
+  name   = "cloudfront-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.cloudfront_access[0].json
+}
