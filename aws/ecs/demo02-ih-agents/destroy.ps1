@@ -212,6 +212,12 @@ foreach ($agent in $AgentTypes) {
 # =============================================================================
 Write-Host "`n=== Step 5: Deleting Security Groups ===" -ForegroundColor Red
 
+# Wait for Fargate ENIs to fully release before deleting security groups
+if (-not $DryRun) {
+    Write-Host "Waiting 60 seconds for Fargate ENIs to release..."
+    Start-Sleep -Seconds 60
+}
+
 # Delete ECS SG first (it references ALB SG)
 Write-Host "Deleting ECS security group: $ecsSgName..."
 $ecsSgId = aws ec2 describe-security-groups --filters "Name=group-name,Values=$ecsSgName" --query "SecurityGroups[0].GroupId" --output text 2>$null
