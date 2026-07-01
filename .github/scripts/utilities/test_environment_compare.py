@@ -2242,6 +2242,132 @@ class TestFindingStructure:
         deploy_diffs = [x for x in result["all_differences"] if x["category"] == "Deployment"]
         assert any(d["difference_type"] == "resource_extra" for d in deploy_diffs)
 
+    def test_schema_resource_rule_ignores_generated_helm_secret(self):
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [],
+                "secrets": [{"name": "sh.helm.release.v1.minio.v2", "type": "helm.sh/release.v1", "keys": ["release"]}],
+                "hpa": [], "pvc": [],
+            },
+        }
+        schema = {
+            "resource_rules": [
+                {
+                    "kind": "Secret",
+                    "name_pattern": r"^sh\.helm\.release\.v1\.minio\.v\d+$",
+                    "compare_mode": "ignore",
+                    "severity": "ignore",
+                    "reason": "Helm release revision secrets are generated metadata.",
+                }
+            ]
+        }
+
+        result = compare_snapshots(source, target, schema=schema)
+
+        assert not any(
+            d.get("resource_name") == "sh.helm.release.v1.minio.v2"
+            for d in result["all_differences"]
+        )
+        assert any(
+            d.get("resource_name") == "sh.helm.release.v1.minio.v2"
+            and d.get("difference_type") == "ignored"
+            for d in result["ignored_findings"]
+        )
+        assert result["schema_coverage"]["ignored_by_schema"] == 1
+
+    def test_schema_resource_rule_does_not_ignore_normal_application_secret(self):
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [], "configmaps": [],
+                "secrets": [{"name": "minio-credentials", "type": "Opaque", "keys": ["rootUser", "rootPassword"]}],
+                "hpa": [], "pvc": [],
+            },
+        }
+        schema = {
+            "resource_rules": [
+                {
+                    "kind": "Secret",
+                    "name_pattern": r"^sh\.helm\.release\.v1\.minio\.v\d+$",
+                    "compare_mode": "ignore",
+                    "severity": "ignore",
+                    "reason": "Helm release revision secrets are generated metadata.",
+                }
+            ]
+        }
+
+        result = compare_snapshots(source, target, schema=schema)
+
+        assert any(
+            d.get("resource_name") == "minio-credentials"
+            and d.get("difference_type") == "resource_extra"
+            for d in result["all_differences"]
+        )
+        assert not any(
+            d.get("resource_name") == "minio-credentials"
+            for d in result["ignored_findings"]
+        )
+
+    def test_schema_coverage_counts_schema_fallback_ignore_and_review_needed(self):
+        source = {
+            "run": {"environment": "devops14", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["SCHEMA_KEY", "IGNORED_KEY"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "minio", "namespace": "minio"},
+            "kubernetes": {
+                "namespace": {"name": "minio", "exists": True, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "cm1", "keys": ["FALLBACK_KEY"]}],
+                "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        schema = {
+            "settings": {
+                "SCHEMA_KEY": {"severity": "warning", "compare_mode": "exact", "review_needed": False},
+                "IGNORED_KEY": {"severity": "ignore", "compare_mode": "ignore", "review_needed": False},
+            }
+        }
+
+        result = compare_snapshots(source, target, schema=schema)
+        coverage = result["schema_coverage"]
+
+        assert coverage["has_schema"] is True
+        assert coverage["by_schema_rule"] == 1
+        assert coverage["by_fallback"] == 1
+        assert coverage["ignored_by_schema"] == 1
+        assert coverage["review_needed"] == 1
+
 
 class TestSensitiveKeyDetectionExtended:
     """Tests for extended sensitive key patterns."""
@@ -2581,6 +2707,37 @@ class TestUserFacingComparison:
 
         markdown = generate_user_friendly_markdown(user)
         assert "jsonpath='{.data}' \\| jq 'keys'" in markdown
+
+    def test_user_friendly_markdown_includes_schema_coverage_summary(self):
+        user = {
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "schema_registry_enabled": True,
+            "summary": {"status_counts": {"critical": 0, "warning": 0, "info": 0, "pass": 1, "ignored": 1}},
+            "components": {
+                "minio": {
+                    "critical": [],
+                    "warning": [],
+                    "info": [],
+                    "pass": [],
+                    "ignored": [],
+                    "schema_coverage": {
+                        "has_schema": True,
+                        "by_schema_rule": 2,
+                        "by_fallback": 0,
+                        "ignored_by_schema": 1,
+                        "pass_by_schema": 1,
+                        "review_needed": 0,
+                    },
+                }
+            },
+        }
+
+        markdown = generate_user_friendly_markdown(user)
+
+        assert "Schema Coverage" in markdown
+        assert "Findings classified by schema rule" in markdown
+        assert "Findings ignored by schema" in markdown
 
     def test_build_user_facing_difference_types_optional_required_handling(self):
         required = _diff_entry(
@@ -4892,6 +5049,23 @@ class TestKeycloakSchemaTuning:
             for ref in smtp_password.get("source_refs", [])
         )
 
+    def test_keycloak_schema_has_generated_resource_rules(self):
+        schema = self._load_keycloak_schema()
+        rules = schema.get("resource_rules", [])
+
+        assert any(
+            rule.get("kind") == "Secret"
+            and rule.get("compare_mode") == "ignore"
+            and "sh\\.helm\\.release\\.v1\\.keycloak" in rule.get("name_pattern", "")
+            for rule in rules
+        )
+        assert any(
+            rule.get("kind") == "ConfigMap"
+            and rule.get("compare_mode") == "ignore"
+            and rule.get("name_pattern") == r"^kube-root-ca\.crt$"
+            for rule in rules
+        )
+
     def test_keycloak_source_refs_do_not_change_runtime_comparison_result(self):
         base_entry = {
             "severity": "critical",
@@ -5079,6 +5253,23 @@ class TestMinioSchema:
         assert ca_entry["severity"] == "ignore"
         assert release_entry["compare_mode"] == "ignore"
         assert release_entry["severity"] == "ignore"
+
+    def test_minio_schema_has_generated_resource_rules(self):
+        schema = self._load_minio_schema()
+        rules = schema.get("resource_rules", [])
+
+        assert any(
+            rule.get("kind") == "Secret"
+            and rule.get("compare_mode") == "ignore"
+            and "sh\\.helm\\.release\\.v1\\.minio" in rule.get("name_pattern", "")
+            for rule in rules
+        )
+        assert any(
+            rule.get("kind") == "ConfigMap"
+            and rule.get("compare_mode") == "ignore"
+            and rule.get("name_pattern") == r"^kube-root-ca\.crt$"
+            for rule in rules
+        )
 
     def test_minio_schema_no_hardcoded_environment_names(self):
         import os

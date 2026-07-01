@@ -246,3 +246,25 @@ settings:
       - type: policy
         reason: Helm release secrets are generated metadata and differ by release revision/environment.
     notes: "Ignore Helm release metadata secret payload differences such as sh.helm.release.v1.minio.*."
+
+# ---------------------------------------------------------------------------
+# Resource-level ignore rules for generated Kubernetes/Helm resources
+# ---------------------------------------------------------------------------
+# These rules prevent generated metadata resources from appearing as
+# source-only or target-only findings. They match by Kubernetes kind and
+# a name_pattern regex. Only resources with compare_mode=ignore are suppressed.
+#
+# IMPORTANT: These rules ignore entire resources, not individual fields.
+# Use settings rules for key-level ignores within ConfigMaps/Secrets.
+
+resource_rules:
+  - kind: Secret
+    name_pattern: "^sh\\.helm\\.release\\.v1\\.minio\\.v\\d+$"
+    compare_mode: ignore
+    severity: ignore
+    reason: Helm release revision secrets are generated metadata.
+  - kind: ConfigMap
+    name_pattern: "^kube-root-ca\\.crt$"
+    compare_mode: ignore
+    severity: ignore
+    reason: Kubernetes-generated root CA bundle differs per cluster.

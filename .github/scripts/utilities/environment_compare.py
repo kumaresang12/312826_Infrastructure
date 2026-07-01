@@ -1,4 +1,4 @@
-﻿"""Environment Comparison â€” Kubernetes runtime/configuration snapshot and diff.
+"""Environment Comparison â€” Kubernetes runtime/configuration snapshot and diff.
 
 Collects structured JSON snapshots from two environments and produces
 a comparison report highlighting critical, warning, and informational differences.
@@ -260,6 +260,95 @@ def _is_noisy_resource(resource_name: str) -> bool:
         if pattern in resource_name:
             return True
     return False
+
+
+
+
+def _should_ignore_resource(
+    resource_kind: str,
+    resource_name: str,
+    resource_rules: list[dict[str, Any]],
+) -> tuple[bool, str]:
+    """Check if a resource should be ignored based on schema resource_rules.
+
+    Returns (should_ignore, reason).
+    Only ignores resources where compare_mode == 'ignore' and the kind/name match.
+    """
+    import re as _re
+    for rule in resource_rules:
+        rule_kind = rule.get("kind", "")
+        name_pattern = rule.get("name_pattern", "")
+        compare_mode = rule.get("compare_mode", "")
+        if compare_mode != "ignore":
+            continue
+        if rule_kind and rule_kind != resource_kind:
+            continue
+        if name_pattern:
+            try:
+                if _re.match(name_pattern, resource_name):
+                    return True, rule.get("reason", "Matched resource_rule ignore pattern")
+            except _re.error:
+                continue
+    return False, ""
+
+
+def get_resource_rules(schema: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract resource_rules from a component schema.
+
+    Returns a list of resource rule dicts, each with:
+      kind, name_pattern, compare_mode, severity, reason
+    """
+    return schema.get("resource_rules", [])
+
+
+def _empty_schema_coverage() -> dict[str, int]:
+    """Return an empty schema coverage counter dict."""
+    return {
+        "by_schema_rule": 0,
+        "by_fallback": 0,
+        "ignored_by_schema": 0,
+        "pass_by_schema": 0,
+        "review_needed": 0,
+    }
+
+
+def _classify_finding_schema_coverage(
+    diff: dict[str, Any],
+    schema: dict[str, Any],
+    resource_rules: list[dict[str, Any]],
+    coverage: dict[str, int],
+) -> None:
+    """Classify a single finding for schema coverage tracking.
+
+    Mutates the coverage dict in place.
+    """
+    resource_name = diff.get("resource_name", "")
+    category = diff.get("category", "")
+
+    # Check if ignored by resource_rules
+    ignored, _ = _should_ignore_resource(category, resource_name, resource_rules)
+    if ignored:
+        coverage["ignored_by_schema"] += 1
+        return
+
+    settings = schema.get("settings", {})
+    # Check key-level schema rule
+    key = diff.get("key", "") or resource_name
+    if key and key in settings:
+        rule = settings[key]
+        sev = rule.get("severity", "")
+        mode = rule.get("compare_mode", "")
+        if sev == "ignore" or mode == "ignore":
+            coverage["ignored_by_schema"] += 1
+        else:
+            coverage["by_schema_rule"] += 1
+            if rule.get("review_needed", False):
+                coverage["review_needed"] += 1
+    else:
+        # No explicit schema rule -- fallback behavior
+        coverage["by_fallback"] += 1
+        # Fallback always implies review_needed
+        coverage["review_needed"] += 1
 
 
 def _is_sensitive_key(key_name: str) -> bool:
@@ -1424,6 +1513,7 @@ def _compare_resource_lists(
     source_list: list[dict[str, Any]], target_list: list[dict[str, Any]],
     resource_type: str, critical_if_missing: bool = True, *,
     src_env: str = "", tgt_env: str = "", component: str = "", namespace: str = "",
+    resource_rules: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Compare two resource lists and return findings for missing/extra/differing resources."""
     diffs: list[dict[str, Any]] = []
@@ -1431,6 +1521,45 @@ def _compare_resource_lists(
     target_map = {r["name"]: r for r in target_list}
     source_names = set(source_map.keys())
     target_names = set(target_map.keys())
+
+    # Filter out resources ignored by schema resource_rules. For source-only or
+    # target-only generated resources, keep an ignored finding so reports show
+    # that the schema suppressed the resource intentionally instead of making it
+    # disappear silently.
+    _rr = resource_rules or []
+    if _rr:
+        ignored_source_only = sorted(
+            n for n in source_names - target_names
+            if _should_ignore_resource(resource_type, n, _rr)[0]
+        )
+        ignored_target_only = sorted(
+            n for n in target_names - source_names
+            if _should_ignore_resource(resource_type, n, _rr)[0]
+        )
+        ctx = dict(component=component, namespace=namespace, source_environment=src_env, target_environment=tgt_env)
+        for name in ignored_source_only:
+            _, reason = _should_ignore_resource(resource_type, name, _rr)
+            diffs.append(_diff_entry(
+                "ignore", resource_type,
+                f"{resource_type} '{name}' exists in source '{src_env}' but is ignored by schema resource_rules",
+                direction="source-only", resource_name=name,
+                difference_type="ignored", classification_reason=reason,
+                compare_mode="ignore", schema_severity="ignore", review_needed=False,
+                **ctx,
+            ))
+        for name in ignored_target_only:
+            _, reason = _should_ignore_resource(resource_type, name, _rr)
+            diffs.append(_diff_entry(
+                "ignore", resource_type,
+                f"{resource_type} '{name}' exists only in target '{tgt_env}' but is ignored by schema resource_rules",
+                direction="target-only", resource_name=name,
+                difference_type="ignored", classification_reason=reason,
+                compare_mode="ignore", schema_severity="ignore", review_needed=False,
+                **ctx,
+            ))
+        source_names = {n for n in source_names if not _should_ignore_resource(resource_type, n, _rr)[0]}
+        target_names = {n for n in target_names if not _should_ignore_resource(resource_type, n, _rr)[0]}
+
     ctx = dict(component=component, namespace=namespace, source_environment=src_env, target_environment=tgt_env)
 
     # Resources in source but not target
@@ -1965,6 +2094,9 @@ def compare_snapshots(
     tgt_env = target.get("run", {}).get("environment", "")
     component = source.get("run", {}).get("component", "")
     ns = source.get("run", {}).get("namespace", "")
+    # Load resource_rules from schema for resource-level ignore
+    resource_rules = get_resource_rules(schema) if schema else []
+
     ctx = dict(src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns)
 
     # Namespace comparison
@@ -2004,7 +2136,7 @@ def compare_snapshots(
     for k8s_key, res_type, critical in resource_configs:
         diffs.extend(_compare_resource_lists(
             src_k8s.get(k8s_key, []), tgt_k8s.get(k8s_key, []),
-            res_type, critical_if_missing=critical, **ctx,
+            res_type, critical_if_missing=critical, resource_rules=resource_rules, **ctx,
         ))
 
     # Pod comparison
@@ -2075,11 +2207,24 @@ def compare_snapshots(
             compared_resources.add((k8s_key, item.get("name", "")))
         for item in tgt_k8s.get(k8s_key, []):
             compared_resources.add((k8s_key, item.get("name", "")))
-    resources_with_findings = {(d.get("category", ""), d.get("resource_name", "")) for d in diffs if d.get("resource_name")}
+    resources_with_findings = {
+        (d.get("category", ""), d.get("resource_name", ""))
+        for d in (diffs + ignored_findings)
+        if d.get("resource_name")
+    }
     pass_count = max(0, len(compared_resources) - len(resources_with_findings))
 
     # Review needed count
     review_needed_count = sum(1 for d in diffs if d.get("review_needed"))
+
+    # Schema coverage tracking
+    coverage = _empty_schema_coverage()
+    has_schema = schema is not None and (bool(schema.get("settings")) or bool(resource_rules))
+    for d in diffs:
+        _classify_finding_schema_coverage(d, schema or {}, resource_rules, coverage)
+    for d in ignored_findings:
+        _classify_finding_schema_coverage(d, schema or {}, resource_rules, coverage)
+    coverage["pass_by_schema"] = pass_count
 
     return {
         "source_environment": src_env,
@@ -2104,6 +2249,14 @@ def compare_snapshots(
             "area_counts": area_counts,
             "review_needed_count": review_needed_count,
         },
+        "schema_coverage": {
+            "has_schema": has_schema,
+            "by_schema_rule": coverage["by_schema_rule"],
+            "by_fallback": coverage["by_fallback"],
+            "ignored_by_schema": coverage["ignored_by_schema"],
+            "pass_by_schema": coverage["pass_by_schema"],
+            "review_needed": coverage["review_needed"],
+        },
     }
 
 
@@ -2122,6 +2275,12 @@ def _apply_schema_to_findings(
         return
 
     for f in findings:
+        if f.get("difference_type") == "ignored" or f.get("schema_severity") == "ignore":
+            f["severity"] = "ignore"
+            f["schema_severity"] = "ignore"
+            f["compare_mode"] = "ignore"
+            f["review_needed"] = False
+            continue
         key = f.get("key", "")
         if not key:
             continue
@@ -2409,6 +2568,10 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
                 target_env,
                 forced_status="ignored",
             )
+            if comp.get("schema_coverage") is not None:
+                bucket["schema_coverage"] = comp.get("schema_coverage", {})
+            if comp.get("summary", {}).get("review_needed_count") is not None:
+                bucket["review_needed_count"] = comp.get("summary", {}).get("review_needed_count", 0)
             components_map[comp_name] = bucket
     else:
         # Single component internal shape
@@ -2427,6 +2590,10 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
             target_env,
             forced_status="ignored",
         )
+        if internal_comparison.get("schema_coverage") is not None:
+            bucket["schema_coverage"] = internal_comparison.get("schema_coverage", {})
+        if internal_comparison.get("summary", {}).get("review_needed_count") is not None:
+            bucket["review_needed_count"] = internal_comparison.get("summary", {}).get("review_needed_count", 0)
         components_map[comp_name] = bucket
 
     status_counts = {status: 0 for status in USER_STATUS_ORDER}
@@ -2477,6 +2644,29 @@ def generate_user_friendly_markdown(user_comparison: dict[str, Any]) -> str:
         lines.append(f"## Component: {comp_name}")
         lines.append("")
         comp_bucket = components.get(comp_name, {})
+        schema_cov = comp_bucket.get("schema_coverage", {})
+        if schema_cov:
+            lines.append("### Schema Coverage")
+            lines.append("")
+            if schema_cov.get("has_schema"):
+                lines.append("| Metric | Count |")
+                lines.append("|---|---:|")
+                lines.append(f"| Findings classified by schema rule | {schema_cov.get('by_schema_rule', 0)} |")
+                lines.append(f"| Findings using fallback behavior | {schema_cov.get('by_fallback', 0)} |")
+                lines.append(f"| Findings ignored by schema | {schema_cov.get('ignored_by_schema', 0)} |")
+                lines.append(f"| Pass findings from schema | {schema_cov.get('pass_by_schema', 0)} |")
+                lines.append(f"| Review needed | {schema_cov.get('review_needed', 0)} |")
+            else:
+                lines.append("- No schema file found for this component. Findings use fallback behavior.")
+            lines.append("")
+
+        review_needed_count = comp_bucket.get("review_needed_count", 0)
+        if review_needed_count:
+            lines.append("### Review Needed")
+            lines.append("")
+            lines.append(f"**{review_needed_count}** finding(s) require reviewer attention.")
+            lines.append("")
+
         for status in USER_STATUS_ORDER:
             findings = comp_bucket.get(status, [])
             if not findings:
@@ -2634,6 +2824,33 @@ def generate_markdown_report(comparison: dict[str, Any], source: dict[str, Any],
         lines.append(f"| {resource_type.capitalize()} | {src_count} | {tgt_count}{marker} |")
     lines.append("")
 
+    # Schema coverage summary
+    schema_cov = comparison.get("schema_coverage", {})
+    if schema_cov:
+        lines.append("## Schema Coverage Summary")
+        lines.append("")
+        if schema_cov.get("has_schema"):
+            cov_header = "| Metric | Count |"
+            cov_sep = "|--------|------:|"
+            lines.append(cov_header)
+            lines.append(cov_sep)
+            lines.append(f"| Findings classified by schema rule | {schema_cov.get('by_schema_rule', 0)} |")
+            lines.append(f"| Findings using fallback behavior | {schema_cov.get('by_fallback', 0)} |")
+            lines.append(f"| Findings ignored by schema | {schema_cov.get('ignored_by_schema', 0)} |")
+            lines.append(f"| Pass findings from schema | {schema_cov.get('pass_by_schema', 0)} |")
+            lines.append(f"| Review needed | {schema_cov.get('review_needed', 0)} |")
+        else:
+            lines.append("- No schema file found for this component. All findings use fallback behavior.")
+        lines.append("")
+
+    # Review-needed findings
+    _rn_count = comparison.get("summary", {}).get("review_needed_count", 0)
+    if _rn_count > 0:
+        lines.append("## Review Needed")
+        lines.append("")
+        lines.append(f"**{_rn_count}** finding(s) require reviewer attention.")
+        lines.append("")
+
     return "\n".join(lines)
 
 
@@ -2767,6 +2984,37 @@ def generate_all_markdown_report(aggregate: dict[str, Any], scope_label: str = "
             diff_msg = d.get("message", "")[:100]
             reason = d.get("classification_reason", "")[:60]
             lines.append(f"| {sev} | {mode} | {res_name} | {key_name} | {diff_msg} | {reason} |")
+        lines.append("")
+
+    # Schema coverage per component
+    any_coverage = any(c.get("schema_coverage") for c in components)
+    if any_coverage:
+        lines.append("## Aggregate Schema Coverage")
+        lines.append("")
+        lines.append("| Component | Has Schema | By Rule | Fallback | Ignored | Pass | Review Needed |")
+        lines.append("|---|:---:|---:|---:|---:|---:|---:|")
+        for comp in components:
+            sc = comp.get("schema_coverage", {})
+            has = "yes" if sc.get("has_schema") else "no"
+            lines.append(
+                f"| {comp['name']} | {has} "
+                f"| {sc.get('by_schema_rule', 0)} | {sc.get('by_fallback', 0)} "
+                f"| {sc.get('ignored_by_schema', 0)} | {sc.get('pass_by_schema', 0)} "
+                f"| {sc.get('review_needed', 0)} |"
+            )
+        lines.append("")
+
+    # Aggregate review-needed
+    total_rn = sum(c.get("review_needed_count", 0) for c in components)
+    if total_rn > 0:
+        lines.append("## Review Needed")
+        lines.append("")
+        lines.append(f"**{total_rn}** finding(s) across all components require reviewer attention.")
+        lines.append("")
+        for comp in components:
+            rn_count = comp.get("review_needed_count", 0)
+            if rn_count > 0:
+                lines.append(f"- **{comp['name']}**: {rn_count} finding(s)")
         lines.append("")
 
     return "\n".join(lines)

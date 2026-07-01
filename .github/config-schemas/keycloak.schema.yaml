@@ -524,3 +524,19 @@ settings:
     introduced_in: "2025-06"
     ignore_if_absent_in_source: true
     notes: "Newer build optimization flag; may not exist in older environments"
+
+# ---------------------------------------------------------------------------
+# Resource-level ignore rules for generated Kubernetes/Helm resources
+# ---------------------------------------------------------------------------
+
+resource_rules:
+  - kind: Secret
+    name_pattern: "^sh\\.helm\\.release\\.v1\\.keycloak\\.v\\d+$"
+    compare_mode: ignore
+    severity: ignore
+    reason: Helm release revision secrets are generated metadata.
+  - kind: ConfigMap
+    name_pattern: "^kube-root-ca\\.crt$"
+    compare_mode: ignore
+    severity: ignore
+    reason: Kubernetes-generated root CA bundle differs per cluster.
