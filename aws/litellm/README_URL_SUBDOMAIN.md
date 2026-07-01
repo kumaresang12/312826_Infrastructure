@@ -266,11 +266,10 @@ Then re-apply Terraform.
 ❌ Bad:  devops20_bg.reinventionai.accenture.com (may cause issues)
 ```
 
-### Q: Do I need to redeploy everything?
-**A:** No! Only LiteLLM needs to be redeployed. The `environment_name` stays the same, so:
-- Foundation: ✅ No changes needed
-- Other services: ✅ No changes needed
-- LiteLLM: ⚠️ Needs terraform apply
+**A:** It depends:
+- If you set `url_subdomain` explicitly, only LiteLLM needs to be redeployed.
+- If you rely on the Foundation-provided SSM parameter (`/${environment_name}/riai/environment/subdomain_name`), run the Foundation pipeline once first to create/update it.
+- Other services only need redeploy if they construct external URLs themselves and do not solely rely on the Foundation `base_url` value.
 
 ### Q: What happens to the old URL?
 **A:** The old URL continues to work if you keep the DNS record. You can run both in parallel!
