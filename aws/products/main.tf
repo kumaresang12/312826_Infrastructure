@@ -6,19 +6,6 @@
 # feature flags.
 # =============================================================================
 
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-    keycloak = {
-      source  = "keycloak/keycloak"
-      version = "~> 5.0"
-    }
-  }
-}
-
 provider "aws" {
   region = var.aws_region
 
@@ -34,6 +21,28 @@ provider "keycloak" {
   username  = local.keycloak_admin_user
   password  = local.keycloak_admin_password
   url       = local.keycloak_external_url
+}
+
+# Connect to EKS cluster for Kubernetes resources (Canvas DB init)
+data "aws_eks_cluster" "cluster" {
+  name = local.eks_cluster_name
+}
+
+data "aws_eks_cluster_auth" "cluster" {
+  name = local.eks_cluster_name
+}
+
+provider "kubernetes" {
+  host                   = data.aws_eks_cluster.cluster.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
+  token                  = data.aws_eks_cluster_auth.cluster.token
+}
+
+provider "kubectl" {
+  host                   = data.aws_eks_cluster.cluster.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
+  token                  = data.aws_eks_cluster_auth.cluster.token
+  load_config_file       = false
 }
 
 # Get current AWS account ID and region
@@ -121,6 +130,20 @@ module "canvas" {
   codegen_apps_enable_fargate_spot     = var.codegen_apps_enable_fargate_spot
   codegen_apps_container_insights      = var.codegen_apps_container_insights
 
+  # Canvas Module Aurora Database Configuration
+  canvas_databases = var.canvas_databases
+  
+  # Canvas Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Canvas Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
   # Tags
   tags = local.common_tags
 }
@@ -170,6 +193,23 @@ module "control_tower" {
   control_tower_path   = var.control_tower_path
   environment_base_url = local.environment_base_url
 
+  # Kubernetes namespace
+  controltower_namespace = var.controltower_namespace
+
+  # Control Tower Module Aurora Database Configuration
+  controltower_databases = var.controltower_databases
+  
+  # Control Tower Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Control Tower Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
   # Tags
   tags = local.common_tags
 }
@@ -200,6 +240,72 @@ module "enterprise_memory" {
   domain_name            = var.domain_name
   enterprise_memory_path = var.enterprise_memory_path
   environment_base_url   = local.environment_base_url
+
+  # Kubernetes namespace
+  enterprisememory_namespace = var.enterprisememory_namespace
+
+  # Enterprise Memory Module Aurora Database Configuration
+  enterprisememory_databases = var.enterprisememory_databases
+  
+  # Enterprise Memory Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Enterprise Memory Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Tools Module
+# =============================================================================
+
+module "tools" {
+  source = "./modules/tools"
+  count  = var.enable_tools ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+  enable_tools     = true
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # URL configuration
+  domain_name          = var.domain_name
+  tools_path           = var.tools_path
+  environment_base_url = local.environment_base_url
+
+  # Kubernetes namespace
+  tools_namespace = var.tools_namespace
+
+  # Tools Module Aurora Database Configuration
+  tools_databases = var.tools_databases
+
+  # Tools Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Tools Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
 
   # Tags
   tags = local.common_tags
@@ -233,6 +339,24 @@ module "integration_hub" {
   environment_base_url = local.environment_base_url
 
   ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
+
+  # Kubernetes namespace
+  integration_hub_namespace = var.integration_hub_namespace
+
+  # Integration Hub Module Aurora Database Configuration
+  integrationhub_databases = var.integrationhub_databases
+  
+  # Integration Hub Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Integration Hub Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
   # Tags
   tags = local.common_tags
 }
@@ -274,4 +398,3 @@ module "ump" {
   # Tags
   tags = local.common_tags
 }
-

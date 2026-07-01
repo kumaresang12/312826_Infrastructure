@@ -302,7 +302,7 @@ litellm_model_list = [
       complexity_router_config = {
         tiers = {
           SIMPLE    = "vertex-gemini-3.1-flash-lite"
-          MEDIUM    = "qwen.qwen3-next-80b-a3b"
+          MEDIUM    = "bedrock-claude-sonnet-4-5"
           COMPLEX   = "gpt-5.5"
           REASONING = "bedrock-claude-opus-4-7"
         }
