@@ -1,0 +1,205 @@
+# =============================================================================
+# Generic OpenTofu Import Workflow
+# =============================================================================
+# Imports existing AWS resources into OpenTofu state without creating or
+# modifying infrastructure. Useful for adopting manually-created resources.
+#
+# Usage:
+#   1. Navigate to Actions → OpenTofu Import Resource
+#   2. Select environment and module
+#   3. Provide resource address and AWS resource ID
+#   4. Run — the resource will be imported into state
+# =============================================================================
+
+name: OT Import Resource
+run-name: "OT Import [${{ inputs.environment }} / ${{ inputs.module }}] ${{ inputs.resource_address }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops03, dev01, adobe)'
+        required: true
+        type: string
+      module:
+        description: 'Module to import into'
+        required: true
+        type: choice
+        options:
+          - products
+          - foundation
+          - aurora
+          - keycloak
+          - temporal
+          - milvus
+          - kafka
+          - redis
+          - minio
+          - litellm
+          - keda
+          - opa
+      resource_address:
+        description: 'Terraform resource address (e.g., module.canvas[0].aws_iam_role.lambda_execution[0])'
+        required: true
+        type: string
+      resource_id:
+        description: 'AWS resource ID (e.g., role name, ARN, SG ID)'
+        required: true
+        type: string
+
+env:
+  TOFU_VERSION: '1.10.6'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  import:
+    name: Import - ${{ inputs.environment }} / ${{ inputs.module }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Variables
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+          # Map module to working directory
+          MODULE="${{ inputs.module }}"
+          case "$MODULE" in
+            foundation) WORKING_DIR="aws/foundation" ; APP_NAME="foundation" ;;
+            aurora)     WORKING_DIR="aws/aurora" ; APP_NAME="aurora" ;;
+            keycloak)   WORKING_DIR="aws/keycloak" ; APP_NAME="keycloak" ;;
+            temporal)   WORKING_DIR="aws/temporal" ; APP_NAME="temporal" ;;
+            milvus)     WORKING_DIR="aws/milvus" ; APP_NAME="milvus" ;;
+            kafka)      WORKING_DIR="aws/kafka" ; APP_NAME="kafka" ;;
+            redis)      WORKING_DIR="aws/redis" ; APP_NAME="redis" ;;
+            minio)      WORKING_DIR="aws/minio" ; APP_NAME="minio" ;;
+            litellm)    WORKING_DIR="aws/litellm" ; APP_NAME="litellm" ;;
+            keda)       WORKING_DIR="aws/keda" ; APP_NAME="keda" ;;
+            opa)        WORKING_DIR="aws/opa" ; APP_NAME="opa" ;;
+            products)   WORKING_DIR="aws/products" ; APP_NAME="products" ;;
+            *)          echo "❌ Unknown module: $MODULE" ; exit 1 ;;
+          esac
+
+          echo "working_dir=${WORKING_DIR}" >> $GITHUB_OUTPUT
+          echo "app_name=${APP_NAME}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ steps.aws-vars.outputs.working_dir }}
+          application-name: ${{ steps.aws-vars.outputs.app_name }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Variable Arguments
+        id: vars
+        working-directory: ${{ steps.aws-vars.outputs.working_dir }}
+        env:
+          PRODUCTS_INSTALLED: ${{ vars.PRODUCTS_INSTALLED }}
+        run: |
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+
+          # Determine tfvars file
+          case "$ENV_TYPE" in
+            sandbox)     TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
+            development) TF_VARS_FILE="tfvars/development.tfvars" ;;
+            test)        TF_VARS_FILE="tfvars/test.tfvars" ;;
+            performance) TF_VARS_FILE="tfvars/performance.tfvars" ;;
+            production)  TF_VARS_FILE="tfvars/production.tfvars" ;;
+            *)           TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
+          esac
+
+          SAFE_ENV="$(basename -- "${{ inputs.environment }}")"
+
+          VAR_ARGS=(-var-file="tfvars/base.tfvars" -var-file="${TF_VARS_FILE}")
+          [ -f "tfvars/${SAFE_ENV}.tfvars" ] && VAR_ARGS+=(-var-file="tfvars/${SAFE_ENV}.tfvars")
+
+          VAR_ARGS+=(
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
+
+          [ -n "${{ vars.MANAGED_BY }}" ] && VAR_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          [ -n "${{ vars.DOMAIN_NAME }}" ] && VAR_ARGS+=(-var="domain_name=${{ vars.DOMAIN_NAME }}")
+
+          # Products-specific variables
+          if [ "${{ inputs.module }}" == "products" ]; then
+            VAR_ARGS+=(-var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}")
+
+            if [ -n "$PRODUCTS_INSTALLED" ]; then
+              IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
+              for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct; do
+                VAR_ARGS+=(-var="enable_${p}=false")
+              done
+              for product in "${PRODUCTS[@]}"; do
+                product=$(echo "$product" | xargs | tr '[:upper:]' '[:lower:]')
+                case "$product" in
+                  marketplace|canvas|canvas_ide|control_tower|tools|connectors|ump|construct)
+                    VAR_ARGS+=(-var="enable_${product}=true") ;;
+                  ent_memory|enterprise_memory)
+                    VAR_ARGS+=(-var="enable_enterprise_memory=true") ;;
+                  integration_hub)
+                    VAR_ARGS+=(-var="enable_integration_hub=true") ;;
+                  full_platform)
+                    for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct; do
+                      VAR_ARGS+=(-var="enable_${p}=true")
+                    done ;;
+                esac
+              done
+            fi
+
+            [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ] && VAR_ARGS+=(-var="keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}")
+            [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ] && VAR_ARGS+=(-var="keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}")
+            [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}" ] && VAR_ARGS+=(-var="oidc_identity_provider_alias=${{ vars.OIDC_IDENTITY_PROVIDER_ALIAS }}")
+            [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ] && VAR_ARGS+=(-var="oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}")
+            [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ] && VAR_ARGS+=(-var="codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}")
+            [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ] && VAR_ARGS+=(-var="ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}")
+          fi
+
+          # Export for next step
+          printf '%s\n' "${VAR_ARGS[@]}" > /tmp/var_args.txt
+
+      - name: Import Resource
+        working-directory: ${{ steps.aws-vars.outputs.working_dir }}
+        run: |
+          mapfile -t VAR_ARGS < /tmp/var_args.txt
+
+          RESOURCE_ADDRESS="${{ inputs.resource_address }}"
+          RESOURCE_ID="${{ inputs.resource_id }}"
+
+          echo "🔄 Importing: $RESOURCE_ADDRESS → $RESOURCE_ID"
+          echo ""
+
+          if tofu state show "$RESOURCE_ADDRESS" > /dev/null 2>&1; then
+            echo "✓ Resource already in state — nothing to do"
+            exit 0
+          fi
+
+          tofu import "${VAR_ARGS[@]}" "$RESOURCE_ADDRESS" "$RESOURCE_ID"
+          echo ""
+          echo "✅ Import successful"
