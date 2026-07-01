@@ -1,0 +1,55 @@
+# =============================================================================
+# SRE Apps Cluster — AWS Deployment
+# =============================================================================
+# Placeholder — full implementation pending merge of aws/sre_apps module.
+# =============================================================================
+
+name: OT SRE Apps Cluster AWS Deployment
+run-name: "OT SRE Apps [${{ inputs.stage }}] by @${{ github.actor }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'Deployment stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      account_alias:
+        description: 'AWS account alias (e.g. ENGINEERING)'
+        required: false
+        type: string
+        default: 'ENGINEERING'
+      cluster_name:
+        description: 'Cluster name override (default: riai-sre)'
+        required: false
+        type: string
+        default: ''
+      acm_certificate_arn:
+        description: 'ACM certificate ARN for the ALB HTTPS listener'
+        required: true
+        type: string
+        default: 'arn:aws:acm:us-east-1:952787156724:certificate/80cc9229-a817-4851-a9ee-4cd4ab104b91'
+      ot_command_arguments:
+        description: 'Additional OpenTofu arguments'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  placeholder:
+    name: Pending Implementation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Not yet available
+        run: |
+          echo "The aws/sre_apps Terraform module has not been merged yet."
+          echo "Stage requested: ${{ inputs.stage }}"
+          echo "Re-run after the sre_apps module is on this branch."
