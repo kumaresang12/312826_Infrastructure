@@ -43,9 +43,9 @@ variable "opa_sync_interval_seconds" {
 }
 
 variable "opa_persist_interval_seconds" {
-  description = "Interval in seconds for the persistence sidecar to snapshot the OPA Data API state to the S3-mounted volume"
+  description = "Interval in seconds for the persistence sidecar to snapshot the OPA Data API state to the S3-mounted volume. Lower values reduce data loss on crash but increase S3 PutObject request costs (each cycle writes one file per data key)."
   type        = number
-  default     = 30
+  default     = 5
 }
 
 variable "opa_s3_noncurrent_version_days" {

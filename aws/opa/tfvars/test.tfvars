@@ -18,6 +18,9 @@ opa_sync_interval_seconds = 30
 # Slightly longer than dev/sandbox to allow post-test audit of data state
 opa_s3_noncurrent_version_days = 14
 
+# Fast snapshot to capture state changes during test runs
+opa_persist_interval_seconds = 5
+
 # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
 opa_requests_cpu    = "50m"
 opa_requests_memory = "320Mi"
