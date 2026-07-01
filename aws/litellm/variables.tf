@@ -37,10 +37,10 @@ variable "url_subdomain" {
     
     Use this to decouple the external URL from the internal environment name:
     - environment_name = "devops20"     (for SSM paths, AWS resources, tags)
-    - url_subdomain    = "devops20_bg"  (for external URLs only)
+    - url_subdomain    = "devops20-bg"  (for external URLs only)
     
-    Example: With url_subdomain="devops20_bg" and domain_name="reinventionai.accenture.com",
-    the external URL becomes: https://devops20_bg.reinventionai.accenture.com/litellm/ui
+    Example: With url_subdomain="devops20-bg" and domain_name="reinventionai.accenture.com",
+    the external URL becomes: https://devops20-bg.reinventionai.accenture.com/litellm/ui
   EOT
   type        = string
   default     = ""
