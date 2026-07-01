@@ -88,7 +88,7 @@ jobs:
       - name: Resolve AWS account ID
         id: aws-vars
         run: |
-          ALIAS=$(echo "${{ inputs.account_alias }}" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
+          ALIAS="${{ inputs.account_alias }}"
           ACCOUNT_ID_VAR="AWS_${ALIAS}_ACCOUNT_ID"
           ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', inputs.account_alias)] }}"
 
