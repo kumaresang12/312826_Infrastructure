@@ -1,19 +1,7 @@
 # =============================================================================
 # SRE Apps Cluster — AWS Deployment
 # =============================================================================
-# Deploys the shared SRE ECS cluster infrastructure (VPC, ALB, ECS, KMS)
-# using OpenTofu.  This is a single-account, non-environment-scoped module;
-# it does NOT follow the standard environment matrix pattern.
-#
-# Apply this ONCE (or on change) before any apps are deployed.
-# App-specific resources (task definitions, services, listener rules) are
-# managed separately by the deploy-sre-app workflow in
-# 312826_DeveloperToolsAutomation.
-#
-# Stages:
-#   plan    — tofu init + plan, upload artifact, no changes made
-#   apply   — re-init + apply (downloads plan artifact)
-#   destroy — plan destroy + apply destroy (use with caution)
+# Placeholder — full implementation pending merge of aws/sre_apps module.
 # =============================================================================
 
 name: OT SRE Apps Cluster AWS Deployment
@@ -32,7 +20,7 @@ on:
           - destroy
         default: 'plan'
       account_alias:
-        description: 'AWS account alias (e.g. ENGINEERING). Resolves vars.AWS_<ALIAS>_ACCOUNT_ID'
+        description: 'AWS account alias (e.g. ENGINEERING)'
         required: false
         type: string
         default: 'ENGINEERING'
@@ -40,258 +28,28 @@ on:
         description: 'Cluster name override (default: riai-sre)'
         required: false
         type: string
-        default: 'riai-sre'
+        default: ''
       acm_certificate_arn:
         description: 'ACM certificate ARN for the ALB HTTPS listener'
         required: true
         type: string
         default: 'arn:aws:acm:us-east-1:952787156724:certificate/80cc9229-a817-4851-a9ee-4cd4ab104b91'
       ot_command_arguments:
-        description: 'Additional OpenTofu arguments (e.g. -target=aws_vpc.sre_apps)'
+        description: 'Additional OpenTofu arguments'
         required: false
         type: string
         default: ''
 
-env:
-  TOFU_VERSION: '1.10.6'
-  APPLICATION_NAME: 'sre-apps'
-  WORKING_DIRECTORY: 'aws/sre_apps'
-  AWS_REGION: 'us-east-1'
-
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  # ============================================
-  # JOB 1: OPENTOFU PLAN
-  # ============================================
-  opentofu-plan:
-    name: OpenTofu Plan
+  placeholder:
+    name: Pending Implementation
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
-    outputs:
-      plan_summary: ${{ steps.plan.outputs.plan_summary }}
-      account_id: ${{ steps.aws-vars.outputs.account_id }}
-
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v6
-
-      - name: Setup OpenTofu
-        uses: ./.github/actions/setup-opentofu
-        with:
-          version: ${{ env.TOFU_VERSION }}
-
-      - name: Resolve AWS account ID
-        id: aws-vars
+      - name: Not yet available
         run: |
-          ALIAS="${{ inputs.account_alias }}"
-          ACCOUNT_ID_VAR="AWS_${ALIAS}_ACCOUNT_ID"
-          ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', inputs.account_alias)] }}"
-
-          if [ -z "${ACCOUNT_ID}" ]; then
-            echo "❌ Could not resolve account ID from vars.${ACCOUNT_ID_VAR}"
-            exit 1
-          fi
-
-          echo "account_id=${ACCOUNT_ID}" >> $GITHUB_OUTPUT
-          echo "alias=${ALIAS}"           >> $GITHUB_OUTPUT
-          echo "📋 Account: ${ALIAS} (${ACCOUNT_ID})"
-
-      - name: Configure AWS Credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: arn:aws:iam::${{ steps.aws-vars.outputs.account_id }}:role/github-actions-deploy
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: OpenTofu Init
-        uses: ./.github/actions/opentofu-init
-        with:
-          working-directory: ${{ env.WORKING_DIRECTORY }}
-          application-name: ${{ env.APPLICATION_NAME }}
-          environment: master
-          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', inputs.account_alias)] }}
-          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', inputs.account_alias)] || env.AWS_REGION }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Write tfvars
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        run: |
-          CLUSTER_NAME="${{ inputs.cluster_name }}"
-
-          cat > ci.tfvars <<EOF
-          environment         = "master"
-          project_name        = "riai"
-          cluster_name        = "${CLUSTER_NAME}"
-          acm_certificate_arn = "${{ inputs.acm_certificate_arn }}"
-
-          # OIDC (Keycloak) — set vars/secrets in repo settings to enable
-          oidc_enabled       = ${{ vars.SRE_UTILS_OIDC_ISSUER != '' && vars.SRE_UTILS_OIDC_CLIENT_ID != '' }}
-          oidc_issuer        = "${{ vars.SRE_UTILS_OIDC_ISSUER }}"
-          oidc_client_id     = "${{ vars.SRE_UTILS_OIDC_CLIENT_ID }}"
-          oidc_client_secret = "${{ secrets.SRE_UTILS_OIDC_CLIENT_SECRET }}"
-
-          tags = {
-            ManagedBy  = "opentofu"
-            DeployedBy = "github-actions"
-            Repository = "${{ github.repository }}"
-          }
-          EOF
-
-          echo "### OpenTofu Variables" >> $GITHUB_STEP_SUMMARY
-          echo '```hcl' >> $GITHUB_STEP_SUMMARY
-          sed 's/oidc_client_secret.*/oidc_client_secret = "***REDACTED***"/' ci.tfvars >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-
-      - name: OpenTofu Plan
-        id: plan
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        run: |
-          DESTROY_FLAG=""
-          [ "${{ inputs.stage }}" = "destroy" ] && DESTROY_FLAG="-destroy"
-
-          EXTRA_ARGS="${{ inputs.ot_command_arguments }}"
-          if [ -n "$EXTRA_ARGS" ] && ! echo "$EXTRA_ARGS" | grep -qE '^[-a-zA-Z0-9_./=,: ]+$'; then
-            echo "❌ ot_command_arguments contains unsupported characters. Allowed: letters, numbers, space, and - _ . / = : ,"
-            exit 1
-          fi
-
-          tofu plan \
-            -var-file=ci.tfvars \
-            -out=tfplan \
-            -no-color \
-            ${DESTROY_FLAG} \
-            ${EXTRA_ARGS} \
-            2>&1 | tee plan-output.txt
-
-          SUMMARY=$(grep -E "^Plan:|^No changes\." plan-output.txt | tail -1 || echo "See log for details")
-          echo "plan_summary=${SUMMARY}" >> $GITHUB_OUTPUT
-
-          echo "### OpenTofu Plan" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -60 plan-output.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-
-      - name: Upload plan artifact
-        uses: actions/upload-artifact@v5
-        with:
-          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
-          path: ${{ env.WORKING_DIRECTORY }}
-          retention-days: 5
-
-  # ============================================
-  # JOB 2: OPENTOFU APPLY
-  # ============================================
-  opentofu-apply:
-    name: OpenTofu Apply
-    runs-on: ubuntu-latest
-    needs: opentofu-plan
-    if: inputs.stage == 'apply'
-    permissions:
-      id-token: write
-      contents: read
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v6
-
-      - name: Setup OpenTofu
-        uses: ./.github/actions/setup-opentofu
-        with:
-          version: ${{ env.TOFU_VERSION }}
-
-      - name: Configure AWS Credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: arn:aws:iam::${{ needs.opentofu-plan.outputs.account_id }}:role/github-actions-deploy
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Download plan artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
-          path: ${{ env.WORKING_DIRECTORY }}
-
-      - name: OpenTofu Init
-        uses: ./.github/actions/opentofu-init
-        with:
-          working-directory: ${{ env.WORKING_DIRECTORY }}
-          application-name: ${{ env.APPLICATION_NAME }}
-          environment: master
-          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', inputs.account_alias)] }}
-          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', inputs.account_alias)] || env.AWS_REGION }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: OpenTofu Apply
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        run: |
-          tofu apply -auto-approve tfplan 2>&1 | tee apply-output.txt
-
-          echo "### OpenTofu Apply — SUCCESS ✅" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -40 apply-output.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-
-      - name: Show outputs
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        run: |
-          echo "### Outputs" >> $GITHUB_STEP_SUMMARY
-          echo '```json' >> $GITHUB_STEP_SUMMARY
-          tofu output -json >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-
-  # ============================================
-  # JOB 3: OPENTOFU DESTROY
-  # ============================================
-  opentofu-destroy:
-    name: OpenTofu Destroy
-    runs-on: ubuntu-latest
-    needs: opentofu-plan
-    if: inputs.stage == 'destroy'
-    permissions:
-      id-token: write
-      contents: read
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v6
-
-      - name: Setup OpenTofu
-        uses: ./.github/actions/setup-opentofu
-        with:
-          version: ${{ env.TOFU_VERSION }}
-
-      - name: Configure AWS Credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: arn:aws:iam::${{ needs.opentofu-plan.outputs.account_id }}:role/github-actions-deploy
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Download plan artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
-          path: ${{ env.WORKING_DIRECTORY }}
-
-      - name: OpenTofu Init
-        uses: ./.github/actions/opentofu-init
-        with:
-          working-directory: ${{ env.WORKING_DIRECTORY }}
-          application-name: ${{ env.APPLICATION_NAME }}
-          environment: master
-          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', inputs.account_alias)] }}
-          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', inputs.account_alias)] || env.AWS_REGION }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: OpenTofu Destroy
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        run: |
-          tofu apply -auto-approve tfplan 2>&1 | tee destroy-output.txt
-
-          echo "### OpenTofu Destroy — COMPLETE ✅" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -40 destroy-output.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "The aws/sre_apps Terraform module has not been merged yet."
+          echo "Stage requested: ${{ inputs.stage }}"
+          echo "Re-run after the sre_apps module is on this branch."
