@@ -153,12 +153,18 @@ jobs:
           DESTROY_FLAG=""
           [ "${{ inputs.stage }}" = "destroy" ] && DESTROY_FLAG="-destroy"
 
+          EXTRA_ARGS="${{ inputs.ot_command_arguments }}"
+          if [ -n "$EXTRA_ARGS" ] && ! echo "$EXTRA_ARGS" | grep -qE '^[-a-zA-Z0-9_./=,: ]+$'; then
+            echo "❌ ot_command_arguments contains unsupported characters. Allowed: letters, numbers, space, and - _ . / = : ,"
+            exit 1
+          fi
+
           tofu plan \
             -var-file=ci.tfvars \
             -out=tfplan \
             -no-color \
             ${DESTROY_FLAG} \
-            ${{ inputs.ot_command_arguments }} \
+            ${EXTRA_ARGS} \
             2>&1 | tee plan-output.txt
 
           SUMMARY=$(grep -E "^Plan:|^No changes\." plan-output.txt | tail -1 || echo "See log for details")
