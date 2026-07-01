@@ -15,6 +15,9 @@ environment_type = "sandbox"
 # Faster sync for development (30 seconds)
 opa_sync_interval_seconds = 30
 
+# Short retention — sandbox is ephemeral and cost-sensitive
+opa_s3_noncurrent_version_days = 7
+
 # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
 opa_requests_cpu    = "50m"
 opa_requests_memory = "320Mi"

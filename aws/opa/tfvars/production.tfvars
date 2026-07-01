@@ -15,6 +15,9 @@ environment_type = "production"
 # Faster sync for production (30 seconds)
 opa_sync_interval_seconds = 30
 
+# 90 days for compliance/audit window in production
+opa_s3_noncurrent_version_days = 90
+
 # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
 opa_requests_cpu    = "50m"
 opa_requests_memory = "320Mi"

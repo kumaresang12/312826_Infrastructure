@@ -35,6 +35,64 @@ resource "aws_s3_bucket_versioning" "opa_s3_versioning" {
   }
 }
 
+# Lifecycle rules for the OPA S3 bucket.
+#
+# Rule 1 — opa/data/ (high-churn): the data-persistence sidecar overwrites
+# files every opa_persist_interval_seconds seconds, creating a new S3 version
+# each time. Non-current versions expire after opa_s3_noncurrent_version_days
+# (default 30). Expired delete markers are also cleaned up automatically.
+#
+# Rule 2 — opa/bundles/ (low-churn): keep only the 3 most recent non-current
+# versions of bundle.tar.gz for rollback, without unbounded growth.
+resource "aws_s3_bucket_lifecycle_configuration" "opa_s3_lifecycle" {
+  bucket = aws_s3_bucket.opa_s3_configmap.id
+
+  rule {
+    id     = "expire-old-data-versions"
+    status = "Enabled"
+
+    filter {
+      prefix = "opa/data/"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.opa_s3_noncurrent_version_days
+    }
+
+    # Remove delete markers left after all versions of an object are gone,
+    # preventing marker accumulation on the opa/data/ prefix.
+    expiration {
+      expired_object_delete_marker = true
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+
+  rule {
+    id     = "cap-bundle-versions"
+    status = "Enabled"
+
+    filter {
+      prefix = "opa/bundles/"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days           = var.opa_s3_noncurrent_version_days
+      newer_noncurrent_versions = 3
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
 resource "aws_s3_object" "prefix_opa" {
   bucket  = aws_s3_bucket.opa_s3_configmap.id
   key     = "opa/"

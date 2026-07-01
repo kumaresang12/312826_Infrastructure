@@ -48,6 +48,12 @@ variable "opa_persist_interval_seconds" {
   default     = 30
 }
 
+variable "opa_s3_noncurrent_version_days" {
+  description = "Days to retain non-current S3 object versions. The data-persistence sidecar writes every opa_persist_interval_seconds, so versions accumulate quickly. Set higher in production for a longer audit window."
+  type        = number
+  default     = 30
+}
+
 variable "opa_bearer_token" {
   description = "Optional: explicit OPA bearer token. If empty, a 64-character alphanumeric token is generated and stored in SSM."
   type        = string
