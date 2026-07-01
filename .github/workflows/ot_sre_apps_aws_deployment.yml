@@ -40,7 +40,7 @@ on:
         description: 'Cluster name override (default: riai-sre)'
         required: false
         type: string
-        default: ''
+        default: 'riai-sre'
       acm_certificate_arn:
         description: 'ACM certificate ARN for the ALB HTTPS listener'
         required: true
