@@ -413,8 +413,9 @@ jobs:
 
       # EKS access is optional for plan (only needed for database_setup)
       # For apply/destroy, EKS access is always enabled (see those jobs)
+      # We need to get the cluster name if any job downstream needs EKS access
       - name: Setup EKS Access
-        if: inputs.database_setup == 'yes'
+        if: inputs.database_setup == 'yes' || needs.resolve-products.outputs.needs_eks_access == 'true'
         id: eks-access
         uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
