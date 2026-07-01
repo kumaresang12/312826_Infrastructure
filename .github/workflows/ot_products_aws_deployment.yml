@@ -424,7 +424,7 @@ jobs:
           whitelist-runner-ip: 'false'
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
+        if: inputs.database_setup == 'yes' || needs.resolve-products.outputs.needs_eks_access == 'true'
         id: whitelist-ip
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -433,7 +433,7 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
+        if: inputs.database_setup == 'yes' || needs.resolve-products.outputs.needs_eks_access == 'true'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
@@ -549,7 +549,7 @@ jobs:
           retention-days: 5
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always() && (inputs.database_setup == 'yes' || needs.resolve-products.outputs.needs_eks_access == 'true')
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
