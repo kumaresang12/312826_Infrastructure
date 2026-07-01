@@ -9,8 +9,10 @@ data "aws_ssm_parameter" "eks_cluster_name" {
 }
 
 # Subdomain Name from SSM (for external URLs) - written by Foundation
+# Optional: only read if url_subdomain is not provided (backwards compatible)
 data "aws_ssm_parameter" "subdomain_name" {
-  name = "${local.ssm_prefix}/environment/subdomain_name"
+  count = var.url_subdomain == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/subdomain_name"
 }
 
 # Aurora connection details (only when using external database mode)

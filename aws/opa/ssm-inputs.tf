@@ -47,8 +47,10 @@ data "aws_ssm_parameter" "environment_base_url" {
 }
 
 # Subdomain from Foundation (for external URLs)
+# Optional: only read if use_ssm_domain is enabled (backwards compatible)
 data "aws_ssm_parameter" "subdomain_name" {
-  name = "${local.ssm_prefix}/environment/subdomain_name"
+  count = var.use_ssm_domain && var.domain_name == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/subdomain_name"
 }
 
 # -----------------------------------------------------------------------------
@@ -81,7 +83,7 @@ locals {
   )
   
   # Subdomain for external URLs (from Foundation SSM, defaults to environment_name)
-  subdomain_name = try(data.aws_ssm_parameter.subdomain_name.value, var.environment_name)
+  subdomain_name = try(data.aws_ssm_parameter.subdomain_name[0].value, var.environment_name)
   
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"

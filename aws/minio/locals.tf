@@ -26,7 +26,7 @@ locals {
   nginx_ingress_target_group_arn = var.enable_alb_integration && var.use_nginx_ingress ? data.aws_ssm_parameter.nginx_ingress_target_group_arn[0].value : ""
 
   # Subdomain for external URLs (from Foundation SSM, defaults to environment_name)
-  subdomain_name = try(data.aws_ssm_parameter.subdomain_name.value, var.environment_name)
+  subdomain_name = try(data.aws_ssm_parameter.subdomain_name[0].value, var.environment_name)
 
   # =============================================================================
   # Common tags for all resources

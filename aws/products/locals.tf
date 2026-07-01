@@ -18,7 +18,7 @@ locals {
   )
 
   # Subdomain for external URLs (from Foundation SSM, defaults to environment_name)
-  subdomain_name = try(data.aws_ssm_parameter.subdomain_name.value, var.environment_name)
+  subdomain_name = try(data.aws_ssm_parameter.subdomain_name[0].value, var.environment_name)
 
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"

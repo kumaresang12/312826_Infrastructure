@@ -16,7 +16,7 @@ locals {
   # Priority: 1) url_subdomain variable, 2) SSM subdomain_name (from Foundation), 3) environment_name
   url_subdomain = (
     var.url_subdomain != "" ? var.url_subdomain : 
-    try(data.aws_ssm_parameter.subdomain_name.value, var.environment_name)
+    try(data.aws_ssm_parameter.subdomain_name[0].value, var.environment_name)
   )
 
   # Common tags for all resources

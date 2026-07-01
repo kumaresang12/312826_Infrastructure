@@ -56,5 +56,6 @@ data "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
 # Subdomain Configuration (from Foundation pipeline) - For external URLs
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "subdomain_name" {
-  name = "${local.ssm_prefix}/environment/subdomain_name"
+  count = var.domain_name != "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/subdomain_name"
 }
