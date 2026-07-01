@@ -105,6 +105,19 @@ resource "aws_s3_object" "prefix_bundles" {
   content = ""
 }
 
+# Upload OPA bundle to S3.
+# The bundle.tar.gz must exist at this path before running tofu apply.
+# Build it locally with: aws/opa/opa-config/build-bundle.sh
+# The etag ensures Terraform re-uploads the bundle whenever its content changes.
+resource "aws_s3_object" "opa_bundle" {
+  bucket = aws_s3_bucket.opa_s3_configmap.id
+  key    = "opa/bundles/bundle.tar.gz"
+  source = "${path.module}/opa-config/bundle.tar.gz"
+  etag   = filemd5("${path.module}/opa-config/bundle.tar.gz")
+
+  depends_on = [aws_s3_object.prefix_bundles]
+}
+
 # Persistence prefix for OPA Data API writes (mounted via Mountpoint for S3 CSI driver)
 resource "aws_s3_object" "prefix_data" {
   bucket  = aws_s3_bucket.opa_s3_configmap.id
@@ -337,6 +350,7 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
     kubernetes_service_account.opa_sa,
     kubernetes_secret.opa_credentials,
     kubectl_manifest.opa_s3_persistence_pvc,
+    aws_s3_object.opa_bundle,
   ]
 }
 
