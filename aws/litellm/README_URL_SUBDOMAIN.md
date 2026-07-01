@@ -41,7 +41,7 @@ url_subdomain    = "devops20-bg"  # Custom subdomain
 
 **Result:**
 ```
-External URL:     https://devops20_bg.reinventionai.accenture.com/litellm/ui  ⬅️ Changed!
+External URL:     https://devops20-bg.reinventionai.accenture.com/litellm/ui  ⬅️ Changed!
 SSM Path:         /devops20/riai/litellm/...                                   ⬅️ Unchanged
 AWS Resources:    devops20-litellm-tg, devops20-litellm-irsa                  ⬅️ Unchanged
 Tags:             EnvironmentName: devops20                                    ⬅️ Unchanged
