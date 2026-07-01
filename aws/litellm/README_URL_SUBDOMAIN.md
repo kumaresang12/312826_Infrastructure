@@ -37,8 +37,7 @@ Tags:             EnvironmentName: devops20
 ```hcl
 environment_name = "devops20"
 domain_name      = "reinventionai.accenture.com"
-url_subdomain    = "devops20_bg"  # Custom subdomain
-```
+url_subdomain    = "devops20-bg"  # Custom subdomain
 
 **Result:**
 ```
