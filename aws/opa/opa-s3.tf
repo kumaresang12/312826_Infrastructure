@@ -54,67 +54,6 @@ resource "aws_s3_object" "prefix_data" {
   content = ""
 }
 
-# Upload OPA bundle to S3
-resource "aws_s3_object" "opa_bundle" {
-  count = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0
-
-  bucket = aws_s3_bucket.opa_s3_configmap.id
-  key    = "opa/bundles/bundle.tar.gz"
-  source = "${path.module}/opa-config/bundle.tar.gz"
-
-  # source_hash is the authoritative change-detection trigger for the AWS
-  # provider: whenever the local file's MD5 changes, OpenTofu re-uploads the
-  # object regardless of what is stored in state. etag mirrors the hash so the
-  # S3 object's ETag attribute stays accurate after upload.
-  source_hash = filemd5("${path.module}/opa-config/bundle.tar.gz")
-  etag        = filemd5("${path.module}/opa-config/bundle.tar.gz")
-
-  # Metadata tags for tracking
-  metadata = {
-    "policy-version"   = var.opa_policy_version
-    "semantic-version" = var.opa_semantic_version
-    "git-revision"     = var.opa_revision
-    "github-run-id"    = var.opa_github_run_id
-    "environment"      = var.environment_name
-    "bundle-type"      = "opa-bundle"
-  }
-
-  tags = local.common_tags
-}
-
-# =============================================================================
-# Seed sample OPA data to the S3 File System prefix (opa/data/)
-# =============================================================================
-# Each JSON file under opa-config/data/ is uploaded to S3 at opa/data/<name>
-# and exposed at /var/opa/data/<name> by the Mountpoint S3 CSI driver.
-#
-# File-to-OPA-path convention (how the sidecar derives the REST path):
-#   poc.json           -> GET /v1/data/poc           -> data.poc
-#   business_units.json-> GET /v1/data/business_units-> data.business_units
-#   roles.json         -> GET /v1/data/roles         -> data.roles
-#
-# Do NOT add files named data.json at the root — OPA merges those at root
-# level but the sidecar would derive path "data" (data.data) which is wrong.
-# =============================================================================
-locals {
-  opa_data_files = fileset("${path.module}/opa-config/data", "**/*.json")
-}
-
-resource "aws_s3_object" "opa_data_seed" {
-  for_each = local.opa_data_files
-
-  bucket       = aws_s3_bucket.opa_s3_configmap.id
-  key          = "opa/data/${each.value}"
-  source       = "${path.module}/opa-config/data/${each.value}"
-  source_hash  = filemd5("${path.module}/opa-config/data/${each.value}")
-  etag         = filemd5("${path.module}/opa-config/data/${each.value}")
-  content_type = "application/json"
-
-  tags = merge(local.common_tags, {
-    "data-type" = "opa-sample-data"
-  })
-}
-
 data "aws_caller_identity" "current" {}
 
 # =============================================================================

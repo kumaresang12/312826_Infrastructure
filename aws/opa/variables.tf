@@ -48,32 +48,6 @@ variable "opa_persist_interval_seconds" {
   default     = 30
 }
 
-
-
-variable "opa_policy_version" {
-  description = "OPA policy version (e.g., v1, v2)"
-  type        = string
-  default     = "v1"
-}
-
-variable "opa_semantic_version" {
-  description = "OPA bundle semantic version (e.g., 0.0.1-alpha)"
-  type        = string
-  default     = "0.0.1-alpha"
-}
-
-variable "opa_revision" {
-  description = "Git revision (short SHA) of the policies repository"
-  type        = string
-  default     = "unknown"
-}
-
-variable "opa_github_run_id" {
-  description = "GitHub Actions run ID that built this bundle"
-  type        = string
-  default     = "manual"
-}
-
 variable "opa_bearer_token" {
   description = "Optional: explicit OPA bearer token. If empty, a 64-character alphanumeric token is generated and stored in SSM."
   type        = string

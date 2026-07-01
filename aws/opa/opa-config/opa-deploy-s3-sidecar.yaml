@@ -38,14 +38,19 @@ spec:
           command: ["sh", "-c"]
           args:
            - |
-             set -euo pipefail
+             set -uo pipefail
              dnf -y install awscli python3 >/dev/null
              mkdir -p /bundle
 
-             # Download the initial bundle BEFORE starting the HTTP server so
-             # OPA never receives a 404 or a partial file on first poll.
-             echo "Downloading initial bundle from ${BUNDLE_S3_URI} ..."
-             aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz
+             # Wait for the bundle to appear in S3 before starting the HTTP
+             # server. This handles the race condition where the pod starts
+             # before 312826_OPA_Policies has pushed bundle.tar.gz, and also
+             # makes the container tolerant of an initially empty bucket.
+             echo "Waiting for bundle at ${BUNDLE_S3_URI} ..."
+             until aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz 2>/dev/null; do
+               echo "Bundle not available yet, retrying in 10s ..."
+               sleep 10
+             done
              echo "Initial bundle ready at $(date -Iseconds)"
 
              # Background loop: refresh the bundle on the configured interval.
