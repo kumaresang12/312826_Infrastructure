@@ -6,7 +6,7 @@
 # Redis is an in-memory data structure store, used as a database, cache,
 # message broker, and queue.
 #
-# Version: 7-alpine (lightweight Alpine-based image)
+# Version: 8-alpine (lightweight Alpine-based image)
 #
 # Prerequisites:
 #   - EKS cluster deployed (Foundation pipeline)

@@ -20,6 +20,7 @@ This script therefore:
 from __future__ import annotations
 
 import os
+import re
 import sys
 import subprocess
 import time
@@ -60,17 +61,22 @@ MILVUS_DATANODE_SERVICE_PORT: Final[str] = os.getenv("MILVUS_DATANODE_SERVICE_PO
 MILVUS_ETCD_SERVICE_NAME: Final[str] = os.getenv("MILVUS_ETCD_SERVICE_NAME", "milvus-etcd")
 MILVUS_ETCD_SERVICE_PORT: Final[str] = os.getenv("MILVUS_ETCD_SERVICE_PORT", "2379")
 
-MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME: Final[str] = os.getenv("MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME", "milvus-pulsar-zookeeper")
+# Pulsar service names default to regex patterns that match both the legacy naming
+# (milvus-pulsar-*) and the current v3 naming (milvus-pulsarv3-*). Override via env
+# var with an exact name to pin to a specific version.
+MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME: Final[str] = os.getenv("MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME", r"milvus-pulsar(?:v3)?-zookeeper")
 MILVUS_PULSAR_ZOOKEEPER_SERVICE_PORT: Final[str] = os.getenv("MILVUS_PULSAR_ZOOKEEPER_SERVICE_PORT", "8000")
 
-MILVUS_PULSAR_BOOKIE_SERVICE_NAME: Final[str] = os.getenv("MILVUS_PULSAR_BOOKIE_SERVICE_NAME", "milvus-pulsar-bookie")
+MILVUS_PULSAR_BOOKIE_SERVICE_NAME: Final[str] = os.getenv("MILVUS_PULSAR_BOOKIE_SERVICE_NAME", r"milvus-pulsar(?:v3)?-bookie")
 MILVUS_PULSAR_BOOKIE_SERVICE_PORT: Final[str] = os.getenv("MILVUS_PULSAR_BOOKIE_SERVICE_PORT", "8000")
 
-MILVUS_PULSAR_BROKER_SERVICE_NAME: Final[str] = os.getenv("MILVUS_PULSAR_BROKER_SERVICE_NAME", "milvus-pulsar-broker")
+MILVUS_PULSAR_BROKER_SERVICE_NAME: Final[str] = os.getenv("MILVUS_PULSAR_BROKER_SERVICE_NAME", r"milvus-pulsar(?:v3)?-broker")
 MILVUS_PULSAR_BROKER_SERVICE_PORT: Final[str] = os.getenv("MILVUS_PULSAR_BROKER_SERVICE_PORT", "8080")
 
-MILVUS_PULSAR_PROXY_SERVICE_NAME: Final[str] = os.getenv("MILVUS_PULSAR_PROXY_SERVICE_NAME", "milvus-pulsar-proxy")
-MILVUS_PULSAR_PROXY_SERVICE_PORT: Final[str] = os.getenv("MILVUS_PULSAR_PROXY_SERVICE_PORT", "8080")
+# NOTE: v2 proxy (milvus-pulsar-proxy) uses port 8080; v3 (milvus-pulsarv3-proxy) uses port 80.
+# Override MILVUS_PULSAR_PROXY_SERVICE_PORT via env var when the port differs from the default.
+MILVUS_PULSAR_PROXY_SERVICE_NAME: Final[str] = os.getenv("MILVUS_PULSAR_PROXY_SERVICE_NAME", r"milvus-pulsar(?:v3)?-proxy")
+MILVUS_PULSAR_PROXY_SERVICE_PORT: Final[str] = os.getenv("MILVUS_PULSAR_PROXY_SERVICE_PORT", "80")
 
 PREREQ_RETRY_ATTEMPTS: Final[int] = int(os.getenv("MILVUS_PREREQ_RETRY_ATTEMPTS", "6"))
 PREREQ_RETRY_DELAY_SECONDS: Final[float] = float(os.getenv("MILVUS_PREREQ_RETRY_DELAY_SECONDS", "5"))
@@ -161,6 +167,44 @@ def _get_not_ready_endpoints(service_name: str) -> list[str]:
     if result.returncode != 0:
         return []
     return [item.strip() for item in (result.stdout or "").splitlines() if item.strip()]
+
+
+def _resolve_service_name(namespace: str, name_or_pattern: str) -> str | None:
+    """Return the first service name in *namespace* matching *name_or_pattern*.
+
+    Tries an exact-name lookup first (fast path). If that fails, lists all
+    services in the namespace and returns the first whose name is a full regex
+    match for *name_or_pattern*. This lets callers use patterns such as
+    ``milvus-pulsar(?:v3)?-broker`` to match both v2 and v3 service names.
+
+    Returns the resolved service name, or ``None`` if no match is found.
+    """
+    # Fast path: exact-name lookup avoids iterating all services
+    exact = _base.k8s.kubectl(
+        "get", "svc", name_or_pattern, "-n", namespace, "-o", "name",
+        timeout=_base.timeout_seconds, check=False,
+    )
+    if exact.returncode == 0 and (exact.stdout or "").strip():
+        return name_or_pattern
+
+    # Regex path: list all services and return the first full match
+    listing = _base.k8s.kubectl(
+        "get", "svc", "-n", namespace, "-o", "name",
+        timeout=_base.timeout_seconds, check=False,
+    )
+    if listing.returncode != 0:
+        return None
+    try:
+        pattern = re.compile(name_or_pattern)
+    except re.error:
+        logger.warning("Invalid regex pattern for service name: '%s'", name_or_pattern)
+        return None
+    for line in (listing.stdout or "").splitlines():
+        svc_name = line.removeprefix("service/").strip()
+        if svc_name and pattern.fullmatch(svc_name):
+            logger.debug("Resolved service pattern '%s' -> '%s'", name_or_pattern, svc_name)
+            return svc_name
+    return None
 
 
 def _check_service_exists(service_label: str, service_name: str) -> bool:
@@ -308,14 +352,19 @@ def _check_service_endpoints(service_label: str, service_name: str) -> bool:
 
 def _run_service_check(service_check: NamedServiceCheck) -> None:
     """Run the selected prerequisite sequence for one service."""
+    # Resolve the actual service name — the stored name may be a regex pattern
+    # (e.g. ``milvus-pulsar(?:v3)?-broker``) supporting optional versioning.
+    # Falls back to the original value if resolution fails; the check functions
+    # will then report a clear "not found" failure with retry.
+    resolved_name = _resolve_service_name(MILVUS_NAMESPACE, service_check.service_name) or service_check.service_name
     steps = [
         (
             f"Service Check [{service_check.label}]",
-            lambda: _check_service_exists(service_check.label, service_check.service_name),
+            lambda: _check_service_exists(service_check.label, resolved_name),
         ),
         (
             f"Service Port Check [{service_check.label}]",
-            lambda: _check_service_port(service_check.label, service_check.service_name, service_check.expected_port),
+            lambda: _check_service_port(service_check.label, resolved_name, service_check.expected_port),
         ),
     ]
 
@@ -323,7 +372,7 @@ def _run_service_check(service_check: NamedServiceCheck) -> None:
         steps.append(
             (
                 f"Endpoints Check [{service_check.label}]",
-                lambda: _check_service_endpoints(service_check.label, service_check.service_name),
+                lambda: _check_service_endpoints(service_check.label, resolved_name),
             )
         )
 

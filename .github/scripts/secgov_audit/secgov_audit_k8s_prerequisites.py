@@ -35,6 +35,13 @@ from utilities.k8s_prerequisite_checks import KubernetesPrerequisiteChecks  # no
 ENVIRONMENT_NAME: Final[str] = os.getenv("ENVIRONMENT_NAME", "")
 REGION_NAME: Final[str] = os.getenv("REGION_NAME", "")
 
+# Phase 1 is the default: missing consumer namespaces are reported as WARN,
+# not FAIL. Set SECGOV_AUDIT_CONSUMERS_REQUIRED=true in the GitHub Environment
+# for Phase 2 deployments where all consumer apps are expected to be running.
+CONSUMERS_REQUIRED: Final[bool] = os.getenv(
+    "SECGOV_AUDIT_CONSUMERS_REQUIRED", "false"
+).strip().lower() not in ("false", "0", "no")
+
 AUDIT_NAMESPACE: Final[str] = os.getenv("SECGOV_AUDIT_NAMESPACE", "audit")
 AUDIT_EVENTS_NAMESPACE: Final[str] = os.getenv("SECGOV_AUDIT_EVENTS_NAMESPACE", "audit-events")
 AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE: Final[str] = os.getenv(
@@ -377,10 +384,53 @@ def _collect_warning_events(namespace_label: str, namespace: str) -> None:
         results.add_warned(function_name, f"could not parse warning events: {type(exc).__name__}: {exc}")
 
 
-def _run_consumer_namespace_validation(config: ConsumerWorkloadConfig) -> None:
-    """Run full validation for one consumer namespace."""
+def _run_consumer_namespace_validation(config: ConsumerWorkloadConfig, *, required: bool = True) -> None:
+    """Run full validation for one consumer namespace.
+
+    When ``required=False`` (Phase 1 mode) and the namespace does not yet
+    exist, all checks for that namespace are recorded as WARN/SKIPPED instead
+    of FAILED, so the overall result stays at WARNING rather than FAILED.
+    If the namespace does exist the full validation always runs regardless of
+    the ``required`` flag.
+    """
     namespace_label = config.label
     prefix = _namespace_prefix(namespace_label)
+
+    # Phase 1 short-circuit: namespace not yet deployed → warn, do not fail.
+    if not required:
+        try:
+            result = _k8s_checks.k8s.kubectl(
+                "get", "ns", config.namespace,
+                timeout=_k8s_checks.timeout_seconds,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            # Real connectivity/permission error — fall through to standard
+            # validation so it is reported as a proper FAIL.
+            result = None
+
+        if result is not None and result.returncode != 0:
+            stderr_lower = (result.stderr or result.stdout or "").strip().lower()
+            if "notfound" in stderr_lower or "not found" in stderr_lower:
+                # Genuine "namespace not found" — safe to treat as Phase 1.
+                skip_reason = "Phase 1 — consumer app not yet deployed"
+                results.add_warned(
+                    f"{prefix} Namespace Check",
+                    f"namespace '{config.namespace}' not found ({skip_reason})",
+                )
+                for check_suffix in (
+                    "Namespace Phase Check",
+                    "Workload Discovery",
+                    "Workload Readiness Check",
+                    "Pod Health Check",
+                    "Pod Restart Warning",
+                    "Warning Events",
+                ):
+                    results.add_skipped(f"{prefix} {check_suffix}", f"Skipped because {skip_reason}")
+                return
+            # Any other error (Forbidden, network issue, etc.) — fall through
+            # to standard validation so it is reported as a proper FAIL.
+        # returncode == 0 or connectivity error → fall through to full validation.
 
     if not _check_namespace_active(namespace_label, config.namespace):
         results.add_skipped(f"{prefix} Workload Discovery", "Skipped because namespace validation failed")
@@ -448,7 +498,7 @@ def secgov_audit_k8s_prerequisites_main() -> None:
         results.add_skipped("[audit] Warning Events", "Skipped because namespace validation failed")
 
     for consumer in CONSUMER_WORKLOADS:
-        _run_consumer_namespace_validation(consumer)
+        _run_consumer_namespace_validation(consumer, required=CONSUMERS_REQUIRED)
 
     results.print_results()
 

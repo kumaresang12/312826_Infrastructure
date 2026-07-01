@@ -4,7 +4,7 @@
 # Deploys Redis to AWS EKS using OpenTofu
 # Reads configuration from environment settings and SSM Parameter Store
 #
-# Redis Version: 7-alpine (lightweight Alpine-based image)
+# Redis Version: 8-alpine (lightweight Alpine-based image)
 #
 # Refactored to use reusable composite actions for maintainability.
 # See .github/docs/reusable-actions.md for action documentation.
