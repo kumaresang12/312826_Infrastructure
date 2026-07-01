@@ -218,6 +218,9 @@ jobs:
           enable_codeartifact_publish_access = ${CODEARTIFACT_PUBLISH}
           codeartifact_domain_owner          = "${CODEARTIFACT_DOMAIN_OWNER}"
 
+          # CloudFront CDN (marketplace)
+          enable_cloudfront_access = true
+
           # Tags
           tags = {
             Project     = "312826-Infrastructure"
