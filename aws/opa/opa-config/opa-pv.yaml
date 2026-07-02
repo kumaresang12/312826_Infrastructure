@@ -1,0 +1,48 @@
+# =============================================================================
+# OPA S3 Persistence - PersistentVolume
+# =============================================================================
+# Mounts the opa/data/ S3 prefix as a POSIX-like file system via the
+# Mountpoint for Amazon S3 CSI driver (s3.csi.aws.com).
+# This is the "S3 File System" volume used by the OPA pod for Data API
+# persistence. OPA itself runs in-memory; a data-persistence sidecar
+# periodically snapshots the Data API state to data.json on this mount
+# and restores it on pod startup.
+#
+# Prerequisite: The Mountpoint for Amazon S3 CSI driver EKS add-on
+# (aws-mountpoint-s3-csi-driver) must be installed on the EKS cluster
+# before applying this module. This is handled by the Foundation/EKS pipeline.
+#
+# This volume is NOT treated as a bundle directory.
+#
+# IAM permissions on the OPA service account role allow read/write to the
+# opa/data/ prefix in the S3 bucket.
+# =============================================================================
+
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: opa-s3-persistence-pv-${environment}
+  labels:
+    app: opa
+    environment: ${environment}
+spec:
+  capacity:
+    storage: 1200Gi  # Ignored by S3 CSI driver — required field
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""  # Required for static provisioning
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: ${namespace}
+    name: opa-s3-persistence-pvc
+  mountOptions:
+    - allow-delete
+    - allow-overwrite
+    - prefix opa/data/
+    - region ${region}
+  csi:
+    driver: s3.csi.aws.com
+    # volumeHandle must be unique across the cluster
+    volumeHandle: opa-s3-persistence-${client_id}-${environment}
+    volumeAttributes:
+      bucketName: ${bucket_name}

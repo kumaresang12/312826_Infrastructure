@@ -218,6 +218,12 @@ variable "eks_enable_cloudwatch_observability" {
   default     = false
 }
 
+variable "eks_enable_s3_csi_driver" {
+  description = "Enable Mountpoint for Amazon S3 CSI Driver EKS add-on (required for S3-backed PersistentVolumes)"
+  type        = bool
+  default     = false
+}
+
 variable "eks_addons_versions" {
   description = "Map of EKS add-on versions. If not specified, uses latest compatible version"
   type        = map(string)

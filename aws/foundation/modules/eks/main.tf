@@ -570,6 +570,59 @@ resource "aws_iam_role_policy_attachment" "efs_csi_driver" {
   role       = aws_iam_role.efs_csi_driver[0].name
 }
 
+# IAM Role for Mountpoint for Amazon S3 CSI Driver
+resource "aws_iam_role" "s3_csi_driver" {
+  count = var.enable_s3_csi_driver ? 1 : 0
+
+  name = "${var.cluster_name}-s3-csi-driver-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Effect = "Allow"
+        Condition = {
+          StringEquals = {
+            "${replace(aws_eks_cluster.main.identity[0].oidc[0].issuer, "https://", "")}:sub" = "system:serviceaccount:kube-system:s3-csi-driver-sa"
+            "${replace(aws_eks_cluster.main.identity[0].oidc[0].issuer, "https://", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.eks.arn
+        }
+      }
+    ]
+  })
+
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "s3_csi_driver" {
+  count = var.enable_s3_csi_driver ? 1 : 0
+
+  policy_arn = "arn:aws:iam::aws:policy/AmazonS3FullAccess"
+  role       = aws_iam_role.s3_csi_driver[0].name
+}
+
+resource "aws_eks_addon" "s3_csi_driver" {
+  count = var.enable_s3_csi_driver ? 1 : 0
+
+  cluster_name                = aws_eks_cluster.main.name
+  addon_name                  = "aws-mountpoint-s3-csi-driver"
+  addon_version               = lookup(var.addons_versions, "aws-mountpoint-s3-csi-driver", null)
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+  service_account_role_arn    = aws_iam_role.s3_csi_driver[0].arn
+
+  depends_on = [
+    aws_iam_role_policy_attachment.s3_csi_driver,
+    aws_eks_node_group.main
+  ]
+
+  tags = var.tags
+}
+
 # Data source to get AWS account ID
 data "aws_caller_identity" "current" {}
 

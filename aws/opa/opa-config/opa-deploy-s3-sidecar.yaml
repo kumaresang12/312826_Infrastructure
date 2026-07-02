@@ -20,6 +20,9 @@ spec:
         - name: opa-config
           configMap:
             name: opa-runtime-config
+        - name: opa-s3-persistence
+          persistentVolumeClaim:
+            claimName: opa-s3-persistence-pvc
 
       containers:
         # Sidecar: sync bundle from S3 + serve it locally
@@ -35,18 +38,33 @@ spec:
           command: ["sh", "-c"]
           args:
            - |
-             set -euo pipefail
+             set -uo pipefail
              dnf -y install awscli python3 >/dev/null
              mkdir -p /bundle
-             echo "Starting bundle sync from ${BUNDLE_S3_URI}"
-              (
+
+             # Wait for the bundle to appear in S3 before starting the HTTP
+             # server. This handles the race condition where the pod starts
+             # before 312826_OPA_Policies has pushed bundle.tar.gz, and also
+             # makes the container tolerant of an initially empty bucket.
+             echo "Waiting for bundle at ${BUNDLE_S3_URI} ..."
+             until aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz 2>/dev/null; do
+               echo "Bundle not available yet, retrying in 10s ..."
+               sleep 10
+             done
+             echo "Initial bundle ready at $(date -Iseconds)"
+
+             # Background loop: refresh the bundle on the configured interval.
+             # Write to a tmp file first so the HTTP server never serves a
+             # partially-written archive.
+             (
                while true; do
-               aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz.tmp
-               mv /bundle/bundle.tar.gz.tmp /bundle/bundle.tar.gz
-               echo "Bundle updated at $(date -Iseconds)"
-               sleep "${SYNC_INTERVAL_SECONDS}"
-              done
-              ) &
+                 sleep "${SYNC_INTERVAL_SECONDS}"
+                 aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz.tmp && \
+                   mv /bundle/bundle.tar.gz.tmp /bundle/bundle.tar.gz && \
+                   echo "Bundle refreshed at $(date -Iseconds)"
+               done
+             ) &
+
              cd /bundle
              python3 -m http.server 8080
           volumeMounts:
@@ -70,6 +88,13 @@ spec:
             - "--server"
             - "--addr=0.0.0.0:8181"
             - "--config-file=/config/opa.yaml"
+            # Load the S3-mounted data directory at startup as a positional
+            # argument. Each JSON file (e.g. v1/tenants/riai-sec/product_rules/
+            # canvas.json) is loaded into the OPA data document at its
+            # corresponding path. These paths are mutable at runtime via the
+            # Data API; the data-persistence sidecar writes updates back to
+            # the same files on the S3 mount.
+            - "/var/opa/data"
           #   - "--authentication=token"
           #   - "--authorization=basic"
           # env:
@@ -110,3 +135,110 @@ spec:
             - name: opa-config
               mountPath: /config
               readOnly: true
+            - name: opa-s3-persistence
+              mountPath: /var/opa/data
+
+        # Sidecar: mirror OPA Data API state back to individual JSON files on
+        # the S3-mounted volume. OPA's native disk store (BadgerDB) cannot run
+        # on an S3 FUSE mount because Mountpoint for S3 does not implement
+        # rename(2).
+        #
+        # How it works:
+        #   Startup  — OPA loads all JSON files from /var/opa/data at pod start
+        #              via the positional --data argument; no explicit restore is
+        #              needed here.
+        #   Snapshot — Query GET /v1/data once to obtain the full OPA data
+        #              document, then write one file per top-level key (excluding
+        #              bundle-managed roots declared in BUNDLE_ROOTS). New paths
+        #              added via PUT /v1/data/<key> after startup are
+        #              automatically discovered and written to S3. Files for
+        #              paths deleted via DELETE /v1/data/<key> are removed.
+        #   Shutdown — SIGTERM triggers one final snapshot before the container
+        #              exits, minimising data loss during graceful restarts.
+        - name: data-persistence
+          image: alpine:3.20
+          env:
+            - name: OPA_URL
+              value: "http://127.0.0.1:8181"
+            - name: SNAPSHOT_INTERVAL_SECONDS
+              value: "${persist_interval_seconds}"
+            - name: DATA_DIR
+              value: "/var/opa/data"
+            # Comma-separated top-level OPA data keys owned by the bundle
+            # (matches the bundle manifest's roots field). These paths are
+            # managed exclusively by the 312826_OPA_Policies pipeline and
+            # must not be written to the S3 data mount.
+            - name: BUNDLE_ROOTS
+              value: "authz"
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -uo pipefail
+              apk add --no-cache curl jq >/dev/null
+
+              echo "Waiting for OPA to become healthy at $${OPA_URL}/health ..."
+              until curl -sf "$${OPA_URL}/health" >/dev/null 2>&1; do
+                sleep 2
+              done
+              echo "OPA is healthy. Initial data loaded from $${DATA_DIR} at startup."
+
+              # Build a jq JSON array from the BUNDLE_ROOTS env var.
+              # "authz"        -> ["authz"]
+              # "authz,system" -> ["authz","system"]
+              bundle_roots_jq=$(printf '%s' "$${BUNDLE_ROOTS}" | \
+                awk 'BEGIN{printf "["} {n=split($0,a,","); for(i=1;i<=n;i++){if(i>1)printf ","; printf "\"%s\"",a[i]}} END{printf "]"}')
+
+              snapshot() {
+                echo "Snapshot starting at $(date -Iseconds) ..."
+
+                result=$(curl -sf "$${OPA_URL}/v1/data") || {
+                  echo "WARN: could not reach OPA at $(date -Iseconds)"
+                  return
+                }
+
+                # Write one file per top-level data key that is not bundle-managed.
+                # Queries OPA root once — covers both pre-existing keys and any
+                # new keys added via PUT /v1/data/<key> after startup.
+                printf '%s' "$result" | \
+                  jq -r --argjson excl "$bundle_roots_jq" \
+                    '(.result // {}) | keys[] | select(. as $k | ($excl | index($k)) == null)' | \
+                while IFS= read -r key; do
+                  value=$(printf '%s' "$result" | jq --arg k "$key" '{($k): (.result[$k] // {})}')
+                  printf '%s\n' "$value" > "$${DATA_DIR}/$key.json"
+                done
+
+                # Remove files whose key no longer exists in OPA (e.g. after a
+                # DELETE /v1/data/<key>) and any stale bundle-root files that
+                # should not live on the data mount.
+                find "$${DATA_DIR}" -maxdepth 1 -name "*.json" -type f | \
+                while IFS= read -r file; do
+                  key=$(basename "$file" .json)
+                  if ! printf '%s' "$result" | jq -e \
+                      --arg k "$key" \
+                      --argjson excl "$bundle_roots_jq" \
+                      '((.result // {}) | has($k)) and (($excl | index($k)) == null)' \
+                      >/dev/null 2>&1; then
+                    echo "Removing stale file: $file"
+                    rm -f "$file"
+                  fi
+                done
+
+                echo "Snapshot complete at $(date -Iseconds)"
+              }
+
+              trap 'echo "SIGTERM received; running final snapshot ..."; snapshot; exit 0' TERM INT
+
+              while true; do
+                snapshot
+                sleep "$${SNAPSHOT_INTERVAL_SECONDS}"
+              done
+          resources:
+            requests:
+              cpu: "25m"
+              memory: "64Mi"
+            limits:
+              cpu: "50m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: opa-s3-persistence
+              mountPath: /var/opa/data

@@ -16,7 +16,7 @@ resource "aws_ssm_parameter" "opa_namespace" {
   value       = kubernetes_namespace.opa.metadata[0].name
   description = "Kubernetes namespace where OPA is deployed"
   overwrite   = true
-  
+
   tags = local.common_tags
 }
 
@@ -28,7 +28,7 @@ resource "aws_ssm_parameter" "opa_external_url" {
   value       = local.opa_external_url
   description = "OPA external URL for API access"
   overwrite   = true
-  
+
   tags = local.common_tags
 }
 
@@ -38,7 +38,7 @@ resource "aws_ssm_parameter" "opa_endpoint" {
   value       = "http://opa.${kubernetes_namespace.opa.metadata[0].name}.svc.cluster.local:8181"
   description = "OPA internal service endpoint"
   overwrite   = true
-  
+
   tags = local.common_tags
 }
 

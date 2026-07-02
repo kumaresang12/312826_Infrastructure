@@ -61,30 +61,30 @@ locals {
 
   # VPC Configuration
   vpc_id = data.aws_ssm_parameter.vpc_id.value
-  
+
   # =============================================================================
   # Dynamic URL Derivation
   # Priority: 1) Explicit variable, 2) SSM parameter
   # Pattern: https://{environment_name}.{domain_name}/opa
   # =============================================================================
-  
+
   # Resolve domain_name from variable or SSM
   resolved_domain_name = (
-    var.domain_name != "" 
-    ? var.domain_name 
+    var.domain_name != ""
+    ? var.domain_name
     : (var.use_ssm_domain ? try(data.aws_ssm_parameter.domain_name[0].value, "") : "")
   )
-  
+
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"
-  
+
   # Base URL for the environment (e.g., https://devops03.app-coe.com)
   environment_base_url = (
     local.resolved_domain_name != ""
     ? "${local.url_protocol}://${var.environment_name}.${local.resolved_domain_name}"
     : ""
   )
-  
+
   # OPA external URL for API access
   opa_external_url = local.resolved_domain_name != "" ? "${local.environment_base_url}/opa" : ""
 }
