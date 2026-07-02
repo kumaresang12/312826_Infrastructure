@@ -29,55 +29,143 @@ on:
         default: 'plan'
 
       # -----------------------------------------------------------------------
-      # Environment selection — tick the environments you want to target
+      # SANDBOX ACCOUNT — devops / sbeng / umpsbx
+      # -----------------------------------------------------------------------
+      env_devops11:
+        description: '[sandbox] devops11'
+        type: boolean
+        default: false
+      env_devops14:
+        description: '[sandbox] devops14'
+        type: boolean
+        default: false
+      env_devops16:
+        description: '[sandbox] devops16'
+        type: boolean
+        default: false
+      env_devops17:
+        description: '[sandbox] devops17'
+        type: boolean
+        default: false
+      env_devops18:
+        description: '[sandbox] devops18'
+        type: boolean
+        default: false
+      env_devops19:
+        description: '[sandbox] devops19'
+        type: boolean
+        default: false
+      env_devops20:
+        description: '[sandbox] devops20'
+        type: boolean
+        default: false
+
+      env_sbeng01:
+        description: '[sandbox] sbeng01'
+        type: boolean
+        default: false
+      env_sbeng10:
+        description: '[sandbox] sbeng10'
+        type: boolean
+        default: false
+      env_sbeng20:
+        description: '[sandbox] sbeng20'
+        type: boolean
+        default: false
+      env_sbeng30:
+        description: '[sandbox] sbeng30'
+        type: boolean
+        default: false
+      env_sbeng41:
+        description: '[sandbox] sbeng41'
+        type: boolean
+        default: false
+      env_sbeng42:
+        description: '[sandbox] sbeng42'
+        type: boolean
+        default: false
+
+      env_umpsbx01:
+        description: '[sandbox] umpsbx01'
+        type: boolean
+        default: false
+
+      # -----------------------------------------------------------------------
+      # STAGING ACCOUNT — demo / perf / sec / train / uat / umpdemo
+      # -----------------------------------------------------------------------
+      env_demo01:
+        description: '[staging] demo01'
+        type: boolean
+        default: false
+      env_demo02:
+        description: '[staging] demo02'
+        type: boolean
+        default: false
+      env_demo03:
+        description: '[staging] demo03'
+        type: boolean
+        default: false
+      env_demo04:
+        description: '[staging] demo04'
+        type: boolean
+        default: false
+
+      env_perf01:
+        description: '[staging] perf01'
+        type: boolean
+        default: false
+      env_perf02:
+        description: '[staging] perf02'
+        type: boolean
+        default: false
+
+      env_sec01:
+        description: '[staging] sec01'
+        type: boolean
+        default: false
+
+      env_train:
+        description: '[staging] train'
+        type: boolean
+        default: false
+
+      env_uat01:
+        description: '[staging] uat01'
+        type: boolean
+        default: false
+      env_uat02:
+        description: '[staging] uat02'
+        type: boolean
+        default: false
+
+      env_umpdemo:
+        description: '[staging] umpdemo'
+        type: boolean
+        default: false
+
+      # -----------------------------------------------------------------------
+      # ENGINEERING ACCOUNT — dev / test / umpdev
       # -----------------------------------------------------------------------
       env_dev01:
-        description: 'dev01'
+        description: '[engineering] dev01'
+        type: boolean
+        default: false
+      env_dev02:
+        description: '[engineering] dev02'
         type: boolean
         default: false
 
-      env_devops01:
-        description: 'devops01'
+      env_test01:
+        description: '[engineering] test01'
+        type: boolean
+        default: false
+      env_test02:
+        description: '[engineering] test02'
         type: boolean
         default: false
 
-      env_devops03:
-        description: 'devops03'
-        type: boolean
-        default: false
-
-      env_devops11:
-        description: 'devops11'
-        type: boolean
-        default: false
-
-      env_devops14:
-        description: 'devops14'
-        type: boolean
-        default: false
-
-      env_devops15:
-        description: 'devops15'
-        type: boolean
-        default: false
-
-      env_devops16:
-        description: 'devops16'
-        type: boolean
-        default: false
-
-      env_devops17:
-        description: 'devops17'
-        type: boolean
-        default: false
-
-      env_devops18:
-        description: 'devops18'
-        type: boolean
-        default: false
-
-      env_prod01:
-        description: 'prod01'
+      env_umpdev01:
+        description: '[engineering] umpdev01'
         type: boolean
         default: false
 
@@ -105,16 +193,42 @@ jobs:
         id: set-matrix
         run: |
           ENVS=()
-          if [ "${{ inputs.env_dev01 }}"     == "true" ]; then ENVS+=("dev01");     fi
-          if [ "${{ inputs.env_devops01 }}"  == "true" ]; then ENVS+=("devops01");  fi
-          if [ "${{ inputs.env_devops03 }}"  == "true" ]; then ENVS+=("devops03");  fi
-          if [ "${{ inputs.env_devops11 }}"  == "true" ]; then ENVS+=("devops11");  fi
-          if [ "${{ inputs.env_devops14 }}"  == "true" ]; then ENVS+=("devops14");  fi
-          if [ "${{ inputs.env_devops15 }}"  == "true" ]; then ENVS+=("devops15");  fi
-          if [ "${{ inputs.env_devops16 }}"  == "true" ]; then ENVS+=("devops16");  fi
-          if [ "${{ inputs.env_devops17 }}"  == "true" ]; then ENVS+=("devops17");  fi
-          if [ "${{ inputs.env_devops18 }}"  == "true" ]; then ENVS+=("devops18");  fi
-          if [ "${{ inputs.env_prod01 }}"    == "true" ]; then ENVS+=("prod01");    fi
+
+          # Sandbox account
+          if [ "${{ inputs.env_devops11 }}" == "true" ]; then ENVS+=("devops11"); fi
+          if [ "${{ inputs.env_devops14 }}" == "true" ]; then ENVS+=("devops14"); fi
+          if [ "${{ inputs.env_devops16 }}" == "true" ]; then ENVS+=("devops16"); fi
+          if [ "${{ inputs.env_devops17 }}" == "true" ]; then ENVS+=("devops17"); fi
+          if [ "${{ inputs.env_devops18 }}" == "true" ]; then ENVS+=("devops18"); fi
+          if [ "${{ inputs.env_devops19 }}" == "true" ]; then ENVS+=("devops19"); fi
+          if [ "${{ inputs.env_devops20 }}" == "true" ]; then ENVS+=("devops20"); fi
+          if [ "${{ inputs.env_sbeng01 }}"  == "true" ]; then ENVS+=("sbeng01");  fi
+          if [ "${{ inputs.env_sbeng10 }}"  == "true" ]; then ENVS+=("sbeng10");  fi
+          if [ "${{ inputs.env_sbeng20 }}"  == "true" ]; then ENVS+=("sbeng20");  fi
+          if [ "${{ inputs.env_sbeng30 }}"  == "true" ]; then ENVS+=("sbeng30");  fi
+          if [ "${{ inputs.env_sbeng41 }}"  == "true" ]; then ENVS+=("sbeng41");  fi
+          if [ "${{ inputs.env_sbeng42 }}"  == "true" ]; then ENVS+=("sbeng42");  fi
+          if [ "${{ inputs.env_umpsbx01 }}" == "true" ]; then ENVS+=("umpsbx01"); fi
+
+          # Staging account
+          if [ "${{ inputs.env_demo01 }}"  == "true" ]; then ENVS+=("demo01");  fi
+          if [ "${{ inputs.env_demo02 }}"  == "true" ]; then ENVS+=("demo02");  fi
+          if [ "${{ inputs.env_demo03 }}"  == "true" ]; then ENVS+=("demo03");  fi
+          if [ "${{ inputs.env_demo04 }}"  == "true" ]; then ENVS+=("demo04");  fi
+          if [ "${{ inputs.env_perf01 }}"  == "true" ]; then ENVS+=("perf01");  fi
+          if [ "${{ inputs.env_perf02 }}"  == "true" ]; then ENVS+=("perf02");  fi
+          if [ "${{ inputs.env_sec01 }}"   == "true" ]; then ENVS+=("sec01");   fi
+          if [ "${{ inputs.env_train }}"   == "true" ]; then ENVS+=("train");   fi
+          if [ "${{ inputs.env_uat01 }}"   == "true" ]; then ENVS+=("uat01");   fi
+          if [ "${{ inputs.env_uat02 }}"   == "true" ]; then ENVS+=("uat02");   fi
+          if [ "${{ inputs.env_umpdemo }}" == "true" ]; then ENVS+=("umpdemo"); fi
+
+          # Engineering account
+          if [ "${{ inputs.env_dev01 }}"   == "true" ]; then ENVS+=("dev01");   fi
+          if [ "${{ inputs.env_dev02 }}"   == "true" ]; then ENVS+=("dev02");   fi
+          if [ "${{ inputs.env_test01 }}"  == "true" ]; then ENVS+=("test01");  fi
+          if [ "${{ inputs.env_test02 }}"  == "true" ]; then ENVS+=("test02");  fi
+          if [ "${{ inputs.env_umpdev01 }}" == "true" ]; then ENVS+=("umpdev01"); fi
 
           if [ ${#ENVS[@]} -eq 0 ]; then
             echo "❌ No environments selected. Tick at least one environment checkbox."
