@@ -126,3 +126,19 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+# -----------------------------------------------------------------------------
+# IRSA Configuration
+# -----------------------------------------------------------------------------
+
+variable "marketplace_namespace" {
+  description = "Kubernetes namespace where marketplace pods run"
+  type        = string
+  default     = "marketplace"
+}
+
+variable "marketplace_service_account_name" {
+  description = "Kubernetes service account name for marketplace IRSA"
+  type        = string
+  default     = "secretstoremcp-sa"
+}
