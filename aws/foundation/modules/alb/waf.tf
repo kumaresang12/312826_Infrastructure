@@ -20,11 +20,13 @@ resource "aws_wafv2_web_acl" "this" {
     allow {}
   }
 
-  # Priority 0: Block requests whose Host header does not match the expected
-  # hostname. Evaluated before all managed rule groups. Only created when
-  # waf_allowed_hostname is set.
+  # Priority 0: Block requests whose Host header does not match one of the
+  # allowed hostnames. Evaluated before all managed rule groups. Only created
+  # when waf_allowed_hostnames is non-empty.
+  # The hostnames are joined into a regex alternation, e.g.:
+  #   ^(devops03\.riai\.accenture\.com|devops03-minio\.riai\.accenture\.com)$
   dynamic "rule" {
-    for_each = var.waf_allowed_hostname != "" ? [var.waf_allowed_hostname] : []
+    for_each = length(var.waf_allowed_hostnames) > 0 ? [var.waf_allowed_hostnames] : []
     content {
       name     = "BlockWrongHostname"
       priority = 0
@@ -36,9 +38,8 @@ resource "aws_wafv2_web_acl" "this" {
       statement {
         not_statement {
           statement {
-            byte_match_statement {
-              search_string         = lower(rule.value)
-              positional_constraint = "EXACTLY"
+            regex_match_statement {
+              regex_string = "^(${join("|", [for h in rule.value : replace(lower(h), ".", "\\.")])})$"
               field_to_match {
                 single_header {
                   name = "host"
