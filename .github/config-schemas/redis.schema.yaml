@@ -92,10 +92,8 @@ settings:
 
   # --- ConfigMap settings ---
   redis.conf:
-    severity: info
-    compare_mode: pattern
-    pattern: "^[\\s\\S]+$"
-    pattern_description: "Redis config body is intentionally treated as metadata-safe multiline content."
+    severity: ignore
+    compare_mode: ignore
     source_refs:
       - type: terraform
         file: aws/redis/redis-core.tf
@@ -112,7 +110,7 @@ settings:
         line: 30
         name: requirepass
         reason: redis.conf includes requirepass, so raw body differences must not expose credential-like material.
-    notes: "Do not compare or print the raw redis.conf body because it includes requirepass; rely on key presence and safe metadata."
+    notes: "Do not compare or print the raw redis.conf body because it includes requirepass; rely on key presence only."
 
   ca.crt:
     severity: ignore

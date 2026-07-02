@@ -5460,16 +5460,12 @@ class TestMinioSchema:
         actual_refs = {(ref.get("file"), ref.get("line")) for ref in top_level_refs}
         assert expected_refs.issubset(actual_refs)
 
-    def test_redis_schema_config_body_uses_safe_metadata_pattern(self):
+    def test_redis_schema_config_body_is_ignored_to_avoid_secret_leak(self):
         schema = self._load_redis_schema()
         entry = ec.get_schema_entry(schema, "redis.conf")
-        assert entry["compare_mode"] == "pattern"
-        assert entry["severity"] == "info"
-        assert entry.get("pattern") == r"^[\s\S]+$"
-
-        config = "maxmemory 256mb\nrequirepass <masked>\nloglevel notice"
-        result = ec.compare_pattern(config, config, entry, key="redis.conf")
-        assert result["difference_type"] == "pass"
+        assert entry["compare_mode"] == "ignore"
+        assert entry["severity"] == "ignore"
+        assert "requirepass" in entry.get("notes", "")
 
     def test_redis_schema_ignores_generated_kubernetes_ca_configmap(self):
         schema = self._load_redis_schema()
