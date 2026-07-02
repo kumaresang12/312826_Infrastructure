@@ -351,6 +351,46 @@ def _classify_finding_schema_coverage(
         coverage["review_needed"] += 1
 
 
+def _normalize_schema_references(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return safe metadata-only Terraform/OpenTofu references from a schema rule.
+
+    Supported input keys:
+      - source_refs: existing schema style
+      - terraform_references: explicit Terraform/OpenTofu style
+
+    Malformed metadata is ignored instead of failing comparison. These refs are
+    never used for runtime validation.
+    """
+    refs: list[dict[str, Any]] = []
+    raw_items: list[Any] = []
+    for key in ("source_refs", "terraform_references"):
+        value = entry.get(key, [])
+        if isinstance(value, list):
+            raw_items.extend(value)
+
+    allowed = {"type", "file", "line", "line_end", "reason", "expression", "name"}
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        safe: dict[str, Any] = {}
+        for key in allowed:
+            val = item.get(key)
+            if val in (None, ""):
+                continue
+            if key in {"line", "line_end"}:
+                try:
+                    safe[key] = int(val)
+                except (TypeError, ValueError):
+                    continue
+            else:
+                safe[key] = str(val)
+        if "file" not in safe and "reason" not in safe:
+            continue
+        safe.setdefault("type", "terraform")
+        refs.append(safe)
+    return refs
+
+
 def _is_sensitive_key(key_name: str) -> bool:
     """Check if a key name matches sensitive patterns (case-insensitive)."""
     upper = key_name.upper()
@@ -2324,11 +2364,16 @@ def _apply_schema_to_findings(
         compare_mode = entry.get("compare_mode", "exact")
         schema_required = entry.get("required", True)
         review_needed = entry.get("review_needed", entry.get("need_review", False))
+        terraform_refs = _normalize_schema_references(entry)
 
         f["schema_severity"] = schema_sev
         f["compare_mode"] = compare_mode
         f["schema_required"] = bool(schema_required)
         f["review_needed"] = bool(review_needed)
+        if entry.get("id") or entry.get("rule_id") or entry.get("name"):
+            f["schema_rule_id"] = entry.get("id") or entry.get("rule_id") or entry.get("name")
+        if terraform_refs:
+            f["terraform_references"] = terraform_refs
         if entry.get("notes"):
             f["schema_notes"] = entry["notes"]
 
@@ -2339,7 +2384,7 @@ def _apply_schema_to_findings(
             f["_suppress"] = True
             continue
 
-        if compare_mode in {"policy", "pattern"} and f.get("difference_type") in {
+        if compare_mode in {"template", "policy", "pattern"} and f.get("difference_type") in {
             "value_mismatch", "metadata_difference", "exact_mismatch", "template_mismatch",
             "fingerprint_mismatch", "policy_mismatch", "pattern_mismatch",
         }:
@@ -2362,7 +2407,7 @@ def _apply_schema_to_findings(
                 f["source_policy_status"] = mode_result.get("source_policy_status", default_status)
                 f["target_policy_status"] = mode_result.get("target_policy_status", default_status)
                 f["policy_failures"] = mode_result.get("policy_failures", [])
-            else:
+            elif compare_mode == "pattern":
                 default_status = "pass" if mode_result.get("difference_type") == "pass" else "fail"
                 f["source_pattern_status"] = mode_result.get("source_pattern_status", default_status)
                 f["target_pattern_status"] = mode_result.get("target_pattern_status", default_status)
@@ -2503,6 +2548,10 @@ def _to_user_finding(finding: dict[str, Any], status: str, src_env: str, tgt_env
         "severity": finding.get("schema_severity", finding.get("severity", SEVERITY_WARNING)),
         "required": bool(finding.get("schema_required", True)),
     }
+    if finding.get("schema_rule_id"):
+        schema_check["rule_id"] = finding.get("schema_rule_id")
+    if finding.get("terraform_references"):
+        schema_check["terraform_references"] = finding.get("terraform_references", [])
 
     key = finding.get("key") or finding.get("key_path")
     resource = {
@@ -2688,6 +2737,38 @@ def generate_user_friendly_markdown(user_comparison: dict[str, Any]) -> str:
                 lines.append(f"| {diff_types} | {resource_label} | {key} | {lookup_label} | {message} | {source_obs} | {target_obs} |")
             lines.append("")
 
+        ref_rows: list[tuple[str, str, str, dict[str, Any]]] = []
+        for status in USER_STATUS_ORDER:
+            for finding in comp_bucket.get(status, []):
+                schema_check = finding.get("schema_check", {})
+                refs = schema_check.get("terraform_references", [])
+                if not isinstance(refs, list):
+                    continue
+                resource = finding.get("resource", {})
+                resource_label = f"{resource.get('kind', '')}/{resource.get('name', '')}"
+                key = str(finding.get("key") or "")
+                rule_id = str(schema_check.get("rule_id") or key or "")
+                for ref in refs:
+                    if isinstance(ref, dict):
+                        ref_rows.append((resource_label, key, rule_id, ref))
+        if ref_rows:
+            lines.append("### Schema References")
+            lines.append("")
+            lines.append("| Resource | Key | Rule | Terraform/OpenTofu reference | Reason | Expression |")
+            lines.append("|---|---|---|---|---|---|")
+            for resource_label, key, rule_id, ref in ref_rows:
+                location = str(ref.get("file", ""))
+                if ref.get("line") is not None:
+                    location += f":{ref.get('line')}"
+                    if ref.get("line_end") is not None:
+                        location += f"-{ref.get('line_end')}"
+                lines.append(
+                    f"| {_md_cell(resource_label)} | {_md_cell(key)} | {_md_cell(rule_id)} "
+                    f"| {_md_cell(location)} | {_md_cell(ref.get('reason', ''))} "
+                    f"| {_md_cell(ref.get('expression', ''))} |"
+                )
+            lines.append("")
+
     return "\n".join(lines)
 
 
@@ -2704,7 +2785,7 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
         "source_env", "target_env", "namespace", "resource_type",
         "resource_name", "key", "source_value", "target_value", "difference_types",
         "value_redacted", "redaction_reason", "message",
-        "classification_reason", "schema_notes", "review_needed",
+        "classification_reason", "schema_notes", "schema_rule_id", "terraform_references", "review_needed",
         "how_to_check_source", "how_to_check_target",
     ]
     writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
@@ -2732,6 +2813,8 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
             "message": f.get("message", ""),
             "classification_reason": f.get("classification_reason", ""),
             "schema_notes": f.get("schema_notes", ""),
+            "schema_rule_id": f.get("schema_rule_id", ""),
+            "terraform_references": json.dumps(f.get("terraform_references", []), default=str),
             "review_needed": f.get("review_needed", False),
             "how_to_check_source": f.get("how_to_check_source", ""),
             "how_to_check_target": f.get("how_to_check_target", ""),

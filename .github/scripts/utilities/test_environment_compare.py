@@ -2739,6 +2739,48 @@ class TestUserFacingComparison:
         assert "Findings classified by schema rule" in markdown
         assert "Findings ignored by schema" in markdown
 
+    def test_user_facing_report_includes_terraform_references(self):
+        finding = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "URL differs",
+            component="keycloak", namespace="keycloak", resource_name="keycloak-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="template_mismatch", key_path="KC_HOSTNAME",
+            compare_mode="template", schema_severity="warning",
+        )
+        finding["schema_rule_id"] = "keycloak-hostname-template"
+        finding["terraform_references"] = [
+            {
+                "type": "terraform",
+                "file": "aws/keycloak/keycloak-core.tf",
+                "line": 145,
+                "line_end": 150,
+                "reason": "ALB listener rule builds the Keycloak hostname/path.",
+                "expression": "var.environment_name",
+            }
+        ]
+        user = build_user_facing_comparison({
+            "source_environment": "devops14",
+            "target_environment": "devops18",
+            "schema_registry_enabled": True,
+            "component": "keycloak",
+            "namespace": "keycloak",
+            "all_differences": [finding],
+            "ignored_findings": [],
+            "summary": {"review_needed_count": 0},
+        })
+
+        warning = user["components"]["keycloak"]["warning"][0]
+        refs = warning["schema_check"]["terraform_references"]
+        assert warning["schema_check"]["rule_id"] == "keycloak-hostname-template"
+        assert refs[0]["file"] == "aws/keycloak/keycloak-core.tf"
+        assert refs[0]["line"] == 145
+        assert refs[0]["line_end"] == 150
+
+        markdown = generate_user_friendly_markdown(user)
+        assert "### Schema References" in markdown
+        assert "aws/keycloak/keycloak-core.tf:145-150" in markdown
+        assert "ALB listener rule builds the Keycloak hostname/path." in markdown
+
     def test_build_user_facing_difference_types_optional_required_handling(self):
         required = _diff_entry(
             SEVERITY_WARNING, "ConfigMap", "Required key missing",
@@ -3668,6 +3710,80 @@ class TestSchemaIntegration:
         result = compare_snapshots(source, target)
         for d in result["all_differences"]:
             assert "compare_mode" in d
+
+    def test_schema_rule_source_refs_are_metadata_only_and_reported(self):
+        schema = {
+            "settings": {
+                "SERVICE_URL": {
+                    "id": "service-url-template",
+                    "severity": "warning",
+                    "compare_mode": "template",
+                    "env_tokens": [
+                        {"pattern": r"devops\d+", "placeholder": "{ENV}"},
+                        {"pattern": r"example-[a-z]+\.com", "placeholder": "{DOMAIN}"},
+                    ],
+                    "source_refs": [
+                        {
+                            "type": "terraform",
+                            "file": "aws/example/service.tf",
+                            "line": "12",
+                            "reason": "Terraform builds URL from environment and domain variables.",
+                            "expression": "${var.environment_name}.${var.domain_name}",
+                        },
+                        "malformed-reference",
+                    ],
+                    "terraform_references": [
+                        {
+                            "file": "aws/example/variables.tf",
+                            "line": 22,
+                            "line_end": 25,
+                            "reason": "domain_name variable is configurable.",
+                        },
+                        {"line": "not-a-number"},
+                    ],
+                    "notes": "URL is generated from variable environment and domain parts.",
+                }
+            }
+        }
+        finding = {
+            "key": "SERVICE_URL",
+            "direction": "mismatch",
+            "difference_type": "template_mismatch",
+            "source_value": "https://devops14.example-dev.com",
+            "target_value": "https://devops18.example-test.com",
+        }
+
+        ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="devops18")
+
+        assert finding["difference_type"] == "pass"
+        assert finding["schema_rule_id"] == "service-url-template"
+        refs = finding["terraform_references"]
+        assert len(refs) == 2
+        assert refs[0]["file"] == "aws/example/service.tf"
+        assert refs[0]["line"] == 12
+        assert refs[0]["expression"] == "${var.environment_name}.${var.domain_name}"
+        assert refs[1]["file"] == "aws/example/variables.tf"
+        assert refs[1]["line_end"] == 25
+
+    def test_findings_csv_includes_terraform_references(self):
+        finding = _diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "URL differs",
+            component="keycloak", namespace="keycloak", resource_name="keycloak-config",
+            source_environment="devops14", target_environment="devops18",
+            direction="mismatch", difference_type="template_mismatch", key_path="KC_HOSTNAME",
+            compare_mode="template", schema_severity="warning",
+        )
+        finding["schema_rule_id"] = "kc-host"
+        finding["terraform_references"] = [
+            {"file": "aws/keycloak/keycloak-core.tf", "line": 145, "reason": "Listener rule."}
+        ]
+
+        csv_out = ec.generate_findings_csv([finding])
+
+        assert "schema_rule_id" in csv_out
+        assert "terraform_references" in csv_out
+        assert "aws/keycloak/keycloak-core.tf" in csv_out
+        assert "kc-host" in csv_out
 
     def test_review_needed_in_finding(self):
         source = {
@@ -5116,7 +5232,7 @@ class TestKeycloakSchemaTuning:
         ec._apply_schema_to_findings([finding_without_refs], {"settings": {"keycloakpassword": base_entry}})
         ec._apply_schema_to_findings([finding_with_refs], {"settings": {"keycloakpassword": metadata_entry}})
 
-        ignored_keys = {"schema_notes"}
+        ignored_keys = {"schema_notes", "terraform_references"}
         normalized_without = {k: v for k, v in finding_without_refs.items() if k not in ignored_keys}
         normalized_with = {k: v for k, v in finding_with_refs.items() if k not in ignored_keys}
         assert normalized_with == normalized_without
@@ -5227,7 +5343,7 @@ class TestMinioSchema:
         ec._apply_schema_to_findings([finding_without_refs], {"settings": {"rootUser": base_entry}})
         ec._apply_schema_to_findings([finding_with_refs], {"settings": {"rootUser": metadata_entry}})
 
-        ignored_keys = {"schema_notes"}
+        ignored_keys = {"schema_notes", "terraform_references"}
         normalized_without = {k: v for k, v in finding_without_refs.items() if k not in ignored_keys}
         normalized_with = {k: v for k, v in finding_with_refs.items() if k not in ignored_keys}
         assert normalized_with == normalized_without
