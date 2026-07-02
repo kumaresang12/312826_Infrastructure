@@ -1,10 +1,12 @@
 # =============================================================================
-# AWS WAF — Monitoring Mode (Count Only)
+# AWS WAF
 # =============================================================================
-# All managed rule groups use override_action { count {} } so no traffic is
-# blocked. Matched requests are visible in the WAF console (sampled requests)
-# and CloudWatch metrics.
-# To enforce, change count {} to none {} per rule group.
+# The hostname check rule (priority 0) uses action { block {} } and actively
+# rejects requests with an unexpected Host header.
+#
+# All managed rule groups use override_action { count {} } (monitoring mode):
+# matched requests are visible in the WAF console and CloudWatch metrics but
+# no traffic is blocked. To enforce a rule group, change count {} to none {}.
 # =============================================================================
 
 resource "aws_wafv2_web_acl" "this" {
@@ -16,6 +18,47 @@ resource "aws_wafv2_web_acl" "this" {
 
   default_action {
     allow {}
+  }
+
+  # Priority 0: Block requests whose Host header does not match the expected
+  # hostname. Evaluated before all managed rule groups. Only created when
+  # waf_allowed_hostname is set.
+  dynamic "rule" {
+    for_each = var.waf_allowed_hostname != "" ? [var.waf_allowed_hostname] : []
+    content {
+      name     = "BlockWrongHostname"
+      priority = 0
+
+      action {
+        block {}
+      }
+
+      statement {
+        not_statement {
+          statement {
+            byte_match_statement {
+              search_string         = lower(rule.value)
+              positional_constraint = "EXACTLY"
+              field_to_match {
+                single_header {
+                  name = "host"
+                }
+              }
+              text_transformation {
+                priority = 0
+                type     = "LOWERCASE"
+              }
+            }
+          }
+        }
+      }
+
+      visibility_config {
+        sampled_requests_enabled   = true
+        cloudwatch_metrics_enabled = true
+        metric_name                = "BlockWrongHostname"
+      }
+    }
   }
 
   rule {

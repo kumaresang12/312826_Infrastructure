@@ -179,3 +179,9 @@ variable "waf_log_retention_days" {
   type        = number
   default     = 30
 }
+
+variable "waf_allowed_hostname" {
+  description = "Expected hostname (e.g. devops03.riai.accenture.com). When non-empty and enable_waf is true, a blocking WAF rule is added at priority 0 that rejects any request whose Host header does not exactly match this value."
+  type        = string
+  default     = ""
+}

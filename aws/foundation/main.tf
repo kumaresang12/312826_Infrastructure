@@ -279,6 +279,7 @@ module "alb" {
   # WAF configuration
   enable_waf             = var.alb_enable_waf
   waf_log_retention_days = var.alb_waf_log_retention_days
+  waf_allowed_hostname   = (var.alb_enable_waf && var.domain_name != "") ? "${local.subdomain_name}.${var.domain_name}" : ""
 
 
   tags = local.common_tags
