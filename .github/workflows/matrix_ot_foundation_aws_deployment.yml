@@ -1,0 +1,146 @@
+# =============================================================================
+# Multi-Environment Foundation Deployment
+# =============================================================================
+# Runs the foundation deployment across multiple environments in parallel.
+# Select the environments you want via the checkboxes below, choose a stage,
+# and each selected environment will run as a parallel matrix job.
+#
+# Each environment job calls ot_foundation_aws_deployment.yml (the single-env
+# workflow) so all logic, secrets, and environment-scoped vars are identical
+# to a manual single-environment run.
+#
+# NOTE: Destroy is intentionally excluded. Use the single-environment workflow
+# for destructive operations.
+# =============================================================================
+
+name: OT Foundation (Multi-Environment) AWS Deployment
+run-name: "OT Foundation Multi-Env [${{ inputs.stage }}] by @${{ github.actor }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+        default: 'plan'
+
+      # -----------------------------------------------------------------------
+      # Environment selection — tick the environments you want to target
+      # -----------------------------------------------------------------------
+      env_dev01:
+        description: 'dev01'
+        type: boolean
+        default: false
+
+      env_devops01:
+        description: 'devops01'
+        type: boolean
+        default: false
+
+      env_devops03:
+        description: 'devops03'
+        type: boolean
+        default: false
+
+      env_devops11:
+        description: 'devops11'
+        type: boolean
+        default: false
+
+      env_devops14:
+        description: 'devops14'
+        type: boolean
+        default: false
+
+      env_devops15:
+        description: 'devops15'
+        type: boolean
+        default: false
+
+      env_devops16:
+        description: 'devops16'
+        type: boolean
+        default: false
+
+      env_devops17:
+        description: 'devops17'
+        type: boolean
+        default: false
+
+      env_devops18:
+        description: 'devops18'
+        type: boolean
+        default: false
+
+      env_prod01:
+        description: 'prod01'
+        type: boolean
+        default: false
+
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments (applied to all environments)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 0: BUILD MATRIX FROM SELECTED ENVS
+  # ============================================
+  build-matrix:
+    name: Build Environment Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      has_environments: ${{ steps.set-matrix.outputs.has_environments }}
+    steps:
+      - name: Resolve selected environments
+        id: set-matrix
+        run: |
+          ENVS=()
+          if [ "${{ inputs.env_dev01 }}"     == "true" ]; then ENVS+=("dev01");     fi
+          if [ "${{ inputs.env_devops01 }}"  == "true" ]; then ENVS+=("devops01");  fi
+          if [ "${{ inputs.env_devops03 }}"  == "true" ]; then ENVS+=("devops03");  fi
+          if [ "${{ inputs.env_devops11 }}"  == "true" ]; then ENVS+=("devops11");  fi
+          if [ "${{ inputs.env_devops14 }}"  == "true" ]; then ENVS+=("devops14");  fi
+          if [ "${{ inputs.env_devops15 }}"  == "true" ]; then ENVS+=("devops15");  fi
+          if [ "${{ inputs.env_devops16 }}"  == "true" ]; then ENVS+=("devops16");  fi
+          if [ "${{ inputs.env_devops17 }}"  == "true" ]; then ENVS+=("devops17");  fi
+          if [ "${{ inputs.env_devops18 }}"  == "true" ]; then ENVS+=("devops18");  fi
+          if [ "${{ inputs.env_prod01 }}"    == "true" ]; then ENVS+=("prod01");    fi
+
+          if [ ${#ENVS[@]} -eq 0 ]; then
+            echo "❌ No environments selected. Tick at least one environment checkbox."
+            echo "has_environments=false" >> $GITHUB_OUTPUT
+            echo "matrix={\"environment\":[]}" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+          JSON=$(printf '%s\n' "${ENVS[@]}" | jq -R . | jq -sc .)
+          echo "matrix={\"environment\":${JSON}}" >> $GITHUB_OUTPUT
+          echo "has_environments=true" >> $GITHUB_OUTPUT
+          echo "✅ Selected environments: ${ENVS[*]}"
+
+  # ============================================
+  # JOB 1: FAN-OUT DEPLOYMENT (MATRIX)
+  # ============================================
+  deploy:
+    name: Foundation [${{ matrix.environment }}]
+    needs: build-matrix
+    if: needs.build-matrix.outputs.has_environments == 'true'
+    strategy:
+      matrix: ${{ fromJson(needs.build-matrix.outputs.matrix) }}
+      fail-fast: false  # A failure in one environment does not cancel others
+    uses: ./.github/workflows/ot_foundation_aws_deployment.yml
+    with:
+      environment: ${{ matrix.environment }}
+      stage: ${{ inputs.stage }}
+      ot_command_arguments: ${{ inputs.ot_command_arguments }}
+    secrets: inherit
