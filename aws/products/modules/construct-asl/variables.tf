@@ -36,6 +36,18 @@ variable "s3_bucket_name" {
   default     = ""
 }
 
+variable "agents_namespace" {
+  description = "Kubernetes namespace where agent pods run on Fargate (scopes the Fargate profile selector)"
+  type        = string
+  default     = "construct-asl-agents"
+}
+
+variable "deploy_service_account_name" {
+  description = "Kubernetes ServiceAccount name for the deploy-service pod (scopes the IRSA trust policy)"
+  type        = string
+  default     = "construct-asl-deploy-service"
+}
+
 variable "tags" {
   description = "Tags to apply to all resources"
   type        = map(string)
