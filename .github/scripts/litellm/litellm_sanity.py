@@ -567,7 +567,7 @@ def check_models_endpoint(
 
 
 def _extract_http_error_reason(response_body: str) -> str:
-    """Helper: Extract detailed reason from an HTTP error response body."""
+    """Extract a masked, single-line HTTP error reason truncated to 100 chars."""
     if not response_body:
         return ""
 
@@ -587,10 +587,10 @@ def _extract_http_error_reason(response_body: str) -> str:
     # Keep full upstream message details where available; flatten newlines for table output.
     detailed_message = mask_sensitive_data(raw_message.strip())
     detailed_message = detailed_message.replace("\r\n", "\n").replace("\r", "\n")
-    detailed_message = re.sub(r"\n+", " | ", detailed_message)
+    detailed_message = re.sub(r"\n+", " / ", detailed_message)
     detailed_message = re.sub(r"\s{2,}", " ", detailed_message).strip()
 
-    # Truncate to 100 characters for table display; full message is logged in debug mode.
+    # Truncate to 100 characters for table display; the (masked) full response body is logged in debug mode.
     return detailed_message[:100]
 
 
