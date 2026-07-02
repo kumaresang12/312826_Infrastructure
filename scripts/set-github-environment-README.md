@@ -94,7 +94,7 @@ $env:<SECRET_NAME> = "<real-value>"
 From the `scripts` folder:
 
 ```powershell
-cd C:\Project\riai\312826_Infrastructure\scripts
+cd 312826_Infrastructure\scripts
 .\set-github-environment.ps1
 ```
 
