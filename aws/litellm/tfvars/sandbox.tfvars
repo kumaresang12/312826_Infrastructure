@@ -71,10 +71,11 @@ litellm_model_secrets = {
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry", secret_key = "endpoint" }
   AZURE_FOUNDRY_ANTHROPIC_API_KEY = { secret_name = "riai/sandbox/azure-foundry/anthropic", secret_key = "api_key" }
   AZURE_FOUNDRY_ANTHROPIC_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry/anthropic", secret_key = "endpoint" }
-  #BEDROCK_MANTLE_OPENAI_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "api_key" }
-  #BEDROCK_MANTLE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "endpoint" }
-  #BEDROCK_MANTLE_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "api_key" }
-  #BEDROCK_MANTLE_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "endpoint" }
+  # Bedrock Mantle secrets disabled to force IRSA-based auth (no API keys/endpoints)
+  # BEDROCK_MANTLE_OPENAI_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "api_key" }
+  # BEDROCK_MANTLE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "endpoint" }
+  # BEDROCK_MANTLE_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "api_key" }
+  # BEDROCK_MANTLE_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "type" }
   VERTEX_AI_PROJECT_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "project_id" }
   VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "private_key_id" }
