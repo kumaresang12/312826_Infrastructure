@@ -15,7 +15,7 @@ on:
         type: string
         default: "devops18"
       component:
-        description: "Component to compare. Use keycloak, minio, milvus, kafka, temporal, or all."
+        description: "Component to compare. Use keycloak, minio, milvus, kafka, temporal, redis, or all."
         required: true
         type: string
         default: "keycloak"

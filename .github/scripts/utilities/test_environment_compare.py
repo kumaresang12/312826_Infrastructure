@@ -5264,6 +5264,12 @@ class TestMinioSchema:
         schema_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
         return ec.load_schema_registry(schema_dir=schema_dir, component="minio").get("minio", {})
 
+    def _load_redis_schema(self):
+        import os
+
+        schema_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+        return ec.load_schema_registry(schema_dir=schema_dir, component="redis").get("redis", {})
+
     def test_minio_schema_exists_and_has_settings(self):
         schema = self._load_minio_schema()
         assert "settings" in schema, "minio schema file is missing a settings block"
@@ -5393,6 +5399,98 @@ class TestMinioSchema:
         import re
 
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas", "minio.schema.yaml")
+        content = Path(path).read_text(encoding="utf-8").lower()
+        assert re.search(r"\b(devops14|devops15|devops18)\b", content) is None
+
+    def test_redis_schema_exists_and_has_settings(self):
+        schema = self._load_redis_schema()
+        assert "settings" in schema, "redis schema file is missing a settings block"
+        assert isinstance(schema.get("settings", {}), dict)
+        assert schema["settings"], "redis schema should define at least one key rule"
+
+    def test_redis_component_is_supported_by_namespace_map(self):
+        assert COMPONENT_NAMESPACE_MAP.get("redis") == "redis"
+
+    def test_redis_schema_expected_keys_present(self):
+        schema = self._load_redis_schema()
+        settings = schema.get("settings", {})
+        required_keys = {"redis-password", "redis.conf", "ca.crt"}
+        missing = required_keys.difference(settings.keys())
+        assert not missing, f"Missing keys in redis schema: {sorted(missing)}"
+
+    def test_redis_schema_password_uses_fingerprint_policy(self):
+        schema = self._load_redis_schema()
+        entry = ec.get_schema_entry(schema, "redis-password")
+        assert entry["compare_mode"] == "policy"
+        assert entry["severity"] == "critical"
+        assert entry.get("policy", {}).get("min_length") == 24
+        classes = entry.get("policy", {}).get("required_classes", [])
+        assert "upper" in classes
+        assert "lower" in classes
+        assert "digit" in classes
+        # Terraform random_password.redis_password has special=false.
+        assert "special" not in classes
+
+    def test_redis_schema_has_terraform_source_refs(self):
+        schema = self._load_redis_schema()
+        redis_password = ec.get_schema_entry(schema, "redis-password")
+        refs = redis_password.get("source_refs", [])
+        assert any(
+            ref["file"] == "aws/redis/redis-core.tf"
+            and ref["line"] == 52
+            and ref["type"] == "terraform"
+            for ref in refs
+        )
+        assert any(
+            ref["file"] == "aws/redis/redis-config/secret.yaml"
+            and ref["line"] == 19
+            and ref["type"] == "terraform"
+            for ref in refs
+        )
+
+        top_level_refs = schema.get("terraform_source_refs", [])
+        expected_refs = {
+            ("aws/redis/redis-core.tf", 33),      # ConfigMap rendering
+            ("aws/redis/redis-core.tf", 52),      # Secret rendering
+            ("aws/redis/redis-core.tf", 64),      # Service rendering
+            ("aws/redis/redis-core.tf", 79),      # StatefulSet rendering
+            ("aws/redis/variables.tf", 98),       # PVC size
+            ("aws/redis/variables.tf", 104),      # PVC storage class
+        }
+        actual_refs = {(ref.get("file"), ref.get("line")) for ref in top_level_refs}
+        assert expected_refs.issubset(actual_refs)
+
+    def test_redis_schema_config_body_uses_safe_metadata_pattern(self):
+        schema = self._load_redis_schema()
+        entry = ec.get_schema_entry(schema, "redis.conf")
+        assert entry["compare_mode"] == "pattern"
+        assert entry["severity"] == "info"
+        assert entry.get("pattern") == r"^[\s\S]+$"
+
+        config = "maxmemory 256mb\nrequirepass <masked>\nloglevel notice"
+        result = ec.compare_pattern(config, config, entry, key="redis.conf")
+        assert result["difference_type"] == "pass"
+
+    def test_redis_schema_ignores_generated_kubernetes_ca_configmap(self):
+        schema = self._load_redis_schema()
+        ca_entry = ec.get_schema_entry(schema, "ca.crt")
+        assert ca_entry["compare_mode"] == "ignore"
+        assert ca_entry["severity"] == "ignore"
+
+        rules = schema.get("resource_rules", [])
+        assert any(
+            rule.get("kind") == "ConfigMap"
+            and rule.get("compare_mode") == "ignore"
+            and rule.get("name_pattern") == r"^kube-root-ca\.crt$"
+            for rule in rules
+        )
+
+    def test_redis_schema_no_hardcoded_environment_names(self):
+        import os
+        from pathlib import Path
+        import re
+
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas", "redis.schema.yaml")
         content = Path(path).read_text(encoding="utf-8").lower()
         assert re.search(r"\b(devops14|devops15|devops18)\b", content) is None
 
