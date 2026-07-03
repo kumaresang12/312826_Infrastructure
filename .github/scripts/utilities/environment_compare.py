@@ -435,6 +435,7 @@ def _safe_value_preview(value: str, max_len: int = 200) -> str:
 
 
 _MAX_SAFE_VALUE_LEN: Final[int] = 500
+_REDACTED_CONFIG_BODY_PLACEHOLDER: Final[str] = "<REDACTED_CONFIG_BODY>"
 
 
 _REDIS_CONF_REQUIREPASS_RE: Final[re.Pattern[str]] = re.compile(
@@ -447,6 +448,54 @@ def _sanitize_redis_conf_value(value: str) -> str:
     if not value:
         return value
     return _REDIS_CONF_REQUIREPASS_RE.sub(r"\1<REDACTED>\3", value)
+
+
+def _redacted_config_body_metadata(value_entry: Any) -> dict[str, Any]:
+    """Return metadata for an ignored config body without carrying the body text."""
+    if isinstance(value_entry, dict):
+        raw_value = str(value_entry.get("value", ""))
+        value_hash = value_entry.get("value_hash", "")
+        value_truncated = bool(value_entry.get("value_truncated", False))
+    else:
+        raw_value = str(value_entry or "")
+        value_hash = f"sha256:{hashlib.sha256(raw_value.encode('utf-8', errors='replace')).hexdigest()}" if raw_value else ""
+        value_truncated = False
+
+    metadata: dict[str, Any] = {
+        "_type": "redacted_config_body",
+        "value": _REDACTED_CONFIG_BODY_PLACEHOLDER,
+        "value_redacted": True,
+        "redaction_reason": "ignored config body may contain sensitive Redis requirepass",
+        "line_count": len(raw_value.splitlines()) if raw_value else 0,
+        "byte_length": len(raw_value.encode("utf-8", errors="replace")) if raw_value else 0,
+        "value_truncated": value_truncated,
+    }
+    if value_hash:
+        metadata["value_hash"] = value_hash
+    return metadata
+
+
+def _sanitize_ignored_sensitive_configmap_finding(finding: dict[str, Any]) -> None:
+    """Remove body text from ignored sensitive ConfigMap findings while keeping evidence metadata."""
+    if finding.get("category") != "ConfigMap":
+        return
+    if finding.get("key") != "redis.conf" and finding.get("key_path") != "redis.conf":
+        return
+    if finding.get("component") != "redis":
+        return
+
+    for side in ("source", "target"):
+        val_key = f"{side}_val"
+        value_key = f"{side}_value"
+        hash_key = f"{side}_value_hash"
+        metadata = _redacted_config_body_metadata(finding.get(val_key, finding.get(value_key)))
+        finding[val_key] = metadata
+        finding[value_key] = _REDACTED_CONFIG_BODY_PLACEHOLDER
+        if metadata.get("value_hash"):
+            finding[hash_key] = metadata["value_hash"]
+
+    finding["value_redacted"] = True
+    finding["redaction_reason"] = "ignored config body may contain sensitive Redis requirepass"
 
 
 def _to_int_port(raw: Any) -> int | None:
@@ -2606,6 +2655,7 @@ def _apply_schema_to_findings(
             f["schema_severity"] = "ignore"
             f["compare_mode"] = "ignore"
             f["review_needed"] = False
+            _sanitize_ignored_sensitive_configmap_finding(f)
             continue
         key = f.get("key", "")
         if not key:
@@ -2711,6 +2761,7 @@ def _apply_schema_to_findings(
         if schema_sev == "ignore":
             f["difference_type"] = "ignored"
             f["classification_reason"] = entry.get("notes", "Ignored by schema")
+            _sanitize_ignored_sensitive_configmap_finding(f)
         elif schema_sev in (SEVERITY_CRITICAL, SEVERITY_WARNING, SEVERITY_INFO):
             is_missing_required = (
                 schema_required is not False

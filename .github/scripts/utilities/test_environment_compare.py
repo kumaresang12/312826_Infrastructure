@@ -5862,6 +5862,90 @@ class TestSafetyNoLeakInNewArtifacts:
         ):
             assert raw_secret not in artifact
 
+    def test_ignored_redis_conf_does_not_carry_config_body(self):
+        import json
+
+        raw_secret = "super-secret"
+        source_conf = ec._build_safe_value_entry(
+            "redis.conf",
+            "\n".join([
+                "# Memory management",
+                "maxmemory 256mb",
+                "appendonly yes",
+                f"requirepass {raw_secret}",
+                "bind 0.0.0.0",
+            ]),
+            resource_name="redis-config",
+        )
+        target_conf = ec._build_safe_value_entry(
+            "redis.conf",
+            "\n".join([
+                "# Memory management",
+                "maxmemory 512mb",
+                "appendonly no",
+                f"requirepass {raw_secret}",
+                "bind 0.0.0.0",
+            ]),
+            resource_name="redis-config",
+        )
+        source = {
+            "run": {"environment": "devops18", "component": "redis", "namespace": "redis"},
+            "kubernetes": {
+                "namespace": {"name": "redis", "exists": True, "labels": {}},
+                "deployments": [],
+                "statefulsets": [],
+                "pods": [],
+                "services": [],
+                "endpoints": [],
+                "ingresses": [],
+                "configmaps": [{"name": "redis-config", "keys": ["redis.conf"], "values": {"redis.conf": source_conf}}],
+                "secrets": [],
+                "hpa": [],
+                "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "adobe", "component": "redis", "namespace": "redis"},
+            "kubernetes": {
+                "namespace": {"name": "redis", "exists": True, "labels": {}},
+                "deployments": [],
+                "statefulsets": [],
+                "pods": [],
+                "services": [],
+                "endpoints": [],
+                "ingresses": [],
+                "configmaps": [{"name": "redis-config", "keys": ["redis.conf"], "values": {"redis.conf": target_conf}}],
+                "secrets": [],
+                "hpa": [],
+                "pvc": [],
+            },
+        }
+        schema = {
+            "settings": {
+                "redis.conf": {
+                    "severity": "ignore",
+                    "compare_mode": "ignore",
+                    "notes": "ignored because Redis config may contain sensitive requirepass",
+                },
+            },
+        }
+
+        comparison = compare_snapshots(source, target, schema=schema)
+        ignored_json = json.dumps(comparison["ignored_findings"], sort_keys=True, default=str)
+
+        assert "redis.conf" in ignored_json
+        assert "ignored because Redis config may contain sensitive requirepass" in ignored_json
+        assert "<REDACTED_CONFIG_BODY>" in ignored_json
+        assert "value_hash" in ignored_json
+        assert "line_count" in ignored_json
+        assert "byte_length" in ignored_json
+        assert raw_secret not in ignored_json
+        assert f"requirepass {raw_secret}" not in ignored_json
+        assert "# Memory management" not in ignored_json
+        assert "maxmemory 256mb" not in ignored_json
+        assert "appendonly yes" not in ignored_json
+        assert "bind 0.0.0.0" not in ignored_json
+
 
 class TestSchemaModeMatrices:
     """Verify deterministic matrix behavior for policy/pattern compare modes."""
