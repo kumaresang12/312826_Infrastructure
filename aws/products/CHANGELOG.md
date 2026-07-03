@@ -919,3 +919,608 @@
 
   
   ---
+## 2026-04-29 - Potential fix for pull request finding
+
+- **Commit:** `b0c2dd14`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-04-29 - Potential fix for pull request finding
+
+- **Commit:** `74257bdf`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-04-28 - Update the main for reference
+
+- **Commit:** `40ffa174`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-28 - Update the output to use uuid
+
+- **Commit:** `9696cc71`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-28 - Bucket for agent artifacts
+
+- **Commit:** `3cfb5ea4`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-28 - Update the parsing
+
+- **Commit:** `d8e4c741`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-28 - Update the type configuration
+
+- **Commit:** `75c54f05`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-28 - [RIAI-3924] update: Update Canvas Backend Service Role
+
+- **Commit:** `4a3e27eb`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-27 - Feat/riai 4000 4001 addrule wellknown (#264)
+
+- **Commit:** `028cbae4`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * Add step to import existing EKS Node Group for perf01 environment
+  
+  * Remove well-known marketplace rule configuration from NGINX Ingress module
+  
+  * Update aws/foundation/modules/nginx_ingress/main.tf
+  
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  
+  * Rename well-known marketplace listener rule tag for clarity
+  
+  * Refactor ALB listener rule for .well-known marketplace requests and update related configurations
+  
+  ---------
+  
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-04-24 - Update aws/products/modules/canvas/canvas-irsa.tf
+
+- **Commit:** `57133c8a`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-04-24 - New role for service account
+
+- **Commit:** `94accd52`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - [RIAI-3530] update: Update the missing configurations
+
+- **Commit:** `ab0541d8`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - Remove the allow resource management
+
+- **Commit:** `1890f025`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - [RIAI-3530] update: Update Keycloak Marketplace Configuration
+
+- **Commit:** `4a5fc530`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-09 - Add Broker to Groups
+
+- **Commit:** `6045f13f`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-09 - Merge branch 'dev' into feat/RIAI-3285-keycloakBrokerAccess
+
+- **Commit:** `42303044`
+- **Author:** Poquiz, Jhem A. <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-08 - Initial Changes for Broker Access
+
+- **Commit:** `d67ebe15`
+- **Author:** sofia_l_valenzuela <sofia.l.m.valenzuela@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-08 - Update the typo in components
+
+- **Commit:** `7063a7ba`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-08 - [RIAI-3229] fix: Update Role Mappers
+
+- **Commit:** `761723b3`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-26 - Merge pull request #161 from Accenture-NEU/feat/RIAI-2831-Returned-Group-Mappers
+
+- **Commit:** `a0b344aa`
+- **Author:** Poquiz, Jhem A. <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  [RIAI-2831] update: Returned the Group Mappers
+  ---
+## 2026-03-26 - Update component tags
+
+- **Commit:** `d18fa0e6`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-26 - [RIAI-2831] update: Returned the Group Mappers
+
+- **Commit:** `59193c3a`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-26 - [RIAI-2470] Update: Add User Provisioning
+
+- **Commit:** `182ac8f6`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-25 - Merge pull request #146 from Accenture-NEU/feat/RIAI-2470-Update-SSO-Manual-Provision
+
+- **Commit:** `d481ad34`
+- **Author:** Poquiz, Jhem A. <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  [RIAI-2470] update: Update the SSO Manual Provisioning
+  ---
+## 2026-03-24 - Merge pull request #152 from Accenture-NEU/feat/RIAI-2694-Update-Config-Mappers
+
+- **Commit:** `6300dc99`
+- **Author:** Poquiz, Jhem A. <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  [RIAI-2694] update: Update Mapper Configs
+  ---
+## 2026-03-24 - Update claim role name
+
+- **Commit:** `210b3006`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-24 - [RIAI-2694] update: Update Mapper Configs
+
+- **Commit:** `7d111e81`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-24 - Update aws/products/variables.tf
+
+- **Commit:** `e30f7056`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-24 - Update aws/products/variables.tf
+
+- **Commit:** `69952bb5`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-24 - wrong urls
+
+- **Commit:** `9d772163`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-23 - [RIAI-2470] update: Update the SSO Manual Provisioning
+
+- **Commit:** `c1a6a701`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-20 - Update spacing
+
+- **Commit:** `12c00fc4`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-19 - Update new
+
+- **Commit:** `43a88780`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-19 - [RIAI-2059] fix: Update the Canvas Group Name
+
+- **Commit:** `96496c09`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-18 - Merge pull request #131 from Accenture-NEU/feat/RIAI-2470-Update-SSO-Flag-Implementation
+
+- **Commit:** `36173854`
+- **Author:** Poquiz, Jhem A. <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  [RIAI-2470] update: Update the SSO Flag Implementation
+  ---
+## 2026-03-18 - Merge pull request #132 from Accenture-NEU/feat/RIAI-1517-CleanUp
+
+- **Commit:** `2c20dd63`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Models for development
+  ---
+## 2026-03-18 - [RIAI-2470] update: Update the SSO Flag Implementation
+
+- **Commit:** `2fb80247`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-18 - [RIAI-2059] fix: Add Missing Redirect URIs
+
+- **Commit:** `ec7d6f30`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - lost path
+
+- **Commit:** `9fc49c0f`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - Feat/riai 2045 2443 demo01 01 (#124)
+
+- **Commit:** `e24267cf`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * Feat: enhance Aurora integration by adding SSM parameters for connection details
+  
+  * Feat: refactor sensitive credentials handling in Helm release for LiteLLM
+  
+  * Feat: update sensitive credentials handling and model configuration in Helm release for LiteLLM
+  
+  * Feat: add validation for ingress TLS configuration in LiteLLM
+  
+  * Feat: add demo01 environment configuration for LiteLLM
+  
+  * Feat: update ingress configuration for demo01 environment in LiteLLM
+  
+  * Feat: add environment-specific tfvars support and update .gitignore files for sensitive values
+  
+  * Feat: add cleanup step for stuck Helm releases and enable automatic cleanup on failure
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Feat: update ingress host description for clarity and add conditional check for ingress configuration
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Fix: update ingress host validation condition for TLS configuration
+  
+  * Add model secrets configuration for staging account in demo01.tfvars
+  
+  * Refactor model secrets configuration for staging account to use Bedrock models
+  
+  * Add Kafka replication factor variables and update configurations for various environments
+  
+  ---------
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-17 - [RIAI-2059] update: Update ESO Config
+
+- **Commit:** `dd47beca`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-12 - Update the connectors and tools
+
+- **Commit:** `76215185`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-12 - Add all other missing role mapping config
+
+- **Commit:** `e76ed815`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - [RIAI-2060] update: Role Mapping Config
+
+- **Commit:** `317d64b6`
+- **Author:** Jhem Poquiz <john.mark.a.poquiz@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-02 - Clients for all products
+
+- **Commit:** `897c50de`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-27 - alb changes
+
+- **Commit:** `c98d74d8`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - region
+
+- **Commit:** `466640d3`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - mappings
+
+- **Commit:** `9e9eb6c5`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - Create roles
+
+- **Commit:** `427f9331`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - Add backend clinet
+
+- **Commit:** `60d97ed8`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - remove unwanted variable
+
+- **Commit:** `3ab12f9e`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - client name
+
+- **Commit:** `5314c413`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - Replace missing marketplace
+
+- **Commit:** `59aaa00d`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - Fix
+
+- **Commit:** `e393318e`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-25 - client
+
+- **Commit:** `8300d348`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-20 - Feat/riai 1218 deploy all application specificly (#63)
+
+- **Commit:** `02124c3c`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * Add AWS deploy workflow for all branches
+  
+  * Add AWS deploy workflow for all branches
+  
+  * Delete .github/workflows/all_aws_deploy_via_product
+  
+  * Update AWS deploy workflow triggers
+  
+  Removed push and pull_request triggers from the workflow.
+  
+  * Refactor AWS deployment workflow with product details
+  
+  Updated the AWS deployment workflow to include detailed product descriptions, improved input options, and enhanced deployment phases.
+  
+  * Add product to module mapping for RIAI deployment
+  
+  This JSON file defines the mapping of products to required infrastructure modules for RIAI deployment, detailing each product's display name, description, and associated modules.
+  
+  * Adding more products
+  
+  * Update product matrix to remove 'network' module
+  
+  Removed 'network' module from several products in the product matrix.
+  
+  * Add product to module mapping for RIAI deployment
+  
+  This JSON file maps products to their required infrastructure modules for deployment, including descriptions and display names for each product.
+  
+  * Delete .github/config /product-matrix.json
+  
+  * Add 'keycloak' module to canvas and control tower
+  
+  * chore: Update Products outputs for devops11 [skip ci]
+  
+  * refactor: Enhance product definitions in product-matrix.json and streamline deployment workflow
+  
+  * refactor: Remove DNS approval step from deployment workflow
+  
+  * feat: Add script to generate workflow inputs and process_product calls from product-matrix.json
+  
+  * refactor: Remove schema reference from product-matrix.json
+  
+  * fix: Correct formatting in product-matrix.json by removing trailing commas
+  
+  * fix: Update usage description in product-matrix.json for clarity
+  
+  * refactor: Comment out module_tags definition in main.tf
+  
+  ---------
+  
+  Co-authored-by: eloydomingo <eloy.domingo@accenture.com>
+  Co-authored-by: github-actions[bot] <github-actions[bot]@users.noreply.github.com>
+  ---
+## 2026-02-18 - Remove patch workflows
+
+- **Commit:** `65ee44e0`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-18 - sensitive
+
+- **Commit:** `4319e09a`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-18 - tfvars files
+
+- **Commit:** `0507b69f`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-17 - Incorrect usage of credentials
+
+- **Commit:** `f45e52f2`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-02-17 - products approach
+
+- **Commit:** `a3f02db1`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---

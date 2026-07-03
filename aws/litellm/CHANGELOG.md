@@ -988,3 +988,1229 @@
 
   
   ---
+## 2026-04-16 - Feat/riai 3457 tfvarsproduction01 (#226)
+
+- **Commit:** `1840454e`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * update: Refactor production.tfvars for performance environments across multiple services
+  
+  * update: Increase desired size of EKS nodes from 4 to 5 for performance environment
+  
+  * update: Change environment type from performance to production across multiple tfvars files
+  
+  * update: Clarify PDB status in production.tfvars for review
+  ---
+## 2026-04-16 - Merge pull request #224 from Accenture-NEU/feat/RIAI-1517-CleanUp
+
+- **Commit:** `04a44e15`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Missing server
+  ---
+## 2026-04-16 - Update aws/litellm/tfvars/development.tfvars
+
+- **Commit:** `17fa6750`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-04-16 - Update aws/litellm/tfvars/sandbox.tfvars
+
+- **Commit:** `8e90da32`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-04-16 - Missing server
+
+- **Commit:** `327ba722`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - Merge pull request #222 from Accenture-NEU/feat/RIAI-1517-CleanUp
+
+- **Commit:** `3d6728fc`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Pinkfish
+  ---
+## 2026-04-15 - dev variables
+
+- **Commit:** `6501f9f3`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - More servers
+
+- **Commit:** `9ba5e659`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - hardcoded
+
+- **Commit:** `16a61783`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - Inconsistency
+
+- **Commit:** `25728baf`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - pinkfish
+
+- **Commit:** `52eacbb0`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - scope
+
+- **Commit:** `3aaf6176`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - org
+
+- **Commit:** `5a2345b7`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - quotes
+
+- **Commit:** `9d015136`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - Testing
+
+- **Commit:** `cf0c916b`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 -  feat(infra): add litellm embedded pg resources and rightsize perf tier
+
+- **Commit:** `eb2333b7`
+- **Author:** Llamojha <alvaro.llamojha@accenture.com>
+- **Full message:**
+
+    - Add litellm_pg_resources variable and Helm dynamic sets for embedded
+      PostgreSQL CPU/memory configuration
+    - Add pg resource values across all env tfvars (sandbox, dev, test, perf)
+    - Reduce EKS disk size from 100 to 50 in performance tier
+    - Increase Kafka broker CPU limit from 2000m to 4000m in performance tier
+    - Increase Redis master memory request from 1Gi to 14Gi in performance tier
+  
+  ---
+## 2026-04-15 - another fix
+
+- **Commit:** `49c78ec5`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - incosistent path
+
+- **Commit:** `941bf6c6`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - alias
+
+- **Commit:** `625e0c00`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - auth
+
+- **Commit:** `e4943cb3`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - quotes
+
+- **Commit:** `300955db`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - Merge branch 'dev' into feat/RIAI-1517-CleanUp
+
+- **Commit:** `851f7c87`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-15 - pinkfish
+
+- **Commit:** `b97d6a2c`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-14 - set minimum cpu to 50m
+
+- **Commit:** `18b61648`
+- **Author:** Llamojha <alvaro.llamojha@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-14 - Merge branch 'dev' of https://github.com/Accenture-NEU/312826_Infrastructure into feat/RIAI-3295-EKS-Rightsizing
+
+- **Commit:** `9ae2d0ed`
+- **Author:** Llamojha <alvaro.llamojha@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-14 - Feat/riai 3457 3458 update tf vars (#207)
+
+- **Commit:** `8baaa564`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * Update EKS desired and minimum node sizes for development environment
+  
+  * Update performance.tfvars files to reflect development environment configurations
+  
+  * Update performance.tfvars files to configure environments for performance testing
+  
+  * Update aws/kafka/tfvars/performance.tfvars
+  
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  
+  ---------
+  
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-04-14 - pinkfish automation
+
+- **Commit:** `d9a78f06`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-14 - auth missing
+
+- **Commit:** `b8ad2e94`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-14 - Pinkfish
+
+- **Commit:** `be36255a`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-13 - feat: overprovision demo01 performance environment for 25-node cluster
+
+- **Commit:** `3e40343a`
+- **Author:** Llamojha <alvaro.llamojha@accenture.com>
+- **Full message:**
+
+  - Scale EKS to 25 min/desired, 50 max nodes (r6i.2xlarge)
+  - Upgrade Aurora to db.r6g.2xlarge (8 vCPU / 64 GiB)
+  - Overprovision resource limits for Kafka, Milvus, LiteLLM, Keycloak,
+    Temporal, Redis, MinIO, NGINX Ingress (~10 nodes CPU/memory limits)
+  - Add HPA support to NGINX Ingress module (min 3, max 15 replicas)
+  - Make Kafka Strimzi operator and Topic Operator resources configurable
+  - Add overprovisioning plan doc (docs/demo01-overprovisioning-plan.md)
+  
+  ---
+## 2026-04-13 - auto settings
+
+- **Commit:** `082e7754`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-13 - Validation
+
+- **Commit:** `93560ca8`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-13 - Reverting
+
+- **Commit:** `98ff02dc`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-13 - types
+
+- **Commit:** `91a55002`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-13 - quotes
+
+- **Commit:** `eb0ec968`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-13 - Merge branch 'dev' into feat/RIAI-1517-CleanUp
+
+- **Commit:** `6db9bcc5`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-13 - Pin version
+
+- **Commit:** `cd75b9d8`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-08 - feat: RIAI-3295 right-size Kubernetes resource requests and limits
+
+- **Commit:** `2adfeace`
+- **Author:** Llamojha <alvaro.llamojha@accenture.com>
+- **Full message:**
+
+  - Update nginx-ingress CPU requests from 200m to 10m and limits from 1000m to 100m
+  - Adjust nginx-ingress memory limits from 512Mi to 320Mi
+  - Right-size Strimzi Kafka operator CPU requests from 200m to 10m and limits from 500m to 25m
+  - Increase Strimzi Kafka operator memory requests from 256Mi to 640Mi
+  - Add resource requests and limits for Kafka topic operator (10m/25m CPU, 1152Mi memory)
+  - Add resource requests and limits for Keycloak deployment (10m/100m CPU, 1920Mi/1984Mi memory)
+  - Standardize LiteLLM resource configuration across all environments (25m CPU requests, 2048Mi memory requests)
+  - Add missing resource request and limit configurations for Milvus proxy, Pulsar components, and streaming nodes
+  - Add comprehensive resource limits documentation for application and DevOps rightsizing
+  - Optimize resource allocation based on actual utilization metrics to reduce waste and improve cluster efficiency
+  
+  ---
+## 2026-04-07 - Update aws/litellm/docker/README.md
+
+- **Commit:** `62db8332`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-04-07 - comments
+
+- **Commit:** `05a439c5`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - comment
+
+- **Commit:** `82e1e55a`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - skills
+
+- **Commit:** `5b8bfdcd`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - fetch
+
+- **Commit:** `5cf39af6`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - Tavily
+
+- **Commit:** `f46fc4ba`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - transport
+
+- **Commit:** `a047dd68`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - syntax
+
+- **Commit:** `a38080f5`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - testing more
+
+- **Commit:** `d48da69c`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - testing
+
+- **Commit:** `28cbdb3c`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - fix
+
+- **Commit:** `72341d95`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - mcp server
+
+- **Commit:** `ba14484d`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - trigger
+
+- **Commit:** `52780e73`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - database
+
+- **Commit:** `cd3a17a0`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-04-07 - Build image
+
+- **Commit:** `fa0d87cb`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-27 - sandbox setup
+
+- **Commit:** `8dac2db1`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-26 - misisng
+
+- **Commit:** `672c8f46`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-26 - Remove limits
+
+- **Commit:** `21e6f356`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-26 - Adjustments
+
+- **Commit:** `af551314`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-26 - Add teams keys
+
+- **Commit:** `744c4391`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-24 - Feat/riai 2479 demo config 01 (#150)
+
+- **Commit:** `88795fff`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * remove demo01 production environment configuration
+  
+  * update environment type to production in development configuration
+  
+  * update environment type from production to development in configuration
+  ---
+## 2026-03-20 - Standard for key preffixing (#142)
+
+- **Commit:** `998a3710`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-19 - Potential fix for pull request finding
+
+- **Commit:** `6346d565`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-19 - Sandbox teams
+
+- **Commit:** `8aefa66d`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-19 - Adding teams and keys
+
+- **Commit:** `6fe8f12e`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-18 - Update model name for Claude Opus to claude-opus-4-6-sbx in sandbox.tfvars
+
+- **Commit:** `07c40258`
+- **Author:** Epifanov, Vladimir <vladimir.epifanov@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-18 - Add ClaudeOpus46 model configuration and secrets
+
+- **Commit:** `b9796fcb`
+- **Author:** Epifanov, Vladimir <vladimir.epifanov@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-18 - align models with sandbox
+
+- **Commit:** `4ea1e556`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-18 - API versions
+
+- **Commit:** `43b55f23`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-18 - New models
+
+- **Commit:** `0ab233c3`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - fix
+
+- **Commit:** `2d75bdf0`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - new models
+
+- **Commit:** `ba7cb735`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - Merge branch 'dev' into feat/RIAI-1517-CleanUp
+
+- **Commit:** `9dffdd07`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - Feat/riai 2045 2443 demo01 01 (#124)
+
+- **Commit:** `e24267cf`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * Feat: enhance Aurora integration by adding SSM parameters for connection details
+  
+  * Feat: refactor sensitive credentials handling in Helm release for LiteLLM
+  
+  * Feat: update sensitive credentials handling and model configuration in Helm release for LiteLLM
+  
+  * Feat: add validation for ingress TLS configuration in LiteLLM
+  
+  * Feat: add demo01 environment configuration for LiteLLM
+  
+  * Feat: update ingress configuration for demo01 environment in LiteLLM
+  
+  * Feat: add environment-specific tfvars support and update .gitignore files for sensitive values
+  
+  * Feat: add cleanup step for stuck Helm releases and enable automatic cleanup on failure
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Feat: update ingress host description for clarity and add conditional check for ingress configuration
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Potential fix for pull request finding
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  
+  * Fix: update ingress host validation condition for TLS configuration
+  
+  * Add model secrets configuration for staging account in demo01.tfvars
+  
+  * Refactor model secrets configuration for staging account to use Bedrock models
+  
+  * Add Kafka replication factor variables and update configurations for various environments
+  
+  ---------
+  
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-17 - fix
+
+- **Commit:** `371d73d7`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - adding opus 4.6
+
+- **Commit:** `b3cdff3a`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - keys
+
+- **Commit:** `ae98a851`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-17 - models
+
+- **Commit:** `21123cf9`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-16 - Bad request
+
+- **Commit:** `72e701fd`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-16 - Merge branch 'feat/RIAI-1517-CleanUp' of https://github.com/Accenture-NEU/312826_Infrastructure into feat/RIAI-1517-CleanUp
+
+- **Commit:** `24caea18`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-16 - Fix
+
+- **Commit:** `3ffd9ebc`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-16 - Potential fix for pull request finding
+
+- **Commit:** `6f928d68`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-16 - Potential fix for pull request finding
+
+- **Commit:** `c45c78e0`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-16 - Potential fix for pull request finding
+
+- **Commit:** `745cd280`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-16 - Potential fix for pull request finding
+
+- **Commit:** `85ce46ed`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-16 - Automation of models
+
+- **Commit:** `73c7b97a`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-12 - Adjustments on ssm parameters
+
+- **Commit:** `db246dc3`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-12 - Merge pull request #113 from Accenture-NEU/feat/RIAI-1517-CleanUp
+
+- **Commit:** `40eab93d`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Enable custom LiteLLM
+  ---
+## 2026-03-12 - Update aws/litellm/locals.tf
+
+- **Commit:** `884f3fce`
+- **Author:** Domingo, Eloy <eloy.domingo@accenture.com>
+- **Full message:**
+
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-12 - alb
+
+- **Commit:** `6673860c`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-12 - quotes
+
+- **Commit:** `f0554cff`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-12 - logs and db store
+
+- **Commit:** `82902c7a`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - let's try one more time
+
+- **Commit:** `7b063da9`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - SERVER_ROOT_PATH
+
+- **Commit:** `0347a0d3`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - more
+
+- **Commit:** `b7ec4692`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - variables for development
+
+- **Commit:** `f4b3ea3a`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - typo
+
+- **Commit:** `d579c05b`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - more image comments
+
+- **Commit:** `92e0c0f4`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - no image
+
+- **Commit:** `30602fc8`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - no image
+
+- **Commit:** `9db9aa6d`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - ingress
+
+- **Commit:** `b623a10e`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - 401 in health check endpoint
+
+- **Commit:** `40831b0a`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - ignore changes
+
+- **Commit:** `a7513f81`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - root
+
+- **Commit:** `c90b77cd`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - more memory!!!
+
+- **Commit:** `0c294470`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - enable alb
+
+- **Commit:** `4006d5e6`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - missing regiopn
+
+- **Commit:** `81d37dca`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - error
+
+- **Commit:** `13ed9f52`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - embedded
+
+- **Commit:** `f5823444`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - database
+
+- **Commit:** `9dcc7bee`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - Enable ALB access
+
+- **Commit:** `a181e11b`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - UI users
+
+- **Commit:** `f82684ea`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-11 - Initial
+
+- **Commit:** `a9402ee7`
+- **Author:** eloydomingo <eloy.domingo@accenture.com>
+- **Full message:**
+
+  
+  ---
+## 2026-03-06 - Feat/riai 1136 kafka02 (#102)
+
+- **Commit:** `7686a059`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * feat(kafka): Add environment and stage inputs to Kafka deployment job
+  
+  * feat(kafka): Update Kafka job dependencies and description for clarity
+  
+  * feat(kafka): Update Kafka job configuration and dependencies in orchestration workflow
+  
+  * feat(litellm): Enhance model list variable description and update parameter type
+  
+  * feat(kafka): Add read permission for actions in Kafka deployment workflow
+  
+  * feat(kafka): Swap Milvus and Kafka job configurations in orchestration workflow
+  
+  * feat(kafka): Enhance OpenTofu apply step with additional parameters for application name and backend configuration
+  
+  * feat(kafka): Update image configuration to use AWS ECR Public and set pull policy
+  
+  * feat(kafka): Add JMX Exporter image configuration using AWS ECR Public
+  
+  * feat(kafka): Update Kafka Helm chart version and enhance resource configurations for brokers and zookeepers
+  
+  * feat(kafka): Add dependency for opentofu-destroy job on opentofu-plan
+  
+  * feat(kafka): Remove deprecated Kafka controller variables from configuration
+  
+  * feat(kafka): Update OpenTofu job to apply destroy stage and remove redundant destroy step
+  
+  * feat(kafka): Update Helm repository URL for Kafka deployment
+  
+  * feat(kafka): Update Helm repository URL for Kafka deployment
+  
+  * feat(kafka): Update image configuration keys for Helm release
+  
+  * feat(kafka): Add Zookeeper connection string to Kafka Helm release configuration
+  
+  * feat(kafka): Enhance Kafka deployment with Zookeeper configuration and connection settings
+  
+  * feat(kafka): Remove image configuration settings from Zookeeper Helm release
+  
+  * feat(kafka): Migrate to Strimzi Operator for Kafka deployment and remove Zookeeper dependencies
+  
+  * feat(terraform): Remove provider version constraints from main configuration
+  
+  * feat(kafka): Update Kafka configuration and outputs for Strimzi integration
+  
+  * feat(kafka): Update watchNamespaces format in Strimzi operator Helm release
+  
+  * feat(kafka): Add replace and wait parameters to Strimzi operator Helm release
+  
+  * feat(kafka): Add cleanup for orphaned RoleBindings before Strimzi installation
+  
+  * feat(kafka): Simplify cleanup command for Strimzi RoleBindings in Helm release
+  
+  * feat(kafka): Update cleanup process for Strimzi RoleBindings and remove unused null provider
+  
+  * feat(kafka): Update dependency reference for Strimzi operator Helm release cleanup
+  
+  * feat(kafka): Enhance cleanup process for orphaned RoleBindings in Strimzi installation
+  
+  * feat(kafka): Implement cleanup for orphaned Strimzi RoleBindings in deployment workflow
+  
+  * feat(kafka): Add cleanup step for orphaned Strimzi resources in deployment workflow
+  
+  * feat(kafka): Add final cleanup step for Strimzi resources before OpenTofu apply
+  
+  * feat(kafka): Enhance final cleanup process for Strimzi resources and update Helm release settings
+  
+  * feat(kafka): Enhance Strimzi resource management with comprehensive checks and cleanup steps
+  
+  * feat(kafka): Refactor cleanup process and Helm release settings for Strimzi operator
+  
+  * chore: Update Aurora outputs for devops18 [skip ci]
+  
+  * chore: Update EKS outputs for devops18 [skip ci]
+  
+  * chore: Update Keycloak outputs for devops18 [skip ci]
+  
+  * chore: Update Temporal outputs for devops18 [skip ci]
+  
+  * chore: Update Milvus outputs for devops18 [skip ci]
+  
+  * chore: Update OPA outputs for devops18 [skip ci]
+  
+  * chore: Update MinIO outputs for devops18 [skip ci]
+  
+  * feat(kafka): Increase Helm release timeout for Strimzi operator to 20 minutes
+  
+  * chore: Update Redis outputs for devops18 [skip ci]
+  
+  * chore: Update LiteLLM outputs for devops18 [skip ci]
+  
+  * feat(kafka): Add debugging steps for Strimzi operator status in deployment workflow
+  
+  * feat(kafka): Update Strimzi and Kafka versions for compatibility with Kubernetes 1.31+
+  
+  * feat(kafka): Reduce timeout for Strimzi operator readiness check from 20 to 10 minutes
+  
+  * fix(kafka): upgrade to Strimzi 0.51.0 and Kafka 4.2.0 for K8s 1.34 support
+  
+  - Strimzi 0.51.0 supports Kubernetes 1.30-1.34 (released March 2026)
+  - Upgrade Kafka from 3.9.0 to 4.2.0
+  - Update metadata version to 4.2-IV0 for KRaft mode
+  - Resolves emulationMajor field error from fabric8 kubernetes-client
+  
+  * fix(kafka): quote JVM -XX options as strings for Strimzi CRD validation
+  
+  - Strimzi CRD requires -XX options to be string type
+  - Fixed +UseG1GC, MaxGCPauseMillis, InitiatingHeapOccupancyPercent, G1HeapRegionSize
+  
+  * fix(kafka): add KafkaNodePool for Strimzi 0.49+ compatibility
+  
+  - Strimzi 0.49+ requires KafkaNodePool resources
+  - Added kafka_nodepool with combined controller+broker roles
+  - Removed deprecated replicas/storage/resources from Kafka CR
+  - Added strimzi.io/node-pools annotation to Kafka CR
+  - Storage, resources, JVM options now in KafkaNodePool
+  
+  * fix(kafka): remove duplicate closing brackets in kafka-core.tf
+  
+  * fix(kafka): correct JVM -XX option syntax for +UseG1GC
+  
+  - Boolean flags like +UseG1GC must have empty value ({})
+  - Numeric options remain as strings
+  - Fixes: Unrecognized VM option '+UseG1GC'
+  
+  * fix(kafka): update JVM -XX option syntax for UseG1GC in kafka-core.tf
+  
+  * fix(kafka): disable Entity Operator due to v1 API incompatibility
+  
+  - Strimzi 0.51.0 Entity Operator expects v1 API
+  - Helm chart only provides v1beta2 CRDs
+  - Topics/users can be managed via Kafka APIs directly
+  - Prevents entity-operator CrashLoopBackOff
+  
+  * fix(kafka): configure kubectl provider explicitly
+  
+  - Added kubectl provider configuration with EKS credentials
+  - Uses same auth as kubernetes/helm providers
+  - Fixes inconsistent provider configuration
+  - Resolves Copilot AI review comment
+  
+  * fix(kafka): use string hash for time_sleep trigger
+  
+  - Changed trigger from yaml_body_parsed (object) to md5(yaml_body) (string)
+  - time_sleep provider requires triggers to be strings
+  - Maintains change detection when Kafka manifest changes
+  - Resolves Copilot AI review comment
+  
+  * fix(kafka): wrap kafka_metadata_version variable in quotes
+  
+  * fix(kafka): include var.common_tags in common_tags merge
+  
+  * Update .github/workflows/ot_kafka_aws_deployment.yml
+  
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  
+  * fix(kafka): update Entity Operator comment for CRD API v1 incompatibility
+  
+  ---------
+  
+  Co-authored-by: github-actions[bot] <github-actions[bot]@users.noreply.github.com>
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---
+## 2026-03-04 - Feat/riai 1137 litellm3 (#88)
+
+- **Commit:** `01ae2b61`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * feat: Add LiteLLM deployment option to orchestration workflow
+  
+  * feat: Add LiteLLM service configuration variables for service type, port, and annotations
+  
+  * feat: Add LiteLLM environment configuration files for various deployment scenarios
+  
+  * feat: Update Helm release configuration to disable wait for deployment and improve Redis URL handling
+  
+  * chore: Update LiteLLM outputs for devops17 [skip ci]
+  
+  * feat: Disable built-in PostgreSQL in LiteLLM Helm release configuration
+  
+  * feat: Update LiteLLM image repository and enhance resource configuration for sandbox environment
+  
+  * feat: Enhance LiteLLM image configuration and disable built-in PostgreSQL installation
+  
+  * chore: Update LiteLLM outputs for devops17 [skip ci]
+  
+  * feat: Add litellm_wait_for_deployment variable and update Helm release configuration for deployment wait handling
+  
+  * chore: Update LiteLLM outputs for devops17 [skip ci]
+  
+  * feat: Introduce configurable image pull policy and update Redis URL handling in SSM inputs
+  
+  * refactor: Remove unnecessary closing brace from Redis URL SSM parameter and clean up image pull policy variable definition
+  
+  * chore: Update LiteLLM outputs for devops17 [skip ci]
+  
+  ---------
+  
+  Co-authored-by: github-actions[bot] <github-actions[bot]@users.noreply.github.com>
+  ---
+## 2026-03-03 - feat: Add LiteLLM Proxy Terraform module for AWS EKS deployment (#87)
+
+- **Commit:** `0b5a88d7`
+- **Author:** Peters, Frank <frank.peters@accenture.com>
+- **Full message:**
+
+  * feat: Add LiteLLM Proxy Terraform module for AWS EKS deployment
+  
+  - Created .gitignore file to exclude Terraform and IDE-related files.
+  - Added README.md with module overview, features, usage examples, and API usage instructions.
+  - Implemented core Terraform configuration in litellm-core.tf for deploying LiteLLM on EKS.
+  - Defined local variables in locals.tf for common configurations and resource tagging.
+  - Set up main.tf for provider configurations and EKS cluster authentication.
+  - Added outputs.tf to expose relevant deployment information.
+  - Created ssm-inputs.tf for SSM parameter lookups and ssm-outputs.tf for storing parameters.
+  - Provided example variable configurations in terraform.tfvars.example.
+  - Defined variables in variables.tf for flexible module configuration.
+  - Specified version constraints in versions.tf for Terraform and OpenTofu.
+  
+  * feat: Update LiteLLM deployment to use Helm chart and enhance configuration options
+  
+  * feat: Refactor LiteLLM configuration and SSM parameters for improved consistency and clarity
+  
+  * Update aws/litellm/ssm-outputs.tf
+  
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  
+  * Update aws/litellm/README.md
+  
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  
+  ---------
+  
+  Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>
+  ---

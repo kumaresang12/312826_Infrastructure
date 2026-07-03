@@ -15,7 +15,7 @@
 #>
 
 param(
-    [int]$MaxCommits = 100  # Limit commits per folder (0 = unlimited)
+    [int]$MaxCommits = 0  # Limit commits per folder (0 = unlimited)
 )
 
 # ============================================================================
