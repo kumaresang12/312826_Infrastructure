@@ -99,6 +99,26 @@ tool found an unknown difference and should not silently hide it. A schema
 author should review the fallback finding and decide whether to add an explicit
 rule, mark it optional, or ignore it as confirmed generated noise.
 
+## Redis follow-up/resource-path checks
+
+Runtime follow-up checks that are currently enforced in comparator code:
+
+- `StatefulSet` resource `redis` should reference `serviceName: redis-headless`
+  in both environments.
+- `redis-headless` `Service` must exist in both snapshots whenever it is used by the
+  Redis `StatefulSet`; if missing, treat as warning (not critical) when pods are healthy.
+- `Service` `redis` should remain `ClusterIP` and expose `6379/TCP` with
+  `targetPort: 6379`.
+- `data-redis-0` PVC contract should be validated:
+  - `storageClassName: gp3-encrypted`
+  - `storage: 5Gi` request
+  - `ReadWriteOnce` access mode
+  - `volumeMode: Filesystem`
+
+These rules are intentionally represented as a runtime contract instead of simple schema
+entries so that structural drift can be validated without adding strict value comparisons
+inside schema modes.
+
 Missing required values use this severity rule:
 
 ```text

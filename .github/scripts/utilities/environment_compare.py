@@ -437,6 +437,81 @@ def _safe_value_preview(value: str, max_len: int = 200) -> str:
 _MAX_SAFE_VALUE_LEN: Final[int] = 500
 
 
+_REDIS_CONF_REQUIREPASS_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?im)^(\s*requirepass\s+)(\S+)(\s*(?:#.*)?)$",
+)
+
+
+def _sanitize_redis_conf_value(value: str) -> str:
+    """Redact only `requirepass` value from redis.conf content."""
+    if not value:
+        return value
+    return _REDIS_CONF_REQUIREPASS_RE.sub(r"\1<REDACTED>\3", value)
+
+
+def _to_int_port(raw: Any) -> int | None:
+    """Convert a port-like value to integer when possible."""
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str):
+        if raw.strip().isdigit():
+            try:
+                return int(raw.strip())
+            except ValueError:
+                return None
+        return None
+    return None
+
+
+def _redis_container_has_port(
+    container: dict[str, Any], *, expected_port: int = 6379, expected_protocol: str = "TCP",
+) -> bool:
+    """Return True when container has a matching exposed Redis port/protocol."""
+    if not container:
+        return False
+    for p in container.get("ports", []):
+        p_port = _to_int_port(p.get("container_port", p.get("containerPort")))
+        p_proto = str(p.get("protocol", "TCP")).upper()
+        if p_port == expected_port and p_proto == expected_protocol.upper():
+            return True
+    return False
+
+
+def _redis_probe_uses_ping_semantics(probe: Any) -> bool:
+    """Detect common Redis ping probe patterns for readiness/liveness checks."""
+    if not isinstance(probe, dict):
+        return False
+    exec_probe = probe.get("exec")
+    if isinstance(exec_probe, dict):
+        raw_cmd = exec_probe.get("command")
+        cmd = ""
+        if isinstance(raw_cmd, list):
+            cmd = " ".join(str(token) for token in raw_cmd)
+        elif isinstance(raw_cmd, str):
+            cmd = raw_cmd
+        else:
+            cmd = ""
+        cmd_lower = cmd.lower()
+        return "redis-cli" in cmd_lower and "ping" in cmd_lower
+    tcp_probe = probe.get("tcp_socket") or probe.get("tcpSocket")
+    if isinstance(tcp_probe, dict):
+        return _to_int_port(tcp_probe.get("port")) == 6379
+    return False
+
+
+def _find_redis_container(containers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if not containers:
+        return None
+    for c in containers:
+        if c.get("name") == "redis":
+            return c
+    return None
+
+
 def _build_safe_value_entry(key: str, value: str, *, resource_type: str = "ConfigMap",
                             resource_name: str = "") -> dict[str, Any]:
     """Build a structured safe-value metadata entry for a single key.
@@ -450,17 +525,21 @@ def _build_safe_value_entry(key: str, value: str, *, resource_type: str = "Confi
         "resource_name": resource_name,
     }
 
+    safe_value = _sanitize_redis_conf_value(value) if key == "redis.conf" else value
+
     if _is_sensitive_key(key):
-        fp = fingerprint_secret(value)
+        fp = fingerprint_secret(safe_value)
+        entry["_type"] = "secret_fingerprint"
         entry["value_type"] = "fingerprint"
         entry["fingerprint"] = fp
         entry["value_redacted"] = True
         entry["redaction_reason"] = "sensitive key name"
     else:
-        h = hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()
-        truncated = len(value) > _MAX_SAFE_VALUE_LEN
+        entry["_type"] = "safe_value"
+        h = hashlib.sha256(safe_value.encode("utf-8", errors="replace")).hexdigest()
+        truncated = len(safe_value) > _MAX_SAFE_VALUE_LEN
         entry["value_type"] = "plain"
-        entry["value"] = value[:_MAX_SAFE_VALUE_LEN] if truncated else value
+        entry["value"] = safe_value[:_MAX_SAFE_VALUE_LEN] if truncated else safe_value
         entry["value_hash"] = f"sha256:{h}"
         entry["value_truncated"] = truncated
         entry["value_redacted"] = False
@@ -673,13 +752,30 @@ def collect_statefulsets(namespace: str) -> list[dict[str, Any]]:
         metadata = item.get("metadata", {})
         template_spec = spec.get("template", {}).get("spec", {})
         containers = template_spec.get("containers", [])
+        container_specs: list[dict[str, Any]] = []
+        for c in containers:
+            port_entries = []
+            for p in c.get("ports", []):
+                port_entries.append({
+                    "container_port": p.get("containerPort"),
+                    "protocol": (p.get("protocol") or "TCP"),
+                })
+            container_specs.append({
+                "name": c.get("name", ""),
+                "ports": port_entries,
+                "resources": c.get("resources", {}),
+                "readiness_probe": c.get("readinessProbe"),
+                "liveness_probe": c.get("livenessProbe"),
+            })
         vcts = spec.get("volumeClaimTemplates", [])
         result.append({
             "name": metadata.get("name", ""),
             "replicas": spec.get("replicas", 0),
             "ready_replicas": status.get("readyReplicas", 0),
+            "service_name": spec.get("serviceName", ""),
             "images": [c.get("image", "") for c in containers],
             "container_names": [c.get("name", "") for c in containers],
+            "container_specs": container_specs,
             "volume_claim_templates": [
                 {
                     "name": v.get("metadata", {}).get("name", ""),
@@ -861,7 +957,7 @@ def collect_configmaps_with_values(
             if _val_is_sensitive(k) or _is_sensitive_key(k):
                 values[k] = fingerprint_secret(v)
             else:
-                values[k] = v
+                values[k] = _sanitize_redis_conf_value(v) if k == "redis.conf" else v
 
         entry: dict[str, Any] = {"name": cm_name, "keys": keys}
         if values:
@@ -903,18 +999,7 @@ def collect_configmaps_safe(namespace: str) -> list[dict[str, Any]]:
         keys = sorted(list(raw_data.keys()) + binary_keys)
         values: dict[str, Any] = {}
         for k, v in raw_data.items():
-            if _is_sensitive_key(k):
-                values[k] = fingerprint_secret(v)
-            else:
-                h = hashlib.sha256(v.encode("utf-8", errors="replace")).hexdigest()
-                truncated = len(v) > _MAX_SAFE_VALUE_LEN
-                values[k] = {
-                    "_type": "safe_value",
-                    "value": v[:_MAX_SAFE_VALUE_LEN] if truncated else v,
-                    "value_hash": f"sha256:{h}",
-                    "value_truncated": truncated,
-                    "length": len(v),
-                }
+            values[k] = _build_safe_value_entry(k, v, resource_type="ConfigMap", resource_name=cm_name)
         entry: dict[str, Any] = {"name": cm_name, "keys": keys}
         if values:
             entry["values"] = values
@@ -998,6 +1083,7 @@ def collect_pvcs(namespace: str) -> list[dict[str, Any]]:
             "storage_class": spec.get("storageClassName", ""),
             "requested_storage": spec.get("resources", {}).get("requests", {}).get("storage", ""),
             "access_modes": spec.get("accessModes", []),
+            "volume_mode": spec.get("volumeMode", ""),
             "has_volume": bool(spec.get("volumeName")),
         })
     return result
@@ -1885,6 +1971,170 @@ def _compare_single_resource(
                 fp_entry["target_fingerprint"] = t_fp
                 diffs.append(fp_entry)
 
+    # Redis-specific serviceName and workload contract checks
+    if component == "redis" and resource_type == "StatefulSet" and name == "redis":
+        src_replicas = src.get("replicas", 1)
+        tgt_replicas = tgt.get("replicas", 1)
+        if src_replicas != 1 or tgt_replicas != 1:
+            diffs.append(_diff_entry(
+                SEVERITY_WARNING, resource_type,
+                "Redis StatefulSet 'redis' should have replicas=1 in both environments",
+                source_val=src_replicas, target_val=tgt_replicas,
+                direction="mismatch", difference_type="metadata_difference",
+                classification_reason="Redis StatefulSet replica contract requires one replica",
+                **ctx,
+            ))
+
+        src_container = _find_redis_container(src.get("container_specs", []) or [])
+        tgt_container = _find_redis_container(tgt.get("container_specs", []) or [])
+
+        if not src_container or not tgt_container:
+            diffs.append(_diff_entry(
+                SEVERITY_WARNING, resource_type,
+                "Redis StatefulSet 'redis' should define a Redis container in both environments",
+                source_val=bool(src_container),
+                target_val=bool(tgt_container),
+                direction="mismatch", difference_type="metadata_difference",
+                classification_reason="Redis StatefulSet contract expects container presence in source and target",
+                **ctx,
+            ))
+        else:
+            if not _redis_container_has_port(src_container) or not _redis_container_has_port(tgt_container):
+                diffs.append(_diff_entry(
+                    SEVERITY_WARNING, resource_type,
+                    "Redis StatefulSet 'redis' should expose container port 6379/TCP for Redis",
+                    source_val=[c.get("name", "") for c in (src.get("container_specs", []) or []) if _redis_container_has_port(c)],
+                    target_val=[c.get("name", "") for c in (tgt.get("container_specs", []) or []) if _redis_container_has_port(c)],
+                    direction="mismatch", difference_type="value_mismatch",
+                    classification_reason="Redis container must expose port 6379/TCP",
+                    **ctx,
+                ))
+
+            src_ready_probe = src_container.get("readiness_probe", {})
+            tgt_ready_probe = tgt_container.get("readiness_probe", {})
+            if not _redis_probe_uses_ping_semantics(src_ready_probe) or not _redis_probe_uses_ping_semantics(tgt_ready_probe):
+                diffs.append(_diff_entry(
+                    SEVERITY_WARNING, resource_type,
+                    "Redis StatefulSet 'redis' readiness probe should use Redis ping semantics",
+                    source_val=bool(_redis_probe_uses_ping_semantics(src_ready_probe)),
+                    target_val=bool(_redis_probe_uses_ping_semantics(tgt_ready_probe)),
+                    direction="mismatch", difference_type="value_mismatch",
+                    classification_reason="Readiness probe should validate Redis is reachable",
+                    **ctx,
+                ))
+
+            src_live_probe = src_container.get("liveness_probe", {})
+            tgt_live_probe = tgt_container.get("liveness_probe", {})
+            if not _redis_probe_uses_ping_semantics(src_live_probe) or not _redis_probe_uses_ping_semantics(tgt_live_probe):
+                diffs.append(_diff_entry(
+                    SEVERITY_WARNING, resource_type,
+                    "Redis StatefulSet 'redis' liveness probe should use Redis ping semantics",
+                    source_val=bool(_redis_probe_uses_ping_semantics(src_live_probe)),
+                    target_val=bool(_redis_probe_uses_ping_semantics(tgt_live_probe)),
+                    direction="mismatch", difference_type="value_mismatch",
+                    classification_reason="Liveness probe should validate Redis is responsive",
+                    **ctx,
+                ))
+
+            src_resources = src_container.get("resources", {})
+            tgt_resources = tgt_container.get("resources", {})
+            src_has_resources = isinstance(src_resources, dict) and bool(src_resources.get("requests")) and bool(src_resources.get("limits"))
+            tgt_has_resources = isinstance(tgt_resources, dict) and bool(tgt_resources.get("requests")) and bool(tgt_resources.get("limits"))
+            if not src_has_resources or not tgt_has_resources:
+                diffs.append(_diff_entry(
+                    SEVERITY_WARNING, resource_type,
+                    "Redis StatefulSet 'redis' container resources should include both requests and limits",
+                    source_val=src_resources,
+                    target_val=tgt_resources,
+                    direction="mismatch", difference_type="value_mismatch",
+                    classification_reason="Redis pods should declare requests and limits",
+                    **ctx,
+                ))
+
+    # Redis StatefulSet contract requires stable DNS serviceName
+    if component == "redis" and resource_type == "Service" and name == "redis":
+        if src.get("type", "").upper() != "CLUSTERIP":
+            diffs.append(_diff_entry(
+                SEVERITY_WARNING, resource_type,
+                "Redis Service 'redis' type should be ClusterIP",
+                source_val=src.get("type", ""), target_val=tgt.get("type", ""),
+                direction="mismatch", difference_type="value_mismatch",
+                classification_reason="Redis service type contract requires ClusterIP for stable service naming",
+                **ctx,
+            ))
+
+        def _service_has_redis_port(entry: dict[str, Any]) -> bool:
+            if not entry:
+                return False
+            for p in entry.get("ports", []):
+                port = _to_int_port(p.get("port"))
+                target = _to_int_port(p.get("target_port", p.get("targetPort")))
+                proto = str(p.get("protocol", "TCP")).upper()
+                if port == 6379 and target == 6379 and proto == "TCP":
+                    return True
+            return False
+
+        if not _service_has_redis_port(src) or not _service_has_redis_port(tgt):
+            diffs.append(_diff_entry(
+                SEVERITY_WARNING, resource_type,
+                "Redis Service 'redis' should expose port 6379/TCP (targetPort=6379)",
+                source_val=[_to_int_port(p.get("port")) for p in src.get("ports", [])],
+                target_val=[_to_int_port(p.get("port")) for p in tgt.get("ports", [])],
+                direction="mismatch", difference_type="value_mismatch",
+                classification_reason="Redis service contract requires port and targetPort 6379/TCP",
+                **ctx,
+            ))
+
+    # Redis PVC contract checks for data-redis-0
+    if component == "redis" and resource_type == "PVC" and name == "data-redis-0":
+        expected_storage_class = "gp3-encrypted"
+        expected_storage = "5Gi"
+        expected_access_mode = "ReadWriteOnce"
+        expected_volume_mode = "Filesystem"
+
+        if src.get("storage_class", "") != expected_storage_class or tgt.get("storage_class", "") != expected_storage_class:
+            diffs.append(_diff_entry(
+                SEVERITY_WARNING, resource_type,
+                "Redis PVC 'data-redis-0' should use storageClassName gp3-encrypted",
+                source_val=src.get("storage_class", ""),
+                target_val=tgt.get("storage_class", ""),
+                direction="mismatch", difference_type="value_mismatch",
+                classification_reason="Redis PVC storage class contract",
+                **ctx,
+            ))
+        if src.get("requested_storage", "") != expected_storage or tgt.get("requested_storage", "") != expected_storage:
+            diffs.append(_diff_entry(
+                SEVERITY_WARNING, resource_type,
+                "Redis PVC 'data-redis-0' should request 5Gi storage",
+                source_val=src.get("requested_storage", ""),
+                target_val=tgt.get("requested_storage", ""),
+                direction="mismatch", difference_type="value_mismatch",
+                classification_reason="Redis PVC requested storage contract",
+                **ctx,
+            ))
+        src_access_modes = src.get("access_modes", [])
+        tgt_access_modes = tgt.get("access_modes", [])
+        if (expected_access_mode not in src_access_modes) or (expected_access_mode not in tgt_access_modes):
+            diffs.append(_diff_entry(
+                SEVERITY_WARNING, resource_type,
+                "Redis PVC 'data-redis-0' should include ReadWriteOnce access mode",
+                source_val=src_access_modes,
+                target_val=tgt_access_modes,
+                direction="mismatch", difference_type="value_mismatch",
+                classification_reason="Redis PVC access mode contract",
+                **ctx,
+            ))
+        if src.get("volume_mode", "") != expected_volume_mode or tgt.get("volume_mode", "") != expected_volume_mode:
+            diffs.append(_diff_entry(
+                SEVERITY_WARNING, resource_type,
+                "Redis PVC 'data-redis-0' should use volumeMode Filesystem",
+                source_val=src.get("volume_mode", ""),
+                target_val=tgt.get("volume_mode", ""),
+                direction="mismatch", difference_type="value_mismatch",
+                classification_reason="Redis PVC volume mode contract",
+                **ctx,
+            ))
+
     # HPA comparison
     if resource_type == "HPA":
         for field in ("min_replicas", "max_replicas"):
@@ -2178,6 +2428,42 @@ def compare_snapshots(
             src_k8s.get(k8s_key, []), tgt_k8s.get(k8s_key, []),
             res_type, critical_if_missing=critical, resource_rules=resource_rules, **ctx,
         ))
+
+    # Redis-specific cross-resource checks that need both StatefulSet + Service context.
+    if component == "redis":
+        src_statefulset = next(
+            (item for item in src_k8s.get("statefulsets", []) if item.get("name") == "redis"),
+            None,
+        )
+        tgt_statefulset = next(
+            (item for item in tgt_k8s.get("statefulsets", []) if item.get("name") == "redis"),
+            None,
+        )
+        if src_statefulset and tgt_statefulset:
+            src_services = {svc.get("name", ""): svc for svc in src_k8s.get("services", [])}
+            tgt_services = {svc.get("name", ""): svc for svc in tgt_k8s.get("services", [])}
+            src_ref = src_statefulset.get("service_name", "")
+            tgt_ref = tgt_statefulset.get("service_name", "")
+            missing_refs: list[str] = []
+            if src_ref and src_ref not in src_services:
+                missing_refs.append(f"source={src_ref}")
+            if tgt_ref and tgt_ref not in tgt_services:
+                missing_refs.append(f"target={tgt_ref}")
+            if missing_refs:
+                if src_ref and tgt_ref and src_ref == tgt_ref:
+                    service_label = src_ref
+                else:
+                    service_label = f"{src_ref}/{tgt_ref}".strip("/")
+                diffs.append(_diff_entry(
+                    SEVERITY_WARNING, "StatefulSet",
+                    f"Redis StatefulSet references serviceName {service_label}, but required service is missing in the same namespace snapshot. "
+                    "Redis pod may still run, but StatefulSet stable DNS identity is unavailable.",
+                    source_val=src_ref, target_val=tgt_ref,
+                    direction="mismatch", difference_type="metadata_difference",
+                    classification_reason="Redis StatefulSet serviceName must resolve to an existing Service in the same namespace",
+                    component=component, namespace=ns, resource_name="redis",
+                    source_environment=src_env, target_environment=tgt_env,
+                ))
 
     # Pod comparison
     diffs.extend(_compare_pods(
@@ -2801,6 +3087,12 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
     writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
     for f in findings:
+        if f.get("value_redacted"):
+            source_value = ""
+            target_value = ""
+        else:
+            source_value = str(f.get("source_value", ""))[:200]
+            target_value = str(f.get("target_value", ""))[:200]
         row = {
             "finding_id": f.get("finding_id", ""),
             "component": f.get("component", ""),
@@ -2813,8 +3105,8 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
             "resource_type": f.get("resource_type", f.get("category", "")),
             "resource_name": f.get("resource_name", ""),
             "key": f.get("key", ""),
-            "source_value": str(f.get("source_value", ""))[:200],
-            "target_value": str(f.get("target_value", ""))[:200],
+            "source_value": source_value,
+            "target_value": target_value,
             "difference_types": ",".join(f.get("difference_types", []))
             if isinstance(f.get("difference_types"), list)
             else str(f.get("difference_types", "")),

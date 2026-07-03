@@ -3035,6 +3035,20 @@ class TestCSVGeneration:
         assert "difference_types" in row
         assert row["difference_types"] == "environment_mismatch,schema_mismatch"
 
+    def test_csv_redacts_raw_values_for_redacted_findings(self):
+        findings = [_diff_entry(
+            SEVERITY_WARNING, "ConfigMap", "test message",
+            component="redis", namespace="redis", resource_name="redis-config",
+            source_environment="devops14", target_environment="devops18", key_path="REDIS_PASSWORD",
+            source_val="supersecret", target_val="verydifferent",
+            value_redacted=True, redaction_reason="sensitive key name",
+            direction="mismatch", difference_type="value_mismatch",
+        )]
+        _assign_finding_ids(findings)
+        csv_out = generate_findings_csv(findings)
+        assert "supersecret" not in csv_out
+        assert "verydifferent" not in csv_out
+
 
 # ===========================================================================
 # Tests for rules template generation
@@ -3626,10 +3640,10 @@ class TestSchemaIntegration:
             },
         }
         result = compare_snapshots(source, target, schema=schema)
-        # MY_KEY missing should be overridden to info severity by schema
+        # Missing required info-level keys are raised to warning by schema policy.
         key_diffs = [d for d in result["all_differences"] if d.get("key") == "MY_KEY"]
         assert len(key_diffs) == 1
-        assert key_diffs[0]["severity"] == "info"
+        assert key_diffs[0]["severity"] == "warning"
 
     def test_schema_ignore_goes_to_ignored(self):
         schema = {"settings": {"IGNORED_KEY": {"severity": "ignore", "compare_mode": "ignore"}}}
@@ -4102,10 +4116,10 @@ class TestBackwardCompatibility:
             },
         }
         result = compare_snapshots(source, target, comparison_rules=rules, schema=schema)
-        # KEY_A: schema sets to info
+        # KEY_A: missing required info-level keys are raised to warning.
         key_a = [d for d in result["all_differences"] if d.get("key") == "KEY_A"]
         assert len(key_a) == 1
-        assert key_a[0]["severity"] == "info"
+        assert key_a[0]["severity"] == "warning"
         # KEY_B: rules ignore it
         ignored_keys = [d.get("key") for d in result["ignored_findings"]]
         assert "KEY_B" in ignored_keys
@@ -4124,6 +4138,7 @@ class TestBuildSafeValueEntry:
 
     def test_plain_value_not_sensitive(self):
         entry = ec._build_safe_value_entry("MY_CONFIG", "hello-world", resource_name="cm1")
+        assert entry["_type"] == "safe_value"
         assert entry["value_type"] == "plain"
         assert entry["value"] == "hello-world"
         assert entry["value_hash"].startswith("sha256:")
@@ -4133,6 +4148,7 @@ class TestBuildSafeValueEntry:
 
     def test_sensitive_key_fingerprinted(self):
         entry = ec._build_safe_value_entry("DB_PASSWORD", "SuperSecret123!", resource_name="cm1")
+        assert entry["_type"] == "secret_fingerprint"
         assert entry["value_type"] == "fingerprint"
         assert "fingerprint" in entry
         fp = entry["fingerprint"]
@@ -4483,6 +4499,7 @@ class TestBuildSafeValueEntry:
 
     def test_non_sensitive_key_stores_value(self):
         entry = ec._build_safe_value_entry("LOG_LEVEL", "info", resource_name="cm1")
+        assert entry["_type"] == "safe_value"
         assert entry["value_type"] == "plain"
         assert entry["value"] == "info"
         assert entry["value_hash"].startswith("sha256:")
@@ -4492,6 +4509,7 @@ class TestBuildSafeValueEntry:
 
     def test_sensitive_key_fingerprints(self):
         entry = ec._build_safe_value_entry("DB_PASSWORD", "SuperSecret123!", resource_name="cm1")
+        assert entry["_type"] == "secret_fingerprint"
         assert entry["value_type"] == "fingerprint"
         assert entry["value_redacted"] is True
         assert entry["redaction_reason"] == "sensitive key name"
@@ -4521,6 +4539,7 @@ class TestBuildSafeValueEntry:
         """Ensure all SENSITIVE_KEY_PATTERNS are caught."""
         for key in ["API_KEY", "SECRET_TOKEN", "CLIENT_SECRET", "PRIVATE_KEY", "ACCESS_KEY"]:
             entry = ec._build_safe_value_entry(key, "val123", resource_name="cm1")
+            assert entry["_type"] == "secret_fingerprint"
             assert entry["value_type"] == "fingerprint", f"Expected {key} to be sensitive"
 
 
@@ -4612,10 +4631,11 @@ class TestCollectConfigmapsSafe:
             assert cm["name"] == "my-config"
             assert "values" in cm
             v = cm["values"]["LOG_LEVEL"]
-            assert v["_type"] == "safe_value"
+            assert v["value_type"] == "plain"
             assert v["value"] == "INFO"
             assert v["value_hash"].startswith("sha256:")
             assert v["value_truncated"] is False
+            assert v["value"] == "INFO"
 
     def test_fingerprints_sensitive_keys(self):
         mock_data = {"items": [{
@@ -4626,9 +4646,235 @@ class TestCollectConfigmapsSafe:
             result = ec.collect_configmaps_safe("ns1")
             cm = result[0]
             v = cm["values"]["DB_PASSWORD"]
-            assert v["_type"] == "secret_fingerprint"
-            assert v["length"] == 9
+            assert v["value_type"] == "fingerprint"
+            assert v["fingerprint"]["length"] == 9
             assert "value" not in v  # raw value NOT stored
+
+    def test_redis_conf_redacts_requirepass_line(self):
+        mock_data = {"items": [{
+            "metadata": {"name": "redis-config"},
+            "data": {
+                "redis.conf": "port 6379\nbind 0.0.0.0\nrequirepass my-redis-super-secret\nappendonly yes",
+            },
+        }]}
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
+            result = ec.collect_configmaps_safe("redis")
+            assert len(result) == 1
+            v = result[0]["values"]["redis.conf"]
+            assert v["value_type"] == "plain"
+            assert "<REDACTED>" in v["value"]
+            assert "my-redis-super-secret" not in v["value"]
+
+
+class TestCollectorRedisResourceShape:
+    """Tests for Redis collector fields required for workload and PVC contract checks."""
+
+    def test_collect_statefulsets_includes_service_name_and_container_specs(self):
+        mock_data = {"items": [{
+            "metadata": {"name": "redis"},
+            "spec": {
+                "replicas": 1,
+                "serviceName": "redis-headless",
+                "template": {
+                    "spec": {
+                        "containers": [{
+                            "name": "redis",
+                            "ports": [{"containerPort": 6379, "protocol": "TCP"}],
+                            "resources": {"requests": {"cpu": "100m"}, "limits": {"cpu": "200m"}},
+                            "readinessProbe": {"exec": {"command": ["redis-cli", "ping"]}},
+                            "livenessProbe": {"exec": {"command": ["redis-cli", "ping"]}},
+                        }],
+                    },
+                },
+            },
+        }]}
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
+            result = ec.collect_statefulsets("redis")
+        assert len(result) == 1
+        ss = result[0]
+        assert ss["service_name"] == "redis-headless"
+        assert ss["container_specs"] == [{
+            "name": "redis",
+            "ports": [{"container_port": 6379, "protocol": "TCP"}],
+            "resources": {"requests": {"cpu": "100m"}, "limits": {"cpu": "200m"}},
+            "readiness_probe": {"exec": {"command": ["redis-cli", "ping"]}},
+            "liveness_probe": {"exec": {"command": ["redis-cli", "ping"]}},
+        }]
+
+    def test_collect_pvcs_includes_volume_mode(self):
+        mock_data = {"items": [{
+            "metadata": {"name": "data-redis-0"},
+            "status": {"phase": "Bound"},
+            "spec": {
+                "storageClassName": "gp3-encrypted",
+                "resources": {"requests": {"storage": "5Gi"}},
+                "accessModes": ["ReadWriteOnce"],
+                "volumeMode": "Filesystem",
+            },
+        }]}
+        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
+            result = ec.collect_pvcs("redis")
+        assert len(result) == 1
+        pvc = result[0]
+        assert pvc["name"] == "data-redis-0"
+        assert pvc["storage_class"] == "gp3-encrypted"
+        assert pvc["requested_storage"] == "5Gi"
+        assert pvc["access_modes"] == ["ReadWriteOnce"]
+        assert pvc["volume_mode"] == "Filesystem"
+
+
+class TestRedisComparisonContracts:
+    """Redis-specific runtime contract checks in compare_snapshots."""
+
+    def _statefulset_snapshot(self, image: str, service_name: str = "redis-headless"):
+        return {
+            "name": "redis",
+            "replicas": 1,
+            "service_name": service_name,
+            "images": [image],
+            "container_names": ["redis"],
+            "container_specs": [{
+                "name": "redis",
+                "ports": [{"container_port": 6379, "protocol": "TCP"}],
+                "resources": {"requests": {"cpu": "100m"}, "limits": {"cpu": "200m"}},
+                "readiness_probe": {"exec": {"command": ["redis-cli", "ping"]}},
+                "liveness_probe": {"exec": {"command": ["redis-cli", "ping"]}},
+            }],
+        }
+
+    def _service_snapshot(self, name: str, port: int = 6379, target_port: int = 6379, proto: str = "TCP"):
+        return {
+            "name": name,
+            "type": "ClusterIP",
+            "ports": [{"port": port, "target_port": target_port, "protocol": proto}],
+            "selector": {"app": "redis"},
+            "has_cluster_ip": True,
+        }
+
+    def _pvc_snapshot(self, storage_class: str, requested_storage: str, access_modes: list[str], volume_mode: str):
+        return {
+            "name": "data-redis-0",
+            "phase": "Bound",
+            "storage_class": storage_class,
+            "requested_storage": requested_storage,
+            "access_modes": access_modes,
+            "volume_mode": volume_mode,
+            "has_volume": True,
+        }
+
+    def _snapshot(self, env: str, statefulset: dict, services: list[dict], pvcs: list[dict] | None = None):
+        return {
+            "run": {"environment": env, "component": "redis", "namespace": "redis"},
+            "kubernetes": {
+                "namespace": {"name": "redis", "exists": True, "labels": {}},
+                "deployments": [],
+                "statefulsets": [statefulset],
+                "pods": [],
+                "services": services,
+                "endpoints": [],
+                "ingresses": [],
+                "configmaps": [],
+                "secrets": [],
+                "hpa": [],
+                "pvc": pvcs or [],
+            },
+        }
+
+    def test_redis_headless_service_missing_is_warning(self):
+        source = self._snapshot(
+            "devops14",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis")],
+        )
+        target = self._snapshot(
+            "devops18",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis")],
+        )
+
+        result = compare_snapshots(source, target)
+        warnings = [d for d in result["all_differences"] if d["severity"] == SEVERITY_WARNING]
+        assert any(
+            "serviceName redis-headless" in d["message"] and "missing" in d["message"]
+            for d in warnings
+        )
+
+    def test_redis_headless_service_present_has_no_warning(self):
+        source = self._snapshot(
+            "devops14",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis"), self._service_snapshot("redis-headless", 6379)],
+        )
+        target = self._snapshot(
+            "devops18",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis"), self._service_snapshot("redis-headless", 6379)],
+        )
+
+        result = compare_snapshots(source, target)
+        warnings = [d for d in result["all_differences"] if d["severity"] == SEVERITY_WARNING]
+        assert not any("serviceName redis-headless" in d["message"] for d in warnings)
+
+    def test_redis_service_port_drift_detected(self):
+        source = self._snapshot(
+            "devops14",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis", 6379), self._service_snapshot("redis-headless", 6379)],
+        )
+        target = self._snapshot(
+            "devops18",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis", 6380), self._service_snapshot("redis-headless", 6379)],
+        )
+
+        result = compare_snapshots(source, target)
+        messages = [d["message"] for d in result["all_differences"] if d["severity"] == SEVERITY_WARNING]
+        assert any("Redis Service 'redis' should expose port 6379/TCP" in m for m in messages)
+
+    def test_redis_pvc_contract_drift_reported_from_both_sides(self):
+        source = self._snapshot(
+            "devops14",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis"), self._service_snapshot("redis-headless", 6379)],
+            pvcs=[
+                self._pvc_snapshot(
+                    "gp3-encrypted", "5Gi", ["ReadWriteOnce"], "Filesystem",
+                ),
+            ],
+        )
+        target = self._snapshot(
+            "devops18",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis"), self._service_snapshot("redis-headless", 6379)],
+            pvcs=[
+                self._pvc_snapshot(
+                    "gp2", "3Gi", ["ReadOnlyMany"], "Block",
+                ),
+            ],
+        )
+
+        result = compare_snapshots(source, target)
+        messages = [d["message"] for d in result["all_differences"] if d["severity"] == SEVERITY_WARNING]
+        assert any("storageClassName gp3-encrypted" in m for m in messages)
+        assert any("should request 5Gi storage" in m for m in messages)
+        assert any("include ReadWriteOnce access mode" in m for m in messages)
+        assert any("should use volumeMode Filesystem" in m for m in messages)
+
+    def test_redis_image_drift_warning_is_preserved(self):
+        source = self._snapshot(
+            "devops14",
+            self._statefulset_snapshot("redis:8-alpine"),
+            [self._service_snapshot("redis"), self._service_snapshot("redis-headless", 6379)],
+        )
+        target = self._snapshot(
+            "devops18",
+            self._statefulset_snapshot("redis:9-alpine"),
+            [self._service_snapshot("redis"), self._service_snapshot("redis-headless", 6379)],
+        )
+
+        result = compare_snapshots(source, target)
+        warnings = [d for d in result["all_differences"] if d["severity"] == SEVERITY_WARNING]
+        assert any("image differs" in d["message"] for d in warnings)
 
 
 class TestCollectSecretsWithFingerprints:
@@ -5547,6 +5793,75 @@ class TestSafetyNoLeakInNewArtifacts:
         md = ec.generate_schema_gap_markdown(gap_report)
         assert RAW not in md
 
+    def test_no_raw_secret_leaks_in_comparison_user_outputs(self):
+        import json
+        raw_secret = "DO_NOT_LEAK_987654321_REDIS_SUPER_SECRET"
+        source_conf = ec._build_safe_value_entry(
+            "redis.conf",
+            "\n".join([
+                "port 6379",
+                "bind 0.0.0.0",
+                f"requirepass {raw_secret}",
+                "appendonly yes",
+            ]),
+            resource_name="redis-config",
+        )
+        target_conf = ec._build_safe_value_entry(
+            "redis.conf",
+            "\n".join([
+                "port 6379",
+                "bind 0.0.0.0",
+                f"requirepass {raw_secret}",
+                "appendonly no",
+            ]),
+            resource_name="redis-config",
+        )
+        source = {
+            "run": {"environment": "devops14", "component": "redis", "namespace": "redis"},
+            "kubernetes": {
+                "namespace": {"name": "redis", "exists": True, "labels": {}},
+                "deployments": [],
+                "statefulsets": [],
+                "pods": [],
+                "services": [],
+                "endpoints": [],
+                "ingresses": [],
+                "configmaps": [{"name": "redis-config", "keys": ["redis.conf"], "values": {"redis.conf": source_conf}}],
+                "secrets": [],
+                "hpa": [],
+                "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "devops18", "component": "redis", "namespace": "redis"},
+            "kubernetes": {
+                "namespace": {"name": "redis", "exists": True, "labels": {}},
+                "deployments": [],
+                "statefulsets": [],
+                "pods": [],
+                "services": [],
+                "endpoints": [],
+                "ingresses": [],
+                "configmaps": [{"name": "redis-config", "keys": ["redis.conf"], "values": {"redis.conf": target_conf}}],
+                "secrets": [],
+                "hpa": [],
+                "pvc": [],
+            },
+        }
+
+        comparison = compare_snapshots(source, target)
+        user_view = build_user_facing_comparison(comparison)
+        md = ec.generate_user_friendly_markdown(user_view)
+        csv_out = generate_findings_csv(comparison.get("all_differences", []))
+
+        for artifact in (
+            json.dumps(comparison, sort_keys=True, default=str),
+            json.dumps(user_view, sort_keys=True, default=str),
+            md,
+            csv_out,
+        ):
+            assert raw_secret not in artifact
+
 
 class TestSchemaModeMatrices:
     """Verify deterministic matrix behavior for policy/pattern compare modes."""
@@ -5854,7 +6169,7 @@ class TestSchemaModeMatrices:
             "No schema entry found for this item; falling back to exact comparison. "
             "Please verify whether this key should be added to the schema."
         )
-        assert finding["review_needed"] is False
+        assert finding["review_needed"] is True
         assert finding["difference_types"] == ["environment_mismatch"]
 
 
