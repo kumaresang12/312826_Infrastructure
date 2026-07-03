@@ -36,13 +36,23 @@ data "azurerm_kubernetes_cluster" "aks" {
 }
 
 locals {
-  # Pick the admin (client-cert) config or the user config (kubelogin exec).
-  _kube = var.aks_use_admin_config ? data.azurerm_kubernetes_cluster.aks.kube_admin_config[0] : data.azurerm_kubernetes_cluster.aks.kube_config[0]
+  # kube_admin_config is only populated on AAD-enabled clusters (the local-admin
+  # client-cert that bypasses AAD). On a non-AAD / local-accounts cluster it is an
+  # empty list and kube_config itself carries the admin client certificate.
+  # Prefer the admin config when requested and present; otherwise fall back to
+  # kube_config (cert-based on non-AAD clusters, exec/kubelogin on AAD clusters).
+  _admin_config = data.azurerm_kubernetes_cluster.aks.kube_admin_config
+  _kube = (var.aks_use_admin_config && length(local._admin_config) > 0) ? local._admin_config[0] : data.azurerm_kubernetes_cluster.aks.kube_config[0]
+
+  # Use certificate auth whenever the selected config carries a client cert (admin
+  # config always does; kube_config does on non-AAD clusters). Otherwise fall back
+  # to the kubelogin exec plugin (AAD auth path).
+  kube_cert_auth = var.aks_use_admin_config && local._kube.client_certificate != ""
 
   kube_host        = local._kube.host
   kube_ca          = base64decode(local._kube.cluster_ca_certificate)
-  kube_client_cert = var.aks_use_admin_config ? base64decode(local._kube.client_certificate) : null
-  kube_client_key  = var.aks_use_admin_config ? base64decode(local._kube.client_key) : null
+  kube_client_cert = local.kube_cert_auth ? base64decode(local._kube.client_certificate) : null
+  kube_client_key  = local.kube_cert_auth ? base64decode(local._kube.client_key) : null
 
   # AAD server application ID for AKS (constant) — used by kubelogin get-token.
   aks_aad_server_id = "6dae42f8-4368-4678-94ff-3960e28e3630"
@@ -58,7 +68,7 @@ provider "kubernetes" {
   client_key             = local.kube_client_key
 
   dynamic "exec" {
-    for_each = var.aks_use_admin_config ? [] : [1]
+    for_each = local.kube_cert_auth ? [] : [1]
     content {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "kubelogin"
@@ -75,7 +85,7 @@ provider "kubectl" {
   load_config_file       = false
 
   dynamic "exec" {
-    for_each = var.aks_use_admin_config ? [] : [1]
+    for_each = local.kube_cert_auth ? [] : [1]
     content {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "kubelogin"
