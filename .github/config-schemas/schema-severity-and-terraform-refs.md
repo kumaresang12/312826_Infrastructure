@@ -1,13 +1,14 @@
 # Environment comparison schema guide
 
-This note explains how schema `severity`, `compare_mode`, output statuses, and
-Terraform source references are used by the environment comparison tool.
+This note defines the schema controls used by the environment comparison tool
+and explains how Terraform/OpenTofu references are used during schema creation.
 
-The key principle is:
+Main principle:
 
 ```text
-Runtime compare uses Kubernetes snapshots and schema rules.
-Terraform is used only as source evidence when schemas are created or reviewed.
+Runtime compare uses Kubernetes snapshots and schema rules only.
+Terraform/OpenTofu is source evidence for schema creation/review, not a runtime
+validator.
 ```
 
 Terraform references in schema files are metadata only. They must not change
@@ -27,6 +28,7 @@ Current component examples:
 ```text
 .github/config-schemas/keycloak.schema.yaml
 .github/config-schemas/minio.schema.yaml
+.github/config-schemas/redis.schema.yaml
 ```
 
 Runtime comparison logic lives in:
@@ -38,37 +40,52 @@ Runtime comparison logic lives in:
 Important code areas:
 
 ```text
-environment_compare.py:115   severity/status constants
-environment_compare.py:957   fallback schema entry for keys without schema rules
-environment_compare.py:990   schema registry loading
-environment_compare.py:1033  schema entry lookup and defaults
-environment_compare.py:1340  compare_mode dispatch
-environment_compare.py:3928  compare command output generation
+severity/status constants
+SCHEMA_DEFAULT_ENTRY for keys without schema rules
+load_schema_registry for schema loading
+get_schema_entry for schema entry lookup and defaults
+run_compare_mode for compare_mode dispatch
+cmd_compare for runtime comparison output generation
 ```
 
-## Severity
+## Four key control flags
 
-`severity` defines how important a failed schema check is.
-
-Common severities:
+Each schema rule is controlled mainly by these four flags:
 
 ```yaml
-severity: critical
 severity: warning
-severity: info
-severity: ignore
+compare_mode: exact
+required: true
+review_needed: false
 ```
 
-How they are reported:
+| Flag | Definition | Use case | Runtime impact |
+| --- | --- | --- | --- |
+| `severity` | Impact when validation fails or a required item is missing. | Fine control of reporting from `ignore` to `critical`. | Controls finding status. |
+| `compare_mode` | How the value is compared or validated. | Avoid false mismatches for env-specific values such as hosts, URLs, passwords, generated IDs. | Selects exact/template/pattern/policy/ignore logic. |
+| `required` | Whether the key/resource is expected to exist. | Values defined by Terraform/IaC should normally be required. | Missing required items are reported; optional missing items are suppressed/downgraded. |
+| `review_needed` | Human-in-the-loop marker for uncertain schema entries. | GenAI schema bootstrap can flag rules where Terraform/examples are not enough. | Metadata/reporting only; it must not change matching or severity by itself. |
 
-| Schema severity | Runtime status | Meaning |
-| --- | --- | --- |
-| `critical` | `critical` | Security, availability, or correctness issue that should block or require immediate review. |
-| `warning` | `warning` | Meaningful difference that may be intentional but should be reviewed. |
-| `info` | `info` | Informational difference, usually environment-specific or low risk. |
-| `ignore` | `ignored` | Known generated/noisy difference, written to ignored findings instead of main findings. |
+Recommended generation guidance:
 
-If a key has no schema entry, the tool uses this fallback:
+```text
+If Terraform/IaC defines the key/value/resource, set required: true.
+If it is only observed in live environment config and not confirmed by IaC,
+either set required: false or review_needed: true depending on risk.
+```
+
+Examples for GenAI severity guidance:
+
+| Value type | Suggested severity |
+| --- | --- |
+| Passwords, tokens, DB credentials, private keys, auth settings | `critical` |
+| Service ports, image tags, ingress paths, storage settings, important app config | `warning` |
+| Descriptions, labels, low-risk metadata | `info` |
+| Confirmed generated metadata such as Helm release payloads or kube root CA bundles | `ignore` |
+
+## Fallback behavior
+
+If a key has no schema entry, the tool uses this conservative fallback:
 
 ```yaml
 severity: warning
@@ -77,12 +94,31 @@ required: true
 review_needed: true
 ```
 
-That fallback is intentionally conservative: unknown differences should not be
-silently hidden.
+This does not mean Terraform proved that the key is required. It means the
+tool found an unknown difference and should not silently hide it. A schema
+author should review the fallback finding and decide whether to add an explicit
+rule, mark it optional, or ignore it as confirmed generated noise.
+
+Missing required values use this severity rule:
+
+```text
+missing status = max(warning, schema severity)
+```
+
+Examples:
+
+| Rule severity | Missing required status |
+| --- | --- |
+| `critical` | `critical` |
+| `warning` | `warning` |
+| `info` | `warning` |
+| `ignore` | `ignored` |
+
+`review_needed` does not increase severity. It is a reviewer signal only.
 
 ## Output statuses
 
-Comparison output can include these statuses:
+Comparison output can include:
 
 ```text
 critical
@@ -92,32 +128,17 @@ pass
 ignored
 ```
 
-Meaning:
-
 | Status | Meaning |
 | --- | --- |
 | `critical` | A schema rule failed and the rule severity is `critical`. |
-| `warning` | A schema rule failed and the rule severity is `warning`. |
-| `info` | A schema rule failed or a difference exists, but the rule severity is `info`. |
-| `pass` | A difference existed in raw source/target data, but the schema rule accepted it as valid. |
+| `warning` | A schema rule failed, a required item is missing, or fallback exact comparison found an unknown difference. |
+| `info` | A low-risk difference exists and the schema severity is `info`. |
+| `pass` | A raw difference existed, but the schema rule accepted it as valid. |
 | `ignored` | A schema rule explicitly ignored the difference. |
-
-Example:
-
-```yaml
-AURORA_ENDPOINT:
-  severity: warning
-  compare_mode: pattern
-```
-
-If source and target have different Aurora endpoints but both values match the
-allowed pattern, the finding becomes `pass`.
 
 ## Compare modes
 
-`compare_mode` tells the tool how to evaluate source and target values.
-
-Supported modes:
+Supported compare modes:
 
 ```yaml
 compare_mode: exact
@@ -131,38 +152,51 @@ compare_mode: ignore
 
 Use `exact` when the value must be identical across comparable environments.
 
-Example:
-
 ```yaml
 KC_DB_USERNAME:
   severity: critical
   compare_mode: exact
 ```
 
-Use this for stable values where any difference is suspicious.
-
 ### template
 
-Use `template` when the value may contain predictable environment-specific
-tokens, such as environment names or domains.
+Use `template` when values may contain predictable environment-specific tokens
+but should otherwise have the same structure.
 
 Example:
 
-```yaml
-KC_DB_URL:
-  severity: critical
-  compare_mode: template
-  env_tokens:
-    - pattern: "(dev|devops|prod|demo)\\d{2,}"
-      placeholder: "{ENV}"
+```text
+source: https://devops18.example.internal/keycloak
+target: https://adobe.example.internal/keycloak
 ```
 
-The compare normalizes matching environment tokens before comparing the value.
+With this template rule:
+
+```yaml
+KC_HOSTNAME:
+  severity: warning
+  compare_mode: template
+  env_tokens:
+    - pattern: "^[^.]+"
+      placeholder: "{ENV_HOST}"
+```
+
+both values normalize to:
+
+```text
+https://{ENV_HOST}.example.internal/keycloak
+```
+
+and pass only if the rest of the value still matches.
+
+Use `template` when the relation between source and target matters after
+approved environment-specific parts are normalized.
 
 ### pattern
 
-Use `pattern` when exact equality is too strict but the value must follow a
-safe format.
+Use `pattern` when exact equality is too strict, but each value must follow a
+safe format. Unlike `template`, `pattern` validates source and target
+independently. It does not require both values to normalize to the same string.
 
 Example:
 
@@ -173,22 +207,25 @@ SMTP_PORT:
   pattern: "^\\d+$"
 ```
 
-MinIO script ConfigMap keys use multiline-safe patterns because script bodies
-can contain generated or credential-like material:
+Another example:
 
 ```yaml
-add-svcacct:
+REDIS_HOST:
   severity: warning
   compare_mode: pattern
-  pattern: "^[\\s\\S]+$"
+  pattern: "^[a-z0-9.-]+\\.svc\\.cluster\\.local$"
 ```
+
+This can accept different hostnames as long as each hostname is valid.
+
+Use Terraform/IaC evidence to decide whether a domain or hostname part is a
+constant, a variable, or generated. Do not infer a fixed root domain from only
+two environment examples if Terraform shows the domain is configurable.
 
 ### policy
 
 Use `policy` for validation rules such as secret strength or required
 character classes.
-
-Example:
 
 ```yaml
 smtppassword:
@@ -199,9 +236,9 @@ smtppassword:
     required_classes: [upper, lower, digit, special]
 ```
 
-Important: policy validation for Secrets uses fingerprints only.
+Important: Secret policy validation uses safe fingerprints only.
 
-Secret fingerprints include safe metadata such as:
+Safe fingerprint metadata can include:
 
 ```text
 length
@@ -209,6 +246,7 @@ contains uppercase
 contains lowercase
 contains digit
 contains special character
+sha256 fingerprint
 ```
 
 Raw Secret values must never be decoded, printed, stored, or compared as
@@ -219,8 +257,6 @@ plaintext.
 Use `ignore` only for generated or irrelevant fields that should not affect
 comparison results.
 
-Example:
-
 ```yaml
 release:
   severity: ignore
@@ -228,37 +264,9 @@ release:
   review_needed: false
 ```
 
-This is appropriate for generated Helm release payloads.
+Do not use `ignore` to hide real application config drift.
 
-## Schema coverage summary
-
-Schema coverage tells reviewers how much of a comparison result was handled by
-intentional schema rules versus fallback behavior.
-
-The comparison summary can include:
-
-```text
-by_schema_rule
-by_fallback
-ignored_by_schema
-pass_by_schema
-review_needed
-```
-
-Meaning:
-
-| Metric | Meaning |
-| --- | --- |
-| `by_schema_rule` | Findings classified by an explicit key-level schema rule. |
-| `by_fallback` | Findings where no schema rule existed, so fallback warning/exact behavior was used. |
-| `ignored_by_schema` | Findings suppressed by key-level `ignore` or resource-level generated-resource rules. |
-| `pass_by_schema` | Raw differences or compared resources accepted by schema/rules. |
-| `review_needed` | Findings that need human review, usually fallback or explicitly marked ambiguous rules. |
-
-The most useful review signal is `by_fallback`. A high fallback count means the
-component schema is still incomplete and should be expanded carefully.
-
-## Resource-level ignore rules
+## Key-level rules vs resource-level rules
 
 Key-level rules live under:
 
@@ -266,14 +274,23 @@ Key-level rules live under:
 settings:
 ```
 
+Use key-level `settings` when validating a specific Secret key, ConfigMap key,
+password policy, exact value, template, pattern, or metadata-safe rule.
+
 Resource-level rules live under:
 
 ```yaml
 resource_rules:
 ```
 
-Use resource-level rules only for whole Kubernetes resources that are confirmed
-generated/noisy.
+Use resource-level `resource_rules` when the whole Kubernetes resource is
+confirmed generated metadata and should not appear as a source-only or
+target-only finding.
+
+If a resource contains both generated and meaningful data, do not ignore the
+whole resource. Add key-level rules instead.
+
+## Resource-level ignore rules
 
 Example:
 
@@ -286,8 +303,20 @@ resource_rules:
     reason: Helm release revision secrets are generated metadata.
 ```
 
-This suppresses source-only or target-only generated Helm revision Secrets from
-the main findings and records them as ignored findings.
+The `name_pattern` is necessary even with `compare_mode: ignore` because it
+limits the ignore to a safe generated-resource scope.
+
+This is safe:
+
+```text
+Ignore Secret/sh.helm.release.v1.minio.v3
+```
+
+This would not be safe:
+
+```text
+Ignore every Secret in namespace minio
+```
 
 Another safe example:
 
@@ -300,99 +329,37 @@ resource_rules:
     reason: Kubernetes-generated root CA bundle differs per cluster.
 ```
 
-Do not use resource-level ignore for real application resources such as:
+Do not resource-ignore real application resources such as:
 
 ```text
 minio-credentials
 keycloak-secret
+redis-secret
 application ConfigMaps
 service account tokens used by the app
 ```
 
-For real application Secrets and ConfigMaps, use key-level `settings` rules so
-the tool can still validate expected keys and safe metadata.
+## Schema coverage summary
 
-## Key-level rules vs resource-level rules
+Schema coverage tells reviewers how much of a comparison result was handled by
+intentional schema rules versus fallback behavior.
 
-Use key-level `settings` when:
+| Metric | Meaning |
+| --- | --- |
+| `by_schema_rule` | Findings classified by an explicit key-level schema rule. |
+| `by_fallback` | Findings where no schema rule existed, so fallback behavior was used. |
+| `ignored_by_schema` | Findings suppressed by key-level `ignore` or resource-level ignore rules. |
+| `pass_by_schema` | Raw differences accepted by schema rules. |
+| `review_needed` | Fallback findings or explicit rules marked `review_needed: true`. |
 
-```text
-you need to validate a Secret key, ConfigMap key, password policy, format,
-template, exact value, or a safe metadata pattern.
-```
-
-Use resource-level `resource_rules` when:
-
-```text
-the whole Kubernetes resource is generated metadata and should not appear as a
-source-only or target-only finding.
-```
-
-If a resource contains both generated and meaningful data, do not ignore the
-whole resource. Add key-level rules instead.
-
-## Resource/path-based rules
-
-The current safe implementation supports resource-level generated-resource
-ignore rules. Generic schema-driven resource/path validation is still a design
-item, not a broad runtime dependency.
-
-The snapshot data already contains enough metadata to eventually support rules
-for fields such as:
-
-```text
-Service type and ports
-Ingress hosts and paths
-Deployment image and replicas
-PVC storageClass, accessModes, volumeMode, requested storage
-```
-
-A future schema shape could look like:
-
-```yaml
-resource_path_rules:
-  - kind: Service
-    name: minio
-    path: ports[0].port
-    compare_mode: exact
-    expected: 9000
-    severity: warning
-```
-
-That future implementation should be added carefully because resource/path rules
-can easily become too strict if they hardcode generated values such as
-`clusterIP`, concrete dynamic `nodePort`, pod names, PVC volume IDs, UIDs,
-timestamps, or managed fields.
-
-Until generic resource/path rules exist, the tool still compares several
-resource-level fields through existing logic, including Services, Ingresses,
-Deployments/StatefulSets, PVC phase, and resource presence.
+A high `by_fallback` count means the component schema is incomplete and should
+be expanded carefully.
 
 ## Terraform references
 
-There are two metadata patterns:
+Terraform references are metadata for debugging and review.
 
-```yaml
-terraform_source_refs:
-```
-
-and:
-
-```yaml
-source_refs:
-```
-
-The rule-level alias below is also accepted when a schema author wants a more
-explicit name:
-
-```yaml
-terraform_references:
-```
-
-`terraform_source_refs` is a top-level schema block. It explains the main
-Terraform/IaC files used to understand the component.
-
-Example:
+Top-level references:
 
 ```yaml
 terraform_source_refs:
@@ -402,14 +369,7 @@ terraform_source_refs:
     reason: minio_service_port defines the API service port.
 ```
 
-`source_refs` is a per-rule block. It explains why a specific schema rule
-exists.
-
-`terraform_references` has the same rule-level meaning as `source_refs`. The
-comparison tool normalizes both names into metadata-only references on the
-finding/report output.
-
-Example:
+Rule-level references:
 
 ```yaml
 rootPassword:
@@ -425,39 +385,16 @@ rootPassword:
       reason: rootPassword is populated from local.minio_root_password.
 ```
 
-Terraform refs should include:
-
-```text
-type
-file
-line or line range when known
-optional name
-optional expression
-short reason
-```
-
-Example using the explicit alias:
+The explicit alias below is also accepted at rule level:
 
 ```yaml
-KC_HOSTNAME:
-  severity: warning
-  compare_mode: template
-  terraform_references:
-    - file: aws/keycloak/keycloak-core.tf
-      line: 145
-      line_end: 150
-      reason: ALB listener rule builds the Keycloak hostname/path.
-      expression: var.environment_name
+terraform_references:
 ```
 
-Do not invent Terraform references. If the source line is not clear, leave the
-rule without a Terraform ref or add a note explaining the missing evidence.
+References should include file, line or line range when known, and a short
+reason. Do not invent references if the source line is unclear.
 
-## What Terraform refs must not do
-
-Terraform refs are only for debugging and review.
-
-They must not affect:
+Terraform references must not affect:
 
 ```text
 comparison status
@@ -465,37 +402,11 @@ severity
 fingerprints
 ignore rules
 exact/template/pattern/policy matching
-comparison.json format
-comparison.md format
 runtime compare command arguments
 ```
 
-Runtime compare must not require Terraform files.
-
-If a schema-backed finding has references, report output includes them so a
-developer can trace the rule back to Terraform/OpenTofu:
-
-```text
-comparison.json: schema_check.terraform_references
-comparison.md: Schema References table
-comparison_findings.csv: terraform_references column
-```
-
-Malformed reference metadata is ignored safely and must not crash comparison.
-
-In other words, this is allowed:
-
-```text
-schema.yaml contains Terraform file and line references
-```
-
-This is not allowed:
-
-```text
-compare command reads Terraform files at runtime
-comparison output adds a Terraform validation section
-runtime compare requires --terraform-root
-```
+Runtime compare must not require Terraform files and must not add a Terraform
+validation section to comparison output.
 
 ## MinIO examples
 
@@ -505,7 +416,9 @@ MinIO schema:
 .github/config-schemas/minio.schema.yaml
 ```
 
-Important rules:
+Important rules are separated below so each reason belongs to exactly one rule.
+
+### MinIO root user
 
 ```yaml
 rootUser:
@@ -519,6 +432,8 @@ Reason:
 ```text
 Validate username format only. Do not hardcode an environment-specific value.
 ```
+
+### MinIO root password
 
 ```yaml
 rootPassword:
@@ -535,6 +450,8 @@ Reason:
 Validate MinIO root password strength using fingerprint metadata only.
 ```
 
+### MinIO user bootstrap script
+
 ```yaml
 add-user:
   severity: warning
@@ -546,8 +463,11 @@ Reason:
 
 ```text
 The ConfigMap value is a script body. It may contain credential-like material,
-so exact comparison is too strict and raw values should not be reported.
+so exact comparison is too strict. Report output must use safe metadata only
+and must not expose raw script bodies.
 ```
+
+### Kubernetes generated CA ConfigMap
 
 ```yaml
 ca.crt:
@@ -560,6 +480,8 @@ Reason:
 ```text
 Kubernetes generates kube-root-ca.crt per cluster.
 ```
+
+### Helm release payload
 
 ```yaml
 release:
@@ -581,7 +503,7 @@ Keycloak schema:
 .github/config-schemas/keycloak.schema.yaml
 ```
 
-Important rules:
+### Keycloak database URL
 
 ```yaml
 KC_DB_URL:
@@ -596,6 +518,8 @@ The database URL is critical, but contains predictable environment-specific
 tokens.
 ```
 
+### Aurora endpoint
+
 ```yaml
 AURORA_ENDPOINT:
   severity: warning
@@ -605,9 +529,11 @@ AURORA_ENDPOINT:
 Reason:
 
 ```text
-Aurora endpoint differs per environment, so validate safe structure rather
-than exact value.
+Aurora endpoint differs per environment, so validate safe structure rather than
+exact value.
 ```
+
+### SMTP password
 
 ```yaml
 smtppassword:
@@ -624,100 +550,7 @@ Reason:
 SMTP password is security-sensitive. Validate strength via fingerprint only.
 ```
 
-The latest Keycloak comparison used this rule and reported a real
-`smtppassword` policy issue without exposing the secret value.
-
-## Schema generation and bootstrap
-
-Schema templates are generated by the schema bootstrap/generation path in
-`environment_compare.py`.
-
-Relevant areas:
-
-```text
-environment_compare.py:56    CLI usage example for generate-schema-template
-environment_compare.py:3686  generated schema YAML body writes settings
-environment_compare.py:3691  generated rule severity
-environment_compare.py:3692  generated rule compare_mode
-environment_compare.py:4329  Terraform alignment context is used by schema bootstrap/generation path
-```
-
-This is separate from runtime compare:
-
-```text
-environment_compare.py:3928  cmd_compare runtime path
-```
-
-The runtime compare path writes:
-
-```text
-comparison.json
-comparison_internal_raw.json
-comparison_findings.csv
-comparison_ignored.json when ignored findings exist
-comparison.md
-```
-
-It must not add Terraform validation output.
-
-## Practical rule selection guide
-
-Use `critical` when:
-
-```text
-the value affects security, credentials, database connection, auth behavior,
-TLS/private keys, or service availability.
-```
-
-Use `warning` when:
-
-```text
-the value matters but may intentionally differ by environment.
-```
-
-Use `info` when:
-
-```text
-the value is useful context but not usually actionable.
-```
-
-Use `ignore` when:
-
-```text
-the field is generated, noisy, and confirmed not to represent desired config.
-```
-
-Use `exact` when:
-
-```text
-source and target should be identical.
-```
-
-Use `template` when:
-
-```text
-only predictable environment tokens should differ.
-```
-
-Use `pattern` when:
-
-```text
-format matters, but exact value can differ.
-```
-
-Use `policy` when:
-
-```text
-security or format policy can be checked from safe metadata.
-```
-
-Use `ignore` when:
-
-```text
-the difference should be excluded from main findings.
-```
-
-## Review checklist
+## Practical rule selection checklist
 
 Before adding or changing a schema rule, check:
 
@@ -733,5 +566,5 @@ Are we avoiding hardcoded environment names, NodePorts, ClusterIPs, UIDs,
 timestamps, pod names, volume IDs, and generated metadata?
 ```
 
-If the answer is unclear, prefer a conservative rule plus notes/open questions
+If the answer is unclear, prefer a conservative rule with `review_needed: true`
 rather than hiding the finding with `ignore`.

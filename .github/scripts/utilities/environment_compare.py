@@ -2330,7 +2330,7 @@ def _apply_schema_to_findings(
             f["schema_severity"] = SEVERITY_WARNING
             f["compare_mode"] = "exact"
             f["schema_required"] = True
-            f["review_needed"] = False
+            f["review_needed"] = True
             f["schema_notes"] = (
                 "No schema entry found for this item; falling back to exact comparison. "
                 "Please verify whether this key should be added to the schema."
@@ -2426,7 +2426,17 @@ def _apply_schema_to_findings(
             f["difference_type"] = "ignored"
             f["classification_reason"] = entry.get("notes", "Ignored by schema")
         elif schema_sev in (SEVERITY_CRITICAL, SEVERITY_WARNING, SEVERITY_INFO):
-            f["severity"] = schema_sev
+            is_missing_required = (
+                schema_required is not False
+                and (
+                    f.get("difference_type") in {
+                        "resource_missing", "resource_extra", "key_missing",
+                        "missing_in_target", "missing_in_source",
+                    }
+                    or "missing_required" in f.get("difference_types", [])
+                )
+            )
+            f["severity"] = SEVERITY_WARNING if is_missing_required and schema_sev == SEVERITY_INFO else schema_sev
             if entry.get("notes"):
                 f["classification_reason"] = entry["notes"]
 
