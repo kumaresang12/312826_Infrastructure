@@ -75,9 +75,7 @@ foreach ($folder in $FOLDERS) {
         continue
     }
     
-    # Build git log command
-    $limitArg = if ($MaxCommits -gt 0) { "-n $MaxCommits" } else { "" }
-    
+    # Commit limit handled directly in the git log invocation below
     # Get commit count first
     $commitCount = (git log --oneline -- $folderPath 2>$null | Measure-Object -Line).Lines
     
