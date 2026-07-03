@@ -53,18 +53,29 @@ $Variables = [ordered]@{
 
 # ============================================================================
 
+# Guard: refuse to run until the placeholder environment name is replaced.
+if ([string]::IsNullOrWhiteSpace($EnvironmentName) -or $EnvironmentName -eq "<environment-name>") {
+    Write-Error "`$EnvironmentName is not set. Edit the USER CONFIGURATION block and replace '<environment-name>' with a real environment name (e.g. 'sbeng01')."; exit 1
+}
+
 # Apply env-var overrides for any provided secret.
 foreach ($name in @($Secrets.Keys)) {
     $override = [Environment]::GetEnvironmentVariable($name)
     if (-not [string]::IsNullOrWhiteSpace($override)) { $Secrets[$name] = $override }
 }
 
-# Pre-flight: gh must be installed, authenticated, and the repo accessible.
-try { $null = gh auth status 2>&1 } catch {
-    Write-Error "GitHub CLI (gh) is not installed or not authenticated. Run 'gh auth login' first."; exit 1
+# Pre-flight: gh must be installed. Native executables don't throw on non-zero exit,
+# so check for the command's presence and inspect $LASTEXITCODE explicitly.
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+    Write-Error "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/ first."; exit 1
+}
+gh auth status 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "GitHub CLI (gh) is not authenticated. Run 'gh auth login' first."; exit 1
 }
 $repo = "$Org/$RepoName"
-try { $null = gh repo view $repo --json name 2>&1 } catch {
+gh repo view $repo --json name 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
     Write-Error "Cannot access repository '$repo'."; exit 1
 }
 
