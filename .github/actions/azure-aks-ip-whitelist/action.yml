@@ -1,0 +1,83 @@
+# =============================================================================
+# Azure AKS API IP Whitelist - Composite Action
+# =============================================================================
+# Azure equivalent of the AWS eks-ip-whitelist action. Temporarily allows the
+# GitHub runner's public IP to reach the AKS API server while a workflow that
+# touches the AKS data plane (kubernetes / kubectl providers) runs.
+#
+# Only relevant when the AKS API server is restricted to an authorized-IP
+# allow-list (vars.AKS_API_AUTHORIZED_IP_RANGES). The caller guards invocation
+# on that variable being set.
+#
+# Deterministic behaviour (the configured allow-list is the source of truth):
+#   action=add    -> authorized ranges = <configured ranges> + <runner IP>/32
+#   action=remove -> authorized ranges = <configured ranges>   (runner removed)
+#
+# The cluster name + resource group are read from the handover Key Vault.
+# =============================================================================
+
+name: 'Azure AKS API IP Whitelist'
+description: 'Temporarily whitelist the runner IP on a restricted AKS API server'
+
+inputs:
+  action:
+    description: 'add or remove'
+    required: true
+  key-vault-name:
+    description: 'Handover Key Vault name'
+    required: true
+  handover-prefix:
+    description: 'Handover secret-name prefix (e.g. devops03-riai)'
+    required: true
+  authorized-ip-ranges:
+    description: 'Comma-separated CIDR allow-list configured on the cluster (the baseline to restore)'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Update AKS API authorized IP ranges
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        ACTION="${{ inputs.action }}"
+        KV="${{ inputs.key-vault-name }}"
+        PREFIX="${{ inputs.handover-prefix }}"
+        BASELINE="${{ inputs.authorized-ip-ranges }}"
+
+        CLUSTER=$(az keyvault secret show --vault-name "$KV" --name "$PREFIX-aks-cluster-name" --query value -o tsv)
+        RG=$(az keyvault secret show --vault-name "$KV" --name "$PREFIX-aks-resource-group" --query value -o tsv)
+
+        if [ -z "$CLUSTER" ] || [ -z "$RG" ]; then
+          echo "❌ Could not resolve AKS cluster name / resource group from Key Vault."
+          exit 1
+        fi
+
+        # Trim whitespace from the baseline allow-list.
+        BASELINE="$(echo "$BASELINE" | tr -d '[:space:]')"
+
+        if [ "$ACTION" = "add" ]; then
+          RUNNER_IP=$(curl -s --max-time 10 https://api.ipify.org)
+          if [ -z "$RUNNER_IP" ]; then
+            echo "❌ Could not determine the runner public IP."
+            exit 1
+          fi
+          RANGES="${BASELINE},${RUNNER_IP}/32"
+          echo "🔓 Adding runner IP ${RUNNER_IP}/32 to AKS '${CLUSTER}' authorized ranges."
+        else
+          RANGES="${BASELINE}"
+          echo "🔒 Restoring AKS '${CLUSTER}' authorized ranges to the configured baseline."
+        fi
+
+        # De-duplicate while preserving order.
+        RANGES=$(echo "$RANGES" | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -)
+
+        az aks update \
+          --resource-group "$RG" \
+          --name "$CLUSTER" \
+          --api-server-authorized-ip-ranges "$RANGES" \
+          --only-show-errors \
+          --output none
+
+        echo "✅ AKS authorized IP ranges updated."

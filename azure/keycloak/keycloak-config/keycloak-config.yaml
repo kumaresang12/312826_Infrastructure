@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-config
+  namespace: ${namespace}
+data:
+  AURORA_ENDPOINT: "${aurora_endpoint}"
+  CLIENT_ALIAS: "${client_alias}"
+  SMTP_HOST: "${smtp_host}"
+  SMTP_PORT: "${smtp_port}"
+  SMTP_USER: "${smtp_user}"
