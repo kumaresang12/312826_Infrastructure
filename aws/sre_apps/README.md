@@ -4,7 +4,7 @@ IAC code to support hosting of SRE 'apps'. It attempts to strike a sensible bala
 
 - The infrastucture is layered:
     - The core infrastructure is an AWS ECS Fargate cluster (wrapped with a VPC and ALB of course)
-    - per-app 'secured' infrastructure: essentially establishes a target group and listener rule for the app. Keycloak OIDC is done here as well.
+    - per-app 'secured' infrastructure: essentially establishes a target group and listener rule for the app. Keycloak OIDC is done here as well. This infra is built from a template so is normally a cut-n-paste operation for each new app.
     - Additional per-app infrastructure built ex-IAC as part of each applications workflow: basically the ECS task definition and service.
 
 
