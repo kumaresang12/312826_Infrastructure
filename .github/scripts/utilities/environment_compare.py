@@ -31,12 +31,12 @@ Schema Registry:
       - schema severity: critical â†’ finding status: critical
       - schema severity: warning â†’ finding status: warning
       - schema severity: info â†’ finding status: info
-      - schema severity: ignore â†’ finding written to ignored_findings artifact only
+      - schema severity: ignore -> finding skipped by schema
 
     Compare modes: exact, template, pattern, policy, ignore.
 
     Fallback for keys not in schema:
-      severity: warning, compare_mode: exact, review_needed: true
+      severity: warning, compare_mode: exact, required: false, review_needed: true
 
 Secret Handling:
     - Secret values are NEVER printed, stored, or exported.
@@ -80,6 +80,7 @@ import subprocess
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
+from enum import IntEnum
 from typing import Any, Final
 
 # ---------------------------------------------------------------------------
@@ -116,7 +117,45 @@ NOISE_RESOURCE_PATTERNS: Final[list[str]] = [
 SEVERITY_CRITICAL = "critical"
 SEVERITY_WARNING = "warning"
 SEVERITY_INFO = "info"
+SEVERITY_IGNORE = "ignore"
 STATUS_PASS = "pass"
+
+
+class SeverityRank(IntEnum):
+    """Internal severity order used for comparisons; reports still use labels."""
+
+    IGNORE = 0
+    INFO = 1
+    WARNING = 2
+    CRITICAL = 3
+
+
+_SEVERITY_TO_RANK: Final[dict[str, SeverityRank]] = {
+    SEVERITY_IGNORE: SeverityRank.IGNORE,
+    SEVERITY_INFO: SeverityRank.INFO,
+    SEVERITY_WARNING: SeverityRank.WARNING,
+    SEVERITY_CRITICAL: SeverityRank.CRITICAL,
+}
+
+_RANK_TO_SEVERITY: Final[dict[SeverityRank, str]] = {
+    SeverityRank.IGNORE: SEVERITY_IGNORE,
+    SeverityRank.INFO: SEVERITY_INFO,
+    SeverityRank.WARNING: SEVERITY_WARNING,
+    SeverityRank.CRITICAL: SEVERITY_CRITICAL,
+}
+
+
+def _severity_rank(severity: Any) -> SeverityRank:
+    return _SEVERITY_TO_RANK.get(str(severity or "").strip().lower(), SeverityRank.WARNING)
+
+
+def _severity_label(rank: SeverityRank) -> str:
+    return _RANK_TO_SEVERITY.get(rank, SEVERITY_WARNING)
+
+
+def _missing_required_severity(schema_severity: Any) -> str:
+    """Missing required items are at least warning, or higher by schema severity."""
+    return _severity_label(max(SeverityRank.WARNING, _severity_rank(schema_severity)))
 
 USER_STATUS_ORDER: Final[list[str]] = [
     SEVERITY_CRITICAL,
@@ -1222,7 +1261,7 @@ def collect_snapshot(
 _SCHEMA_FALLBACK: Final[dict[str, Any]] = {
     "severity": "warning",
     "compare_mode": "exact",
-    "required": True,
+    "required": False,
     "review_needed": True,
     "notes": "No schema entry found; default fallback applied",
 }
@@ -1613,6 +1652,8 @@ def run_compare_mode(
     elif compare_mode == "policy":
         return compare_policy(source_val, target_val, schema_entry, src_env=src_env, tgt_env=tgt_env, key=key)
     elif compare_mode == "ignore":
+        # ignore means no comparison. Callers suppress the finding instead of
+        # evaluating pattern/template/policy logic.
         return {"difference_type": "ignored"}
     else:  # "exact" or unknown
         return compare_exact(source_val, target_val, schema_entry, src_env=src_env, tgt_env=tgt_env, key=key)
@@ -1697,10 +1738,9 @@ def _compare_resource_lists(
     source_names = set(source_map.keys())
     target_names = set(target_map.keys())
 
-    # Filter out resources ignored by schema resource_rules. For source-only or
-    # target-only generated resources, keep an ignored finding so reports show
-    # that the schema suppressed the resource intentionally instead of making it
-    # disappear silently.
+    # Filter out resources ignored by schema resource_rules. compare_mode:
+    # ignore means skip comparison for matching resources; no user-facing
+    # finding is emitted.
     _rr = resource_rules or []
     if _rr:
         ignored_source_only = sorted(
@@ -1714,24 +1754,28 @@ def _compare_resource_lists(
         ctx = dict(component=component, namespace=namespace, source_environment=src_env, target_environment=tgt_env)
         for name in ignored_source_only:
             _, reason = _should_ignore_resource(resource_type, name, _rr)
-            diffs.append(_diff_entry(
+            suppressed = _diff_entry(
                 "ignore", resource_type,
                 f"{resource_type} '{name}' exists in source '{src_env}' but is ignored by schema resource_rules",
                 direction="source-only", resource_name=name,
                 difference_type="ignored", classification_reason=reason,
                 compare_mode="ignore", schema_severity="ignore", review_needed=False,
                 **ctx,
-            ))
+            )
+            suppressed["_suppress"] = True
+            diffs.append(suppressed)
         for name in ignored_target_only:
             _, reason = _should_ignore_resource(resource_type, name, _rr)
-            diffs.append(_diff_entry(
+            suppressed = _diff_entry(
                 "ignore", resource_type,
                 f"{resource_type} '{name}' exists only in target '{tgt_env}' but is ignored by schema resource_rules",
                 direction="target-only", resource_name=name,
                 difference_type="ignored", classification_reason=reason,
                 compare_mode="ignore", schema_severity="ignore", review_needed=False,
                 **ctx,
-            ))
+            )
+            suppressed["_suppress"] = True
+            diffs.append(suppressed)
         source_names = {n for n in source_names if not _should_ignore_resource(resource_type, n, _rr)[0]}
         target_names = {n for n in target_names if not _should_ignore_resource(resource_type, n, _rr)[0]}
 
@@ -2531,8 +2575,10 @@ def compare_snapshots(
     rules = comparison_rules or []
     active_findings: list[dict[str, Any]] = []
     ignored_findings: list[dict[str, Any]] = []
+    suppressed_findings: list[dict[str, Any]] = []
     for d in diffs:
         if d.get("_suppress"):
+            suppressed_findings.append(d)
             continue
         # Check schema ignore
         if d.get("schema_severity") == "ignore" or d.get("difference_type") == "ignored":
@@ -2599,6 +2645,8 @@ def compare_snapshots(
         _classify_finding_schema_coverage(d, schema or {}, resource_rules, coverage)
     for d in ignored_findings:
         _classify_finding_schema_coverage(d, schema or {}, resource_rules, coverage)
+    for d in suppressed_findings:
+        _classify_finding_schema_coverage(d, schema or {}, resource_rules, coverage)
     coverage["pass_by_schema"] = pass_count
 
     return {
@@ -2663,9 +2711,10 @@ def _apply_schema_to_findings(
         entry = settings.get(key)
         if entry is None:
             # No schema entry â€” always fallback to exact mode and surface as warning.
+            f["severity"] = SEVERITY_WARNING
             f["schema_severity"] = SEVERITY_WARNING
             f["compare_mode"] = "exact"
-            f["schema_required"] = True
+            f["schema_required"] = False
             f["review_needed"] = True
             f["schema_notes"] = (
                 "No schema entry found for this item; falling back to exact comparison. "
@@ -2713,6 +2762,17 @@ def _apply_schema_to_findings(
         if entry.get("notes"):
             f["schema_notes"] = entry["notes"]
 
+        if compare_mode == "ignore":
+            f["severity"] = SEVERITY_IGNORE
+            f["schema_severity"] = SEVERITY_IGNORE
+            f["difference_type"] = "ignored"
+            f["classification_reason"] = entry.get("notes", "Skipped by schema compare_mode: ignore")
+            f["review_needed"] = False
+            f["_suppress"] = True
+            _sanitize_ignored_sensitive_configmap_finding(f)
+            f["difference_types"] = _map_internal_difference_types(f)
+            continue
+
         # Optional schema keys: missing key/resource should not create a finding.
         if schema_required is False and f.get("difference_type") in {
             "missing_in_target", "missing_in_source", "resource_missing", "resource_extra",
@@ -2759,8 +2819,11 @@ def _apply_schema_to_findings(
 
         # Map schema severity to finding status
         if schema_sev == "ignore":
+            f["severity"] = SEVERITY_IGNORE
             f["difference_type"] = "ignored"
-            f["classification_reason"] = entry.get("notes", "Ignored by schema")
+            f["classification_reason"] = entry.get("notes", "Skipped by schema severity: ignore")
+            f["review_needed"] = False
+            f["_suppress"] = True
             _sanitize_ignored_sensitive_configmap_finding(f)
         elif schema_sev in (SEVERITY_CRITICAL, SEVERITY_WARNING, SEVERITY_INFO):
             is_missing_required = (
@@ -2773,7 +2836,7 @@ def _apply_schema_to_findings(
                     or "missing_required" in f.get("difference_types", [])
                 )
             )
-            f["severity"] = SEVERITY_WARNING if is_missing_required and schema_sev == SEVERITY_INFO else schema_sev
+            f["severity"] = _missing_required_severity(schema_sev) if is_missing_required else schema_sev
             if entry.get("notes"):
                 f["classification_reason"] = entry["notes"]
 
@@ -3631,10 +3694,10 @@ def generate_schema_template(
                 if key not in settings:
                     if _is_sensitive_key(key):
                         settings[key] = {
-                            "severity": "warning",
+                            "severity": "critical",
                             "compare_mode": "policy",
                             "required": True,
-                            "policy": {"min_length": 16, "required_classes": ["upper", "lower", "digit"]},
+                            "policy": {"min_length": 16, "required_classes": ["upper", "lower", "digit", "special"]},
                             "review_needed": True,
                             "notes": "Sensitive key; generated with policy mode. Review required.",
                         }
@@ -3658,10 +3721,10 @@ def generate_schema_template(
             for key in secret.get("keys", []):
                 if key not in settings:
                     settings[key] = {
-                        "severity": "warning",
+                        "severity": "critical",
                         "compare_mode": "policy",
                         "required": True,
-                        "policy": {"min_length": 16, "required_classes": ["upper", "lower", "digit"]},
+                        "policy": {"min_length": 16, "required_classes": ["upper", "lower", "digit", "special"]},
                         "review_needed": True,
                         "notes": "Secret key; policy mode enforced. Review required.",
                     }
@@ -3982,7 +4045,7 @@ def suggest_compare_mode(
         }
     if re.match(_HELM_SECRET_PATTERN, resource_name):
         return {
-            "compare_mode": "ignore", "severity": "info",
+            "compare_mode": "ignore", "severity": "ignore",
             "required": True,
             "review_needed": False, "reason": "Helm release metadata secret",
             "review_priority": "low",
@@ -4001,11 +4064,11 @@ def suggest_compare_mode(
             }
         # Password/token/key-like -> policy
         return {
-            "compare_mode": "policy", "severity": "warning",
+            "compare_mode": "policy", "severity": "critical",
             "required": True,
-            "policy": {"min_length": 8, "required_classes": ["lower"]},
+            "policy": {"min_length": 12, "required_classes": ["upper", "lower", "digit", "special"]},
             "review_needed": True, "reason": "Sensitive key; policy validation",
-            "review_priority": "medium",
+            "review_priority": "high",
         }
 
     # C. Environment-specific values -> template
@@ -4064,7 +4127,7 @@ def suggest_compare_mode(
     # G. Unknown / fallback
     return {
         "compare_mode": "exact", "severity": "warning",
-        "required": True,
+        "required": False,
         "review_needed": True, "reason": "Generated fallback; review required.",
         "review_priority": "medium",
     }

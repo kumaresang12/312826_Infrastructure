@@ -90,14 +90,17 @@ If a key has no schema entry, the tool uses this conservative fallback:
 ```yaml
 severity: warning
 compare_mode: exact
-required: true
+required: false
 review_needed: true
 ```
 
 This does not mean Terraform proved that the key is required. It means the
-tool found an unknown difference and should not silently hide it. A schema
+tool found an unknown live difference and should not silently hide it. The
+fallback keeps the item visible as a warning, but marks `required: false`
+because the key has not been confirmed as Terraform/IaC-defined. A schema
 author should review the fallback finding and decide whether to add an explicit
-rule, mark it optional, or ignore it as confirmed generated noise.
+rule, mark it required, leave it optional, or ignore it as confirmed generated
+noise.
 
 ## Redis follow-up/resource-path checks
 
@@ -132,7 +135,7 @@ Examples:
 | `critical` | `critical` |
 | `warning` | `warning` |
 | `info` | `warning` |
-| `ignore` | `ignored` |
+| `ignore` | `warning` unless the rule uses `compare_mode: ignore` |
 
 `review_needed` does not increase severity. It is a reviewer signal only.
 
@@ -286,6 +289,10 @@ release:
 
 Do not use `ignore` to hide real application config drift.
 
+`compare_mode: ignore` means the tool does not compare the value, does not
+evaluate `pattern`, `template`, or `policy`, and does not emit a finding. The
+rule severity should be `ignore` because there is no comparison result to rank.
+
 ## Key-level rules vs resource-level rules
 
 Key-level rules live under:
@@ -304,8 +311,8 @@ resource_rules:
 ```
 
 Use resource-level `resource_rules` when the whole Kubernetes resource is
-confirmed generated metadata and should not appear as a source-only or
-target-only finding.
+confirmed generated metadata and should be skipped before source-only or
+target-only findings are reported.
 
 If a resource contains both generated and meaningful data, do not ignore the
 whole resource. Add key-level rules instead.
@@ -323,8 +330,9 @@ resource_rules:
     reason: Helm release revision secrets are generated metadata.
 ```
 
-The `name_pattern` is necessary even with `compare_mode: ignore` because it
-limits the ignore to a safe generated-resource scope.
+The `name_pattern` is a selector for the Kubernetes resource name, not a value
+comparison pattern. It is necessary even with `compare_mode: ignore` because it
+limits the skip to a safe generated-resource scope.
 
 This is safe:
 

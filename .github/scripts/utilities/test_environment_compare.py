@@ -2280,9 +2280,8 @@ class TestFindingStructure:
             d.get("resource_name") == "sh.helm.release.v1.minio.v2"
             for d in result["all_differences"]
         )
-        assert any(
+        assert not any(
             d.get("resource_name") == "sh.helm.release.v1.minio.v2"
-            and d.get("difference_type") == "ignored"
             for d in result["ignored_findings"]
         )
         assert result["schema_coverage"]["ignored_by_schema"] == 1
@@ -3511,6 +3510,7 @@ class TestSchemaLoading:
         entry = get_schema_entry(schema, "UNKNOWN_KEY")
         assert entry["severity"] == "warning"
         assert entry["compare_mode"] == "exact"
+        assert entry["required"] is False
         assert entry["review_needed"] is True
         assert "fallback" in entry["notes"]
 
@@ -3645,7 +3645,7 @@ class TestSchemaIntegration:
         assert len(key_diffs) == 1
         assert key_diffs[0]["severity"] == "warning"
 
-    def test_schema_ignore_goes_to_ignored(self):
+    def test_schema_ignore_is_suppressed(self):
         schema = {"settings": {"IGNORED_KEY": {"severity": "ignore", "compare_mode": "ignore"}}}
         source = {
             "run": {"environment": "devops14", "component": "test", "namespace": "test"},
@@ -3670,9 +3670,10 @@ class TestSchemaIntegration:
         result = compare_snapshots(source, target, schema=schema)
         ignored_keys = [d.get("key") for d in result["ignored_findings"]]
         active_keys = [d.get("key") for d in result["all_differences"]]
-        assert "IGNORED_KEY" in ignored_keys
+        assert "IGNORED_KEY" not in ignored_keys
         assert "IGNORED_KEY" not in active_keys
         assert "NORMAL_KEY" in active_keys
+        assert result["schema_coverage"]["ignored_by_schema"] == 1
 
     def test_schema_registry_enabled_in_result(self):
         schema = {"settings": {}}
@@ -3867,10 +3868,12 @@ class TestSchemaTemplateGeneration:
         # Sensitive key should use policy
         assert "DB_PASSWORD" in settings
         assert settings["DB_PASSWORD"]["compare_mode"] == "policy"
+        assert settings["DB_PASSWORD"]["severity"] == "critical"
 
         # Secret key should use policy
         assert "admin-pass" in settings
         assert settings["admin-pass"]["compare_mode"] == "policy"
+        assert settings["admin-pass"]["severity"] == "critical"
 
     def test_generate_schema_template_detects_env_values(self):
         snapshots = [{
@@ -5305,8 +5308,9 @@ class TestHeuristicSuggestions:
             resource_type="Secret", resource_name="keycloak-secret",
         )
         assert suggestion["compare_mode"] == "policy"
+        assert suggestion["severity"] == "critical"
         assert "policy" in suggestion
-        assert suggestion["policy"]["min_length"] >= 8
+        assert suggestion["policy"]["min_length"] >= 12
 
     def test_port_key_suggests_pattern(self):
         suggestion = ec.suggest_compare_mode(
@@ -5331,6 +5335,7 @@ class TestHeuristicSuggestions:
         )
         assert suggestion["review_needed"] is True
         assert suggestion["compare_mode"] == "exact"
+        assert suggestion["required"] is False
 
     def test_username_key_in_secret(self):
         suggestion = ec.suggest_compare_mode(
@@ -5931,20 +5936,17 @@ class TestSafetyNoLeakInNewArtifacts:
         }
 
         comparison = compare_snapshots(source, target, schema=schema)
-        ignored_json = json.dumps(comparison["ignored_findings"], sort_keys=True, default=str)
+        comparison_json = json.dumps(comparison, sort_keys=True, default=str)
 
-        assert "redis.conf" in ignored_json
-        assert "ignored because Redis config may contain sensitive requirepass" in ignored_json
-        assert "<REDACTED_CONFIG_BODY>" in ignored_json
-        assert "value_hash" in ignored_json
-        assert "line_count" in ignored_json
-        assert "byte_length" in ignored_json
-        assert raw_secret not in ignored_json
-        assert f"requirepass {raw_secret}" not in ignored_json
-        assert "# Memory management" not in ignored_json
-        assert "maxmemory 256mb" not in ignored_json
-        assert "appendonly yes" not in ignored_json
-        assert "bind 0.0.0.0" not in ignored_json
+        assert comparison["all_differences"] == []
+        assert comparison["ignored_findings"] == []
+        assert comparison["schema_coverage"]["ignored_by_schema"] == 1
+        assert raw_secret not in comparison_json
+        assert f"requirepass {raw_secret}" not in comparison_json
+        assert "# Memory management" not in comparison_json
+        assert "maxmemory 256mb" not in comparison_json
+        assert "appendonly yes" not in comparison_json
+        assert "bind 0.0.0.0" not in comparison_json
 
 
 class TestSchemaModeMatrices:
@@ -6249,6 +6251,7 @@ class TestSchemaModeMatrices:
         assert finding["difference_type"] == "exact_mismatch"
         assert finding["compare_mode"] == "exact"
         assert finding["schema_severity"] == "warning"
+        assert finding["schema_required"] is False
         assert finding["schema_notes"] == (
             "No schema entry found for this item; falling back to exact comparison. "
             "Please verify whether this key should be added to the schema."
