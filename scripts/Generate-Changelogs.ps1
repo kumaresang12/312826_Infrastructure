@@ -93,7 +93,7 @@ foreach ($folder in $FOLDERS) {
     $header = @"
 # Changelog - $folder
 
-> Auto-generated from git history on $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+> Auto-generated from git history
 > 
 > Total commits: $commitCount$(if ($MaxCommits -gt 0 -and $commitCount -gt $MaxCommits) { " (showing last $MaxCommits)" } else { "" })
 
@@ -111,7 +111,7 @@ foreach ($folder in $FOLDERS) {
     # Write to file
     $outputPath = Join-Path $folderPath $OUTPUT_FILE
     $content = $header + ($gitLog -join "`n")
-    $content | Out-File -FilePath $outputPath -Encoding utf8
+    [System.IO.File]::WriteAllText($outputPath, $content, (New-Object System.Text.UTF8Encoding($false)))
     
     Write-Host "  -> Created: $outputPath" -ForegroundColor Green
     $generated++
