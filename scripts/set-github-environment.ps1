@@ -85,7 +85,11 @@ gh api --method PUT "repos/$repo/environments/$EnvironmentName" --silent 2>&1 | 
 foreach ($name in $Variables.Keys) {
     gh variable set $name --repo $repo --env $EnvironmentName --body $Variables[$name] | Out-Null
 }
+# Set all secrets. Unassigned secrets keep the "xxxx" placeholder value.
 foreach ($name in $Secrets.Keys) {
+    if ($Secrets[$name] -eq "xxxx") {
+        Write-Warning "Setting secret '$name' with placeholder 'xxxx'. Set `$env:$name to provide a real value."
+    }
     $Secrets[$name] | gh secret set $name --repo $repo --env $EnvironmentName
 }
 
