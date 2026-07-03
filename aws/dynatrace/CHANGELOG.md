@@ -1,8 +1,8 @@
-﻿# Changelog - dynatrace
+# Changelog - dynatrace
 
-> Auto-generated from git history on 2026-07-03 08:43:21
+> Auto-generated from git history
 > 
-> Total commits: 6
+> Total commits: 7
 
 ---
 ## 2026-06-15 - feat: extract Dynatrace into standalone aws/dynatrace product

@@ -1,8 +1,8 @@
-﻿# Changelog - foundation
+# Changelog - foundation
 
-> Auto-generated from git history on 2026-07-03 08:43:21
+> Auto-generated from git history
 > 
-> Total commits: 164 (showing last 100)
+> Total commits: 166
 
 ---
 ## 2026-07-01 - Feat/riai 5780 decoupling url name01 (#487)

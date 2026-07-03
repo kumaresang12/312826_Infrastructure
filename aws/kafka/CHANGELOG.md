@@ -1,8 +1,8 @@
-﻿# Changelog - kafka
+# Changelog - kafka
 
-> Auto-generated from git history on 2026-07-03 08:43:22
+> Auto-generated from git history
 > 
-> Total commits: 31
+> Total commits: 32
 
 ---
 ## 2026-07-01 - Feat/riai 5780 decoupling url name01 (#487)
