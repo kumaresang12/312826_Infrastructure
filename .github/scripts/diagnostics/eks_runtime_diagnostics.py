@@ -118,6 +118,10 @@ SECTION_DESCRIPTIONS: dict[str, str] = {
         "Highlights unhealthy pods across all namespaces. "
         "CRITICAL for CrashLoopBackOff, OOMKilled, Failed, and Error states; WARNING for Pending, ImagePullBackOff, ErrImagePull, and ContainerCreating."
     ),
+    "Problem Pod Logs": (
+        "Shows recent log snippets for pods in severe failure states (CrashLoopBackOff, OOMKilled, Failed, Error). "
+        "Tries previous container logs first, then current logs; full captured output is stored in raw_outputs.txt."
+    ),
     "Deployments": (
         "Checks whether Kubernetes deployments have the expected number of ready replicas. "
         "WARNING if any deployment's readyReplicas is below desiredReplicas (deployments scaled to 0 are not flagged)."
@@ -636,9 +640,15 @@ def check_pods(report: DiagnosticsReport, args: argparse.Namespace) -> None:
             report.add(Finding(section, sev, msg, _shorten(pp.get("message", ""))))
 
         if not args.skip_problem_pod_logs:
+            log_section = "Problem Pod Logs"
+            report.add(Finding(
+                section,
+                STATUS_OK,
+                "Severe failing pod logs were collected in the 'Problem Pod Logs' section",
+            ))
             _collect_problem_pod_logs(
                 report,
-                section,
+                log_section,
                 problem_pods,
                 tail_lines=args.problem_pod_log_tail,
                 max_collections=args.max_problem_pod_log_collections,
