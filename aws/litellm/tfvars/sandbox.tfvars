@@ -374,10 +374,10 @@ litellm_model_list = [
       model = "auto_router/complexity_router"
       complexity_router_config = {
         tiers = {
-          SIMPLE    = "bedrock-claude-haiku-4-5"
-          MEDIUM    = "bedrock-claude-haiku-4-5"
-          COMPLEX   = "bedrock-claude-sonnet-4-5"
-          REASONING = "bedrock-claude-sonnet-4-5"
+          SIMPLE    = "vertex-gemini-3.1-flash-lite"
+          MEDIUM    = "bedrock-claude-sonnet-4-5"
+          COMPLEX   = "gpt-5.5"
+          REASONING = "bedrock-claude-opus-4-7"
         }
         tier_boundaries = {
           simple_medium    = 0.25
