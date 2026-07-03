@@ -71,6 +71,7 @@ variable "log_retention_days" {
 variable "acm_certificate_arn" {
   description = "ACM certificate ARN for the ALB HTTPS listener."
   type        = string
+  default     = "arn:aws:acm:us-east-1:952787156724:certificate/80cc9229-a817-4851-a9ee-4cd4ab104b91"
 
   validation {
     condition     = var.acm_certificate_arn != ""
@@ -149,6 +150,22 @@ variable "tags" {
   default     = {}
 }
 
+# ---------------------------------------------------------------------------
+# DNS
+# ---------------------------------------------------------------------------
+
+variable "route53_zone_name" {
+  description = "Route 53 hosted zone name (parent domain)."
+  type        = string
+  default     = "riai-le.accenture.com"
+}
+
+variable "alb_hostname" {
+  description = "Full DNS hostname for the ALB (must be within route53_zone_name)."
+  type        = string
+  default     = "sre-utilities-new.riai-le.accenture.com"
+}
+
 # =============================================================================
 # LOCALS
 # =============================================================================
@@ -181,6 +198,27 @@ data "aws_region" "current" {}
 
 data "aws_availability_zones" "available" {
   state = "available"
+}
+
+data "aws_route53_zone" "main" {
+  name         = var.route53_zone_name
+  private_zone = false
+}
+
+# =============================================================================
+# ROUTE 53 — ALB alias record
+# =============================================================================
+
+resource "aws_route53_record" "alb" {
+  zone_id = data.aws_route53_zone.main.zone_id
+  name    = var.alb_hostname
+  type    = "A"
+
+  alias {
+    name                   = aws_lb.sre_apps.dns_name
+    zone_id                = aws_lb.sre_apps.zone_id
+    evaluate_target_health = true
+  }
 }
 
 # =============================================================================
@@ -276,8 +314,13 @@ output "cluster_arn" {
 }
 
 output "alb_dns_name" {
-  description = "ALB DNS name — point your DNS CNAME here."
+  description = "ALB raw AWS DNS name (the Route 53 alias points here)."
   value       = aws_lb.sre_apps.dns_name
+}
+
+output "alb_url" {
+  description = "Public HTTPS URL for the ALB."
+  value       = "https://${var.alb_hostname}"
 }
 
 output "alb_https_listener_arn" {
