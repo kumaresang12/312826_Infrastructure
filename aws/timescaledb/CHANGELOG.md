@@ -1,8 +1,8 @@
-﻿# Changelog - timescaledb
+# Changelog - timescaledb
 
-> Auto-generated from git history on 2026-07-03 08:43:28
+> Auto-generated from git history
 > 
-> Total commits: 24
+> Total commits: 25
 
 ---
 ## 2026-07-01 - Feat/riai 5780 decoupling url name01 (#487)

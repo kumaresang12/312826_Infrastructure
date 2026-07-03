@@ -1,8 +1,8 @@
-﻿# Changelog - milvus
+# Changelog - milvus
 
-> Auto-generated from git history on 2026-07-03 08:43:24
+> Auto-generated from git history
 > 
-> Total commits: 57
+> Total commits: 58
 
 ---
 ## 2026-07-01 - Feat/riai 5780 decoupling url name01 (#487)

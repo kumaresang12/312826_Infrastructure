@@ -1,8 +1,8 @@
-﻿# Changelog - secgov
+# Changelog - secgov
 
-> Auto-generated from git history on 2026-07-03 08:43:27
+> Auto-generated from git history
 > 
-> Total commits: 217 (showing last 100)
+> Total commits: 219
 
 ---
 ## 2026-06-26 - Update production.tfvars (#468)

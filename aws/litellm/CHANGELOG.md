@@ -1,8 +1,8 @@
-﻿# Changelog - litellm
+# Changelog - litellm
 
-> Auto-generated from git history on 2026-07-03 08:43:23
+> Auto-generated from git history
 > 
-> Total commits: 214 (showing last 100)
+> Total commits: 217
 
 ---
 ## 2026-07-02 - Update complexity router configurations in sandbox.tfvars

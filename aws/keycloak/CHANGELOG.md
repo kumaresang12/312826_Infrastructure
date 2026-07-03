@@ -1,8 +1,8 @@
-﻿# Changelog - keycloak
+# Changelog - keycloak
 
-> Auto-generated from git history on 2026-07-03 08:43:23
+> Auto-generated from git history
 > 
-> Total commits: 88
+> Total commits: 89
 
 ---
 ## 2026-07-01 - Feat/riai 5780 decoupling url name01 (#487)
