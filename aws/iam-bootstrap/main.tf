@@ -761,6 +761,7 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:DescribeNatGateways",
       "ec2:DescribeVpcEndpoints",
       "ec2:DescribeAddresses",
+      "ec2:DescribeAddressesAttribute",
       "ec2:DescribeAvailabilityZones",
       "ec2:DescribeTags",
       "ec2:DescribeNetworkInterfaces",
