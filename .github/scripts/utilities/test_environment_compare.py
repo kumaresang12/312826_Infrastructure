@@ -5731,6 +5731,12 @@ class TestMinioSchema:
             and rule.get("name_pattern") == r"^kube-root-ca\.crt$"
             for rule in rules
         )
+        assert any(
+            rule.get("kind") == "Secret"
+            and rule.get("compare_mode") == "ignore"
+            and rule.get("name_pattern") == r"^dynatrace-bootstrapper-.*$"
+            for rule in rules
+        )
 
     def test_redis_schema_no_hardcoded_environment_names(self):
         import os
