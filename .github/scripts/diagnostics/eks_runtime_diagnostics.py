@@ -644,7 +644,7 @@ def check_pods(report: DiagnosticsReport, args: argparse.Namespace) -> None:
             report.add(Finding(
                 section,
                 STATUS_OK,
-                "Severe failing pod logs were collected in the 'Problem Pod Logs' section",
+                "Attempting to collect logs for pods in severe problem states (see 'Problem Pod Logs' section for results)",
             ))
             _collect_problem_pod_logs(
                 report,
