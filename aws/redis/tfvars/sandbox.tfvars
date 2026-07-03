@@ -11,12 +11,12 @@ redis_persistence_size = "5Gi"
 # Resource Configuration - Right-sized per devops-rightsizing-recommendations.md
 redis_master_resources = {
   requests = {
-    memory = "64Mi"
-    cpu    = "50m"
+    memory = "250Mi"
+    cpu    = "250m"
   }
   limits = {
-    memory = "64Mi"
-    cpu    = "50m"
+    memory = "512Mi"
+    cpu    = "250m"
   }
 }
 

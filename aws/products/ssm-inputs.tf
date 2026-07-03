@@ -8,6 +8,14 @@
 # Note: ssm_prefix is defined in locals.tf
 
 # -----------------------------------------------------------------------------
+# EKS Cluster Configuration (from Foundation/EKS pipeline)
+# Required for Kubernetes provider (Canvas DB init resources)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "eks_cluster_name" {
+  name = "${local.ssm_prefix}/eks/cluster_name"
+}
+
+# -----------------------------------------------------------------------------
 # Keycloak Configuration (from Keycloak pipeline)
 # Required for creating OIDC clients in products
 # -----------------------------------------------------------------------------
@@ -50,11 +58,21 @@ data "aws_ssm_parameter" "environment_base_url" {
   name  = "${local.ssm_prefix}/environment/base_url"
 }
 
+# Subdomain from Foundation (for external URLs)
+# Optional: only read if use_ssm_domain is enabled (backwards compatible)
+data "aws_ssm_parameter" "subdomain_name" {
+  count = var.use_ssm_domain && var.domain_name == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/subdomain_name"
+}
+
 # -----------------------------------------------------------------------------
 # Local Variables - Resolved Values from SSM
 # -----------------------------------------------------------------------------
 
 locals {
+  # EKS Configuration
+  eks_cluster_name = data.aws_ssm_parameter.eks_cluster_name.value
+
   # Keycloak Configuration
   # NOTE: keycloak_admin_password comes from variable (pipeline secrets)
   keycloak_external_url          = data.aws_ssm_parameter.keycloak_external_url.value
@@ -65,9 +83,22 @@ locals {
   keycloak_enable_oidc_mappers   = local.keycloak_oidc_provider != ""
   keycloak_pkce_enabled_for_apps = lower(trimspace(data.aws_ssm_parameter.keycloak_pkce_enabled.value)) == "true"
 
+  # Aurora Configuration (for Canvas database initialization)
+  aurora_endpoint = var.aurora_endpoint != "" ? var.aurora_endpoint : try(data.aws_ssm_parameter.aurora_cluster_endpoint[0].value, "")
+
   # ALB Configuration (for marketplace .well-known listener rule)
   alb_https_listener_arn      = try(data.aws_ssm_parameter.alb_https_listener_arn[0].value, "")
   nginx_ingress_target_group_arn = try(data.aws_ssm_parameter.nginx_ingress_target_group_arn[0].value, "")
+}
+
+# -----------------------------------------------------------------------------
+# Aurora Configuration (from Aurora pipeline)
+# Required for Canvas database initialization
+# -----------------------------------------------------------------------------
+
+data "aws_ssm_parameter" "aurora_cluster_endpoint" {
+  count = (var.enable_canvas || var.enable_control_tower || var.enable_enterprise_memory || var.enable_integration_hub || var.enable_tools) ? 1 : 0
+  name  = "${local.ssm_prefix}/aurora/cluster_endpoint"
 }
 
 # -----------------------------------------------------------------------------

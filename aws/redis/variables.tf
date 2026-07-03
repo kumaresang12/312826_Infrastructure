@@ -35,9 +35,9 @@ variable "redis_namespace" {
 }
 
 variable "redis_image_tag" {
-  description = "Redis Docker image tag (e.g., 7-alpine, 7.4-alpine, latest)"
+  description = "Redis Docker image tag (e.g., 8-alpine, 8.0-alpine, latest)"
   type        = string
-  default     = "7-alpine"
+  default     = "8-alpine"
 }
 
 # =============================================================================
