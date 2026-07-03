@@ -367,6 +367,8 @@ def _collect_problem_pod_logs(
             cmd = ["logs", "-n", ns, pod, "--tail", str(tail_lines), "--timestamps"]
             if container:
                 cmd.extend(["-c", container])
+            else:
+                cmd.append("--all-containers=true")
             log_result = kubectl(*cmd, timeout=KUBECTL_TIMEOUT_SHORT)
             used_previous = False
 
