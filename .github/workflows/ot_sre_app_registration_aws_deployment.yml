@@ -52,21 +52,6 @@ on:
         required: false
         type: string
         default: 'engineering'
-      oidc_enabled:
-        description: 'Enable OIDC/Keycloak authentication for this app'
-        required: false
-        type: boolean
-        default: false
-      oidc_issuer:
-        description: 'Keycloak OIDC issuer URL (required if oidc_enabled)'
-        required: false
-        type: string
-        default: ''
-      oidc_client_id:
-        description: 'OIDC client ID in Keycloak (required if oidc_enabled)'
-        required: false
-        type: string
-        default: ''
       ot_command_arguments:
         description: 'Additional OpenTofu arguments (e.g. -target=module.dashboard.aws_iam_role.task)'
         required: false
@@ -139,10 +124,7 @@ jobs:
         working-directory: aws/sre_apps/apps/${{ inputs.app_name }}
         run: |
           cat > ci.tfvars <<EOF
-          environment    = "${{ inputs.environment }}"
-          oidc_enabled   = ${{ inputs.oidc_enabled }}
-          oidc_issuer    = "${{ inputs.oidc_issuer }}"
-          oidc_client_id = "${{ inputs.oidc_client_id }}"
+          environment = "${{ inputs.environment }}"
           EOF
 
           echo "### OpenTofu Variables" >> $GITHUB_STEP_SUMMARY
@@ -157,16 +139,8 @@ jobs:
           DESTROY_FLAG=""
           [ "${{ inputs.stage }}" = "destroy" ] && DESTROY_FLAG="-destroy"
 
-          # The OIDC client secret is passed as a -var to keep it out of
-          # tfvars files and prevent it from appearing in plan output.
-          OIDC_SECRET_ARG=""
-          if [ "${{ inputs.oidc_enabled }}" = "true" ] && [ -n "${{ secrets.SRE_APPS_OIDC_CLIENT_SECRET }}" ]; then
-            OIDC_SECRET_ARG="-var=oidc_client_secret=${{ secrets.SRE_APPS_OIDC_CLIENT_SECRET }}"
-          fi
-
           tofu plan \
             -var-file=ci.tfvars \
-            ${OIDC_SECRET_ARG} \
             -out=tfplan \
             -no-color \
             ${DESTROY_FLAG} \

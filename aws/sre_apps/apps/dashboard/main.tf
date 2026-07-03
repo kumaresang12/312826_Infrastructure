@@ -33,31 +33,6 @@ variable "environment" {
   type        = string
 }
 
-variable "oidc_enabled" {
-  description = "Enable OIDC/Keycloak authentication on the dashboard listener rule."
-  type        = bool
-  default     = false
-}
-
-variable "oidc_issuer" {
-  description = "Keycloak OIDC issuer URL."
-  type        = string
-  default     = ""
-}
-
-variable "oidc_client_id" {
-  description = "OIDC client ID for the dashboard Keycloak client."
-  type        = string
-  default     = ""
-}
-
-variable "oidc_client_secret" {
-  description = "OIDC client secret for the dashboard Keycloak client."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
 # =============================================================================
 # PROVIDERS
 # =============================================================================
@@ -79,15 +54,8 @@ module "dashboard" {
   path_prefix        = "/dashboard"
   listener_priority  = 10
 
-  # Task IAM role — read access to ECR (execution role handles image pull;
-  # add additional managed policies here for S3, Secrets Manager, etc.)
+  # Task IAM role — add managed policies here for S3, Secrets Manager, etc.
   task_role_managed_policy_arns = []
-
-  # OIDC authentication via Keycloak (optional)
-  oidc_enabled       = var.oidc_enabled
-  oidc_issuer        = var.oidc_issuer
-  oidc_client_id     = var.oidc_client_id
-  oidc_client_secret = var.oidc_client_secret
 
   tags = {
     Environment = var.environment

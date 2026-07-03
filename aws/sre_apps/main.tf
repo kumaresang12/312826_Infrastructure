@@ -80,19 +80,12 @@ variable "acm_certificate_arn" {
 }
 
 # ---------------------------------------------------------------------------
-# OIDC (Keycloak) - optional, ALB-level authentication
+# OIDC (Keycloak) — mandatory for all apps
 # ---------------------------------------------------------------------------
-
-variable "oidc_enabled" {
-  description = "Enable OIDC authentication via Keycloak on the ALB."
-  type        = bool
-  default     = false
-}
 
 variable "oidc_issuer" {
   description = "Keycloak OIDC issuer URL."
   type        = string
-  default     = ""
 }
 
 variable "oidc_authorization_endpoint" {
@@ -116,13 +109,11 @@ variable "oidc_user_info_endpoint" {
 variable "oidc_client_id" {
   description = "OIDC client ID registered in Keycloak."
   type        = string
-  default     = ""
 }
 
 variable "oidc_client_secret" {
   description = "OIDC client secret."
   type        = string
-  default     = ""
   sensitive   = true
 }
 
@@ -174,7 +165,6 @@ locals {
     Module      = "sre_apps"
   })
 
-  oidc_enabled                = var.oidc_enabled && var.oidc_issuer != "" && var.oidc_client_id != "" && var.oidc_client_secret != ""
   oidc_authorization_endpoint = var.oidc_authorization_endpoint != "" ? var.oidc_authorization_endpoint : "${var.oidc_issuer}/protocol/openid-connect/auth"
   oidc_token_endpoint         = var.oidc_token_endpoint != "" ? var.oidc_token_endpoint : "${var.oidc_issuer}/protocol/openid-connect/token"
   oidc_user_info_endpoint     = var.oidc_user_info_endpoint != "" ? var.oidc_user_info_endpoint : "${var.oidc_issuer}/protocol/openid-connect/userinfo"
@@ -255,20 +245,67 @@ resource "aws_ssm_parameter" "kms_logs_key_arn" {
   tags  = local.common_tags
 }
 
-resource "aws_ssm_parameter" "oidc_enabled" {
-  name  = "${local.ssm_prefix}/oidc-enabled"
-  type  = "String"
-  value = tostring(local.oidc_enabled)
-  tags  = local.common_tags
-}
-
-# OIDC parameters — only written when OIDC is configured, so the deploy
-# workflow can wire them into task environment variables if needed.
+# OIDC — written once at cluster level; per-app modules read from here.
 resource "aws_ssm_parameter" "oidc_issuer" {
-  count = local.oidc_enabled ? 1 : 0
   name  = "${local.ssm_prefix}/oidc-issuer"
   type  = "String"
   value = var.oidc_issuer
+  tags  = local.common_tags
+}
+
+resource "aws_ssm_parameter" "oidc_client_id" {
+  name  = "${local.ssm_prefix}/oidc-client-id"
+  type  = "String"
+  value = var.oidc_client_id
+  tags  = local.common_tags
+}
+
+resource "aws_ssm_parameter" "oidc_client_secret" {
+  name  = "${local.ssm_prefix}/oidc-client-secret"
+  type  = "SecureString"
+  value = var.oidc_client_secret
+  tags  = local.common_tags
+}
+
+resource "aws_ssm_parameter" "oidc_authorization_endpoint" {
+  name  = "${local.ssm_prefix}/oidc-authorization-endpoint"
+  type  = "String"
+  value = local.oidc_authorization_endpoint
+  tags  = local.common_tags
+}
+
+resource "aws_ssm_parameter" "oidc_token_endpoint" {
+  name  = "${local.ssm_prefix}/oidc-token-endpoint"
+  type  = "String"
+  value = local.oidc_token_endpoint
+  tags  = local.common_tags
+}
+
+resource "aws_ssm_parameter" "oidc_user_info_endpoint" {
+  name  = "${local.ssm_prefix}/oidc-user-info-endpoint"
+  type  = "String"
+  value = local.oidc_user_info_endpoint
+  tags  = local.common_tags
+}
+
+resource "aws_ssm_parameter" "oidc_scope" {
+  name  = "${local.ssm_prefix}/oidc-scope"
+  type  = "String"
+  value = var.oidc_scope
+  tags  = local.common_tags
+}
+
+resource "aws_ssm_parameter" "oidc_session_cookie_name" {
+  name  = "${local.ssm_prefix}/oidc-session-cookie-name"
+  type  = "String"
+  value = var.oidc_session_cookie_name
+  tags  = local.common_tags
+}
+
+resource "aws_ssm_parameter" "oidc_session_timeout" {
+  name  = "${local.ssm_prefix}/oidc-session-timeout"
+  type  = "String"
+  value = tostring(var.oidc_session_timeout)
   tags  = local.common_tags
 }
 

@@ -106,69 +106,8 @@ variable "sticky_sessions_duration_seconds" {
 }
 
 # ---------------------------------------------------------------------------
-# OIDC (per-app ALB authentication via Keycloak — optional)
+# OIDC — config is cluster-wide; read from SSM, always enabled
 # ---------------------------------------------------------------------------
-
-variable "oidc_enabled" {
-  description = "Enable OIDC authentication on the ALB listener rule for this app."
-  type        = bool
-  default     = false
-}
-
-variable "oidc_issuer" {
-  description = "Keycloak OIDC issuer URL."
-  type        = string
-  default     = ""
-}
-
-variable "oidc_authorization_endpoint" {
-  description = "Keycloak authorization endpoint. Defaults to <issuer>/protocol/openid-connect/auth."
-  type        = string
-  default     = ""
-}
-
-variable "oidc_token_endpoint" {
-  description = "Keycloak token endpoint. Defaults to <issuer>/protocol/openid-connect/token."
-  type        = string
-  default     = ""
-}
-
-variable "oidc_user_info_endpoint" {
-  description = "Keycloak user-info endpoint. Defaults to <issuer>/protocol/openid-connect/userinfo."
-  type        = string
-  default     = ""
-}
-
-variable "oidc_client_id" {
-  description = "OIDC client ID registered in Keycloak."
-  type        = string
-  default     = ""
-}
-
-variable "oidc_client_secret" {
-  description = "OIDC client secret. Sensitive — never logged or stored in plaintext state."
-  type        = string
-  default     = ""
-  sensitive   = true
-}
-
-variable "oidc_scope" {
-  description = "OIDC scopes (space-separated)."
-  type        = string
-  default     = "openid profile email"
-}
-
-variable "oidc_session_cookie_name" {
-  description = "ALB OIDC session cookie name."
-  type        = string
-  default     = "AWSELBAuthSessionCookie"
-}
-
-variable "oidc_session_timeout" {
-  description = "OIDC session timeout in seconds."
-  type        = number
-  default     = 3600
-}
 
 variable "tags" {
   description = "Additional tags to apply to all resources."
@@ -187,12 +126,6 @@ locals {
 
   # Health check path: caller-supplied, or derived from path_prefix
   health_check_path = var.health_check_path != "" ? var.health_check_path : "${var.path_prefix}/_stcore/health"
-
-  # OIDC is only active when all required values are present
-  oidc_enabled                = var.oidc_enabled && var.oidc_issuer != "" && var.oidc_client_id != "" && var.oidc_client_secret != ""
-  oidc_authorization_endpoint = var.oidc_authorization_endpoint != "" ? var.oidc_authorization_endpoint : "${var.oidc_issuer}/protocol/openid-connect/auth"
-  oidc_token_endpoint         = var.oidc_token_endpoint != "" ? var.oidc_token_endpoint : "${var.oidc_issuer}/protocol/openid-connect/token"
-  oidc_user_info_endpoint     = var.oidc_user_info_endpoint != "" ? var.oidc_user_info_endpoint : "${var.oidc_issuer}/protocol/openid-connect/userinfo"
 
   common_tags = merge(var.tags, {
     ManagedBy = "terraform"
@@ -219,6 +152,44 @@ data "aws_ssm_parameter" "alb_sg_id" {
 
 data "aws_ssm_parameter" "vpc_id" {
   name = "${var.cluster_ssm_prefix}/vpc-id"
+}
+
+# OIDC config — written once by the cluster module
+data "aws_ssm_parameter" "oidc_issuer" {
+  name = "${var.cluster_ssm_prefix}/oidc-issuer"
+}
+
+data "aws_ssm_parameter" "oidc_client_id" {
+  name = "${var.cluster_ssm_prefix}/oidc-client-id"
+}
+
+data "aws_ssm_parameter" "oidc_client_secret" {
+  name            = "${var.cluster_ssm_prefix}/oidc-client-secret"
+  with_decryption = true
+}
+
+data "aws_ssm_parameter" "oidc_authorization_endpoint" {
+  name = "${var.cluster_ssm_prefix}/oidc-authorization-endpoint"
+}
+
+data "aws_ssm_parameter" "oidc_token_endpoint" {
+  name = "${var.cluster_ssm_prefix}/oidc-token-endpoint"
+}
+
+data "aws_ssm_parameter" "oidc_user_info_endpoint" {
+  name = "${var.cluster_ssm_prefix}/oidc-user-info-endpoint"
+}
+
+data "aws_ssm_parameter" "oidc_scope" {
+  name = "${var.cluster_ssm_prefix}/oidc-scope"
+}
+
+data "aws_ssm_parameter" "oidc_session_cookie_name" {
+  name = "${var.cluster_ssm_prefix}/oidc-session-cookie-name"
+}
+
+data "aws_ssm_parameter" "oidc_session_timeout" {
+  name = "${var.cluster_ssm_prefix}/oidc-session-timeout"
 }
 
 # =============================================================================
@@ -321,10 +292,8 @@ resource "aws_lb_target_group" "app" {
 
 # =============================================================================
 # ALB LISTENER RULE
-# Path-pattern routing with optional OIDC authentication.
-# When oidc_enabled, the authenticate-oidc action runs first (order=1) and
-# the Keycloak client secret is managed here — never exposed to the deploy
-# pipeline.
+# Path-pattern routing with OIDC authentication (always on).
+# Keycloak config is read from SSM — never passed through the deploy pipeline.
 # =============================================================================
 
 resource "aws_lb_listener_rule" "app" {
@@ -337,29 +306,26 @@ resource "aws_lb_listener_rule" "app" {
     }
   }
 
-  dynamic "action" {
-    for_each = local.oidc_enabled ? [1] : []
-    content {
-      type  = "authenticate-oidc"
-      order = 1
-      authenticate_oidc {
-        issuer                     = var.oidc_issuer
-        authorization_endpoint     = local.oidc_authorization_endpoint
-        token_endpoint             = local.oidc_token_endpoint
-        user_info_endpoint         = local.oidc_user_info_endpoint
-        client_id                  = var.oidc_client_id
-        client_secret              = var.oidc_client_secret
-        scope                      = var.oidc_scope
-        session_cookie_name        = var.oidc_session_cookie_name
-        session_timeout            = var.oidc_session_timeout
-        on_unauthenticated_request = "authenticate"
-      }
+  action {
+    type  = "authenticate-oidc"
+    order = 1
+    authenticate_oidc {
+      issuer                     = data.aws_ssm_parameter.oidc_issuer.value
+      authorization_endpoint     = data.aws_ssm_parameter.oidc_authorization_endpoint.value
+      token_endpoint             = data.aws_ssm_parameter.oidc_token_endpoint.value
+      user_info_endpoint         = data.aws_ssm_parameter.oidc_user_info_endpoint.value
+      client_id                  = data.aws_ssm_parameter.oidc_client_id.value
+      client_secret              = data.aws_ssm_parameter.oidc_client_secret.value
+      scope                      = data.aws_ssm_parameter.oidc_scope.value
+      session_cookie_name        = data.aws_ssm_parameter.oidc_session_cookie_name.value
+      session_timeout            = tonumber(data.aws_ssm_parameter.oidc_session_timeout.value)
+      on_unauthenticated_request = "authenticate"
     }
   }
 
   action {
     type             = "forward"
-    order            = local.oidc_enabled ? 2 : 1
+    order            = 2
     target_group_arn = aws_lb_target_group.app.arn
   }
 
