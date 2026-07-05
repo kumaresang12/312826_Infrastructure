@@ -4797,8 +4797,28 @@ class TestRedisComparisonContracts:
 
         result = compare_snapshots(source, target)
         warnings = [d for d in result["all_differences"] if d["severity"] == SEVERITY_WARNING]
-        assert any(
+        finding = next(
+            d
+            for d in warnings
+            if "serviceName redis-headless" in d["message"] and "missing" in d["message"]
+        )
+        assert finding["difference_type"] == "contract_mismatch"
+        assert "source_value" not in finding
+        assert "target_value" not in finding
+        assert finding["source_observation"] == "Service/redis-headless is missing in namespace redis."
+        assert finding["target_observation"] == "Service/redis-headless is missing in namespace redis."
+
+        user_view = build_user_facing_comparison(result)
+        user_finding = user_view["components"]["redis"]["warning"][0]
+        assert user_finding["message"].startswith("Redis StatefulSet references serviceName redis-headless")
+        assert user_finding["difference_types"] == ["schema_mismatch"]
+        assert user_finding["source"]["observation"] == ["Service/redis-headless is missing in namespace redis."]
+        assert user_finding["target"]["observation"] == ["Service/redis-headless is missing in namespace redis."]
+        assert "value" not in user_finding["source"]
+        assert "value" not in user_finding["target"]
+        assert not any(
             "serviceName redis-headless" in d["message"] and "missing" in d["message"]
+            and d.get("source_value") == d.get("target_value")
             for d in warnings
         )
 

@@ -257,6 +257,9 @@ def _map_internal_difference_types(finding: dict[str, Any]) -> list[str]:
     if internal in {"value_mismatch", "exact_mismatch", "template_mismatch", "fingerprint_mismatch", "metadata_difference"}:
         mapped.append("environment_mismatch")
 
+    if internal == "contract_mismatch":
+        mapped.append("schema_mismatch")
+
     if internal in {"pattern_mismatch", "policy_mismatch"}:
         source_status = (
             finding.get("source_policy_status", finding.get("source_pattern_status"))
@@ -2547,16 +2550,20 @@ def compare_snapshots(
                     service_label = src_ref
                 else:
                     service_label = f"{src_ref}/{tgt_ref}".strip("/")
-                diffs.append(_diff_entry(
+                finding = _diff_entry(
                     SEVERITY_WARNING, "StatefulSet",
                     f"Redis StatefulSet references serviceName {service_label}, but required service is missing in the same namespace snapshot. "
                     "Redis pod may still run, but StatefulSet stable DNS identity is unavailable.",
-                    source_val=src_ref, target_val=tgt_ref,
-                    direction="mismatch", difference_type="metadata_difference",
+                    direction="mismatch", difference_type="contract_mismatch",
                     classification_reason="Redis StatefulSet serviceName must resolve to an existing Service in the same namespace",
                     component=component, namespace=ns, resource_name="redis",
                     source_environment=src_env, target_environment=tgt_env,
-                ))
+                )
+                if src_ref and src_ref not in src_services:
+                    finding["source_observation"] = f"Service/{src_ref} is missing in namespace {ns}."
+                if tgt_ref and tgt_ref not in tgt_services:
+                    finding["target_observation"] = f"Service/{tgt_ref} is missing in namespace {ns}."
+                diffs.append(finding)
 
     # Pod comparison
     diffs.extend(_compare_pods(
@@ -2888,6 +2895,13 @@ def _extract_schema_observations(
     source_obs: list[str] = []
     target_obs: list[str] = []
 
+    for field, bucket in (("source_observation", source_obs), ("target_observation", target_obs)):
+        custom = finding.get(field)
+        if isinstance(custom, list):
+            bucket.extend(str(item) for item in custom if item)
+        elif custom:
+            bucket.append(str(custom))
+
     failures = finding.get("policy_failures", [])
     if isinstance(failures, list):
         for item in failures:
@@ -2968,11 +2982,16 @@ def _to_user_finding(finding: dict[str, Any], status: str, src_env: str, tgt_env
         "kind": finding.get("category", finding.get("resource_type", "")),
         "name": finding.get("resource_name", ""),
     }
+    message = (
+        str(finding.get("message", ""))
+        if finding.get("difference_type") == "contract_mismatch"
+        else _short_user_message(status, difference_types, str(finding.get("message", "")))
+    )
     result: dict[str, Any] = {
         "status": status,
         "key": key,
         "difference_types": difference_types,
-        "message": _short_user_message(status, difference_types, str(finding.get("message", ""))),
+        "message": message,
         "namespace": finding.get("namespace", ""),
         "resource": resource,
         "lookup": {
