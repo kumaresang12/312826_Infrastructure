@@ -2869,6 +2869,8 @@ def _finding_status_group(finding: dict[str, Any], forced: str | None = None) ->
 
 
 def _short_user_message(status: str, difference_types: list[str], fallback: str) -> str:
+    if fallback:
+        return fallback[:180]
     if status == STATUS_PASS:
         return "Comparison passed."
     if status == "ignored":
@@ -2883,8 +2885,6 @@ def _short_user_message(status: str, difference_types: list[str], fallback: str)
         return "Setting exists in only one environment."
     if "environment_mismatch" in difference_types:
         return "Environment mismatch between source and target."
-    if fallback:
-        return fallback[:140]
     return "Difference detected."
 
 

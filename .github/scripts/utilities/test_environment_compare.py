@@ -4883,6 +4883,11 @@ class TestRedisComparisonContracts:
         assert any("include ReadWriteOnce access mode" in m for m in messages)
         assert any("should use volumeMode Filesystem" in m for m in messages)
 
+        user_view = build_user_facing_comparison(result)
+        warning_messages = [d["message"] for d in user_view["components"]["redis"]["warning"]]
+        assert any("Redis PVC 'data-redis-0' should request 5Gi storage" in m for m in warning_messages)
+        assert "Environment mismatch between source and target." not in warning_messages
+
     def test_redis_image_drift_warning_is_preserved(self):
         source = self._snapshot(
             "devops14",
