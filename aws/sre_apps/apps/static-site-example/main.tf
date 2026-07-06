@@ -54,8 +54,23 @@ module "static_site_example" {
   path_prefix        = "/static-site-example"
   listener_priority  = 20
 
-  # Task IAM role — add managed policies here for S3, Secrets Manager, etc.
+  # Task IAM role — scoped S3 read access for static site content
   task_role_managed_policy_arns = []
+  task_role_inline_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "S3StaticSiteRead"
+      Effect = "Allow"
+      Action = [
+        "s3:GetObject",
+        "s3:ListBucket"
+      ]
+      Resource = [
+        "arn:aws:s3:::312826-riai-deployment-artifacts",
+        "arn:aws:s3:::312826-riai-deployment-artifacts/static-site-example/*"
+      ]
+    }]
+  })
 
   tags = {
     Environment = var.environment
