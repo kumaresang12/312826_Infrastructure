@@ -16,6 +16,10 @@ resource "aws_ssm_parameter" "timescaledb_namespace" {
   description = "Kubernetes namespace where TimescaleDB is deployed"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "timescaledb_endpoint" {
@@ -25,6 +29,10 @@ resource "aws_ssm_parameter" "timescaledb_endpoint" {
   description = "TimescaleDB internal service endpoint (host:port)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "timescaledb_host" {
@@ -34,6 +42,10 @@ resource "aws_ssm_parameter" "timescaledb_host" {
   description = "TimescaleDB internal service host"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "timescaledb_port" {
@@ -43,6 +55,10 @@ resource "aws_ssm_parameter" "timescaledb_port" {
   description = "TimescaleDB service port"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "timescaledb_database_name" {
@@ -52,6 +68,10 @@ resource "aws_ssm_parameter" "timescaledb_database_name" {
   description = "TimescaleDB default database name"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -64,6 +84,10 @@ resource "aws_ssm_parameter" "timescaledb_username" {
   description = "TimescaleDB admin username"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "timescaledb_password" {
@@ -73,6 +97,10 @@ resource "aws_ssm_parameter" "timescaledb_password" {
   description = "TimescaleDB admin password"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -85,4 +113,8 @@ resource "aws_ssm_parameter" "timescaledb_connection_string" {
   description = "TimescaleDB full connection string"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }

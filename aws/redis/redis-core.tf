@@ -3,7 +3,7 @@
 # =============================================================================
 # Deploys Redis using Kubernetes manifests (like Keycloak pattern)
 # Based on project manifests from devops/kubernetes/infrastructure/redis
-# Features: redis:7-alpine image, security context, network policy, custom config
+# Features: redis:8-alpine image, security context, network policy, custom config
 # =============================================================================
 
 # Generate random password if not provided

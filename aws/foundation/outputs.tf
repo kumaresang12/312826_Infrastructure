@@ -171,11 +171,13 @@ output "aws_account_id" {
 output "domain_name" {
   description = "Base domain name for URL construction"
   value       = var.domain_name
+  sensitive   = true
 }
 
 output "environment_base_url" {
   description = "Base URL for the environment (e.g., https://devops03.riai.accenture.com)"
   value       = local.environment_base_url
+  sensitive   = true
 }
 
 # =============================================================================

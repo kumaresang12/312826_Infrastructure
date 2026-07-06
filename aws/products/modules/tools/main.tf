@@ -1,8 +1,17 @@
 # =============================================================================
-# Tools Component - Keycloak Realm Roles, Groups and Identity Provider Mappers
+# Tools Submodule - Main Configuration
 # =============================================================================
 
 locals {
+  # Module-specific tags
+  module_tags = merge(var.tags, {
+    Application = "tools"
+  })
+
+  # SSM Parameter Store prefix
+  ssm_prefix = "/${var.environment_name}/riai"
+
+  # Tools role/group naming
   tools_admin_role     = "${var.keycloak_name_prefix}-tools-${var.keycloak_name_env_code}-tools_admin"
   tools_admin_group    = "${var.keycloak_name_prefix}-tools-${var.keycloak_name_env_code}-tools_admin"
   tools_executor_role  = "${var.keycloak_name_prefix}-tools-${var.keycloak_name_env_code}-tools_executor"
@@ -10,31 +19,28 @@ locals {
 }
 
 resource "keycloak_role" "tools_admin" {
-  count       = var.enable_tools ? 1 : 0
-  realm_id    = local.keycloak_realm_name
+  realm_id    = var.keycloak_realm_name
   name        = local.tools_admin_role
   description = "Realm role for Tools admins"
 }
 
 resource "keycloak_group" "tools_admin" {
-  count    = var.enable_tools ? 1 : 0
-  realm_id = local.keycloak_realm_name
+  realm_id = var.keycloak_realm_name
   name     = local.tools_admin_group
 }
 
 resource "keycloak_group_roles" "tools_admin" {
-  count    = var.enable_tools ? 1 : 0
-  realm_id = local.keycloak_realm_name
-  group_id = keycloak_group.tools_admin[0].id
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.tools_admin.id
   role_ids = [
-    keycloak_role.tools_admin[0].id,
-    keycloak_role.tools_backend_manager[0].id
+    keycloak_role.tools_admin.id,
+    keycloak_role.tools_backend_manager.id
   ]
 }
 
 resource "keycloak_custom_identity_provider_mapper" "tools_admin" {
-  count                    = var.enable_tools && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                    = local.keycloak_realm_name
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
   name                     = "${local.tools_admin_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
   identity_provider_mapper = "oidc-advanced-group-idp-mapper"
@@ -51,37 +57,32 @@ resource "keycloak_custom_identity_provider_mapper" "tools_admin" {
     ])
   }
 
-  depends_on = [
-    keycloak_group.tools_admin
-  ]
+  depends_on = [keycloak_group.tools_admin]
 }
 
 resource "keycloak_role" "tools_executor" {
-  count       = var.enable_tools ? 1 : 0
-  realm_id    = local.keycloak_realm_name
+  realm_id    = var.keycloak_realm_name
   name        = local.tools_executor_role
   description = "Realm role for Tools executors"
 }
 
 resource "keycloak_group" "tools_executor" {
-  count    = var.enable_tools ? 1 : 0
-  realm_id = local.keycloak_realm_name
+  realm_id = var.keycloak_realm_name
   name     = local.tools_executor_group
 }
 
 resource "keycloak_group_roles" "tools_executor" {
-  count    = var.enable_tools ? 1 : 0
-  realm_id = local.keycloak_realm_name
-  group_id = keycloak_group.tools_executor[0].id
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.tools_executor.id
   role_ids = [
-    keycloak_role.tools_executor[0].id,
-    keycloak_role.tools_backend_viewer[0].id
+    keycloak_role.tools_executor.id,
+    keycloak_role.tools_backend_viewer.id
   ]
 }
 
 resource "keycloak_custom_identity_provider_mapper" "tools_executor" {
-  count                    = var.enable_tools && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                    = local.keycloak_realm_name
+  count                    = var.enable_oidc_role_mappers ? 1 : 0
+  realm                    = var.keycloak_realm_name
   name                     = "${local.tools_executor_group}-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
   identity_provider_mapper = "oidc-advanced-group-idp-mapper"
@@ -98,9 +99,7 @@ resource "keycloak_custom_identity_provider_mapper" "tools_executor" {
     ])
   }
 
-  depends_on = [
-    keycloak_group.tools_executor
-  ]
+  depends_on = [keycloak_group.tools_executor]
 }
 
 # =============================================================================
@@ -108,9 +107,8 @@ resource "keycloak_custom_identity_provider_mapper" "tools_executor" {
 # =============================================================================
 
 resource "keycloak_openid_client" "tools_backend" {
-  count     = var.enable_tools ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = "tools-backend-core"
+  realm_id  = var.keycloak_realm_name
+  client_id = var.keycloak_client_id_backend
 
   name        = "Tools Backend Application"
   description = "Confidential OIDC client for Tools Backend"
@@ -130,22 +128,16 @@ resource "keycloak_openid_client" "tools_backend" {
   web_origins         = []
 }
 
-# =============================================================================
-# Client Roles for Tools Backend
-# =============================================================================
-
 resource "keycloak_role" "tools_backend_manager" {
-  count       = var.enable_tools ? 1 : 0
-  realm_id    = local.keycloak_realm_name
-  client_id   = keycloak_openid_client.tools_backend[0].id
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.tools_backend.id
   name        = "manager"
   description = "Manager role for Tools Backend application"
 }
 
 resource "keycloak_role" "tools_backend_viewer" {
-  count       = var.enable_tools ? 1 : 0
-  realm_id    = local.keycloak_realm_name
-  client_id   = keycloak_openid_client.tools_backend[0].id
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.tools_backend.id
   name        = "viewer"
   description = "Viewer role for Tools Backend application"
 }
@@ -155,21 +147,19 @@ resource "keycloak_role" "tools_backend_viewer" {
 # =============================================================================
 
 resource "aws_ssm_parameter" "tools_backend_client_id" {
-  count       = var.enable_tools ? 1 : 0
   name        = "${local.ssm_prefix}/tools/keycloak/backend_client_id"
   type        = "String"
-  value       = keycloak_openid_client.tools_backend[0].client_id
+  value       = keycloak_openid_client.tools_backend.client_id
   description = "Keycloak client ID for tools backend (confidential client)"
 
-  tags = local.common_tags
+  tags = local.module_tags
 }
 
 resource "aws_ssm_parameter" "tools_backend_client_secret" {
-  count       = var.enable_tools ? 1 : 0
   name        = "${local.ssm_prefix}/tools/keycloak/backend_client_secret"
   type        = "SecureString"
-  value       = keycloak_openid_client.tools_backend[0].client_secret
+  value       = keycloak_openid_client.tools_backend.client_secret
   description = "Keycloak client secret for tools backend (confidential client)"
 
-  tags = local.common_tags
+  tags = local.module_tags
 }

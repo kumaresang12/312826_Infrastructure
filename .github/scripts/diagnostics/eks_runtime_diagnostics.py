@@ -52,6 +52,16 @@ AWS_CLI_MAX_RETRIES = 3
 AWS_CLI_RETRY_DELAY = 5  # seconds
 KUBECTL_TIMEOUT = 60
 KUBECTL_TIMEOUT_SHORT = 30
+DEFAULT_PROBLEM_POD_LOG_TAIL = 100
+DEFAULT_MAX_PROBLEM_POD_LOG_COLLECTIONS = 8
+
+# Pod statuses considered severe enough to fetch logs for
+SEVERE_POD_STATUSES = {
+    "CrashLoopBackOff",
+    "OOMKilled",
+    "Failed",
+    "Error",
+}
 
 # Pod statuses considered problematic
 PROBLEM_STATUSES = {
@@ -78,27 +88,68 @@ CONTROL_TOWER_DEPLOYMENTS = [
 ]
 
 # Endpoints that may legitimately have empty endpoints (e.g. Windows/GPU/Neuron exporters)
+# Values are prefix-matched: an entry matches if the service name starts with it.
 EXPECTED_EMPTY_ENDPOINTS_ALLOWLIST = {
     "amazon-cloudwatch": [
-        "cloudwatch-agent-windows",
+        "cloudwatch-agent-windows",  # Windows node exporters (no Windows nodes in Linux-only clusters)
         "dcgm-exporter-service",
         "neuron-monitor-service",
+    ],
+    "litellm": [
+        "litellm-postgresql",  # Internal optional PostgreSQL backend (empty when using external DB)
     ],
 }
 
 # Section descriptions for the report
 SECTION_DESCRIPTIONS: dict[str, str] = {
-    "Cluster Access": "Verifies that the pipeline is connected to the expected EKS cluster and that kubectl can reach the Kubernetes API.",
-    "Nodes": "Checks whether EKS worker nodes are available and Ready, and detects memory/disk/PID pressure conditions.",
-    "Metrics": "Checks whether metrics-server is available and whether CPU/memory usage data can be collected.",
-    "Pods": "Highlights unhealthy pods: CrashLoopBackOff, ImagePullBackOff, OOMKilled, Pending, and Failed.",
-    "Deployments": "Checks whether Kubernetes deployments have the expected number of ready replicas.",
-    "Events": "Shows recent Kubernetes warning events that may explain runtime issues.",
-    "Services/Endpoints/Ingress": "Checks whether services have backing endpoints and whether ingress resources are present.",
-    "Monitoring Stack": "Checks whether AWS monitoring integration (CloudWatch, Dynatrace) appears available in the cluster.",
-    "AWS/EKS Metadata": "Reads EKS cluster metadata and node group information via AWS API.",
-    "Subnet/IP Capacity": "Checks whether EKS networking subnets have enough available IP capacity for pod scheduling.",
-    "Control Tower": "Optional check for control-tower namespace. Detects known PROMETHEUS_PORT collision issue if namespace exists.",
+    "Cluster Access": (
+        "Verifies that the pipeline is connected to the expected EKS cluster and that kubectl can reach the Kubernetes API. "
+        "WARNING if the kubectl context does not match the target cluster name; CRITICAL if the Kubernetes API is unreachable."
+    ),
+    "Nodes": (
+        "Checks whether EKS worker nodes are available and Ready, and detects resource pressure conditions. "
+        "CRITICAL if any node is not in Ready state; WARNING if MemoryPressure, DiskPressure, or PIDPressure is True on any node."
+    ),
+    "Metrics": (
+        "Checks whether metrics-server is available and whether CPU/memory usage data can be collected. "
+        "WARNING if metrics-server has 0 ready replicas or is absent; top-5 CPU and memory consumers are reported informatively."
+    ),
+    "Pods": (
+        "Highlights unhealthy pods across all namespaces. "
+        "CRITICAL for CrashLoopBackOff, OOMKilled, Failed, and Error states; WARNING for Pending, ImagePullBackOff, ErrImagePull, and ContainerCreating."
+    ),
+    "Problem Pod Logs": (
+        "Shows recent log snippets for pods in severe failure states (CrashLoopBackOff, OOMKilled, Failed, Error). "
+        "Tries previous container logs first, then current logs; full captured output is stored in raw_outputs.txt."
+    ),
+    "Deployments": (
+        "Checks whether Kubernetes deployments have the expected number of ready replicas. "
+        "WARNING if any deployment's readyReplicas is below desiredReplicas (deployments scaled to 0 are not flagged)."
+    ),
+    "Events": (
+        "Shows recent Kubernetes warning events that may explain runtime issues. "
+        "WARNING if more than 50 warning events are found cluster-wide; up to 10 most frequent event reasons are reported."
+    ),
+    "Services/Endpoints/Ingress": (
+        "Checks whether services have at least one backing endpoint. "
+        "WARNING for any service with empty endpoints not covered by the allowlist (Windows node exporters, GPU/Neuron exporters, and the optional LiteLLM internal DB are allowlisted as expected-empty)."
+    ),
+    "Monitoring Stack": (
+        "Checks whether AWS monitoring integration (CloudWatch, Dynatrace) appears available in the cluster. "
+        "WARNING if the amazon-cloudwatch namespace is missing, has no running pods, or no Container Insights log groups are found; Dynatrace absence is treated as OK (optional component)."
+    ),
+    "AWS/EKS Metadata": (
+        "Reads EKS cluster metadata and node group information via AWS API. "
+        "WARNING if describe-cluster or list-nodegroups calls fail (e.g. missing credentials or network access)."
+    ),
+    "Subnet/IP Capacity": (
+        "Checks available IP addresses per EKS subnet via the AWS EC2 API. "
+        "OK if > 50 IPs available, WARNING if 11–50 IPs, CRITICAL if ≤ 10 IPs."
+    ),
+    "Control Tower": (
+        "Optional check for control-tower namespace; skipped with OK if the namespace is not present. "
+        "WARNING if CrashLoopBackOff pods are found or if the known PROMETHEUS_PORT env-var collision is detected in pod logs."
+    ),
 }
 
 # ---------------------------------------------------------------------------
@@ -263,6 +314,92 @@ def _shorten(text: str, max_len: int = 300) -> str:
     return text[:max_len] + " …(truncated)"
 
 
+def _status_base(status: str) -> str:
+    """Normalize status values such as init:CrashLoopBackOff -> CrashLoopBackOff."""
+    return status.split(":", 1)[1] if ":" in status else status
+
+
+def _collect_problem_pod_logs(
+    report: DiagnosticsReport,
+    section: str,
+    problem_pods: list[dict[str, str]],
+    *,
+    tail_lines: int,
+    max_collections: int,
+) -> None:
+    """Collect recent logs for severe pod/container failures and store in raw outputs."""
+    # Select only severe pod issues and deduplicate by namespace/pod/container.
+    targets: list[tuple[str, str, str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for pp in problem_pods:
+        status = _status_base(pp.get("status", ""))
+        if status not in SEVERE_POD_STATUSES:
+            continue
+        ns = pp.get("namespace", "")
+        pod = pp.get("pod", "")
+        container = pp.get("container", "")
+        key = (ns, pod, container)
+        if key in seen:
+            continue
+        seen.add(key)
+        targets.append((ns, pod, container, status))
+
+    if not targets:
+        return
+
+    report.add(Finding(
+        section,
+        STATUS_OK,
+        f"Collecting up to {max_collections} failing pod logs (tail={tail_lines})",
+    ))
+
+    for ns, pod, container, status in targets[:max_collections]:
+        # Prefer previous logs for CrashLoop scenarios; fallback to current container logs.
+        cmd = ["logs", "-n", ns, pod, "--tail", str(tail_lines), "--timestamps", "--previous"]
+        if container:
+            cmd.extend(["-c", container])
+        else:
+            cmd.append("--all-containers=true")
+        log_result = kubectl(*cmd, timeout=KUBECTL_TIMEOUT_SHORT)
+        used_previous = True
+
+        if log_result.returncode != 0:
+            cmd = ["logs", "-n", ns, pod, "--tail", str(tail_lines), "--timestamps"]
+            if container:
+                cmd.extend(["-c", container])
+            else:
+                cmd.append("--all-containers=true")
+            log_result = kubectl(*cmd, timeout=KUBECTL_TIMEOUT_SHORT)
+            used_previous = False
+
+        source = "previous" if used_previous else "current"
+        label = f"pod logs [{ns}/{pod}] container={container or '<default>'} status={status} source={source}"
+        raw_text = (log_result.stdout or "") + (log_result.stderr or "")
+        report.log_raw(label, raw_text)
+
+        if log_result.returncode == 0 and (log_result.stdout or "").strip():
+            lines = [line for line in (log_result.stdout or "").splitlines() if line.strip()]
+            err_lines = [
+                line for line in lines
+                if re.search(r"error|exception|traceback|fatal|panic|back-off", line, re.IGNORECASE)
+            ]
+            sample_lines = err_lines[:3] if err_lines else lines[-3:]
+            detail = "\n".join(sample_lines)
+            report.add(Finding(
+                section,
+                STATUS_CRITICAL,
+                f"[{ns}] {pod} ({container or 'default'}) — log snippet captured",
+                _shorten(detail, 800),
+            ))
+        else:
+            report.add(Finding(
+                section,
+                STATUS_WARNING,
+                f"[{ns}] {pod} ({container or 'default'}) — failed to collect logs",
+                _shorten((log_result.stderr or log_result.stdout or "no output"), 500),
+            ))
+
+
 # ---------------------------------------------------------------------------
 # Check functions — each appends findings to *report*
 # ---------------------------------------------------------------------------
@@ -327,7 +464,7 @@ def check_nodes(report: DiagnosticsReport) -> None:
     # Node conditions via JSON
     cond_result = kubectl(
         "get", "nodes", "-o",
-        "jsonpath={range .items[*]}{.metadata.name}|{range .status.conditions[*]}{.type}={.status},{end}\\n{end}",
+        "jsonpath={range .items[*]}{.metadata.name}|{range .status.conditions[*]}{.type}={.status},{end}{\"\\n\"}{end}",
         timeout=KUBECTL_TIMEOUT_SHORT,
     )
     report.log_raw("kubectl get nodes conditions", (cond_result.stdout or "") + (cond_result.stderr or ""))
@@ -420,7 +557,7 @@ def check_metrics(report: DiagnosticsReport) -> None:
         report.add(Finding(section, STATUS_OK, f"Top 5 pods by memory:\n{top5}"))
 
 
-def check_pods(report: DiagnosticsReport) -> None:
+def check_pods(report: DiagnosticsReport, args: argparse.Namespace) -> None:
     """Detects unhealthy pods across all namespaces."""
     section = "Pods"
     logger.info("=== %s ===", section)
@@ -452,22 +589,42 @@ def check_pods(report: DiagnosticsReport) -> None:
 
         # Check container statuses
         for cs in pod.get("status", {}).get("containerStatuses", []):
+            container_name = cs.get("name", "")
             waiting = cs.get("state", {}).get("waiting", {})
             reason = waiting.get("reason", "")
             if reason in PROBLEM_STATUSES:
-                problem_pods.append({"namespace": ns, "pod": name, "status": reason, "message": waiting.get("message", "")})
+                problem_pods.append({
+                    "namespace": ns,
+                    "pod": name,
+                    "container": container_name,
+                    "status": reason,
+                    "message": waiting.get("message", ""),
+                })
 
             terminated = cs.get("state", {}).get("terminated", {})
             term_reason = terminated.get("reason", "")
             if term_reason in PROBLEM_STATUSES:
-                problem_pods.append({"namespace": ns, "pod": name, "status": term_reason, "message": terminated.get("message", "")})
+                problem_pods.append({
+                    "namespace": ns,
+                    "pod": name,
+                    "container": container_name,
+                    "status": term_reason,
+                    "message": terminated.get("message", ""),
+                })
 
         # Check init container statuses
         for cs in pod.get("status", {}).get("initContainerStatuses", []):
+            container_name = cs.get("name", "")
             waiting = cs.get("state", {}).get("waiting", {})
             reason = waiting.get("reason", "")
             if reason in PROBLEM_STATUSES:
-                problem_pods.append({"namespace": ns, "pod": name, "status": f"init:{reason}", "message": waiting.get("message", "")})
+                problem_pods.append({
+                    "namespace": ns,
+                    "pod": name,
+                    "container": container_name,
+                    "status": f"init:{reason}",
+                    "message": waiting.get("message", ""),
+                })
 
         # Phase-level checks
         if phase == "Pending" and not pod.get("status", {}).get("containerStatuses"):
@@ -475,15 +632,30 @@ def check_pods(report: DiagnosticsReport) -> None:
             conditions = pod.get("status", {}).get("conditions", [])
             reason = next((c.get("reason", "") for c in conditions if c.get("type") == "PodScheduled" and c.get("status") == "False"), "")
             msg = reason if reason else "Pending (no container statuses yet)"
-            problem_pods.append({"namespace": ns, "pod": name, "status": "Pending", "message": msg})
+            problem_pods.append({"namespace": ns, "pod": name, "container": "", "status": "Pending", "message": msg})
         elif phase in ("Failed", "Unknown"):
-            problem_pods.append({"namespace": ns, "pod": name, "status": phase, "message": ""})
+            problem_pods.append({"namespace": ns, "pod": name, "container": "", "status": phase, "message": ""})
 
     if problem_pods:
         for pp in problem_pods:
-            sev = STATUS_CRITICAL if pp["status"] in ("CrashLoopBackOff", "OOMKilled", "Failed", "Error") else STATUS_WARNING
+            sev = STATUS_CRITICAL if _status_base(pp["status"]) in SEVERE_POD_STATUSES else STATUS_WARNING
             msg = f"[{pp['namespace']}] {pp['pod']} — {pp['status']}"
             report.add(Finding(section, sev, msg, _shorten(pp.get("message", ""))))
+
+        if not args.skip_problem_pod_logs:
+            log_section = "Problem Pod Logs"
+            report.add(Finding(
+                section,
+                STATUS_OK,
+                "Attempting to collect logs for pods in severe problem states (see 'Problem Pod Logs' section for results)",
+            ))
+            _collect_problem_pod_logs(
+                report,
+                log_section,
+                problem_pods,
+                tail_lines=args.problem_pod_log_tail,
+                max_collections=args.max_problem_pod_log_collections,
+            )
     else:
         report.add(Finding(section, STATUS_OK, "No pods in problem states"))
 
@@ -495,7 +667,7 @@ def check_deployments(report: DiagnosticsReport) -> None:
 
     dep_result = kubectl(
         "get", "deployments", "-A", "-o",
-        "jsonpath={range .items[*]}{.metadata.namespace}|{.metadata.name}|{.spec.replicas}|{.status.readyReplicas}\\n{end}",
+        "jsonpath={range .items[*]}{.metadata.namespace}|{.metadata.name}|{.spec.replicas}|{.status.readyReplicas}{\"\\n\"}{end}",
         timeout=KUBECTL_TIMEOUT,
     )
     report.log_raw("kubectl get deployments -A", (dep_result.stdout or "") + (dep_result.stderr or ""))
@@ -593,7 +765,7 @@ def check_services_endpoints_ingress(report: DiagnosticsReport) -> None:
     # Endpoints — find empty ones
     ep_result = kubectl(
         "get", "endpoints", "-A", "-o",
-        "jsonpath={range .items[*]}{.metadata.namespace}|{.metadata.name}|{.subsets}\\n{end}",
+        "jsonpath={range .items[*]}{.metadata.namespace}|{.metadata.name}|{.subsets}{\"\\n\"}{end}",
         timeout=KUBECTL_TIMEOUT,
     )
     report.log_raw("kubectl get endpoints -A", f"returncode={ep_result.returncode}")
@@ -606,8 +778,11 @@ def check_services_endpoints_ingress(report: DiagnosticsReport) -> None:
                 continue
             ns, name, subsets = parts[0], parts[1], parts[2].strip()
             if not subsets or subsets in ("", "[]", "<none>", "<nil>"):
-                # Check allowlist
-                allowlisted = name in EXPECTED_EMPTY_ENDPOINTS_ALLOWLIST.get(ns, [])
+                # Check allowlist (prefix match: an allowlist entry matches if the service name starts with it)
+                allowlisted = any(
+                    name == entry or name.startswith(entry)
+                    for entry in EXPECTED_EMPTY_ENDPOINTS_ALLOWLIST.get(ns, [])
+                )
                 if not allowlisted:
                     empty_eps.append(f"[{ns}] {name}")
 
@@ -638,7 +813,7 @@ def check_services_endpoints_ingress(report: DiagnosticsReport) -> None:
         report.add(Finding(section, STATUS_WARNING, "Cannot list ingress resources", _shorten(error_detail)))
 
 
-def check_monitoring_stack(report: DiagnosticsReport, cluster: str, region: str) -> None:
+def check_monitoring_stack(report: DiagnosticsReport, cluster: str, region: str, *, dynatrace_expected: bool = False) -> None:
     """Checks CloudWatch and Dynatrace monitoring integration in the cluster."""
     section = "Monitoring Stack"
     logger.info("=== %s ===", section)
@@ -673,7 +848,11 @@ def check_monitoring_stack(report: DiagnosticsReport, cluster: str, region: str)
         else:
             report.add(Finding(section, STATUS_WARNING, "No pods found in dynatrace namespace"))
     else:
-        report.add(Finding(section, STATUS_WARNING, "dynatrace namespace does not exist"))
+        sev = STATUS_WARNING if dynatrace_expected else STATUS_OK
+        msg = "dynatrace namespace does not exist"
+        if not dynatrace_expected:
+            msg += " — skipping (normal if not deployed)"
+        report.add(Finding(section, sev, msg))
 
     # CloudWatch Container Insights log groups
     log_prefix = f"/aws/containerinsights/{cluster}"
@@ -766,7 +945,7 @@ def check_subnet_ip_capacity(report: DiagnosticsReport, cluster_info: dict[str, 
         report.add(Finding(section, STATUS_WARNING, "Using fallback: extracting subnets from node providerIDs"))
 
         node_result = kubectl(
-            "get", "nodes", "-o", "jsonpath={range .items[*]}{.spec.providerID}\\n{end}",
+            "get", "nodes", "-o", "jsonpath={range .items[*]}{.spec.providerID}{\"\\n\"}{end}",
             timeout=KUBECTL_TIMEOUT_SHORT,
         )
         report.log_raw("kubectl get nodes providerID", (node_result.stdout or "") + (node_result.stderr or ""))
@@ -846,7 +1025,7 @@ def check_control_tower(report: DiagnosticsReport) -> None:
     # Get deployments
     dep_result = kubectl(
         "get", "deployments", "-n", "control-tower",
-        "-o", "jsonpath={range .items[*]}{.metadata.name}|{.spec.replicas}|{.status.readyReplicas}|{.status.unavailableReplicas}\\n{end}",
+        "-o", "jsonpath={range .items[*]}{.metadata.name}|{.spec.replicas}|{.status.readyReplicas}|{.status.unavailableReplicas}{\"\\n\"}{end}",
         timeout=KUBECTL_TIMEOUT_SHORT,
     )
     report.log_raw("control-tower deployments", (dep_result.stdout or "") + (dep_result.stderr or ""))
@@ -1124,7 +1303,25 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", default="", help="Custom output directory for reports")
     parser.add_argument("--skip-aws", action="store_true", help="Skip AWS API checks (useful without AWS credentials)")
     parser.add_argument("--skip-control-tower", action="store_true", help="Skip control-tower namespace check")
+    parser.add_argument("--dynatrace-expected", action="store_true", help="Treat missing dynatrace namespace as WARNING instead of OK")
     parser.add_argument("--json-only", action="store_true", help="Only output JSON to stdout (for CI integration)")
+    parser.add_argument(
+        "--skip-problem-pod-logs",
+        action="store_true",
+        help="Skip fetching logs for pods in severe problem states",
+    )
+    parser.add_argument(
+        "--problem-pod-log-tail",
+        type=int,
+        default=DEFAULT_PROBLEM_POD_LOG_TAIL,
+        help="Number of recent log lines to fetch per problematic pod/container (default: 100)",
+    )
+    parser.add_argument(
+        "--max-problem-pod-log-collections",
+        type=int,
+        default=DEFAULT_MAX_PROBLEM_POD_LOG_COLLECTIONS,
+        help="Maximum number of problematic pod/container logs to fetch (default: 8)",
+    )
     return parser.parse_args()
 
 
@@ -1141,6 +1338,13 @@ def main() -> int:
     )
 
     logger.info("Starting EKS Runtime Diagnostics for %s (%s) in %s", args.env, args.cluster, args.region)
+
+    if args.problem_pod_log_tail < 1:
+        logger.error("--problem-pod-log-tail must be >= 1")
+        return 2
+    if args.max_problem_pod_log_collections < 1:
+        logger.error("--max-problem-pod-log-collections must be >= 1")
+        return 2
 
     # --- Cluster access ---
     try:
@@ -1162,7 +1366,7 @@ def main() -> int:
 
     # --- Pods ---
     try:
-        check_pods(report)
+        check_pods(report, args)
     except Exception as exc:
         report.add(Finding("Pods", STATUS_CRITICAL, f"Exception: {exc}"))
 
@@ -1186,7 +1390,7 @@ def main() -> int:
 
     # --- Monitoring stack ---
     try:
-        check_monitoring_stack(report, args.cluster, args.region)
+        check_monitoring_stack(report, args.cluster, args.region, dynatrace_expected=args.dynatrace_expected)
     except Exception as exc:
         report.add(Finding("Monitoring Stack", STATUS_WARNING, f"Exception: {exc}"))
 

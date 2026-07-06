@@ -59,3 +59,27 @@ output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Marketplace Keycloak URL"
   value       = aws_ssm_parameter.marketplace_keycloak_url.name
 }
+
+output "keycloak_backend_client_id" {
+  description = "Keycloak client ID (string) for the Marketplace Backend client"
+  value       = keycloak_openid_client.marketplace_backend.client_id
+}
+
+# =============================================================================
+# CDN Outputs
+# =============================================================================
+
+output "cdn_distribution_id" {
+  description = "CloudFront distribution ID for marketplace CDN"
+  value       = aws_cloudfront_distribution.marketplace.id
+}
+
+output "cdn_distribution_domain" {
+  description = "CloudFront distribution domain for marketplace CDN"
+  value       = aws_cloudfront_distribution.marketplace.domain_name
+}
+
+output "s3_bucket_name" {
+  description = "S3 bucket name for marketplace storage"
+  value       = aws_s3_bucket.marketplace.bucket
+}

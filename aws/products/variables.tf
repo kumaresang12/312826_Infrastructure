@@ -104,6 +104,31 @@ variable "enable_construct" {
   default     = false
 }
 
+variable "tools_namespace" {
+  description = "Kubernetes namespace for Tools"
+  type        = string
+  default     = "tools"
+}
+
+variable "controltower_namespace" {
+  description = "Kubernetes namespace for Control Tower"
+  type        = string
+  default     = "control-tower"
+}
+
+variable "enterprisememory_namespace" {
+  description = "Kubernetes namespace for Enterprise Memory"
+  type        = string
+  default     = "enterprise-memory"
+}
+
+variable "integration_hub_namespace" {
+  description = "Kubernetes namespace for Integration Hub"
+  type        = string
+  default     = "integration-hub"
+}
+
+
 # -----------------------------------------------------------------------------
 # URL Configuration
 # -----------------------------------------------------------------------------
@@ -294,6 +319,16 @@ variable "ump_path" {
 }
 
 # -----------------------------------------------------------------------------
+# Tools Configuration
+# -----------------------------------------------------------------------------
+
+variable "tools_path" {
+  description = "URL path for Tools (e.g., /riai/tools)"
+  type        = string
+  default     = "/riai/tools"
+}
+
+# -----------------------------------------------------------------------------
 # Construct Configuration
 # -----------------------------------------------------------------------------
 
@@ -341,4 +376,136 @@ variable "tags" {
   description = "Additional tags to apply to all resources"
   type        = map(string)
   default     = {}
+}
+
+# -----------------------------------------------------------------------------
+# Canvas Module Aurora Database Configuration
+# -----------------------------------------------------------------------------
+
+variable "canvas_databases" {
+  description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.canvas_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "canvas_databases db_password values must not contain single quotes."
+  }
+}
+
+variable "controltower_databases" {
+  description = "Control Tower databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.controltower_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "controltower_databases db_password values must not contain single quotes."
+  }
+}
+
+variable "enterprisememory_databases" {
+  description = "Enterprise Memory databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.enterprisememory_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "enterprisememory_databases db_password values must not contain single quotes."
+  }
+}
+
+variable "integrationhub_databases" {
+  description = "Integration Hub databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.integrationhub_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "integrationhub_databases db_password values must not contain single quotes."
+  }
+}
+
+variable "tools_databases" {
+  description = "Tools databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.tools_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "tools_databases db_password values must not contain single quotes."
+  }
+}
+
+variable "aurora_endpoint" {
+  description = "Aurora PostgreSQL endpoint for Module database initialization"
+  type        = string
+  default     = ""
+}
+
+variable "postgresql_admin_user" {
+  description = "PostgreSQL admin user for creating Module databases and users"
+  type        = string
+  default     = "admincoe"
+}
+
+variable "postgresql_admin_password" {
+  description = "PostgreSQL admin password for Module database initialization"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !((var.enable_canvas || var.enable_tools || var.enable_control_tower || var.enable_enterprise_memory || var.enable_integration_hub) && var.postgresql_admin_password == "")
+    error_message = "postgresql_admin_password must be set when any database-enabled module is active."
+  }
+}
+
+variable "postgresql_port" {
+  description = "PostgreSQL port for Module database initialization"
+  type        = number
+  default     = 5432
+}
+
+variable "postgresql_ssl_mode" {
+  description = "PostgreSQL SSL mode for Module database initialization"
+  type        = string
+  default     = "require"
+}
+
+variable "db_init_image" {
+  description = "Docker image for Module database initialization jobs"
+  type        = string
+  default     = "postgres:15-alpine"
+}
+
+variable "db_init_job_ttl_seconds" {
+  description = "Time to live for completed Module database init jobs (in seconds)"
+  type        = number
+  default     = 300
 }
