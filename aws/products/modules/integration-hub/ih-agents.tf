@@ -44,7 +44,7 @@ locals {
   ih_agents_base_domain = (
     var.ih_agents_base_domain != ""
     ? var.ih_agents_base_domain
-    : (var.domain_name != "" ? "${var.environment_name}.agents.${var.domain_name}" : "")
+    : (var.domain_name != "" ? "${var.environment_name}-ih-agents.${var.domain_name}" : "")
   )
 
   # TODO S3 bucket for ih-agent artifacts -> Shared with Canvas, cross product dependency!!

@@ -41,7 +41,7 @@ locals {
   codegen_apps_base_domain = (
     var.codegen_apps_base_domain != ""
     ? var.codegen_apps_base_domain
-    : (var.domain_name != "" ? "${var.environment_name}.apps.${var.domain_name}" : "")
+    : (var.domain_name != "" ? "${var.environment_name}-codegen-apps.${var.domain_name}" : "")
   )
 
   codegen_apps_tags = merge(var.tags, {
