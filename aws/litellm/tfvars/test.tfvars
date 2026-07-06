@@ -311,6 +311,15 @@ litellm_teams = [
     team_id    = "ump-tenant2"
     team_alias = "ump-tenant2"
   },
+  # Marketplace
+  {
+    team_id    = "mkp-tenant1"
+    team_alias = "mkp-tenant1"
+  },
+  {
+    team_id    = "mkp-tenant2"
+    team_alias = "mkp-tenant2"
+  },
 ]
 
 litellm_keys = [
@@ -367,6 +376,17 @@ litellm_keys = [
   {
     key_alias = "key-ump-tenant2"
     team_id   = "ump-tenant2"
+    user_id   = "default_user_id"
+  },
+  # Marketplace
+  {
+    key_alias = "key-mkp-tenant1"
+    team_id   = "mkp-tenant1"
+    user_id   = "default_user_id"
+  },
+  {
+    key_alias = "key-mkp-tenant2"
+    team_id   = "mkp-tenant2"
     user_id   = "default_user_id"
   },
 ]
