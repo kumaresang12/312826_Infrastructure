@@ -128,6 +128,12 @@ resource "aws_route_table_association" "public" {
 resource "aws_eip" "nat" {
   domain = "vpc"
   tags   = merge(local.common_tags, { Name = "${local.cluster_name}-nat-eip" })
+
+  # ec2:DescribeAddressesAttribute is not granted to github-actions-deploy
+  # (role inline policy limit reached). Suppress the read-back error on plan.
+  lifecycle {
+    ignore_changes = [domain]
+  }
 }
 
 resource "aws_nat_gateway" "sre_apps" {
