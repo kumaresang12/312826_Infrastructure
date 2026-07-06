@@ -458,7 +458,8 @@ resource "aws_iam_role_policy" "github_actions_ecs_deploy" {
         Action = [
           "logs:CreateLogGroup",
           "logs:PutRetentionPolicy",
-          "logs:DescribeLogGroups"
+          "logs:DescribeLogGroups",
+          "logs:AssociateKmsKey"
         ]
         Resource = "*"
       },
