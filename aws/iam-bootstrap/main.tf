@@ -1783,10 +1783,16 @@ data "aws_iam_policy_document" "cloudfront_access" {
   }
 }
 
-resource "aws_iam_role_policy" "cloudfront_access" {
+resource "aws_iam_policy" "cloudfront_access" {
   count = var.enable_cloudfront_access ? 1 : 0
 
-  name   = "cloudfront-access"
-  role   = aws_iam_role.github_actions.name
+  name   = "github-actions-cloudfront-access"
   policy = data.aws_iam_policy_document.cloudfront_access[0].json
+}
+
+resource "aws_iam_role_policy_attachment" "cloudfront_access" {
+  count = var.enable_cloudfront_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.cloudfront_access[0].arn
 }
