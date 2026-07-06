@@ -253,6 +253,12 @@ variable "require_secure_transport" {
   default     = true
 }
 
+variable "azure_extensions" {
+  description = "PostgreSQL extensions to allow-list on the Flexible Server (azure.extensions server parameter). Azure blocks CREATE EXTENSION unless the extension is allow-listed here. Temporal's advanced-visibility schema requires btree_gin; pg_trgm is included for text search parity. Empty list leaves the parameter unmanaged."
+  type        = list(string)
+  default     = ["btree_gin", "pg_trgm"]
+}
+
 # -----------------------------------------------------------------------------
 # Monitoring
 # -----------------------------------------------------------------------------
