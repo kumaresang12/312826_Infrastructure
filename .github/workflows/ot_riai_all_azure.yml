@@ -7,9 +7,9 @@
 #   Phase 0: Network (VNet, Subnets, NAT Gateway)
 #   Phase 1 (parallel, after Network): Foundation (AKS/AppGw/Files/WI) + Aurora (PostgreSQL)
 #   Manual Approval: DNS configuration for the Application Gateway
-#   Phase 2: downstream services (keycloak, temporal, milvus, ...) — NOT YET
-#            MIGRATED. Toggles + placeholders are kept so this orchestrator
-#            extends cleanly as each service workflow is ported.
+#   Phase 2: downstream services (keycloak, temporal migrated; milvus, opa, ...
+#            NOT YET MIGRATED). Toggles + placeholders are kept so this
+#            orchestrator extends cleanly as each service workflow is ported.
 # =============================================================================
 
 name: Reinvention.AI - Azure Component Deployment
@@ -49,6 +49,11 @@ on:
         required: false
         type: boolean
         default: false
+      deploy_temporal:
+        description: 'Temporal (workflows on AKS, after Foundation + Aurora + Keycloak)'
+        required: false
+        type: boolean
+        default: false
       require_dns_approval:
         description: 'DNS Approval (Manual step after App Gateway)'
         required: false
@@ -80,6 +85,7 @@ jobs:
           echo "  Foundation:  ${{ inputs.deploy_foundation }}"
           echo "  Aurora:      ${{ inputs.deploy_aurora }}"
           echo "  Keycloak:    ${{ inputs.deploy_keycloak }}"
+          echo "  Temporal:    ${{ inputs.deploy_temporal }}"
 
   # ==========================================================================
   # PHASE 0: NETWORK
@@ -169,9 +175,28 @@ jobs:
       stage: ${{ inputs.stage }}
     secrets: inherit
 
-  # Remaining services (temporal, milvus, opa, minio, redis, litellm, kafka,
-  # secgov, timescaledb, products) are not yet migrated. Add a job per service
-  # here as it is ported, gated on its upstream dependencies.
+  # Temporal runs after Keycloak (it creates its Web OIDC client in the realm)
+  # as well as Foundation + Aurora (AKS cluster + PostgreSQL server) and the
+  # optional DNS approval gate.
+  temporal:
+    name: Temporal
+    needs: [foundation, aurora, dns-approval, keycloak]
+    if: |
+      always() &&
+      inputs.deploy_temporal &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped')
+    uses: ./.github/workflows/ot_temporal_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # Remaining services (milvus, opa, minio, redis, litellm, kafka, secgov,
+  # timescaledb, products) are not yet migrated. Add a job per service here as
+  # it is ported, gated on its upstream dependencies.
   downstream-placeholder:
     name: Downstream Services (pending migration)
     needs: [foundation, aurora, dns-approval]
@@ -182,8 +207,8 @@ jobs:
     steps:
       - name: Notice
         run: |
-          echo "ℹ️ Migrated downstream services: keycloak."
-          echo "   Pending: temporal, milvus, opa, minio, redis, litellm, kafka,"
+          echo "ℹ️ Migrated downstream services: keycloak, temporal."
+          echo "   Pending: milvus, opa, minio, redis, litellm, kafka,"
           echo "   secgov, timescaledb, products."
 
   # ==========================================================================
@@ -194,7 +219,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [init, network, foundation, aurora, dns-approval, keycloak]
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal]
     if: always()
     steps:
       - name: Generate Summary
@@ -216,3 +241,5 @@ jobs:
           echo "| DNS Approval | ${{ needs.dns-approval.result }} | - |" >> $GITHUB_STEP_SUMMARY
           KEYCLOAK_PLAN="${{ needs.keycloak.outputs.plan_summary }}"; [ -z "$KEYCLOAK_PLAN" ] && KEYCLOAK_PLAN="-"
           echo "| Keycloak (IAM) | ${{ needs.keycloak.result }} | $KEYCLOAK_PLAN |" >> $GITHUB_STEP_SUMMARY
+          TEMPORAL_PLAN="${{ needs.temporal.outputs.plan_summary }}"; [ -z "$TEMPORAL_PLAN" ] && TEMPORAL_PLAN="-"
+          echo "| Temporal (Workflows) | ${{ needs.temporal.result }} | $TEMPORAL_PLAN |" >> $GITHUB_STEP_SUMMARY

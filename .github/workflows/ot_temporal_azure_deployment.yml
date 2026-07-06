@@ -1,0 +1,323 @@
+# =============================================================================
+# GitHub Actions Workflow for Temporal Deployment (Azure)
+# =============================================================================
+# Azure equivalent of ot_temporal_aws_deployment.yml. Deploys Temporal onto the
+# existing AKS cluster (azure/foundation), backed by Azure Database for
+# PostgreSQL Flexible Server (azure/aurora), fronted by the Application Gateway
+# via AGIC, and creates the Temporal Web OIDC client in Keycloak
+# (azure/keycloak) with the keycloak provider.
+#
+# AWS -> Azure mapping of the deployment plumbing:
+#   - opentofu-init/plan/apply  -> azure-opentofu-init/plan/apply
+#   - aws-oidc auth             -> azure-oidc-auth (federated, no secrets)
+#   - eks-ip-whitelist          -> guarded aks-ip-whitelist (only when the AKS
+#                                  API has an authorized-IP allow-list)
+#   - SSM handover              -> Key Vault handover secrets
+#   - ALB target group/listener -> AGIC Ingress (in-module)
+#
+# Like azure/keycloak, this module talks to the AKS data plane during plan and
+# apply (kubernetes / helm / kubectl providers). When
+# vars.AKS_API_AUTHORIZED_IP_RANGES restricts the API server, the runner IP is
+# temporarily whitelisted around plan/apply.
+# =============================================================================
+
+name: OT Temporal Azure Deployment
+run-name: "OT Temporal Azure Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options: [plan, apply, destroy]
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'temporal'
+  WORKING_DIRECTORY: 'azure/temporal'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  # Confirms the AKS + PostgreSQL + Keycloak handover secrets exist before
+  # planning (parallels the AWS validate-environment SSM-parameter check).
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Authenticate to Azure (OIDC)
+        uses: ./.github/actions/azure-oidc-auth
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify Upstream Handover Secrets
+        run: |
+          PREFIX="${{ inputs.environment }}-${{ vars.CLIENT_ID }}"
+          REQUIRED=(
+            "$PREFIX-aks-cluster-name"
+            "$PREFIX-aks-resource-group"
+            "$PREFIX-postgres-host"
+            "$PREFIX-postgres-database-name"
+            "$PREFIX-postgres-administrator-login"
+            "$PREFIX-keycloak-external-url"
+            "$PREFIX-keycloak-realm-name"
+            "$PREFIX-keycloak-realm-url"
+            "$PREFIX-keycloak-administrator-user"
+          )
+          MISSING=""
+          for secret in "${REQUIRED[@]}"; do
+            if ! az keyvault secret show --vault-name "${{ vars.KEY_VAULT_NAME }}" --name "$secret" >/dev/null 2>&1; then
+              MISSING="$MISSING $secret"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "❌ ERROR: Missing handover secrets in Key Vault '${{ vars.KEY_VAULT_NAME }}':"
+            echo "  $MISSING"
+            echo "Deploy the foundation (ot_foundation_azure_deployment), aurora"
+            echo "(ot_aurora_azure_deployment) and keycloak (ot_keycloak_azure_deployment)"
+            echo "modules first."
+            exit 1
+          fi
+          echo "✅ All upstream handover secrets present."
+
+      - name: Validate Temporal Secrets
+        run: |
+          [ -z "${{ secrets.POSTGRES_ADMIN_PASSWORD }}" ] && { echo "❌ POSTGRES_ADMIN_PASSWORD secret is required"; exit 1; }
+          [ -z "${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" ] && { echo "❌ KEYCLOAK_ADMIN_PASSWORD secret is required"; exit 1; }
+          echo "✅ Required secrets are configured."
+
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Authenticate to Azure (OIDC)
+        uses: ./.github/actions/azure-oidc-auth
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # kubelogin is only required when the module authenticates to the AKS data
+      # plane via Entra (aks_use_admin_config = false). Harmless to install.
+      - name: Install kubelogin
+        if: vars.AKS_USE_ADMIN_CONFIG == 'false'
+        run: az aks install-cli
+
+      # When the AKS API server is locked to an allow-list, whitelist the runner
+      # so the kubernetes/helm/kubectl providers can read/apply during plan/apply.
+      - name: Whitelist Runner IP on AKS API
+        if: vars.AKS_API_AUTHORIZED_IP_RANGES != ''
+        uses: ./.github/actions/azure-aks-ip-whitelist
+        with:
+          action: add
+          key-vault-name: ${{ vars.KEY_VAULT_NAME }}
+          handover-prefix: ${{ inputs.environment }}-${{ vars.CLIENT_ID }}
+          authorized-ip-ranges: ${{ vars.AKS_API_AUTHORIZED_IP_RANGES }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/azure-opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-storage-account: ${{ vars[format('OT_BACKEND_STORAGE_ACCOUNT_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+          backend-container: ${{ vars[format('OT_BACKEND_CONTAINER_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+          backend-resource-group: ${{ vars[format('OT_BACKEND_RG_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          add() { ADDITIONAL_VARS="${ADDITIONAL_VARS}$1"$'\n'; }
+
+          # Secrets (passed as -var; baked into the saved plan for apply).
+          add "postgresql_password=${{ secrets.POSTGRES_ADMIN_PASSWORD }}"
+          add "keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"
+
+          # URL construction (foundation does not publish a domain on Azure).
+          [ -n "${{ vars.DOMAIN_NAME }}" ] && add "domain_name=${{ vars.DOMAIN_NAME }}"
+
+          # Keycloak OIDC client id (defaults to "temporal" in the module).
+          [ -n "${{ vars.KEYCLOAK_CLIENT_ID }}" ] && add "keycloak_client_id=${{ vars.KEYCLOAK_CLIENT_ID }}"
+
+          # Temporal Helm chart version (optional override).
+          [ -n "${{ vars.TEMPORAL_CHART_VERSION }}" ] && add "temporal_chart_version=${{ vars.TEMPORAL_CHART_VERSION }}"
+
+          # AGIC ingress / TLS.
+          [ -n "${{ vars.ENABLE_INGRESS }}" ] && add "enable_ingress=${{ vars.ENABLE_INGRESS }}"
+          [ -n "${{ vars.APPGW_SSL_CERT_NAME }}" ] && add "appgw_ssl_cert_name=${{ vars.APPGW_SSL_CERT_NAME }}"
+
+          # AKS data-plane auth toggle.
+          [ -n "${{ vars.AKS_USE_ADMIN_CONFIG }}" ] && add "aks_use_admin_config=${{ vars.AKS_USE_ADMIN_CONFIG }}"
+
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/azure-opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          location: ${{ vars.LOCATION }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          key-vault-name: ${{ vars.KEY_VAULT_NAME }}
+          key-vault-resource-group: ${{ vars.KEY_VAULT_RESOURCE_GROUP_NAME }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          stage: ${{ inputs.stage }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Remove Runner IP from AKS API
+        if: always() && vars.AKS_API_AUTHORIZED_IP_RANGES != ''
+        uses: ./.github/actions/azure-aks-ip-whitelist
+        with:
+          action: remove
+          key-vault-name: ${{ vars.KEY_VAULT_NAME }}
+          handover-prefix: ${{ inputs.environment }}-${{ vars.CLIENT_ID }}
+          authorized-ip-ranges: ${{ vars.AKS_API_AUTHORIZED_IP_RANGES }}
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ inputs.environment }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply' || inputs.stage == 'destroy'
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://portal.azure.com
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ inputs.environment }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Authenticate to Azure (OIDC)
+        uses: ./.github/actions/azure-oidc-auth
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install kubelogin
+        if: vars.AKS_USE_ADMIN_CONFIG == 'false'
+        run: az aks install-cli
+
+      - name: Whitelist Runner IP on AKS API
+        if: vars.AKS_API_AUTHORIZED_IP_RANGES != ''
+        uses: ./.github/actions/azure-aks-ip-whitelist
+        with:
+          action: add
+          key-vault-name: ${{ vars.KEY_VAULT_NAME }}
+          handover-prefix: ${{ inputs.environment }}-${{ vars.CLIENT_ID }}
+          authorized-ip-ranges: ${{ vars.AKS_API_AUTHORIZED_IP_RANGES }}
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/azure-opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-storage-account: ${{ vars[format('OT_BACKEND_STORAGE_ACCOUNT_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+          backend-container: ${{ vars[format('OT_BACKEND_CONTAINER_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+          backend-resource-group: ${{ vars[format('OT_BACKEND_RG_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+
+      - name: Remove Runner IP from AKS API
+        if: always() && vars.AKS_API_AUTHORIZED_IP_RANGES != ''
+        uses: ./.github/actions/azure-aks-ip-whitelist
+        with:
+          action: remove
+          key-vault-name: ${{ vars.KEY_VAULT_NAME }}
+          handover-prefix: ${{ inputs.environment }}-${{ vars.CLIENT_ID }}
+          authorized-ip-ranges: ${{ vars.AKS_API_AUTHORIZED_IP_RANGES }}
