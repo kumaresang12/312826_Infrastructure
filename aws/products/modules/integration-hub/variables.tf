@@ -122,7 +122,7 @@ variable "enable_ih_agents" {
 }
 
 variable "ih_agents_base_domain" {
-  description = "Base domain for ih-agent host names. If empty, defaults to '$${environment_name}.agents.$${domain_name}'."
+  description = "Base domain for ih-agent host names. If empty, defaults to '$${environment_name}-ih-agents.$${domain_name}'."
   type        = string
   default     = ""
 }

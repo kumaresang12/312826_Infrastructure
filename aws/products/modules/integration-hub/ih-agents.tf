@@ -40,7 +40,7 @@ locals {
   ih_agents_ssm_prefix  = "${local.ssm_prefix}/integration_hub/ih-agents"
 
   # Per-env base domain for ih-agent host names. Override via var.ih_agents_base_domain;
-  # defaults to ${env}.agents.<domain_name>.
+  # defaults to ${env}-ih-agents.<domain_name>.
   ih_agents_base_domain = (
     var.ih_agents_base_domain != ""
     ? var.ih_agents_base_domain
