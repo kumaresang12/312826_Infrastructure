@@ -484,7 +484,8 @@ resource "aws_iam_role_policy" "github_actions_ecs_deploy" {
           "ecs:DescribeServices",
           "ecs:DescribeClusters",
           "ecs:ListTasks",
-          "ecs:DescribeTasks"
+          "ecs:DescribeTasks",
+          "ecs:TagResource"
         ]
         Resource = [
           "arn:aws:ecs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:cluster/${local.cluster_name}",
