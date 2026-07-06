@@ -1,0 +1,54 @@
+meta {
+  name: [TC-PUB-CANVAS-005] GET /v1/health/ready
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/v1/health/ready
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "200")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  
+  const HTTP200_ResponseSchema = {
+    type: "object",
+    properties: {
+      status: {
+        type: "string",
+        enum: ["ready"]
+      },
+      checks: {
+        type: "object",
+        properties: {
+          database: {
+            type: "boolean"
+          }
+        },
+        required: ["database"],
+        additionalProperties: false
+      }
+    },
+    required: ["status", "checks"],
+    additionalProperties: false
+  }
+  
+  bru.setVar("responseSchema", HTTP200_ResponseSchema)
+}
+
+tests {
+  test("Semantic check: status is 'ready' and database check is true", function () {
+    const body = res.getBody()
+    expect(body.status, "Expected /v1/health/ready status to be 'ready'").to.equal("ready")
+    expect(body.checks.database, "Expected /v1/health/ready checks.database to be true").to.equal(true)
+  })
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

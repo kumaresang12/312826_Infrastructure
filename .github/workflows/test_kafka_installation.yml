@@ -1,0 +1,208 @@
+name: Test Kafka Installation
+run-name: "Test Kafka Installation —> [${{ inputs.environment }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (default: devops15)'
+        required: true
+        type: string
+        default: 'devops15'
+
+permissions:
+  id-token: write
+  contents: read
+  actions: read
+
+jobs:
+  check-kafka-installation:
+    name: Ready to test Kafka installation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Introduction
+        run: |
+          echo "This workflow tests the Kafka installation in the specified AWS environment."
+          echo "Triggered from branch: ${{ github.ref_name }}"
+
+  validate-environment:
+    name: Validate target environment
+    runs-on: ubuntu-latest
+    needs: check-kafka-installation
+    if: github.event_name == 'workflow_dispatch'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'kafka-installation-test'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/kafka/bootstrap_servers
+            /${{ inputs.environment }}/riai/kafka/namespace
+            /${{ inputs.environment }}/riai/kafka/service_port
+
+  kafka-installation-test:
+    name: Test Kafka Installation
+    runs-on: ubuntu-latest
+    needs: [check-kafka-installation, validate-environment]
+    if: github.event_name == 'workflow_dispatch' && needs.validate-environment.result == 'success'
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          set -euo pipefail
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Read Kafka parameters from SSM (read-only)
+        id: read-ssm
+        run: |
+          set -euo pipefail
+          ENVIRONMENT="${{ inputs.environment }}"
+          SSM_PREFIX="/${ENVIRONMENT}/riai/kafka"
+
+          BOOTSTRAP_PARAM="${SSM_PREFIX}/bootstrap_servers"
+          NAMESPACE_PARAM="${SSM_PREFIX}/namespace"
+          PORT_PARAM="${SSM_PREFIX}/service_port"
+
+          echo "📖 Reading: ${BOOTSTRAP_PARAM}"
+          KAFKA_BOOTSTRAP_SERVERS=$(aws ssm get-parameter \
+            --name "${BOOTSTRAP_PARAM}" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query 'Parameter.Value' \
+            --output text)
+
+          echo "📖 Reading: ${NAMESPACE_PARAM}"
+          KAFKA_NAMESPACE=$(aws ssm get-parameter \
+            --name "${NAMESPACE_PARAM}" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query 'Parameter.Value' \
+            --output text)
+
+          echo "📖 Reading: ${PORT_PARAM}"
+          KAFKA_SERVICE_PORT=$(aws ssm get-parameter \
+            --name "${PORT_PARAM}" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query 'Parameter.Value' \
+            --output text)
+
+          echo "kafka_bootstrap_servers=${KAFKA_BOOTSTRAP_SERVERS}" >> $GITHUB_OUTPUT
+          echo "kafka_namespace=${KAFKA_NAMESPACE}" >> $GITHUB_OUTPUT
+          echo "kafka_service_port=${KAFKA_SERVICE_PORT}" >> $GITHUB_OUTPUT
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run Kafka smoke test (Python)
+        id: run-test
+        env:
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          KAFKA_BOOTSTRAP_SERVERS: ${{ steps.read-ssm.outputs.kafka_bootstrap_servers }}
+          KAFKA_NAMESPACE: ${{ steps.read-ssm.outputs.kafka_namespace }}
+          KAFKA_BROKER_READY_TIMEOUT: "900"
+        run: |
+          set -euo pipefail
+
+          START_TIME=$(date +%s)
+          mkdir -p .github/scripts/__logs__
+
+          set -o pipefail
+          python .github/scripts/kafka/kafka_smoke_test.py
+
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=${DURATION}" >> $GITHUB_OUTPUT
+
+      - name: Upload Kafka smoke test logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: kafka-smoke-test-logs-${{ inputs.environment }}-${{ github.run_number }}
+          path: .github/scripts/__logs__/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Kafka Smoke Test Summary
+        if: always()
+        run: |
+          TEST_OUTCOME="${{ steps.run-test.outcome == 'success' && '0' || '1' }}"
+          DURATION="${{ steps.run-test.outputs.duration || 'N/A' }}"
+
+          echo "## Kafka Installation Test" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### SSM Parameters" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- Bootstrap: \`${{ steps.read-ssm.outputs.kafka_bootstrap_servers }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Namespace: \`${{ steps.read-ssm.outputs.kafka_namespace }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Port: \`${{ steps.read-ssm.outputs.kafka_service_port }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Script Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/kafka_summary.log ]; then
+            cat .github/scripts/__logs__/kafka_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no summary log captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          if [ "$TEST_OUTCOME" == "0" ]; then
+            echo "| Overall result | ✅ PASS | ${DURATION} | |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Overall result | ❌ FAILED | ${DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}

@@ -1,0 +1,24 @@
+# Products Deployment Outputs
+# Generated: 2026-03-02T13:29:43Z
+# Environment: devops11
+# Enabled Products: marketplace,canvas,control-tower,enterprise-memory,integration-hub
+
+canvas_enabled: true
+canvas_url: https://devops11.riai-le.accenture.com/canvas
+control_tower_enabled: true
+control_tower_url: https://devops11.riai-le.accenture.com/control-tower
+enabled_products:
+  - marketplace
+  - canvas
+  - control-tower
+  - enterprise-memory
+  - integration-hub
+enterprise_memory_enabled: true
+enterprise_memory_url: https://devops11.riai-le.accenture.com/enterprise-memory
+environment_name: devops11
+environment_type: development
+integration_hub_enabled: true
+integration_hub_url: https://devops11.riai-le.accenture.com/integration-hub
+marketplace_enabled: true
+marketplace_keycloak_client_id: marketplace-web-core
+marketplace_url: https://devops11.riai-le.accenture.com/marketplace

@@ -1,0 +1,274 @@
+# =============================================================================
+# Products Module - Provider Configuration
+# =============================================================================
+# This module manages application products (marketplace, etc.) deployed to the
+# RIAI platform. Each product is a submodule that can be enabled/disabled via
+# feature flags.
+# =============================================================================
+
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+    keycloak = {
+      source  = "keycloak/keycloak"
+      version = "~> 5.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = var.aws_region
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
+}
+
+# Configure Keycloak provider for client management
+# Uses the admin credentials from SSM (stored by Keycloak pipeline)
+provider "keycloak" {
+  client_id = "admin-cli"
+  username  = local.keycloak_admin_user
+  password  = local.keycloak_admin_password
+  url       = local.keycloak_external_url
+}
+
+# Get current AWS account ID and region
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
+# =============================================================================
+# Product Submodules - Conditionally enabled via feature flags
+# =============================================================================
+
+module "marketplace" {
+  source = "./modules/marketplace"
+  count  = var.enable_marketplace ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # URL configuration
+  domain_name            = var.domain_name
+  marketplace_path       = var.marketplace_path
+  environment_base_url   = local.environment_base_url
+
+  # ALB configuration (for .well-known listener rule)
+  alb_https_listener_arn         = local.alb_https_listener_arn
+  nginx_ingress_target_group_arn = local.nginx_ingress_target_group_arn
+  name_prefix                    = "${var.environment_name}-riai"
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Canvas Module
+# =============================================================================
+
+module "canvas" {
+  source = "./modules/canvas"
+  count  = var.enable_canvas ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  pkce_code_challenge_method              = local.keycloak_pkce_enabled_for_apps ? "S256" : ""
+
+  # URL configuration
+  domain_name          = var.domain_name
+  canvas_path          = var.canvas_path
+  environment_base_url = local.environment_base_url
+
+  # IRSA configuration
+  enable_irsa                 = var.canvas_enable_irsa
+  canvas_namespace            = var.canvas_namespace
+  canvas_service_account_name = var.canvas_service_account_name
+
+  # Codegen-apps (ECS Fargate substrate for user-provided apps)
+  enable_codegen_apps                  = var.enable_codegen_apps
+  codegen_apps_base_domain             = var.codegen_apps_base_domain
+  codegen_apps_acm_certificate_arn     = var.codegen_apps_acm_certificate_arn
+  codegen_apps_alb_ingress_cidr_blocks = var.codegen_apps_alb_ingress_cidr_blocks
+  codegen_apps_log_retention_days      = var.codegen_apps_log_retention_days
+  codegen_apps_enable_fargate_spot     = var.codegen_apps_enable_fargate_spot
+  codegen_apps_container_insights      = var.codegen_apps_container_insights
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Canvas IDE Module
+# =============================================================================
+
+module "canvas_ide" {
+  source = "./modules/canvas-ide"
+  count  = var.enable_canvas_ide ? 1 : 0
+
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  canvas_ide_namespace            = var.canvas_ide_namespace
+  canvas_ide_service_account_name = var.canvas_ide_service_account_name
+
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Control Tower Module
+# =============================================================================
+
+module "control_tower" {
+  source = "./modules/control-tower"
+  count  = var.enable_control_tower ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # URL configuration
+  domain_name          = var.domain_name
+  control_tower_path   = var.control_tower_path
+  environment_base_url = local.environment_base_url
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Enterprise Memory Module
+# =============================================================================
+
+module "enterprise_memory" {
+  source = "./modules/enterprise-memory"
+  count  = var.enable_enterprise_memory ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # URL configuration
+  domain_name            = var.domain_name
+  enterprise_memory_path = var.enterprise_memory_path
+  environment_base_url   = local.environment_base_url
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Integration Hub Module
+# =============================================================================
+
+module "integration_hub" {
+  source = "./modules/integration-hub"
+  count  = var.enable_integration_hub ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # URL configuration
+  domain_name          = var.domain_name
+  integration_hub_path = var.integration_hub_path
+  environment_base_url = local.environment_base_url
+
+  ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# UMP Module
+# =============================================================================
+
+module "ump" {
+  source = "./modules/ump"
+  count  = var.enable_ump ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+
+  # Canvas integration - only applies when both Canvas is enabled AND this is a UMP environment
+  enable_canvas_integration      = var.enable_canvas && startswith(var.environment_name, "ump")
+  canvas_web_manager_role_id     = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_web_manager_role_id : null
+  canvas_web_viewer_role_id      = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_web_viewer_role_id : null
+  canvas_backend_manager_role_id = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_backend_manager_role_id : null
+  canvas_backend_viewer_role_id  = var.enable_canvas && startswith(var.environment_name, "ump") ? module.canvas[0].canvas_backend_viewer_role_id : null
+
+  # URL configuration
+  domain_name          = var.domain_name
+  ump_path             = var.ump_path
+  environment_base_url = local.environment_base_url
+
+  # Tags
+  tags = local.common_tags
+}
+

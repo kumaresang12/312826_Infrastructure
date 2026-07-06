@@ -1,0 +1,38 @@
+name: IaC Checkov Scan
+
+on:
+  pull_request:
+    branches:
+      - main
+      - release
+      - dev
+    paths:
+      - 'aws/**'
+      - '.github/workflows/iac_checkov.yml'
+      - '.github/actions/iac-checkov/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checkov:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Run Checkov on AWS folder
+        uses: ./.github/actions/iac-checkov
+        with:
+          directory: aws
+          framework: terraform
+          #severity: HIGH,CRITICAL    #commenting severity to run all checks for now
+          output-format: sarif
+          soft-fail: false
+          skip-check: true

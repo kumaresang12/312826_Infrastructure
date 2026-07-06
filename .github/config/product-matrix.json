@@ -1,0 +1,72 @@
+{
+  "_comment": "Product to Module mapping for RIAI infrastructure deployment",
+  "_documentation": {
+    "description": "This file defines which infrastructure modules are required for each product.",
+    "usage": "Used by product-based deployment workflows to determine which modules to deploy.",
+    "modules": {
+      "network": "VPC, Subnets, Transit Gateway",
+      "foundation": "EKS, ALB, EFS, Autoscaling",
+      "aurora": "PostgreSQL database cluster",
+      "keycloak": "Identity Provider (SSO)",
+      "temporal": "Workflow Engine",
+      "milvus": "Vector Database",
+      "opa": "Open Policy Agent",
+      "minio": "Object Storage (S3-compatible)",
+      "redis": "In-Memory Cache and Data Store",
+      "litellm": "LLM Proxy Gateway",
+      "kafka": "Event Streaming Platform"
+    }
+  },
+  "products": {
+    "tools": {
+      "displayName": "Tools",
+      "description": "Basic Tools",
+      "modules": ["foundation", "aurora","redis","minio"]
+    },
+    "connectors": {
+      "displayName": "Connectors",
+      "description": "Connectors",
+      "modules": ["foundation","aurora","opa","redis"]
+    },
+    "control_tower": {
+      "displayName": "Control Tower",
+      "description": "Central management and monitoring platform",
+      "modules": ["foundation","aurora","keycloak","redis","minio"]
+    },
+    "integration_hub": {
+      "displayName": "Integration Hub",
+      "description": "Integration Hub",
+      "modules": ["foundation","aurora","keycloak","opa","temporal","litellm"]
+    },
+    "canvas": {
+      "displayName": "Canvas",
+      "description": "AI Canvas application for visual workflow design",
+      "modules": ["foundation","aurora","keycloak","minio"]
+    },
+    "canvas_ide": {
+      "displayName": "Canvas IDE",
+      "description": "Canvas IDE VSCode extension backend",
+      "modules": ["foundation"]
+    },
+    "ent_memory": {
+      "displayName": "Ent. Memory",
+      "description": "Ent. Memory",
+      "modules": ["foundation", "minio"]
+    },
+    "marketplace": {
+      "displayName": "Marketplace",
+      "description": "Service Marketplace",
+      "modules": ["foundation", "aurora", "keycloak"]
+    },
+    "ump": {
+      "displayName": "UMP",
+      "description": "Unified Marketing Platform",
+      "modules": ["foundation", "aurora", "keycloak", "litellm", "temporal", "milvus", "redis", "minio"]
+    },
+    "full_platform": {
+      "displayName": "Full Platform",
+      "description": "Complete RIAI platform with all Products",
+      "modules": ["network", "foundation", "aurora", "keycloak", "temporal", "milvus", "opa", "minio", "redis", "litellm", "kafka"]
+    }
+  }
+}

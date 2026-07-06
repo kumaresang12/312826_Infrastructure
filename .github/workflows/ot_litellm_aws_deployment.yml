@@ -1,0 +1,662 @@
+# =============================================================================
+# GitHub Actions Workflow for LiteLLM Deployment
+# =============================================================================
+# Deploys LiteLLM Proxy to AWS EKS using OpenTofu
+# Reads configuration from environment settings and SSM Parameter Store
+#
+# LiteLLM provides a unified API gateway for multiple LLM providers
+# (OpenAI, Azure, Anthropic, Bedrock, etc.)
+#
+# Refactored to use reusable composite actions for maintainability.
+# See .github/docs/reusable-actions.md for action documentation.
+# =============================================================================
+
+name: OT LiteLLM AWS Deployment
+run-name: "OT LiteLLM AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, pesb01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  # Enable calling from master workflows
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'litellm'
+  WORKING_DIRECTORY: 'aws/litellm'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+       
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'litellm'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/vpc/id
+            /${{ inputs.environment }}/riai/alb/https_listener_arn
+            /${{ inputs.environment }}/riai/autoscaling/group_name
+
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Check for Custom LiteLLM Image
+        id: custom-image
+        run: |
+          # Check if custom image SSM parameters exist at account level
+          # These are set by the build_litellm_image.yml workflow
+          CUSTOM_REPO=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_repository" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          CUSTOM_TAG=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_tag" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$CUSTOM_REPO" ] && [ -n "$CUSTOM_TAG" ]; then
+            echo "✅ Custom LiteLLM image found in SSM"
+            echo "   Repository: $CUSTOM_REPO"
+            echo "   Tag: $CUSTOM_TAG"
+            echo "use_custom_image=true" >> $GITHUB_OUTPUT
+            echo "repository=$CUSTOM_REPO" >> $GITHUB_OUTPUT
+            echo "tag=$CUSTOM_TAG" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ No custom LiteLLM image found in SSM, using official image"
+            echo "use_custom_image=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Optional domain name
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Custom LiteLLM image (if found in SSM)
+          if [ "${{ steps.custom-image.outputs.use_custom_image }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_repository=${{ steps.custom-image.outputs.repository }}"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_tag=${{ steps.custom-image.outputs.tag }}"$'\n'
+            echo "📦 Using custom LiteLLM image: ${{ steps.custom-image.outputs.repository }}:${{ steps.custom-image.outputs.tag }}"
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: ${{ inputs.stage }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/eks
+    permissions:
+      id-token: write
+      contents: write
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip-apply
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Check for Custom LiteLLM Image
+        id: custom-image
+        run: |
+          # Check if custom image SSM parameters exist at account level
+          # These are set by the build_litellm_image.yml workflow
+          CUSTOM_REPO=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_repository" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          CUSTOM_TAG=$(aws ssm get-parameter \
+            --name "/riai/litellm/custom_image_tag" \
+            --region "${{ vars.AWS_REGION }}" \
+            --query "Parameter.Value" \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$CUSTOM_REPO" ] && [ -n "$CUSTOM_TAG" ]; then
+            echo "✅ Custom LiteLLM image found in SSM"
+            echo "   Repository: $CUSTOM_REPO"
+            echo "   Tag: $CUSTOM_TAG"
+            echo "use_custom_image=true" >> $GITHUB_OUTPUT
+            echo "repository=$CUSTOM_REPO" >> $GITHUB_OUTPUT
+            echo "tag=$CUSTOM_TAG" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ No custom LiteLLM image found in SSM, using official image"
+            echo "use_custom_image=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Optional domain name
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Custom LiteLLM image (if found in SSM)
+          if [ "${{ steps.custom-image.outputs.use_custom_image }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_repository=${{ steps.custom-image.outputs.repository }}"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_tag=${{ steps.custom-image.outputs.tag }}"$'\n'
+            echo "📦 Using custom LiteLLM image: ${{ steps.custom-image.outputs.repository }}:${{ steps.custom-image.outputs.tag }}"
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: Cleanup stuck Helm release (if any)
+        # Removes a release that exists in the cluster but not in Tofu state.
+        # This happens when a previous apply failed after Helm created the release.
+        # Only uninstall when the release is in a FAILED or PENDING state to avoid
+        # deleting a healthy deployment and causing downtime.
+        run: |
+          RELEASE_NAME="${{ vars.LITELLM_RELEASE_NAME || 'litellm' }}"
+          NAMESPACE="${{ vars.LITELLM_NAMESPACE || 'litellm' }}"
+
+          # Check if the release exists
+          if ! helm status "${RELEASE_NAME}" --namespace "${NAMESPACE}" >/dev/null 2>&1; then
+            echo "Helm release '${RELEASE_NAME}' in namespace '${NAMESPACE}' not found; nothing to clean up."
+            exit 0
+          fi
+
+          # Get the current status of the release from the STATUS line
+          RELEASE_STATUS="$(helm status "${RELEASE_NAME}" --namespace "${NAMESPACE}" | awk '/^STATUS:/{print tolower($2)}')"
+
+          echo "Helm release '${RELEASE_NAME}' status: ${RELEASE_STATUS}"
+
+          case "${RELEASE_STATUS}" in
+            failed|pending* )
+              echo "Release is in a failed or pending state; uninstalling stuck Helm release."
+              helm uninstall "${RELEASE_NAME}" --namespace "${NAMESPACE}" --ignore-not-found || true
+              ;;
+            * )
+              echo "Release is healthy (status: ${RELEASE_STATUS}); skipping uninstall."
+              ;;
+          esac
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Restart LiteLLM Deployment
+        run: |
+          NAMESPACE="litellm"
+          DEPLOYMENT_NAME="litellm"
+          
+          echo "=> Restarting LiteLLM deployment to pick up ConfigMap changes..."
+          
+          # Check if deployment exists
+          if kubectl get deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE" >/dev/null 2>&1; then
+            echo "Rolling out restart for deployment: $DEPLOYMENT_NAME"
+            kubectl rollout restart deployment "$DEPLOYMENT_NAME" -n "$NAMESPACE"
+            echo "✅ Deployment restart initiated"
+          else
+            echo "⚠️ Deployment '$DEPLOYMENT_NAME' not found in namespace '$NAMESPACE' - skipping restart (new deployment)"
+          fi
+
+      - name: Verify LiteLLM Deployment
+        run: |
+          NAMESPACE="litellm"
+          MAX_WAIT=300  # 5 minutes timeout
+          INTERVAL=15
+          
+          echo "=> Verifying LiteLLM deployment in namespace: $NAMESPACE"
+          
+          # Wait for PostgreSQL cleanup job to complete (if it exists)
+          # This job deletes the PostgreSQL StatefulSet created by Helm Chart bug
+          echo "=> Checking for PostgreSQL cleanup job..."
+          if kubectl get job litellm-postgresql-cleanup -n "$NAMESPACE" &>/dev/null; then
+            echo "=> Waiting for cleanup job to complete (max 120s)..."
+            if kubectl wait --for=condition=complete --timeout=120s job/litellm-postgresql-cleanup -n "$NAMESPACE" 2>/dev/null; then
+              echo "✅ Cleanup job completed successfully"
+            else
+              echo "⚠️ Cleanup job did not complete within timeout (will continue verification)"
+            fi
+          else
+            echo "No cleanup job found (using embedded PostgreSQL or cleanup already done)"
+          fi
+          
+          echo "=> Waiting up to ${MAX_WAIT}s for pods to stabilize..."
+          
+          # Wait for pods to exist
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            POD_COUNT=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | wc -l)
+            if [ "$POD_COUNT" -gt 0 ]; then
+              echo "Found $POD_COUNT pod(s) in namespace $NAMESPACE"
+              break
+            fi
+            echo "Waiting for pods to be created... (${elapsed}s elapsed)"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ "$POD_COUNT" -eq 0 ]; then
+            echo "❌ ERROR: No pods found in namespace $NAMESPACE after ${MAX_WAIT}s"
+            exit 1
+          fi
+          
+          # Wait for all pods to reach a stable state (Running or Completed)
+          echo "=> Waiting for pods to reach stable state (Running/Completed)..."
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            UNSTABLE=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v -E "Running|Completed|Succeeded" || true)
+            
+            if [ -z "$UNSTABLE" ]; then
+              echo "All pods are in stable state!"
+              break
+            fi
+            
+            # Check for crash loops or errors
+            # Note: PostgreSQL pods are ignored since they're cleaned up by post-deployment job
+            FAILED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v "postgresql" | grep -E "Error|CrashLoopBackOff|ImagePullBackOff" || true)
+            if [ -n "$FAILED" ]; then
+              echo "❌ ERROR: Some pods are in failed state:"
+              echo "$FAILED"
+              echo ""
+              echo "Pod events:"
+              kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
+              exit 1
+            fi
+            
+            echo "Waiting for pods to stabilize... (${elapsed}s elapsed)"
+            echo "Pending pods:"
+            echo "$UNSTABLE"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ $elapsed -ge $MAX_WAIT ]; then
+            echo "❌ ERROR: Pods did not stabilize within ${MAX_WAIT}s"
+            kubectl get pods -n "$NAMESPACE" -o wide
+            exit 1
+          fi
+          
+          # Final verification
+          echo "=> Final pod status:"
+          kubectl get pods -n "$NAMESPACE" -o wide
+          
+          # Test LiteLLM health endpoint
+          echo "=> Testing LiteLLM health endpoint..."
+          LITELLM_POD=$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/name=litellm -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+          if [ -n "$LITELLM_POD" ]; then
+            kubectl exec -n "$NAMESPACE" "$LITELLM_POD" -- curl -s http://localhost:4000/health || echo "⚠️ Health check failed (service may still be starting)"
+          fi
+          
+          echo "✅ All LiteLLM pods are in stable state!"
+
+      - name: Export outputs to YAML
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          OUTPUT_DIR="../../environments/${ENV_NAME}/outputs"
+          
+          mkdir -p "$OUTPUT_DIR"
+          
+          # Generate YAML output file
+          echo "# LiteLLM Deployment Outputs" > "$OUTPUT_DIR/litellm.yaml"
+          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/litellm.yaml"
+          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/litellm.yaml"
+          echo "" >> "$OUTPUT_DIR/litellm.yaml"
+          
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/litellm.yaml"
+          
+          echo "Outputs exported to $OUTPUT_DIR/litellm.yaml"
+
+      - name: Commit outputs to repository
+        uses: ./.github/actions/commit-outputs
+        with:
+          commit_message: "chore: Update LiteLLM outputs for ${{ inputs.environment }} [skip ci]"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/litellm.yaml"
+
+      - name: Tag deployment
+        continue-on-error: true
+        run: |
+          TAG="litellm-${{ inputs.environment }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f -a "$TAG" \
+            -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -m "Actor: ${{ github.actor }}" \
+            -m "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -m "Ref: ${{ github.ref_name }}"
+          git push origin "$TAG" --force
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
+  opentofu-destroy:
+    name: OpenTofu Destroy - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'destroy'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/eks
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip-destroy
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Optional domain name
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply (Destroy)
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}

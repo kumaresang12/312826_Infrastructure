@@ -1,0 +1,268 @@
+# =============================================================================
+# GitHub Actions Workflow for LiteLLM Custom Image Build
+# =============================================================================
+# Builds and pushes the custom LiteLLM Docker image to AWS ECR.
+# The image includes MCP server dependencies pre-installed.
+#
+# Trigger conditions:
+#   - Manual dispatch (workflow_dispatch)
+#   - Push to main/dev branches when Dockerfile changes
+#   - Release creation (for version tags)
+#
+# Image naming: <account_id>.dkr.ecr.<region>.amazonaws.com/reinvention-ai/litellm:<tag>
+# =============================================================================
+
+name: Build LiteLLM Custom Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      aws_account:
+        description: 'Target AWS Account for ECR'
+        required: true
+        type: choice
+        options:
+          - SANDBOX
+          - ENGINEERING
+          - STAGING
+          - PRODUCTION
+        default: 'SANDBOX'
+      aws_region:
+        description: 'AWS Region'
+        required: false
+        type: string
+        default: 'us-east-1'
+      litellm_version:
+        description: 'Base LiteLLM version tag (default: v1.84.0)'
+        required: false
+        type: string
+        default: 'v1.84.0'
+      image_tag:
+        description: 'Custom image tag (default: auto-generated from date/sha)'
+        required: false
+        type: string
+        default: ''
+
+  push:
+    branches:
+      - main
+      - dev
+    paths:
+      - 'aws/litellm/docker/**'
+      - '.github/workflows/build_litellm_image.yml'
+
+  release:
+    types: [published]
+
+env:
+  IMAGE_NAME: reinvention-ai/litellm-custom
+  DOCKERFILE_PATH: aws/litellm/docker/Dockerfile
+  BUILD_CONTEXT: aws/litellm/docker
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  # ============================================
+  # JOB 1: BUILD AND PUSH IMAGE
+  # ============================================
+  # NOTE: This job runs WITHOUT a GitHub Environment binding.
+  # OIDC auth is allowed via branch-based subjects in the IAM trust policy.
+  # The IAM bootstrap module must have build_only_repos = ["312826_Infrastructure"]
+  # ============================================
+  build-and-push:
+    name: Build & Push to ECR (${{ inputs.aws_account || 'SANDBOX' }})
+    runs-on: ubuntu-latest
+    
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      ecr_repository: ${{ steps.ecr.outputs.repository_uri }}
+      aws_account: ${{ steps.aws-vars.outputs.account_name }}
+      aws_region: ${{ steps.aws-vars.outputs.aws_region }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Variables
+        id: aws-vars
+        run: |
+          # Use input account or default to SANDBOX
+          ACCOUNT_NAME="${{ inputs.aws_account || 'SANDBOX' }}"
+          ACCOUNT_NAME_UPPER=$(echo "${ACCOUNT_NAME}" | tr '[:lower:]' '[:upper:]')
+          
+          # Use input region or default
+          AWS_REGION="${{ inputs.aws_region || 'us-east-1' }}"
+          
+          echo "account_name=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "aws_region=${AWS_REGION}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+          echo "🌍 AWS Region: ${AWS_REGION}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name)] }}
+          aws-region: ${{ steps.aws-vars.outputs.aws_region }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Create ECR Repository (if not exists)
+        id: ecr
+        env:
+          AWS_REGION: ${{ steps.aws-vars.outputs.aws_region }}
+        run: |
+          REGISTRY="${{ steps.login-ecr.outputs.registry }}"
+          REPOSITORY="${{ env.IMAGE_NAME }}"
+          REPOSITORY_URI="${REGISTRY}/${REPOSITORY}"
+          
+          # Create repository if it doesn't exist
+          aws ecr describe-repositories --repository-names "${REPOSITORY}" --region "${AWS_REGION}" 2>/dev/null || \
+            aws ecr create-repository \
+              --repository-name "${REPOSITORY}" \
+              --region "${AWS_REGION}" \
+              --image-scanning-configuration scanOnPush=true \
+              --encryption-configuration encryptionType=AES256
+          
+          # Set lifecycle policy to keep only last 10 untagged images
+          aws ecr put-lifecycle-policy \
+            --repository-name "${REPOSITORY}" \
+            --region "${AWS_REGION}" \
+            --lifecycle-policy-text '{
+              "rules": [
+                {
+                  "rulePriority": 1,
+                  "description": "Keep last 10 untagged images",
+                  "selection": {
+                    "tagStatus": "untagged",
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 10
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                },
+                {
+                  "rulePriority": 2,
+                  "description": "Keep last 50 tagged images",
+                  "selection": {
+                    "tagStatus": "tagged",
+                    "tagPrefixList": ["v", "sha-", "main-", "dev-"],
+                    "countType": "imageCountMoreThan",
+                    "countNumber": 50
+                  },
+                  "action": {
+                    "type": "expire"
+                  }
+                }
+              ]
+            }' 2>/dev/null || true
+          
+          echo "repository_uri=${REPOSITORY_URI}" >> $GITHUB_OUTPUT
+          echo "📦 ECR Repository: ${REPOSITORY_URI}"
+
+      - name: Generate Image Metadata
+        id: meta
+        run: |
+          # Determine base LiteLLM version
+          LITELLM_VERSION="${{ inputs.litellm_version || 'v1.84.0' }}"
+          
+          # Generate image tag
+          if [ -n "${{ inputs.image_tag }}" ]; then
+            IMAGE_TAG="${{ inputs.image_tag }}"
+          elif [ "${{ github.event_name }}" == "release" ]; then
+            # Use release tag (e.g., v1.0.0)
+            IMAGE_TAG="${{ github.event.release.tag_name }}"
+          elif [ "${{ github.ref_name }}" == "main" ]; then
+            # main branch: main-YYYYMMDD-SHA
+            IMAGE_TAG="main-$(date +'%Y%m%d')-${GITHUB_SHA::8}"
+          else
+            # dev/other branches: dev-YYYYMMDD-SHA
+            IMAGE_TAG="dev-$(date +'%Y%m%d')-${GITHUB_SHA::8}"
+          fi
+          
+          # Also tag with SHA for immutable reference
+          SHA_TAG="sha-${GITHUB_SHA::8}"
+          
+          echo "image_tag=${IMAGE_TAG}" >> $GITHUB_OUTPUT
+          echo "sha_tag=${SHA_TAG}" >> $GITHUB_OUTPUT
+          echo "litellm_version=${LITELLM_VERSION}" >> $GITHUB_OUTPUT
+          echo "📌 Image Tag: ${IMAGE_TAG}"
+          echo "🔖 SHA Tag: ${SHA_TAG}"
+          echo "📦 Base LiteLLM: ${LITELLM_VERSION}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and Push Docker Image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ env.BUILD_CONTEXT }}
+          file: ${{ env.DOCKERFILE_PATH }}
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.repository_uri }}:${{ steps.meta.outputs.image_tag }}
+            ${{ steps.ecr.outputs.repository_uri }}:${{ steps.meta.outputs.sha_tag }}
+            ${{ steps.ecr.outputs.repository_uri }}:latest
+          build-args: |
+            LITELLM_VERSION=${{ steps.meta.outputs.litellm_version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
+
+      - name: Output Image URI
+        run: |
+          echo "image_uri=${{ steps.ecr.outputs.repository_uri }}:${{ steps.meta.outputs.image_tag }}" >> $GITHUB_OUTPUT
+          echo "✅ Image pushed successfully!"
+          echo "📦 Image URI: ${{ steps.ecr.outputs.repository_uri }}:${{ steps.meta.outputs.image_tag }}"
+          echo ""
+          echo "To use this image in Terraform, set:"
+          echo "  litellm_image_repository = \"${{ steps.ecr.outputs.repository_uri }}\""
+          echo "  litellm_image_tag = \"${{ steps.meta.outputs.image_tag }}\""
+
+  # ============================================
+  # JOB 2: UPDATE SSM PARAMETER
+  # ============================================
+  update-ssm:
+    name: Update SSM with Image Tag
+    runs-on: ubuntu-latest
+    needs: build-and-push
+
+    steps:
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', needs.build-and-push.outputs.aws_account)] }}
+          aws-region: ${{ needs.build-and-push.outputs.aws_region }}
+
+      - name: Store Image Tag in SSM
+        env:
+          AWS_REGION: ${{ needs.build-and-push.outputs.aws_region }}
+        run: |
+          # Store the image tag at account level (not environment-specific)
+          # All environments in this account will use the same custom image
+          aws ssm put-parameter \
+            --name "/riai/litellm/custom_image_tag" \
+            --value "${{ needs.build-and-push.outputs.image_tag }}" \
+            --type "String" \
+            --overwrite \
+            --region "${AWS_REGION}"
+          
+          aws ssm put-parameter \
+            --name "/riai/litellm/custom_image_repository" \
+            --value "${{ needs.build-and-push.outputs.ecr_repository }}" \
+            --type "String" \
+            --overwrite \
+            --region "${AWS_REGION}"
+          
+          echo "✅ SSM Parameters updated"
+          echo "📌 /riai/litellm/custom_image_tag = ${{ needs.build-and-push.outputs.image_tag }}"
+          echo "📦 /riai/litellm/custom_image_repository = ${{ needs.build-and-push.outputs.ecr_repository }}"

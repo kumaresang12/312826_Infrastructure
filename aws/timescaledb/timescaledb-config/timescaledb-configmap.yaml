@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: timescaledb-config
+  namespace: ${namespace}
+data:
+  POSTGRES_MAX_CONNECTIONS: "${max_connections}"
+  POSTGRES_SHARED_BUFFERS: "${shared_buffers}"
+  POSTGRES_WORK_MEM: "${work_mem}"
+  POSTGRES_MAINTENANCE_WORK_MEM: "${maintenance_work_mem}"
+  POSTGRES_EFFECTIVE_CACHE_SIZE: "${effective_cache_size}"

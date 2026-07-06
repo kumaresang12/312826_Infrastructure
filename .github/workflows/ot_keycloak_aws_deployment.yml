@@ -1,0 +1,879 @@
+# =============================================================================
+# GitHub Actions Workflow for Keycloak Deployment
+# =============================================================================
+# Deploys Keycloak to AWS EKS using OpenTofu
+# Reads configuration from environment settings and SSM Parameter Store
+#
+# Refactored to use reusable composite actions for maintainability.
+# See .github/docs/reusable-actions.md for action documentation.
+# =============================================================================
+
+name: OT Keycloak AWS Deployment
+run-name: "OT Keycloak AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, pesb01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  # Enable calling from ot_riai_all master workflow
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'keycloak'
+  WORKING_DIRECTORY: 'aws/keycloak'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+       
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'keycloak'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/eks/oidc_provider_arn
+            /${{ inputs.environment }}/riai/vpc/id
+            /${{ inputs.environment }}/riai/alb/https_listener_arn
+            /${{ inputs.environment }}/riai/aurora/endpoint
+
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Validate Keycloak Secrets
+        run: |
+          if [ -z "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            echo "❌ ERROR: AURORA_MASTER_PASSWORD secret is required"
+            echo "Please configure this secret in the GitHub Environment settings"
+            exit 1
+          fi
+          if [ -z "${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}" ]; then
+            echo "❌ ERROR: KEYCLOAK_ADMIN_PASSWORD secret is required"
+            echo "Please configure this secret in the GitHub Environment settings"
+            exit 1
+          fi
+          if [ -z "${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}" ]; then
+            echo "❌ ERROR: OIDC_IDENTITY_PROVIDER_CLIENT_SECRET secret is required"
+            echo "Please configure this secret in the GitHub Environment settings"
+            exit 1
+          fi
+          echo "✅ Required secrets are configured"
+
+      # Read admin_user from SSM if it exists (for credential rotation support)
+      # If SSM parameter doesn't exist, Terraform will use the default "admin" value
+      - name: Read Keycloak Admin User from SSM
+        id: ssm-admin-user
+        run: |
+          SSM_PARAM="/${{ inputs.environment }}/riai/keycloak/admin_user"
+          echo "📋 Checking SSM parameter: ${SSM_PARAM}"
+          
+          ADMIN_USER=$(aws ssm get-parameter --name "${SSM_PARAM}" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || true)
+          
+          if [ -n "${ADMIN_USER}" ] && [ "${ADMIN_USER}" != "None" ]; then
+            echo "✅ Found admin_user in SSM: ${ADMIN_USER}"
+            echo "keycloak_admin_user=${ADMIN_USER}" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ SSM parameter not found - Terraform will use default 'admin' value"
+          fi
+
+      - name: Build Additional Variables
+        id: vars
+        env:
+          TF_VAR_postgresql_password: ${{ secrets.AURORA_MASTER_PASSWORD }}
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_smtp_password: ${{ secrets.SMTP_PASSWORD }}
+          TF_VAR_sso_oidc_provider_id: ${{ vars.SSO_OIDC_PROVIDER_ID }}
+          TF_VAR_oidc_identity_provider_client_id: ${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}
+          TF_VAR_oidc_identity_provider_client_secret: ${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Keycloak admin user (from SSM if rotated, otherwise use Terraform default)
+          if [ -n "${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_user=${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}"$'\n'
+          fi
+          
+          # Keycloak-specific secrets as variables
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
+          
+          # Optional SMTP password
+          if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}smtp_password=${{ secrets.SMTP_PASSWORD }}"$'\n'
+          fi
+          
+          # Client alias (required, defaults to environment name)
+          if [ -n "${{ vars.CLIENT_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ vars.CLIENT_ALIAS }}"$'\n'
+          else
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ inputs.environment }}"$'\n'
+          fi
+          
+          # Optional managed_by variable
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional client display name
+          if [ -n "${{ vars.CLIENT_DISPLAY_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_display_name=${{ vars.CLIENT_DISPLAY_NAME }}"$'\n'
+          fi
+          
+          # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Plan
+        id: plan
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: ${{ inputs.stage }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      # Check if plan failed - only allow Keycloak connectivity errors during destroy
+      - name: Evaluate Plan Result
+        if: steps.plan.outcome == 'failure'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "🔍 Plan failed - analyzing error from log file..."
+          
+          # The opentofu-plan action writes to this file in the working directory
+          PLAN_LOG="tofu-plan-output.log"
+          
+          if [ ! -f "$PLAN_LOG" ]; then
+            echo "❌ Plan log file not found: $PLAN_LOG"
+            echo "ℹ️ Cannot analyze error - failing the job"
+            exit 1
+          fi
+          
+          echo "📋 Plan log file: $PLAN_LOG"
+          echo ""
+          
+          # Check if this is destroy stage AND a known dependency error
+          if [ "${{ inputs.stage }}" == "destroy" ]; then
+            # Pattern 1: Keycloak API is unreachable
+            KEYCLOAK_ERROR_PATTERNS="error sending POST request.*keycloak|keycloak.*500 Internal Server Error|keycloak.*connection refused|keycloak.*timeout|keycloak.*no such host|keycloak.*unreachable"
+            
+            # Pattern 2: Aurora/database SSM parameters are missing (database already deleted)
+            AURORA_SSM_ERROR_PATTERNS="SSM Parameter.*aurora.*couldn't find|reading SSM Parameter.*aurora|aurora.*couldn't find resource"
+            
+            # Combined patterns for dependencies that may be deleted before Keycloak
+            DEPENDENCY_ERROR_PATTERNS="$KEYCLOAK_ERROR_PATTERNS|$AURORA_SSM_ERROR_PATTERNS"
+            
+            if grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$PLAN_LOG" > /dev/null 2>&1; then
+              echo "⚠️ Detected dependency error during destroy"
+              echo "ℹ️ This is expected when dependencies are already deleted (e.g., Aurora database)"
+              echo "ℹ️ The destroy job will handle state cleanup and retry automatically"
+              echo ""
+              echo "🔍 Matched error patterns:"
+              grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$PLAN_LOG" | head -10
+              echo ""
+              echo "KEYCLOAK_UNREACHABLE=true" >> $GITHUB_ENV
+              exit 0
+            fi
+          fi
+          
+          # For all other errors: show the error and fail the job
+          echo "❌ Plan failed with an unexpected error"
+          echo "ℹ️ This is NOT a known dependency issue - failing the job"
+          echo ""
+          echo "📋 Error details from log:"
+          echo "============================================"
+          # Show the last 50 lines which usually contain the error
+          tail -50 "$PLAN_LOG"
+          echo "============================================"
+          exit 1
+
+      # Info message when plan fails due to Keycloak connectivity during destroy
+      - name: Plan Failed - Destroy Will Handle Cleanup
+        if: inputs.stage == 'destroy' && steps.plan.outcome == 'failure' && env.KEYCLOAK_UNREACHABLE == 'true'
+        run: |
+          echo "⚠️ Plan failed due to Keycloak connectivity issue during destroy stage"
+          echo "ℹ️ The destroy job will handle state cleanup and retry automatically"
+          echo "📋 Continuing to destroy job..."
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/eks
+    permissions:
+      id-token: write
+      contents: write
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip-apply
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # Read admin_user from SSM if it exists (for credential rotation support)
+      - name: Read Keycloak Admin User from SSM
+        id: ssm-admin-user
+        run: |
+          SSM_PARAM="/${{ inputs.environment }}/riai/keycloak/admin_user"
+          echo "📋 Checking SSM parameter: ${SSM_PARAM}"
+          
+          ADMIN_USER=$(aws ssm get-parameter --name "${SSM_PARAM}" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || true)
+          
+          if [ -n "${ADMIN_USER}" ] && [ "${ADMIN_USER}" != "None" ]; then
+            echo "✅ Found admin_user in SSM: ${ADMIN_USER}"
+            echo "keycloak_admin_user=${ADMIN_USER}" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ SSM parameter not found - Terraform will use default 'admin' value"
+          fi
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Keycloak admin user (from SSM if rotated, otherwise use Terraform default)
+          if [ -n "${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_user=${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}"$'\n'
+          fi
+          
+          # Keycloak-specific secrets as variables
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
+          
+          # Optional SMTP password
+          if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}smtp_password=${{ secrets.SMTP_PASSWORD }}"$'\n'
+          fi
+          
+          # Client alias (required, defaults to environment name)
+          if [ -n "${{ vars.CLIENT_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ vars.CLIENT_ALIAS }}"$'\n'
+          else
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ inputs.environment }}"$'\n'
+          fi
+          
+          # Optional managed_by variable
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional client display name
+          if [ -n "${{ vars.CLIENT_DISPLAY_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_display_name=${{ vars.CLIENT_DISPLAY_NAME }}"$'\n'
+          fi
+          
+          # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Verify Keycloak Deployment
+        run: |
+          NAMESPACE="keycloak"
+          MAX_WAIT=300  # 5 minutes timeout
+          INTERVAL=15
+          
+          echo "=> Verifying Keycloak deployment in namespace: $NAMESPACE"
+          echo "=> Waiting up to ${MAX_WAIT}s for pods to stabilize..."
+          
+          # Wait for pods to exist
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            POD_COUNT=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | wc -l)
+            if [ "$POD_COUNT" -gt 0 ]; then
+              echo "Found $POD_COUNT pod(s) in namespace $NAMESPACE"
+              break
+            fi
+            echo "Waiting for pods to be created... (${elapsed}s elapsed)"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ "$POD_COUNT" -eq 0 ]; then
+            echo "❌ ERROR: No pods found in namespace $NAMESPACE after ${MAX_WAIT}s"
+            exit 1
+          fi
+          
+          # Wait for all pods to reach a stable state (Running or Completed)
+          echo "=> Waiting for pods to reach stable state (Running/Completed)..."
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            UNSTABLE=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v -E "Running|Completed|Succeeded" || true)
+            
+            if [ -z "$UNSTABLE" ]; then
+              echo "All pods are in stable state!"
+              break
+            fi
+            
+            # Check for crash loops or errors
+            FAILED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -E "Error|CrashLoopBackOff|ImagePullBackOff" || true)
+            if [ -n "$FAILED" ]; then
+              echo "❌ ERROR: Some pods are in failed state:"
+              echo "$FAILED"
+              echo ""
+              echo "Pod events:"
+              kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' | tail -20
+              exit 1
+            fi
+            
+            echo "Waiting for pods to stabilize... (${elapsed}s elapsed)"
+            echo "Pending pods:"
+            echo "$UNSTABLE"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ $elapsed -ge $MAX_WAIT ]; then
+            echo "❌ ERROR: Pods did not stabilize within ${MAX_WAIT}s"
+            kubectl get pods -n "$NAMESPACE" -o wide
+            exit 1
+          fi
+          
+          # Final verification
+          echo "=> Final pod status:"
+          kubectl get pods -n "$NAMESPACE" -o wide
+          
+          echo "✅ All Keycloak pods are in stable state!"
+
+      - name: Export outputs to YAML
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          OUTPUT_DIR="../../environments/${ENV_NAME}/outputs"
+          
+          mkdir -p "$OUTPUT_DIR"
+          
+          # Generate YAML output file
+          echo "# Keycloak Deployment Outputs" > "$OUTPUT_DIR/keycloak.yaml"
+          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/keycloak.yaml"
+          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/keycloak.yaml"
+          echo "" >> "$OUTPUT_DIR/keycloak.yaml"
+          
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/keycloak.yaml"
+          
+          echo "Outputs exported to $OUTPUT_DIR/keycloak.yaml"
+
+      - name: Commit outputs to repository
+        uses: ./.github/actions/commit-outputs
+        with:
+          commit_message: "chore: Update Keycloak outputs for ${{ inputs.environment }} [skip ci]"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/keycloak.yaml"
+
+      - name: Tag deployment
+        continue-on-error: true
+        run: |
+          TAG="keycloak-${{ inputs.environment }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f -a "$TAG" \
+            -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -m "Actor: ${{ github.actor }}" \
+            -m "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -m "Ref: ${{ github.ref_name }}"
+          git push origin "$TAG" --force
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
+  opentofu-destroy:
+    name: OpenTofu Destroy - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'destroy'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/eks
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip-destroy
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # Read admin_user from SSM if it exists (for credential rotation support)
+      - name: Read Keycloak Admin User from SSM
+        id: ssm-admin-user
+        run: |
+          SSM_PARAM="/${{ inputs.environment }}/riai/keycloak/admin_user"
+          echo "📋 Checking SSM parameter: ${SSM_PARAM}"
+          
+          ADMIN_USER=$(aws ssm get-parameter --name "${SSM_PARAM}" --with-decryption --query 'Parameter.Value' --output text 2>/dev/null || true)
+          
+          if [ -n "${ADMIN_USER}" ] && [ "${ADMIN_USER}" != "None" ]; then
+            echo "✅ Found admin_user in SSM: ${ADMIN_USER}"
+            echo "keycloak_admin_user=${ADMIN_USER}" >> $GITHUB_OUTPUT
+          else
+            echo "ℹ️ SSM parameter not found - Terraform will use default 'admin' value"
+          fi
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Keycloak admin user (from SSM if rotated, otherwise use Terraform default)
+          if [ -n "${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_user=${{ steps.ssm-admin-user.outputs.keycloak_admin_user }}"$'\n'
+          fi
+          
+          # Keycloak-specific secrets as variables (required for plan consistency)
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
+          
+          # Optional SMTP password
+          if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}smtp_password=${{ secrets.SMTP_PASSWORD }}"$'\n'
+          fi
+          
+          # Client alias
+          if [ -n "${{ vars.CLIENT_ALIAS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ vars.CLIENT_ALIAS }}"$'\n'
+          else
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_alias=${{ inputs.environment }}"$'\n'
+          fi
+          
+          # Optional managed_by variable
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional client display name
+          if [ -n "${{ vars.CLIENT_DISPLAY_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}client_display_name=${{ vars.CLIENT_DISPLAY_NAME }}"$'\n'
+          fi
+          
+          # Optional ALB integration (disable if ALB not deployed yet)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply (Destroy)
+        id: destroy
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      # Check if destroy failed - only allow fallback for Keycloak connectivity errors
+      - name: Evaluate Destroy Result
+        id: evaluate-destroy
+        if: always()
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          # The opentofu-apply action writes to this file in the working directory
+          APPLY_LOG="tofu-apply-output.log"
+          
+          # Check if the log file exists (indicates the action ran)
+          if [ ! -f "$APPLY_LOG" ]; then
+            echo "ℹ️ No apply log found - destroy step may not have run or succeeded without logging"
+            echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+            exit 0
+          fi
+          
+          # Check if there were any errors in the log
+          if ! grep -qE "Error:|❌|exit code:" "$APPLY_LOG"; then
+            echo "✅ Destroy completed successfully (no errors in log)"
+            echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+            exit 0
+          fi
+          
+          echo "🔍 Destroy had errors - analyzing log file..."
+          echo "📋 Apply log file: $APPLY_LOG"
+          echo ""
+          
+          # Pattern 1: Keycloak API is unreachable
+          KEYCLOAK_ERROR_PATTERNS="error sending POST request.*keycloak|keycloak.*500 Internal Server Error|keycloak.*connection refused|keycloak.*timeout|keycloak.*no such host|keycloak.*unreachable"
+          
+          # Pattern 2: Aurora/database SSM parameters are missing (database already deleted)
+          AURORA_SSM_ERROR_PATTERNS="SSM Parameter.*aurora.*couldn't find|reading SSM Parameter.*aurora|aurora.*couldn't find resource"
+          
+          # Pattern 3: Kubernetes API auth errors (token expired, unauthorized)
+          K8S_ERROR_PATTERNS="failed to delete kubernetes resource.*Unauthorized|kubernetes.*Unauthorized|kubectl.*Unauthorized"
+          
+          # Combined patterns for dependencies that may be deleted before Keycloak
+          DEPENDENCY_ERROR_PATTERNS="$KEYCLOAK_ERROR_PATTERNS|$AURORA_SSM_ERROR_PATTERNS|$K8S_ERROR_PATTERNS"
+          
+          if grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$APPLY_LOG" > /dev/null 2>&1; then
+            echo "⚠️ Detected dependency error during destroy"
+            echo "ℹ️ This is expected when dependencies are already deleted (e.g., Aurora database)"
+            echo "ℹ️ Will attempt state cleanup and retry destroy"
+            echo ""
+            echo "🔍 Matched error patterns:"
+            grep -iE "$DEPENDENCY_ERROR_PATTERNS" "$APPLY_LOG" | head -10
+            echo ""
+            echo "DESTROY_NEEDS_FALLBACK=true" >> $GITHUB_ENV
+            exit 0
+          fi
+          
+          # For all other errors: show the error and fail the job
+          echo "❌ Destroy failed with an unexpected error"
+          echo "ℹ️ This is NOT a known dependency issue - failing the job"
+          echo ""
+          echo "📋 Error details from log:"
+          echo "============================================"
+          # Show the last 50 lines which usually contain the error
+          tail -50 "$APPLY_LOG"
+          echo "============================================"
+          echo "DESTROY_NEEDS_FALLBACK=false" >> $GITHUB_ENV
+          exit 1
+
+      - name: Fallback - Remove Problematic Resources from State
+        if: always() && env.DESTROY_NEEDS_FALLBACK == 'true'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "⚠️ Dependency error detected - performing state cleanup"
+          echo "🔧 Removing resources that require external API access from state"
+          echo "   This is necessary when dependencies are deleted (e.g., database, Keycloak API)"
+          echo ""
+          
+          # List all resources in state
+          echo "📋 Current state resources:"
+          tofu state list || true
+          echo ""
+          
+          # Remove ALL Keycloak provider resources (keycloak_realm, keycloak_user, keycloak_client, etc.)
+          # These all require Keycloak API access for refresh/destroy
+          echo "🗑️ Removing all keycloak_* resources from state..."
+          for resource in $(tofu state list 2>/dev/null | grep "^keycloak_" || true); do
+            echo "   Removing: $resource"
+            tofu state rm "$resource" || echo "   ⚠️ Could not remove $resource (may not exist)"
+          done
+          
+          # Remove kubectl_manifest resources (may fail with Unauthorized if K8s auth expires)
+          echo "🗑️ Removing kubectl_manifest resources from state..."
+          for resource in $(tofu state list 2>/dev/null | grep "^kubectl_manifest" || true); do
+            echo "   Removing: $resource"
+            tofu state rm "$resource" || echo "   ⚠️ Could not remove $resource (may not exist)"
+          done
+          
+          # Remove null_resource.keycloak_readiness if it exists
+          echo "🗑️ Removing keycloak readiness check from state..."
+          tofu state rm "null_resource.keycloak_readiness" 2>/dev/null || echo "   ⚠️ null_resource.keycloak_readiness not found"
+          
+          echo ""
+          echo "✅ Problematic resources removed from state"
+          echo "📋 Remaining resources:"
+          tofu state list || true
+
+      - name: Fallback - Retry Destroy
+        if: always() && env.DESTROY_NEEDS_FALLBACK == 'true'
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          # Use -refresh=false to skip data source evaluation when dependencies are deleted
+          additional-args: -refresh=false ${{ inputs.ot_command_arguments }}
+
+      - name: Restore cluster access (cleanup runner IP)
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}

@@ -1,0 +1,117 @@
+name: 'Checkov Security Scan'
+description: 'Run Checkov security and compliance scan on Infrastructure as Code'
+author: 'RIAI DevOps'
+
+inputs:
+  directory:
+    description: "Directory to scan"
+    required: true
+
+  framework:
+    description: "IaC framework (terraform, cloudformation, kubernetes, helm, arm)"
+    required: true
+  
+  soft-fail:
+    description: "Do not fail pipeline if issues found"
+    required: false
+    default: "false"
+  
+  output-format:
+    description: "Output format (cli, json, junitxml, sarif)"
+    required: false
+    default: "cli"
+
+  output-file:
+    description: "Output file name (used for sarif/json)"
+    required: false
+    default: "checkov-results.sarif"
+  
+  skip-check:
+    description: "Wthether to apply the central Checkov denylist (checkov-denylist.yml)"
+    required: false
+    default: "true"
+
+  checkov-version:
+    description: "Checkov version (latest or specific version)"
+    required: false
+    default: "latest"
+  
+  baseline:
+    description: 'Path to a baseline file to compare against'
+    required: false
+    default: ''
+
+outputs:
+  exit-code:
+    description: "Exit code from Checkov scan"
+    value: ${{ steps.checkov.outputs.exit-code }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    
+    - name: Install Checkov
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        if [ "${{ inputs.checkov-version }}" = "latest" ]; then
+          pip install checkov
+        else
+          pip install "checkov==${{ inputs.checkov-version }}"
+        fi
+    
+    - name: Run Checkov Scan
+      id: checkov
+      shell: bash
+      run: |
+        set +e
+        pwd
+        ARGS=( -d "${{ inputs.directory }}" --framework "${{ inputs.framework }}" )
+
+        if [ -n "${{ inputs.skip-check }}" ]; then
+          ARGS+=( --config-file .github/actions/iac-checkov/checkov-denylist.yml )
+        fi
+
+        if [ "${{ inputs.output-format }}" = "sarif" ]; then
+          ARGS+=( -o sarif --output-file-path "${{ inputs.output-file }}" )
+        else
+          ARGS+=( -o "${{ inputs.output-format }}" )
+        fi
+
+        echo "Running Checkov... with arguments: ${ARGS[*]}"
+        checkov "${ARGS[@]}"
+
+        EXIT_CODE=$?
+        echo "exit-code=$EXIT_CODE" >> $GITHUB_OUTPUT
+
+    - name: Upload SARIF to GitHub Security tab   #for Testing Security Tab integration, will remove later 
+      if: always()
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.output-file }}
+
+    #- name: Upload SARIF
+    #  if: always() && inputs.output-format == 'sarif'
+    #  uses: github/codeql-action/upload-sarif@v3
+    #  with:
+    #    sarif_file: ${{ inputs.output-file }}
+
+    #- name: Upload Artifact
+    #  if: always() && inputs.output-format == 'sarif'
+    #  uses: actions/upload-artifact@v5
+    #  with:
+    #    name: checkov-results
+    #    path: ${{ inputs.output-file }}
+    #    retention-days: 5
+    #    if-no-files-found: ignore
+
+    - name: Fail pipeline if needed
+      if: inputs.soft-fail != 'true' && steps.scan.outputs.exit-code != '0'
+      shell: bash
+      run: |
+        echo "Checkov detected issues. Failing pipeline."
+        exit 1

@@ -1,0 +1,267 @@
+# =============================================================================
+# Example Terraform Variables for LiteLLM
+# =============================================================================
+# Copy this file to terraform.tfvars and adjust values as needed
+# =============================================================================
+
+# Environment Configuration
+environment_name = "dev01"
+aws_region       = "eu-central-1"
+product          = "riai"
+client_id        = "312826"
+owner            = "team-riai"
+managed_by       = "terraform"
+
+# EKS Configuration (leave empty to use SSM lookup)
+eks_cluster_name = ""
+
+# LiteLLM Basic Configuration
+litellm_namespace    = "litellm"
+litellm_release_name = "litellm"
+litellm_replicas     = 1
+
+# =============================================================================
+# Image Configuration
+# =============================================================================
+# By default, the official LiteLLM image from ghcr.io/berriai/litellm is used.
+# To use a custom image with MCP dependencies pre-installed:
+#
+# 1. Run the build_litellm_image.yml workflow to build and push to ECR
+# 2. Uncomment and set these variables:
+#
+# litellm_image_repository = "123456789.dkr.ecr.eu-west-1.amazonaws.com/reinvention-ai/litellm-custom"
+# litellm_image_tag        = "main-20240101-abc123"
+#
+# For official image, leave repository empty:
+litellm_image_tag = "main-latest"
+
+# =============================================================================
+# Authentication (all auto-generated if not set, stored in SSM)
+# =============================================================================
+# Master key for API access (auto-generated if empty)
+# litellm_master_key = "sk-your-secret-master-key-here"
+
+# UI credentials for admin dashboard (auto-generated if empty)
+# See: https://docs.litellm.ai/docs/proxy/ui
+# litellm_ui_username = "admin"
+# litellm_ui_password = "your-secure-password"
+
+# Model Configuration Example
+# litellm_model_list = [
+#   {
+#     model_name = "gpt-4"
+#     litellm_params = {
+#       model    = "azure/gpt-4"
+#       api_key  = "os.environ/AZURE_API_KEY"
+#       api_base = "https://your-resource.openai.azure.com"
+#     }
+#   },
+#   {
+#     model_name = "claude-3"
+#     litellm_params = {
+#       model   = "anthropic/claude-3-opus-20240229"
+#       api_key = "os.environ/ANTHROPIC_API_KEY"
+#     }
+#   },
+#   {
+#     model_name = "bedrock-claude"
+#     litellm_params = {
+#       model      = "bedrock/us.anthropic.claude-3-sonnet-20240229-v1:0"
+#       aws_region = "eu-central-1"
+#     }
+#   }
+# ]
+
+# Additional Environment Variables (stored as Kubernetes Secret)
+# litellm_extra_env = {
+#   AZURE_API_KEY     = "your-azure-key"
+#   ANTHROPIC_API_KEY = "your-anthropic-key"
+#   OPENAI_API_KEY    = "your-openai-key"
+# }
+
+# =============================================================================
+# IRSA & Automated Model Configuration (recommended)
+# =============================================================================
+# Instead of hardcoding API keys in litellm_extra_env, use AWS Secrets Manager
+# combined with IRSA for secure, automated model setup.
+#
+# Step 1: Enable IRSA and Bedrock
+# enable_irsa    = true
+# enable_bedrock = true
+#
+# Step 2: Define secrets to pull from AWS Secrets Manager
+# Each key becomes an environment variable in the LiteLLM pod.
+# The Azure OpenAI secret is a JSON object with "api_key" and "endpoint" fields.
+# litellm_model_secrets = {
+#   AZURE_OPENAI_API_KEY  = { secret_name = "riai/dev/azure-openai", secret_key = "api_key" }
+#   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/dev/azure-openai", secret_key = "endpoint" }
+#   ANTHROPIC_API_KEY     = { secret_name = "riai/dev/anthropic-api-key" }
+# }
+#
+# Step 3: Configure models using os.environ/ references for secrets
+# litellm_model_list = [
+#   {
+#     model_name = "gpt-4o-mini"
+#     litellm_params = {
+#       model       = "azure/gpt-4o-mini"
+#       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+#       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+#       api_version = "2024-10-21"
+#     }
+#   },
+#   {
+#     model_name = "gpt-4o"
+#     litellm_params = {
+#       model       = "azure/gpt-4o"
+#       api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+#       api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+#       api_version = "2024-10-21"
+#     }
+#   },
+#   {
+#     model_name = "claude-3-5-sonnet"
+#     litellm_params = {
+#       model   = "anthropic/claude-3-5-sonnet-20241022"
+#       api_key = "os.environ/ANTHROPIC_API_KEY"
+#     }
+#   },
+#   {
+#     # Bedrock models need NO API key — IRSA provides credentials
+#     model_name = "bedrock-claude-sonnet"
+#     litellm_params = {
+#       model           = "bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0"
+#       aws_region_name = "us-east-1"
+#     }
+#   },
+#   {
+#     model_name = "bedrock-claude-haiku"
+#     litellm_params = {
+#       model           = "bedrock/us.anthropic.claude-3-5-haiku-20241022-v1:0"
+#       aws_region_name = "us-east-1"
+#     }
+#   }
+# ]
+
+# =============================================================================
+# Database Configuration
+# =============================================================================
+# litellm_database_mode controls how LiteLLM persists teams, keys, and spend data:
+#
+#   "none"     - No database (in-memory only, loses data on restart)
+#   "embedded" - Helm chart's built-in PostgreSQL (recommended for dev/test)
+#   "external" - External PostgreSQL (Aurora) - recommended for production
+#
+# For teams/keys to work, a database is REQUIRED. Use "embedded" for non-prod.
+litellm_database_mode = "embedded"
+
+# For external mode, the database URL is read from SSM automatically:
+#   /{environment}/riai/aurora/endpoint, /port, /master_username, /master_password, /database_name
+# Or override with:
+# litellm_database_url = "postgresql://user:pass@host:5432/litellm"
+
+# =============================================================================
+# Redis Configuration (optional - for caching and rate limiting)
+# =============================================================================
+litellm_use_redis = false
+
+# Namespace Configuration
+create_namespace = true
+
+# Service Configuration
+litellm_service_type = "ClusterIP"
+litellm_service_port = 4000
+
+# Resource Limits
+# litellm_resources = {
+#   requests = {
+#     cpu    = "250m"
+#     memory = "256Mi"
+#   }
+#   limits = {
+#     cpu    = "1000m"
+#     memory = "1Gi"
+#   }
+# }
+
+# Ingress Configuration (optional)
+litellm_ingress_enabled = false
+# litellm_ingress_host    = "litellm.example.com"
+# litellm_ingress_class   = "alb"
+# litellm_ingress_annotations = {
+#   "alb.ingress.kubernetes.io/scheme"      = "internal"
+#   "alb.ingress.kubernetes.io/target-type" = "ip"
+# }
+
+# HPA Configuration (optional)
+litellm_hpa_enabled = false
+# litellm_hpa_min_replicas  = 1
+# litellm_hpa_max_replicas  = 5
+# litellm_hpa_target_cpu    = 80
+# litellm_hpa_target_memory = 80
+
+# PDB Configuration (optional)
+litellm_pdb_enabled = false
+# litellm_pdb_min_available = 1
+
+# =============================================================================
+# MCP Server Configuration (optional - for tool calling)
+# =============================================================================
+# MCP (Model Context Protocol) servers provide additional tools to LLMs.
+# API keys are stored in AWS Secrets Manager and injected as env vars.
+# Requires custom LiteLLM image with MCP dependencies pre-installed.
+#
+# 1. Build custom image with build_litellm_image.yml workflow
+# 2. Create secrets in AWS Secrets Manager
+# 3. Configure MCP servers below
+#
+# litellm_mcp_secrets = {
+#   POLLINATIONS_API_KEY = { secret_name = "riai/dev/pollinations-api-key" }
+#   TAVILY_API_KEY       = { secret_name = "riai/dev/tavily-api-key" }
+# }
+#
+# litellm_mcp_servers = {
+#   # Stdio MCP server example (Pollinations - image/text/audio generation)
+#   umappollination = {
+#     transport   = "stdio"
+#     command     = "node"
+#     args        = ["/usr/local/lib/node_modules/@pollinations/model-context-protocol/pollinations-mcp.js"]
+#     env         = { POLLINATIONS_API_KEY = "os.environ/POLLINATIONS_API_KEY" }
+#     description = "Pollinations AI image generation MCP server"
+#   }
+#
+#   # Stdio MCP server example (Tavily - web search)
+#   umaptavily = {
+#     transport   = "stdio"
+#     command     = "node"
+#     args        = ["/usr/local/lib/node_modules/tavily-mcp/build/index.js"]
+#     env         = { TAVILY_API_KEY = "os.environ/TAVILY_API_KEY" }
+#     description = "Tavily web search MCP server"
+#   }
+#
+#   # Stdio MCP server example (Fetch - web content retrieval, no API key needed)
+#   umapfetch = {
+#     transport   = "stdio"
+#     command     = "/usr/bin/python"
+#     args        = ["-m", "mcp_server_fetch"]
+#     env         = { PYTHONIOENCODING = "utf-8" }
+#     description = "Fetch MCP server for web content retrieval"
+#   }
+#
+#   # Stdio MCP server example (Skillz - no API key needed)
+#   umapskills = {
+#     transport   = "stdio"
+#     command     = "/usr/bin/skillz"
+#     args        = ["/app/.skillz"]
+#     env         = {}
+#     description = "Skillz MCP server"
+#   }
+#
+#   # HTTP MCP server example
+#   # http_example = {
+#   #   transport   = "http"
+#   #   url         = "https://mcp.example.com/mcp"
+#   #   auth_type   = "bearer_token"
+#   #   auth_value  = "os.environ/HTTP_MCP_TOKEN"
+#   #   description = "HTTP MCP server example"
+#   # }
+# }

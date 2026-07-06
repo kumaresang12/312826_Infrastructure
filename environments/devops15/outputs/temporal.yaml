@@ -1,0 +1,21 @@
+# Temporal Deployment Outputs
+# Generated: 2026-02-06T14:00:59Z
+# Environment: devops15
+
+domain_name: riai-le.accenture.com
+environment_name: devops15
+environment_type: sandbox
+helm_release_status: deployed
+helm_release_version: 0.73.1
+keycloak_realm_url: https://devops15.riai-le.accenture.com/keycloak/realms/riai-sec
+namespace: temporal
+ssm_prefix: /devops15/riai
+temporal_external_url: https://devops15.riai-le.accenture.com/temporal
+temporal_frontend_service: temporal-frontend-headless.temporal.svc.cluster.local:7233
+temporal_listener_rule_arn: arn:aws:elasticloadbalancing:eu-west-1:787673060237:listener-rule/app/devops15-riai-alb/9c5d467c69a4274c/4911cac72fdb2fcb/93da3050bf61469a
+temporal_release_name: temporal
+temporal_sso_callback_url: https://devops15.riai-le.accenture.com/temporal/auth/sso/callback
+temporal_target_group_arn: arn:aws:elasticloadbalancing:eu-west-1:787673060237:targetgroup/temporal-devops15-web-tg/77935fb87bd71208
+temporal_target_group_name: temporal-devops15-web-tg
+temporal_web_endpoint: temporal-web.temporal.svc.cluster.local:8080
+temporal_web_nodeport: 31681

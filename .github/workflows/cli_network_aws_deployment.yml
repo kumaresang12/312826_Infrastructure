@@ -1,0 +1,1143 @@
+
+name: CLI Network AWS Deployment
+run-name: "CLI Network AWS Deployment [${{ inputs.target_environment }} / ${{ inputs.execution_mode }}]"
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: 'Target Environment (GitHub Environment with all configuration variables)'
+        required: true
+        default: ''
+        type: string
+      execution_mode:
+        description: 'Execution Mode'
+        required: true
+        default: 'connectioncheck'
+        type: choice
+        options: [connectioncheck, plan, apply]
+
+  workflow_call:
+    inputs:
+      target_environment:
+        description: 'Target Environment (GitHub Environment with all configuration variables)'
+        required: true
+        type: string
+      execution_mode:
+        description: 'Execution Mode'
+        required: true
+        type: string
+    outputs:
+      vpc_exists:
+        description: 'Whether VPC already exists (plan stage only)'
+        value: ${{ jobs.plan-vpc.outputs.vpc_exists }}
+      vpc_id:
+        description: 'VPC ID (from plan or create)'
+        value: ${{ jobs.plan-vpc.outputs.vpc_id || jobs.create-vpc.outputs.vpc_id }}
+
+env:
+  OUTPUTS_BUCKET: 'riai-infrastructure-outputs'
+
+jobs:
+  load-target-config:
+    name: Load Target configuration from Environment
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target_environment }}
+    outputs:
+      aws_region: ${{ steps.target-vars.outputs.aws_region }}
+      client_id: ${{ steps.target-vars.outputs.client_id }}
+      environment_type: ${{ steps.target-vars.outputs.environment_type }}
+      hub_account_name: ${{ steps.target-vars.outputs.hub_account_name }}
+      managed_by: ${{ steps.target-vars.outputs.managed_by }}
+      owner: ${{ steps.target-vars.outputs.owner }}
+      product: ${{ steps.target-vars.outputs.product }}
+      aws_account_name: ${{ steps.target-vars.outputs.aws_account_name }}
+      vpc_block: ${{ steps.target-vars.outputs.vpc_block }}
+      public_subnet_01_block: ${{ steps.target-vars.outputs.public_subnet_01_block }}
+      public_subnet_02_block: ${{ steps.target-vars.outputs.public_subnet_02_block }}
+      private_subnet_01_block: ${{ steps.target-vars.outputs.private_subnet_01_block }}
+      private_subnet_02_block: ${{ steps.target-vars.outputs.private_subnet_02_block }}
+      private_subnet_03_block: ${{ steps.target-vars.outputs.private_subnet_03_block }}
+      private_subnet_04_block: ${{ steps.target-vars.outputs.private_subnet_04_block }}
+    steps:
+      - name: Load Target Environment Variables
+        id: target-vars
+        run: |
+          echo "========== Target Configuration =========="
+          echo "Loading from environment: ${{ inputs.target_environment }}"
+          echo ""
+          
+          # Read Target configuration from Environment Variables
+          AWS_REGION="${{ vars.AWS_REGION }}"
+          CLIENT_ID="${{ vars.CLIENT_ID }}"
+          ENVIRONMENT_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          HUB_ACCOUNT_NAME="${{ vars.HUB_ACCOUNT_NAME }}"
+          MANAGED_BY="${{ vars.MANAGED_BY }}"
+          OWNER="${{ vars.OWNER }}"
+          PRODUCT="${{ vars.PRODUCT }}"
+          AWS_ACCOUNT_NAME="${{ vars.AWS_ACCOUNT_NAME }}"
+          VPC_BLOCK="${{ vars.VPC_BLOCK }}"
+          
+          # Validate required variables
+          MISSING=""
+          [ -z "$AWS_REGION" ] && MISSING="$MISSING AWS_REGION"
+          [ -z "$CLIENT_ID" ] && MISSING="$MISSING CLIENT_ID"
+          [ -z "$ENVIRONMENT_TYPE" ] && MISSING="$MISSING ENVIRONMENT_TYPE"
+          [ -z "$HUB_ACCOUNT_NAME" ] && MISSING="$MISSING HUB_ACCOUNT_NAME"
+          [ -z "$MANAGED_BY" ] && MISSING="$MISSING MANAGED_BY"
+          [ -z "$OWNER" ] && MISSING="$MISSING OWNER"
+          [ -z "$PRODUCT" ] && MISSING="$MISSING PRODUCT"
+          [ -z "$AWS_ACCOUNT_NAME" ] && MISSING="$MISSING AWS_ACCOUNT_NAME"
+          [ -z "$VPC_BLOCK" ] && MISSING="$MISSING VPC_BLOCK"
+          
+          if [ -n "$MISSING" ]; then
+            echo "❌ ERROR: Missing required environment variables in ${{ inputs.target_environment }}:"
+            echo "  $MISSING"
+            exit 1
+          fi
+          
+          # Calculate subnet CIDRs from VPC_BLOCK
+          # Extract VPC base (first two octets) and prefix length
+          VPC_BASE=$(echo "$VPC_BLOCK" | cut -d'.' -f1-2)
+          VPC_PREFIX=$(echo "$VPC_BLOCK" | cut -d'/' -f2)
+          VPC_THIRD_OCTET=$(echo "$VPC_BLOCK" | cut -d'.' -f3)
+          
+          # Validate VPC_BLOCK format and alignment
+          if ! echo "$VPC_BLOCK" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$'; then
+            echo "❌ ERROR: Invalid VPC_BLOCK format: $VPC_BLOCK"
+            echo "   Expected format: x.x.x.x/prefix (e.g., 10.112.0.0/16)"
+            exit 1
+          fi
+          
+          # Validate prefix length - this subnet layout requires /16
+          if [ "$VPC_PREFIX" != "16" ]; then
+            echo "❌ ERROR: VPC_BLOCK must be a /16 CIDR for this subnet layout"
+            echo "   Current: $VPC_BLOCK (/$VPC_PREFIX)"
+            echo "   Required: x.y.0.0/16"
+            echo ""
+            echo "   The subnet layout uses:"
+            echo "     - Public:  /22 subnets at .0.0 and .4.0"
+            echo "     - Private: /18 subnets at .64.0 and .128.0"
+            echo "     - Private: /22 subnets at .192.0 and .196.0"
+            echo "   These require a /16 VPC to fit within the address space."
+            exit 1
+          fi
+          
+          # Validate alignment (third octet must be 0 for /16)
+          if [ "$VPC_THIRD_OCTET" != "0" ]; then
+            echo "❌ ERROR: VPC_BLOCK /16 must be aligned (third octet must be 0)"
+            echo "   Current: $VPC_BLOCK"
+            echo "   Expected: ${VPC_BASE}.0.0/16"
+            exit 1
+          fi
+          
+          # Subnet layout for /16 VPC:
+          #   Public:  2x /22 = 2048 IPs  (0.0-3.255, 4.0-7.255)
+          #   Private: 2x /18 = 32768 IPs (64.0-127.255, 128.0-191.255)
+          #   Private: 2x /22 = 2048 IPs  (192.0-195.255, 196.0-199.255)
+          PUBLIC_SUBNET_01="${VPC_BASE}.0.0/22"
+          PUBLIC_SUBNET_02="${VPC_BASE}.4.0/22"
+          PRIVATE_SUBNET_01="${VPC_BASE}.64.0/18"
+          PRIVATE_SUBNET_02="${VPC_BASE}.128.0/18"
+          PRIVATE_SUBNET_03="${VPC_BASE}.192.0/22"
+          PRIVATE_SUBNET_04="${VPC_BASE}.196.0/22"
+          
+          # Write to GITHUB_OUTPUT
+          echo "aws_region=$AWS_REGION" >> "$GITHUB_OUTPUT"
+          echo "client_id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+          echo "environment_type=$ENVIRONMENT_TYPE" >> "$GITHUB_OUTPUT"
+          echo "hub_account_name=$HUB_ACCOUNT_NAME" >> "$GITHUB_OUTPUT"
+          echo "managed_by=$MANAGED_BY" >> "$GITHUB_OUTPUT"
+          echo "owner=$OWNER" >> "$GITHUB_OUTPUT"
+          echo "product=$PRODUCT" >> "$GITHUB_OUTPUT"
+          echo "aws_account_name=$AWS_ACCOUNT_NAME" >> "$GITHUB_OUTPUT"
+          echo "vpc_block=$VPC_BLOCK" >> "$GITHUB_OUTPUT"
+          echo "public_subnet_01_block=$PUBLIC_SUBNET_01" >> "$GITHUB_OUTPUT"
+          echo "public_subnet_02_block=$PUBLIC_SUBNET_02" >> "$GITHUB_OUTPUT"
+          echo "private_subnet_01_block=$PRIVATE_SUBNET_01" >> "$GITHUB_OUTPUT"
+          echo "private_subnet_02_block=$PRIVATE_SUBNET_02" >> "$GITHUB_OUTPUT"
+          echo "private_subnet_03_block=$PRIVATE_SUBNET_03" >> "$GITHUB_OUTPUT"
+          echo "private_subnet_04_block=$PRIVATE_SUBNET_04" >> "$GITHUB_OUTPUT"
+          
+          # Display loaded values
+          echo "AWS Region:              $AWS_REGION"
+          echo "AWS Account Name:        $AWS_ACCOUNT_NAME"
+          echo "Hub Account Name:        $HUB_ACCOUNT_NAME"
+          echo "Client ID:               $CLIENT_ID"
+          echo "Environment Type:        $ENVIRONMENT_TYPE"
+          echo "Managed By:              $MANAGED_BY"
+          echo "Owner:                   $OWNER"
+          echo "Product:                 $PRODUCT"
+          echo ""
+          echo "VPC Block:               $VPC_BLOCK"
+          echo "  Public Subnet 01:      $PUBLIC_SUBNET_01"
+          echo "  Public Subnet 02:      $PUBLIC_SUBNET_02"
+          echo "  Private Subnet 01:     $PRIVATE_SUBNET_01"
+          echo "  Private Subnet 02:     $PRIVATE_SUBNET_02"
+          echo "  Private Subnet 03:     $PRIVATE_SUBNET_03"
+          echo "  Private Subnet 04:     $PRIVATE_SUBNET_04"
+          echo "========================================="
+
+  load-hub-config:
+    name: Load Hub configuration from Environment
+    runs-on: ubuntu-latest
+    needs: load-target-config
+    environment: account_${{ needs.load-target-config.outputs.hub_account_name }}
+    outputs:
+      hub_account_id: ${{ steps.hub-vars.outputs.hub_account_id }}
+      hub_aws_region: ${{ steps.hub-vars.outputs.hub_aws_region }}
+      hub_vpc_id: ${{ steps.hub-vars.outputs.hub_vpc_id }}
+      hub_transit_gw_id: ${{ steps.hub-vars.outputs.hub_transit_gw_id }}
+      hub_public_route_table_id: ${{ steps.hub-vars.outputs.hub_public_route_table_id }}
+      hub_private_route_table_id: ${{ steps.hub-vars.outputs.hub_private_route_table_id }}
+      hub_transit_gw_route_table_id: ${{ steps.hub-vars.outputs.hub_transit_gw_route_table_id }}
+      hub_vpc_block: ${{ steps.hub-vars.outputs.hub_vpc_block }}
+    steps:
+      - name: Load Hub Environment Variables
+        id: hub-vars
+        run: |
+          echo "========== Hub Configuration =========="
+          echo "Loading from environment: account_${{ needs.load-target-config.outputs.hub_account_name }}"
+          echo ""
+          
+          # Read Hub configuration from Environment Variables
+          HUB_ACCOUNT_ID="${{ vars.ACCOUNT_ID }}"
+          HUB_AWS_REGION="${{ vars.REGION }}"
+          HUB_VPC_ID="${{ vars.VPC_ID }}"
+          HUB_TRANSIT_GW_ID="${{ vars.TRANSIT_GW_ID }}"
+          HUB_PUBLIC_RT="${{ vars.PUBLIC_ROUTE_TABLE_ID }}"
+          HUB_PRIVATE_RT="${{ vars.PRIVATE_ROUTE_TABLE_ID }}"
+          HUB_TRANSIT_GW_RT="${{ vars.TRANSIT_GW_ROUTE_TABLE_ID }}"
+          HUB_VPC_BLOCK="${{ vars.VPC_BLOCK }}"
+          
+          # Validate required variables
+          MISSING=""
+          [ -z "$HUB_ACCOUNT_ID" ] && MISSING="$MISSING ACCOUNT_ID"
+          [ -z "$HUB_AWS_REGION" ] && MISSING="$MISSING REGION"
+          [ -z "$HUB_VPC_ID" ] && MISSING="$MISSING VPC_ID"
+          [ -z "$HUB_TRANSIT_GW_ID" ] && MISSING="$MISSING TRANSIT_GW_ID"
+          [ -z "$HUB_PUBLIC_RT" ] && MISSING="$MISSING PUBLIC_ROUTE_TABLE_ID"
+          [ -z "$HUB_PRIVATE_RT" ] && MISSING="$MISSING PRIVATE_ROUTE_TABLE_ID"
+          [ -z "$HUB_TRANSIT_GW_RT" ] && MISSING="$MISSING TRANSIT_GW_ROUTE_TABLE_ID"
+          [ -z "$HUB_VPC_BLOCK" ] && MISSING="$MISSING VPC_BLOCK"
+          
+          if [ -n "$MISSING" ]; then
+            echo "❌ ERROR: Missing required environment variables in account_${{ needs.load-target-config.outputs.hub_account_name }}:"
+            echo "  $MISSING"
+            exit 1
+          fi
+          
+          # Write to GITHUB_OUTPUT
+          echo "hub_account_id=$HUB_ACCOUNT_ID" >> "$GITHUB_OUTPUT"
+          echo "hub_aws_region=$HUB_AWS_REGION" >> "$GITHUB_OUTPUT"
+          echo "hub_vpc_id=$HUB_VPC_ID" >> "$GITHUB_OUTPUT"
+          echo "hub_transit_gw_id=$HUB_TRANSIT_GW_ID" >> "$GITHUB_OUTPUT"
+          echo "hub_public_route_table_id=$HUB_PUBLIC_RT" >> "$GITHUB_OUTPUT"
+          echo "hub_private_route_table_id=$HUB_PRIVATE_RT" >> "$GITHUB_OUTPUT"
+          echo "hub_transit_gw_route_table_id=$HUB_TRANSIT_GW_RT" >> "$GITHUB_OUTPUT"
+          echo "hub_vpc_block=$HUB_VPC_BLOCK" >> "$GITHUB_OUTPUT"
+          
+          # Display loaded values
+          echo "Hub Account ID:          $HUB_ACCOUNT_ID"
+          echo "Hub Region:              $HUB_AWS_REGION"
+          echo "Hub VPC ID:              $HUB_VPC_ID"
+          echo "Hub VPC Block:           $HUB_VPC_BLOCK"
+          echo "Hub Transit GW:          $HUB_TRANSIT_GW_ID"
+          echo "Hub Public RT:           $HUB_PUBLIC_RT"
+          echo "Hub Private RT:          $HUB_PRIVATE_RT"
+          echo "Hub Transit GW RT:       $HUB_TRANSIT_GW_RT"
+          echo "========================================"
+
+  check-connector:
+    name: Check AWS connection (Target)
+    runs-on: ubuntu-latest
+    needs: load-target-config
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: ${{ inputs.execution_mode == 'connectioncheck' }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Verify AWS CLI
+        run: |
+          set -e
+          aws sts get-caller-identity
+          aws s3 ls || true
+          echo "✓ AWS connection ok"
+
+  plan-vpc:
+    name: Plan VPC Infrastructure
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config]
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: ${{ inputs.execution_mode == 'plan' }}
+    outputs:
+      vpc_exists: ${{ steps.check-vpc.outputs.vpc_exists }}
+      vpc_id: ${{ steps.check-vpc.outputs.vpc_id }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Check VPC Existence
+        id: check-vpc
+        run: |
+          set -e
+          
+          ENV_NAME="${{ inputs.target_environment }}"
+          CLIENT_ID="${{ needs.load-target-config.outputs.client_id }}"
+          
+          echo "🔍 Checking for existing VPC..."
+          echo "Environment: $ENV_NAME"
+          echo "Client ID: $CLIENT_ID"
+          echo ""
+          
+          # Search for VPC with environment and client tags matching the VPC stack tags
+          VPC_ID=$(aws ec2 describe-vpcs \
+            --filters "Name=tag:EnvironmentName,Values=$ENV_NAME" \
+                      "Name=tag:ClientId,Values=$CLIENT_ID" \
+                      "Name=tag:Application,Values=network" \
+            --query "Vpcs[0].VpcId" \
+            --output text 2>/dev/null || echo "")
+          
+          if [ "$VPC_ID" != "" ] && [ "$VPC_ID" != "None" ]; then
+            echo "✅ VPC exists: $VPC_ID"
+            echo "vpc_exists=true" >> $GITHUB_OUTPUT
+            echo "vpc_id=$VPC_ID" >> $GITHUB_OUTPUT
+            
+            # Get VPC CIDR
+            VPC_CIDR=$(aws ec2 describe-vpcs \
+              --vpc-ids "$VPC_ID" \
+              --query "Vpcs[0].CidrBlock" \
+              --output text)
+            echo "VPC CIDR: $VPC_CIDR"
+            
+            # Count subnets
+            SUBNET_COUNT=$(aws ec2 describe-subnets \
+              --filters "Name=vpc-id,Values=$VPC_ID" \
+              --query "length(Subnets)" \
+              --output text)
+            echo "Subnets: $SUBNET_COUNT"
+            
+            # Check Transit Gateway attachment
+            TGW_ATTACHMENT=$(aws ec2 describe-transit-gateway-attachments \
+              --filters "Name=resource-id,Values=$VPC_ID" \
+                        "Name=state,Values=available" \
+              --query "TransitGatewayAttachments[0].TransitGatewayAttachmentId" \
+              --output text 2>/dev/null || echo "")
+            
+            if [ "$TGW_ATTACHMENT" != "" ] && [ "$TGW_ATTACHMENT" != "None" ]; then
+              echo "Transit Gateway Attachment: $TGW_ATTACHMENT"
+            else
+              echo "⚠️  No Transit Gateway attachment found"
+            fi
+          else
+            echo "❌ VPC does not exist"
+            echo "vpc_exists=false" >> $GITHUB_OUTPUT
+            echo ""
+            echo "ℹ️  To create the VPC, run with execution_mode: apply"
+          fi
+
+  create-vpc:
+    name: Create VPC Infrastructure
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config]
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: ${{ inputs.execution_mode == 'apply' }}
+    outputs:
+      vpc_id: ${{ steps.outputs-collect.outputs.vpc_id }}
+      subnet_ids: ${{ steps.outputs-collect.outputs.subnet_ids }}
+      public_route_table_id: ${{ steps.outputs-collect.outputs.public_route_table_id }}
+      private_route_table_01: ${{ steps.outputs-collect.outputs.private_route_table_01 }}
+      private_route_table_02: ${{ steps.outputs-collect.outputs.private_route_table_02 }}
+      security_groups: ${{ steps.outputs-collect.outputs.security_groups }}
+      aws_account_id: ${{ steps.whoami.outputs.aws_account_id }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Get AWS Account ID
+        id: whoami
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "aws_account_id=$ACCOUNT_ID" >> "$GITHUB_OUTPUT"
+          echo "AWS Account: $ACCOUNT_ID"
+
+      - name: Deploy VPC stack
+        run: |
+          STACK_NAME="${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}"
+          aws cloudformation deploy \
+            --stack-name "$STACK_NAME" \
+            --template-file aws/network/infra/cloudformation/riai-vpc.yaml \
+            --parameter-overrides \
+              VpcBlock="${{ needs.load-target-config.outputs.vpc_block }}" \
+              PublicSubnet01Block="${{ needs.load-target-config.outputs.public_subnet_01_block }}" \
+              PublicSubnet02Block="${{ needs.load-target-config.outputs.public_subnet_02_block }}" \
+              PrivateSubnet01Block="${{ needs.load-target-config.outputs.private_subnet_01_block }}" \
+              PrivateSubnet02Block="${{ needs.load-target-config.outputs.private_subnet_02_block }}" \
+              PrivateSubnet03Block="${{ needs.load-target-config.outputs.private_subnet_03_block }}" \
+              PrivateSubnet04Block="${{ needs.load-target-config.outputs.private_subnet_04_block }}" \
+            --tags \
+              Application="network" \
+              EnvironmentType="${{ needs.load-target-config.outputs.environment_type }}" \
+              EnvironmentName="${{ inputs.target_environment }}" \
+              ClientId="${{ needs.load-target-config.outputs.client_id }}" \
+              Owner="${{ needs.load-target-config.outputs.owner }}" \
+              Product="${{ needs.load-target-config.outputs.product }}" \
+              ManagedBy="${{ needs.load-target-config.outputs.managed_by }}" \
+            --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset
+
+      - name: Collect stack outputs
+        id: outputs-collect
+        run: |
+          STACK_NAME="${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}"
+          query() { aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "$1" --output text; }
+          VPC_ID=$(query "Stacks[0].Outputs[?OutputKey=='VpcId'].OutputValue")
+          SUBNET_IDS=$(query "Stacks[0].Outputs[?OutputKey=='SubnetIds'].OutputValue")
+          PUBLIC_RT=$(query "Stacks[0].Outputs[?OutputKey=='PublicRouteTableId'].OutputValue")
+          PRT01=$(query "Stacks[0].Outputs[?OutputKey=='PrivateRouteTable01'].OutputValue")
+          PRT02=$(query "Stacks[0].Outputs[?OutputKey=='PrivateRouteTable02'].OutputValue")
+          SG_IDS=$(query "Stacks[0].Outputs[?OutputKey=='SecurityGroups'].OutputValue")
+
+          echo "vpc_id=$VPC_ID" >> "$GITHUB_OUTPUT"
+          echo "subnet_ids=$SUBNET_IDS" >> "$GITHUB_OUTPUT"
+          echo "public_route_table_id=$PUBLIC_RT" >> "$GITHUB_OUTPUT"
+          echo "private_route_table_01=$PRT01" >> "$GITHUB_OUTPUT"
+          echo "private_route_table_02=$PRT02" >> "$GITHUB_OUTPUT"
+          echo "security_groups=$SG_IDS" >> "$GITHUB_OUTPUT"
+          
+          # Parse subnet IDs for display
+          IFS=',' read -r -a SUBNET_ARR <<< "$SUBNET_IDS"
+          
+          echo ""
+          echo "========== VPC Stack Outputs =========="
+          echo "  VPC ID:                ${VPC_ID}"
+          echo "  VPC CIDR:              ${{ needs.load-target-config.outputs.vpc_block }}"
+          echo ""
+          echo "  Public Subnets:"
+          echo "    Subnet 01:           ${SUBNET_ARR[0]}"
+          echo "    Subnet 02:           ${SUBNET_ARR[1]}"
+          echo "    Route Table:         ${PUBLIC_RT}"
+          echo ""
+          echo "  Private Subnets (EKS):"
+          echo "    Subnet 01:           ${SUBNET_ARR[2]}"
+          echo "    Subnet 02:           ${SUBNET_ARR[3]}"
+          echo "    Route Table 01:      ${PRT01}"
+          echo ""
+          echo "  Private Subnets (SQL):"
+          echo "    Subnet 03:           ${SUBNET_ARR[4]}"
+          echo "    Subnet 04:           ${SUBNET_ARR[5]}"
+          echo "    Route Table 02:      ${PRT02}"
+          echo ""
+          echo "  Security Groups:       ${SG_IDS}"
+          echo "======================================="
+
+  create-transit-gateway:
+    name: Create / Manage Transit Gateway
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config, create-vpc]
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: ${{ inputs.execution_mode == 'apply' }}
+    outputs:
+      transit_gateway_id: ${{ steps.create-or-get.outputs.transit_gateway_id }}
+      gateway_exists: ${{ steps.create-or-get.outputs.gateway_exists }}
+      vpc_attachment_exists: ${{ steps.create-or-get.outputs.vpc_attachment_exists }}
+      peering_exists: ${{ steps.create-or-get.outputs.peering_exists }}
+      routes_configured: ${{ steps.create-or-get.outputs.routes_configured }}
+      tgw_attachment_id: ${{ steps.create-or-get.outputs.tgw_attachment_id || steps.attach-vpc.outputs.tgw_attachment_id }}
+      peering_attachment_id: ${{ steps.create-or-get.outputs.peering_attachment_id || steps.peer.outputs.peering_attachment_id }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Get or create TGW
+        id: create-or-get
+        run: |
+          # Central function for output display (adjust here for global changes)
+          print_outputs() {
+            local title="$1"
+            shift
+            echo ""
+            echo "========== $title =========="
+            while [ $# -gt 0 ]; do
+              printf "  %-24s %s\n" "$1:" "$2"
+              shift 2
+            done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          NAME="${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-tgw"
+          VPC_ID="${{ needs.create-vpc.outputs.vpc_id }}"
+          HUB_TGW_ID="${{ needs.load-hub-config.outputs.hub_transit_gw_id }}"
+          
+          TGW_ID=$(aws ec2 describe-transit-gateways \
+            --filters "Name=tag:Name,Values=$NAME" "Name=state,Values=available" \
+            --query 'TransitGateways[0].TransitGatewayId' --output text)
+          if [ -n "$TGW_ID" ] && [ "$TGW_ID" != "None" ]; then
+            GATEWAY_EXISTS="true"
+            echo "Transit Gateway already exists: $TGW_ID"
+            
+            # Check for existing VPC attachment
+            EXISTING_VPC_ATTACH=$(aws ec2 describe-transit-gateway-vpc-attachments \
+              --filters "Name=transit-gateway-id,Values=$TGW_ID" "Name=vpc-id,Values=$VPC_ID" "Name=state,Values=available,pending" \
+              --query 'TransitGatewayVpcAttachments[0].TransitGatewayAttachmentId' --output text)
+            if [ -n "$EXISTING_VPC_ATTACH" ] && [ "$EXISTING_VPC_ATTACH" != "None" ]; then
+              VPC_ATTACHMENT_EXISTS="true"
+              echo "tgw_attachment_id=$EXISTING_VPC_ATTACH" >> "$GITHUB_OUTPUT"
+            else
+              VPC_ATTACHMENT_EXISTS="false"
+            fi
+            
+            # Check for existing peering to Hub (exclude deleted/deleting/rejected/failing states)
+            EXISTING_PEERING=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=transit-gateway-id,Values=$TGW_ID" "Name=state,Values=available,pending,pendingAcceptance" \
+              --query "TransitGatewayPeeringAttachments[?AccepterTgwInfo.TransitGatewayId=='$HUB_TGW_ID'] | [0].{Id:TransitGatewayAttachmentId,State:State}" --output json)
+            EXISTING_PEERING_ID=$(echo "$EXISTING_PEERING" | jq -r '.Id // empty')
+            EXISTING_PEERING_STATE=$(echo "$EXISTING_PEERING" | jq -r '.State // empty')
+            
+            if [ -n "$EXISTING_PEERING_ID" ]; then
+              PEERING_EXISTS="true"
+              echo "Found existing peering: $EXISTING_PEERING_ID (state: $EXISTING_PEERING_STATE)"
+              echo "peering_attachment_id=$EXISTING_PEERING_ID" >> "$GITHUB_OUTPUT"
+            else
+              PEERING_EXISTS="false"
+            fi
+            
+            # Check if routes are already configured (check local TGW route table for Hub VPC CIDR route)
+            ROUTES_CONFIGURED="false"
+            HUB_VPC_CIDR="${{ needs.load-hub-config.outputs.hub_vpc_block }}"
+            if [ "$PEERING_EXISTS" == "true" ]; then
+              LRT=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" \
+                --query 'TransitGateways[0].Options.AssociationDefaultRouteTableId' --output text)
+              EXISTING_ROUTE=$(aws ec2 search-transit-gateway-routes \
+                --transit-gateway-route-table-id "$LRT" \
+                --filters "Name=type,Values=static" \
+                --query "Routes[?DestinationCidrBlock=='$HUB_VPC_CIDR'].DestinationCidrBlock | [0]" --output text)
+              if [ -n "$EXISTING_ROUTE" ] && [ "$EXISTING_ROUTE" != "None" ]; then
+                ROUTES_CONFIGURED="true"
+              fi
+            fi
+            
+            echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "vpc_attachment_exists=$VPC_ATTACHMENT_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "peering_exists=$PEERING_EXISTS" >> "$GITHUB_OUTPUT"
+            echo "routes_configured=$ROUTES_CONFIGURED" >> "$GITHUB_OUTPUT"
+            echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
+            print_outputs "Transit Gateway Outputs" \
+              "Gateway Exists" "$GATEWAY_EXISTS" \
+              "Transit Gateway ID" "$TGW_ID" \
+              "VPC Attachment Exists" "$VPC_ATTACHMENT_EXISTS" \
+              "Peering Exists" "$PEERING_EXISTS" \
+              "Routes Configured" "$ROUTES_CONFIGURED"
+            exit 0
+          fi
+          TGW_ID=$(aws ec2 create-transit-gateway \
+            --description "$NAME" \
+            --options "AmazonSideAsn=64512,DefaultRouteTableAssociation=enable,DefaultRouteTablePropagation=enable,VpnEcmpSupport=enable" \
+            --tag-specifications "ResourceType=transit-gateway,Tags=[{Key=Name,Value=$NAME},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
+            --query 'TransitGateway.TransitGatewayId' --output text)
+          echo "Waiting for TGW $TGW_ID to become available..."
+          while true; do
+            STATE=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" --query 'TransitGateways[0].State' --output text)
+            if [ "$STATE" == "available" ]; then
+              echo "Transit Gateway is now available"
+              break
+            fi
+            echo "Current state: $STATE - waiting..."
+            sleep 10
+          done
+          GATEWAY_EXISTS="false"
+          echo "gateway_exists=$GATEWAY_EXISTS" >> "$GITHUB_OUTPUT"
+          echo "vpc_attachment_exists=false" >> "$GITHUB_OUTPUT"
+          echo "peering_exists=false" >> "$GITHUB_OUTPUT"
+          echo "routes_configured=false" >> "$GITHUB_OUTPUT"
+          echo "transit_gateway_id=$TGW_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "Transit Gateway Outputs" \
+            "Gateway Exists" "$GATEWAY_EXISTS (newly created)" \
+            "Transit Gateway ID" "$TGW_ID" \
+            "VPC Attachment Exists" "false" \
+            "Peering Exists" "false" \
+            "Routes Configured" "false"
+
+      - name: Attach VPC to TGW
+        id: attach-vpc
+        if: ${{ steps.create-or-get.outputs.vpc_attachment_exists == 'false' }}
+        run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          TGW_ID="${{ steps.create-or-get.outputs.transit_gateway_id }}"
+          VPC_ID="${{ needs.create-vpc.outputs.vpc_id }}"
+          IFS=',' read -r -a SUBNET_ARR <<< "${{ needs.create-vpc.outputs.subnet_ids }}"
+          ATTACH_ID=$(aws ec2 create-transit-gateway-vpc-attachment \
+            --transit-gateway-id "$TGW_ID" \
+            --vpc-id "$VPC_ID" \
+            --subnet-ids "${SUBNET_ARR[0]}" "${SUBNET_ARR[1]}" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-vpc-attachment},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
+            --query 'TransitGatewayVpcAttachment.TransitGatewayAttachmentId' --output text)
+          echo "tgw_attachment_id=$ATTACH_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "VPC Attachment Outputs" \
+            "TGW Attachment ID" "$ATTACH_ID" \
+            "Transit Gateway ID" "$TGW_ID" \
+            "VPC ID" "$VPC_ID"
+
+      - name: Create TGW peering to Hub
+        id: peer
+        if: ${{ steps.create-or-get.outputs.peering_exists == 'false' }}
+        run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          LOCAL_TGW_ID="${{ steps.create-or-get.outputs.transit_gateway_id }}"
+          HUB_TGW_ID="${{ needs.load-hub-config.outputs.hub_transit_gw_id }}"
+          PEER_ID=$(aws ec2 create-transit-gateway-peering-attachment \
+            --transit-gateway-id "$LOCAL_TGW_ID" \
+            --peer-transit-gateway-id "$HUB_TGW_ID" \
+            --peer-account-id "${{ needs.load-hub-config.outputs.hub_account_id }}" \
+            --peer-region "${{ needs.load-hub-config.outputs.hub_aws_region }}" \
+            --tag-specifications "ResourceType=transit-gateway-attachment,Tags=[{Key=Name,Value=${{ inputs.target_environment }}-${{ needs.load-target-config.outputs.client_id }}-PeeringToHub},{Key=Application,Value=network},{Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}},{Key=EnvironmentName,Value=${{ inputs.target_environment }}},{Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}},{Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}},{Key=Product,Value=${{ needs.load-target-config.outputs.product }}},{Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}}]" \
+            --query 'TransitGatewayPeeringAttachment.TransitGatewayAttachmentId' --output text)
+          echo "peering_attachment_id=$PEER_ID" >> "$GITHUB_OUTPUT"
+          print_outputs "Peering Attachment Outputs" \
+            "Peering Attachment ID" "$PEER_ID" \
+            "Local TGW ID" "$LOCAL_TGW_ID" \
+            "Hub TGW ID" "$HUB_TGW_ID"
+
+  accept-peering:
+    name: Accept peering in Hub account
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config, create-transit-gateway, create-vpc]
+    if: ${{ inputs.execution_mode == 'apply' && needs.create-transit-gateway.outputs.peering_exists == 'false' }}
+    env:
+      AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+      AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+    outputs:
+      remote_peering_attachment_id: ${{ steps.accept.outputs.remote_peering_attachment_id }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Configure AWS Credentials (Hub - Static)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-credentials@dev
+        with:
+          account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
+          aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
+          aws-account-id: ${{ needs.load-hub-config.outputs.hub_account_id }}
+          mode: static
+          access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+
+      - name: Accept peering request
+        id: accept
+        run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          REMOTE_OWNER="${{ needs.create-vpc.outputs.aws_account_id }}"
+          echo "Looking for pending peering from account: $REMOTE_OWNER"
+          
+          # Wait for peering to appear in Hub account (may take up to 2 minutes)
+          MAX_ATTEMPTS=24
+          ATTEMPT=0
+          RID=""
+          
+          while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            
+            RID=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=state,Values=pendingAcceptance" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
+              --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" --output text)
+            
+            if [ -n "$RID" ] && [ "$RID" != "None" ]; then
+              echo "✓ Found pending peering: $RID"
+              break
+            fi
+            
+            # Check if peering already exists in available state
+            EXISTING=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --filters "Name=state,Values=available" "Name=remote-owner-id,Values=$REMOTE_OWNER" \
+              --query "TransitGatewayPeeringAttachments[0].TransitGatewayAttachmentId" --output text)
+            
+            if [ -n "$EXISTING" ] && [ "$EXISTING" != "None" ]; then
+              echo "ℹ Peering already accepted: $EXISTING"
+              echo "remote_peering_attachment_id=$EXISTING" >> "$GITHUB_OUTPUT"
+              print_outputs "Accept Peering Outputs" \
+                "Remote Peering Att. ID" "$EXISTING (already accepted)" \
+                "Remote Owner Account" "$REMOTE_OWNER"
+              exit 0
+            fi
+            
+            echo "  [${ATTEMPT}/${MAX_ATTEMPTS}] Waiting for peering to appear... (5s)"
+            sleep 5
+          done
+          
+          if [ -z "$RID" ] || [ "$RID" == "None" ]; then
+            echo "❌ ERROR: No pending peering found from $REMOTE_OWNER after 2 minutes"
+            echo "Check if peering was created in the target account"
+            exit 1
+          fi
+          
+          aws ec2 accept-transit-gateway-peering-attachment --transit-gateway-attachment-id "$RID" >/dev/null
+          echo "remote_peering_attachment_id=$RID" >> "$GITHUB_OUTPUT"
+          print_outputs "Accept Peering Outputs" \
+            "Remote Peering Att. ID" "$RID" \
+            "Remote Owner Account" "$REMOTE_OWNER"
+
+  configure-routes:
+    name: Configure routes (both accounts)
+    runs-on: ubuntu-latest
+    needs: [load-target-config, load-hub-config, create-vpc, create-transit-gateway, accept-peering]
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: ${{ always() && !cancelled() && !failure() && inputs.execution_mode == 'apply' && needs.create-transit-gateway.outputs.routes_configured == 'false' }}
+    env:
+      # Hub account credentials (not under our control, must use access keys)
+      AWS_HUB_ACCESS_KEY_ID: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+      AWS_HUB_SECRET_ACCESS_KEY: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC) for Target
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Wait for peering to be available
+        run: |
+          # Use peering_attachment_id from create-transit-gateway (covers both new and existing peering)
+          PID="${{ needs.create-transit-gateway.outputs.peering_attachment_id }}"
+          echo "Waiting for peering attachment $PID to become available..."
+          echo "Timeout: 10 minutes (checking every 10 seconds)"
+          
+          MAX_ATTEMPTS=60
+          ATTEMPT=0
+          
+          while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            ELAPSED=$((ATTEMPT * 10))
+            
+            STATE=$(aws ec2 describe-transit-gateway-peering-attachments \
+              --transit-gateway-attachment-ids "$PID" \
+              --query 'TransitGatewayPeeringAttachments[0].State' --output text 2>/dev/null || echo "not-found")
+            
+            if [ "$STATE" == "available" ]; then
+              echo "✓ Peering attachment is now available (after ${ELAPSED} seconds)"
+              break
+            fi
+            
+            echo "  [${ATTEMPT}/${MAX_ATTEMPTS}] Current state: $STATE (elapsed: ${ELAPSED}s)"
+            
+            if [ $ATTEMPT -eq $MAX_ATTEMPTS ]; then
+              echo "❌ ERROR: Peering attachment $PID is not available after 10 minutes (state: $STATE)"
+              echo "This attachment may have been deleted or is in an invalid state."
+              exit 1
+            fi
+            
+            sleep 10
+          done
+
+      - name: Add route in local TGW route table
+        run: |
+          TGW_ID="${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
+          PID="${{ needs.create-transit-gateway.outputs.peering_attachment_id }}"
+          
+          # get local TGW default association route table
+          LRT=$(aws ec2 describe-transit-gateways --transit-gateway-ids "$TGW_ID" \
+                --query 'TransitGateways[0].Options.AssociationDefaultRouteTableId' --output text)
+          
+          # Route to Hub VPC via peering attachment
+          HUB_VPC_CIDR="${{ needs.load-hub-config.outputs.hub_vpc_block }}"
+          aws ec2 create-transit-gateway-route \
+            --transit-gateway-route-table-id "$LRT" \
+            --destination-cidr-block "$HUB_VPC_CIDR" \
+            --transit-gateway-attachment-id "$PID" >/dev/null || true
+          
+          echo "✓ Added TGW route: $HUB_VPC_CIDR → $PID"
+
+      - name: Add routes in local VPC route tables to TGW
+        run: |
+          HUB_VPC_CIDR="${{ needs.load-hub-config.outputs.hub_vpc_block }}"
+          TGW_ID="${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
+          for RT in "${{ needs.create-vpc.outputs.public_route_table_id }}" "${{ needs.create-vpc.outputs.private_route_table_01 }}" "${{ needs.create-vpc.outputs.private_route_table_02 }}"; do
+            aws ec2 create-route --route-table-id "$RT" --destination-cidr-block "$HUB_VPC_CIDR" --transit-gateway-id "$TGW_ID" >/dev/null || true
+            echo "✓ Added VPC route: $HUB_VPC_CIDR → $TGW_ID in $RT"
+          done
+
+      - name: Configure AWS Credentials (Hub - Static)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-credentials@dev
+        with:
+          account-name: ${{ needs.load-target-config.outputs.hub_account_name }}
+          aws-region: ${{ needs.load-hub-config.outputs.hub_aws_region }}
+          aws-account-id: ${{ needs.load-hub-config.outputs.hub_account_id }}
+          mode: static
+          access-key-id: ${{ secrets.AWS_HUB_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.AWS_HUB_SECRET_ACCESS_KEY }}
+
+      - name: Verify and get Hub peering attachment ID
+        id: hub-attachment
+        run: |
+          REQUESTER_TGW="${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
+          HUB_TGW="${{ needs.load-hub-config.outputs.hub_transit_gw_id }}"
+          REMOTE_ACCOUNT="${{ needs.create-vpc.outputs.aws_account_id }}"
+          
+          echo "Looking for peering from Requester TGW: $REQUESTER_TGW"
+          echo "To Hub TGW: $HUB_TGW"
+          echo "From Account: $REMOTE_ACCOUNT"
+          
+          # Search for peering attachments by remote account and filter in JMESPath query
+          ATTACHMENT_INFO=$(aws ec2 describe-transit-gateway-peering-attachments \
+            --filters \
+              "Name=state,Values=available" \
+              "Name=remote-owner-id,Values=$REMOTE_ACCOUNT" \
+            --query "TransitGatewayPeeringAttachments[?RequesterTgwInfo.TransitGatewayId=='$REQUESTER_TGW' && AccepterTgwInfo.TransitGatewayId=='$HUB_TGW'] | [0].{Id:TransitGatewayAttachmentId,State:State,RequesterTgwId:RequesterTgwInfo.TransitGatewayId,AccepterTgwId:AccepterTgwInfo.TransitGatewayId}" \
+            --output json)
+          
+          HUB_ATTACHMENT_ID=$(echo "$ATTACHMENT_INFO" | jq -r '.Id // empty')
+          STATE=$(echo "$ATTACHMENT_INFO" | jq -r '.State // "not-found"')
+          REQUESTER=$(echo "$ATTACHMENT_INFO" | jq -r '.RequesterTgwId // "unknown"')
+          ACCEPTER=$(echo "$ATTACHMENT_INFO" | jq -r '.AccepterTgwId // "unknown"')
+          
+          echo ""
+          echo "Hub Account View:"
+          echo "  Attachment ID:   $HUB_ATTACHMENT_ID"
+          echo "  State:           $STATE"
+          echo "  Requester TGW:   $REQUESTER"
+          echo "  Accepter TGW:    $ACCEPTER"
+          
+          if [ -z "$HUB_ATTACHMENT_ID" ]; then
+            echo ""
+            echo "❌ ERROR: Could not find peering attachment in Hub account"
+            echo "Expected peering from TGW $REQUESTER_TGW to Hub TGW $HUB_TGW"
+            exit 1
+          fi
+          
+          if [ "$STATE" != "available" ]; then
+            echo ""
+            echo "❌ ERROR: Peering attachment is not available (state: $STATE)"
+            exit 1
+          fi
+          
+          echo ""
+          echo "✓ Peering attachment verified and available in Hub account"
+          echo "hub_attachment_id=$HUB_ATTACHMENT_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Hub TGW & VPC routes to local VPC CIDR
+        run: |
+          VPC_CIDR="${{ needs.load-target-config.outputs.vpc_block }}"
+          HUB_ATTACHMENT_ID="${{ steps.hub-attachment.outputs.hub_attachment_id }}"
+          HUB_TGW_RT="${{ needs.load-hub-config.outputs.hub_transit_gw_route_table_id }}"
+          HUB_TGW_ID="${{ needs.load-hub-config.outputs.hub_transit_gw_id }}"
+          
+          echo "Creating routes in Hub account for VPC CIDR: $VPC_CIDR"
+          echo "Using Hub-side attachment ID: $HUB_ATTACHMENT_ID"
+          echo ""
+          
+          # TGW route (use Hub-side attachment ID)
+          echo "Creating TGW route: $VPC_CIDR → $HUB_ATTACHMENT_ID in route table $HUB_TGW_RT"
+          if aws ec2 create-transit-gateway-route \
+            --transit-gateway-route-table-id "$HUB_TGW_RT" \
+            --destination-cidr-block "$VPC_CIDR" \
+            --transit-gateway-attachment-id "$HUB_ATTACHMENT_ID" 2>&1 | grep -q "RouteAlreadyExists\|DuplicateTransitGatewayRouteTableRoute"; then
+            echo "  ℹ Route already exists (skipped)"
+          else
+            echo "  ✓ TGW route created successfully"
+          fi
+          echo ""
+
+          # Hub VPC public & private route tables
+          for RT in "${{ needs.load-hub-config.outputs.hub_private_route_table_id }}" "${{ needs.load-hub-config.outputs.hub_public_route_table_id }}"; do
+            echo "Creating VPC route: $VPC_CIDR → $HUB_TGW_ID in route table $RT"
+            if aws ec2 create-route --route-table-id "$RT" \
+              --destination-cidr-block "$VPC_CIDR" \
+              --transit-gateway-id "$HUB_TGW_ID" 2>&1 | grep -q "RouteAlreadyExists"; then
+              echo "  ℹ Route already exists (skipped)"
+            else
+              echo "  ✓ VPC route created successfully"
+            fi
+          done
+          
+          echo ""
+          echo "✓ All Hub account routes configured"
+
+  save-outputs:
+    name: Save network outputs to S3 (tfvars)
+    runs-on: ubuntu-latest
+    needs: [load-target-config, create-vpc, create-transit-gateway]
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: ${{ inputs.execution_mode == 'deprecated' }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Generate tfvars
+        run: |
+          IFS=',' read -r -a SUBNET_ARR <<< "${{ needs.create-vpc.outputs.subnet_ids }}"
+          PUBLIC_SUBNET_01="${SUBNET_ARR[0]}"; PUBLIC_SUBNET_02="${SUBNET_ARR[1]}"
+          PRIVATE_SUBNET_01="${SUBNET_ARR[2]}"; PRIVATE_SUBNET_02="${SUBNET_ARR[3]}"
+          PRIVATE_SUBNET_03="${SUBNET_ARR[4]}"; PRIVATE_SUBNET_04="${SUBNET_ARR[5]}"
+
+          cat > network.tfvars << 'EOF'
+          # Auto-generated by GitHub Actions
+          vpc_id   = "${{ needs.create-vpc.outputs.vpc_id }}"
+          vpc_cidr = "${{ needs.load-target-config.outputs.vpc_block }}"
+
+          public_subnet_01_id   = "${PUBLIC_SUBNET_01}"
+          public_subnet_02_id   = "${PUBLIC_SUBNET_02}"
+          public_subnet_ids     = ["${PUBLIC_SUBNET_01}", "${PUBLIC_SUBNET_02}"]
+          public_subnet_01_cidr = "${{ needs.load-target-config.outputs.public_subnet_01_block }}"
+          public_subnet_02_cidr = "${{ needs.load-target-config.outputs.public_subnet_02_block }}"
+
+          private_subnet_01_id   = "${PRIVATE_SUBNET_01}"
+          private_subnet_02_id   = "${PRIVATE_SUBNET_02}"
+          private_subnet_03_id   = "${PRIVATE_SUBNET_03}"
+          private_subnet_04_id   = "${PRIVATE_SUBNET_04}"
+          private_subnet_ids     = ["${PRIVATE_SUBNET_01}","${PRIVATE_SUBNET_02}","${PRIVATE_SUBNET_03}","${PRIVATE_SUBNET_04}"]
+          private_subnet_01_cidr = "${{ needs.load-target-config.outputs.private_subnet_01_block }}"
+          private_subnet_02_cidr = "${{ needs.load-target-config.outputs.private_subnet_02_block }}"
+          private_subnet_03_cidr = "${{ needs.load-target-config.outputs.private_subnet_03_block }}"
+          private_subnet_04_cidr = "${{ needs.load-target-config.outputs.private_subnet_04_block }}"
+
+          all_subnet_ids = ["${PUBLIC_SUBNET_01}","${PUBLIC_SUBNET_02}","${PRIVATE_SUBNET_01}","${PRIVATE_SUBNET_02}","${PRIVATE_SUBNET_03}","${PRIVATE_SUBNET_04}"]
+
+          public_route_table_id     = "${{ needs.create-vpc.outputs.public_route_table_id }}"
+          private_route_table_01_id = "${{ needs.create-vpc.outputs.private_route_table_01 }}"
+          private_route_table_02_id = "${{ needs.create-vpc.outputs.private_route_table_02 }}"
+          private_route_table_ids   = ["${{ needs.create-vpc.outputs.private_route_table_01 }}","${{ needs.create-vpc.outputs.private_route_table_02 }}"]
+
+          control_plane_security_group_id = "${{ needs.create-vpc.outputs.security_groups }}"
+
+          transit_gateway_id                = "${{ needs.create-transit-gateway.outputs.transit_gateway_id }}"
+          transit_gateway_vpc_attachment_id = "${{ needs.create-transit-gateway.outputs.tgw_attachment_id }}"
+
+          environment_name   = "${{ inputs.target_environment }}"
+          aws_region     = "${{ needs.load-target-config.outputs.aws_region }}"
+          aws_account_id = "${{ needs.create-vpc.outputs.aws_account_id }}"
+          EOF
+
+          echo "Generated network.tfvars:"
+          cat network.tfvars
+
+      - name: Upload to S3
+        run: |
+          ACCOUNT_ID="${{ needs.create-vpc.outputs.aws_account_id }}"
+          BUCKET="${{ env.OUTPUTS_BUCKET }}-${ACCOUNT_ID}"
+          KEY="network/${{ inputs.target_environment }}/network.tfvars"
+          KEY_VER="network/${{ inputs.target_environment }}/history/network-$(date +%Y%m%d-%H%M%S).auto.tfvars"
+
+          if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+            if [ "${{ needs.load-target-config.outputs.aws_region }}" = "us-east-1" ]; then
+              aws s3api create-bucket --bucket "$BUCKET"
+            else
+              aws s3api create-bucket --bucket "$BUCKET" \
+                --region "${{ needs.load-target-config.outputs.aws_region }}" \
+                --create-bucket-configuration LocationConstraint="${{ needs.load-target-config.outputs.aws_region }}"
+            fi
+            aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+            aws s3api put-public-access-block --bucket "$BUCKET" \
+              --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+            aws s3api put-bucket-encryption --bucket "$BUCKET" \
+              --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+          fi
+
+          aws s3 cp network.tfvars "s3://$BUCKET/$KEY"
+          aws s3 cp network.tfvars "s3://$BUCKET/$KEY_VER"
+          echo "✓ Uploaded tfvars to s3://$BUCKET/$KEY"
+
+  write-ssm-parameters:
+    name: Write network parameters to SSM
+    runs-on: ubuntu-latest
+    needs: [load-target-config, create-vpc, create-transit-gateway]
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: ${{ inputs.execution_mode == 'apply' }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=$ACCOUNT_NAME_UPPER" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ needs.load-target-config.outputs.aws_region }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Write SSM Parameters
+        run: |
+          print_outputs() {
+            local title="$1"; shift
+            echo ""; echo "========== $title =========="
+            while [ $# -gt 0 ]; do printf "  %-24s %s\n" "$1:" "$2"; shift 2; done
+            echo "$(printf '=%.0s' {1..50})"
+          }
+
+          SSM_PREFIX="/${{ inputs.target_environment }}/${{ needs.load-target-config.outputs.client_id }}/network"
+          
+          # Parse subnet IDs
+          IFS=',' read -r -a SUBNETS <<< "${{ needs.create-vpc.outputs.subnet_ids }}"
+          PUBLIC_01="${SUBNETS[0]}"
+          PUBLIC_02="${SUBNETS[1]}"
+          PRIVATE_01="${SUBNETS[2]}"
+          PRIVATE_02="${SUBNETS[3]}"
+          PRIVATE_03="${SUBNETS[4]}"
+          PRIVATE_04="${SUBNETS[5]}"
+          
+          # Build comma-separated lists
+          EKS_SUBNETS="${PRIVATE_01},${PRIVATE_02}"
+          SQL_SUBNETS="${PRIVATE_03},${PRIVATE_04}"
+          GATEWAY_SUBNETS="${PUBLIC_01},${PUBLIC_02}"
+          
+          # Function to write SSM parameter (with tags)
+          write_param() {
+            # Create/update parameter (without tags due to AWS limitation)
+            aws ssm put-parameter \
+              --name "$1" \
+              --value "$2" \
+              --type String \
+              --overwrite > /dev/null
+            
+            # Add tags separately (works for both new and existing parameters)
+            aws ssm add-tags-to-resource \
+              --resource-type Parameter \
+              --resource-id "$1" \
+              --tags \
+                "Key=EnvironmentName,Value=${{ inputs.target_environment }}" \
+                "Key=EnvironmentType,Value=${{ needs.load-target-config.outputs.environment_type }}" \
+                "Key=ClientId,Value=${{ needs.load-target-config.outputs.client_id }}" \
+                "Key=Product,Value=${{ needs.load-target-config.outputs.product }}" \
+                "Key=Owner,Value=${{ needs.load-target-config.outputs.owner }}" \
+                "Key=ManagedBy,Value=${{ needs.load-target-config.outputs.managed_by }}" \
+              > /dev/null
+            
+            echo "✓ Written: $1"
+          }
+          
+          echo "Writing SSM parameters to prefix: $SSM_PREFIX"
+          echo ""
+          
+          write_param "${SSM_PREFIX}/vpc_id" "${{ needs.create-vpc.outputs.vpc_id }}"
+          write_param "${SSM_PREFIX}/vpc_cidr" "${{ needs.load-target-config.outputs.vpc_block }}"
+          write_param "${SSM_PREFIX}/eks_subnet_ids" "$EKS_SUBNETS"
+          write_param "${SSM_PREFIX}/sql_subnet_ids" "$SQL_SUBNETS"
+          write_param "${SSM_PREFIX}/gateway_subnet_ids" "$GATEWAY_SUBNETS"
+          
+          print_outputs "SSM Parameters Written" \
+            "SSM Prefix" "$SSM_PREFIX" \
+            "vpc_id" "${{ needs.create-vpc.outputs.vpc_id }}" \
+            "vpc_cidr" "${{ needs.load-target-config.outputs.vpc_block }}" \
+            "eks_subnet_ids" "$EKS_SUBNETS" \
+            "sql_subnet_ids" "$SQL_SUBNETS" \
+            "gateway_subnet_ids" "$GATEWAY_SUBNETS"

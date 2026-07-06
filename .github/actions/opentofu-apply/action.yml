@@ -1,0 +1,305 @@
+# =============================================================================
+# OpenTofu Apply - Composite Action
+# =============================================================================
+# Regenerates and applies an OpenTofu execution plan.
+# 
+# This action standardizes plan application across all workflows.
+# It regenerates the plan before applying to ensure the latest configuration
+# and state are used, avoiding issues with stale plans or changed settings.
+#
+# Usage:
+#   - uses: ./.github/actions/opentofu-apply
+#     with:
+#       working-directory: 'aws/foundation'
+#       application-name: 'eks'
+#       environment: 'devops03'
+#       environment-type: 'development'
+#       backend-bucket: ${{ vars.OT_BACKEND_BUCKET_SANDBOX }}
+#       aws-region: ${{ vars.AWS_REGION }}
+#       client-id: ${{ vars.CLIENT_ID }}
+#       product: ${{ vars.PRODUCT }}
+#       owner: ${{ vars.OWNER }}
+#       stage: 'apply'
+#
+# Documentation:
+#   - Reusable Actions Guide: .github/docs/reusable-actions.md
+# =============================================================================
+
+name: 'OpenTofu Apply'
+description: 'Regenerate and apply OpenTofu execution plan'
+
+inputs:
+  working-directory:
+    description: 'Working directory containing Terraform files'
+    required: true
+  
+  # Backend configuration
+  application-name:
+    description: 'Application name for state file naming (e.g., eks, aurora, keycloak)'
+    required: true
+  
+  environment:
+    description: 'Target environment name'
+    required: true
+  
+  backend-bucket:
+    description: 'S3 bucket for state storage'
+    required: true
+  
+  aws-region:
+    description: 'AWS region for resource deployment'
+    required: true
+  
+  backend-region:
+    description: 'AWS region where the state bucket is located. If not specified, defaults to aws-region.'
+    required: false
+    default: ''
+  
+  # Plan configuration (same as opentofu-plan)
+  environment-type:
+    description: 'Environment type (sandbox, development, test, performance, production)'
+    required: true
+  
+  client-id:
+    description: 'Client ID for resource naming'
+    required: true
+  
+  product:
+    description: 'Product name for tagging'
+    required: true
+  
+  owner:
+    description: 'Owner for tagging'
+    required: true
+  
+  stage:
+    description: 'Deployment stage (apply, destroy)'
+    required: false
+    default: 'apply'
+  
+  managed-by:
+    description: 'Managed by tag value (optional)'
+    required: false
+    default: ''
+  
+  additional-vars:
+    description: 'Additional -var arguments (newline-separated, format: key=value)'
+    required: false
+    default: ''
+  
+  additional-args:
+    description: 'Additional arguments to pass to tofu plan'
+    required: false
+    default: ''
+  
+  fix-provider-permissions:
+    description: 'Fix provider executable permissions (needed after artifact download)'
+    required: false
+    default: 'true'
+
+outputs:
+  applied:
+    description: 'Whether apply was successful'
+    value: ${{ steps.apply.outputs.applied }}
+  
+  apply_output_log:
+    description: 'Path to the combined plan+apply output log file (for error analysis)'
+    value: ${{ steps.plan.outputs.apply_output_log }}
+  
+  apply_exit_code:
+    description: 'Exit code from tofu plan/apply (0=success, non-zero=failure)'
+    value: ${{ steps.apply.outputs.apply_exit_code || steps.plan.outputs.plan_exit_code }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Fix Provider Permissions
+      if: inputs.fix-provider-permissions == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        if [ -d ".terraform/providers" ]; then
+          echo "=> Fixing provider permissions..."
+          find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          echo "✅ Provider permissions fixed"
+        fi
+
+    - name: OpenTofu Init
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        APPLICATION_NAME="${{ inputs.application-name }}"
+        ENVIRONMENT="${{ inputs.environment }}"
+        BACKEND_BUCKET="${{ inputs.backend-bucket }}"
+        # Use backend-region if specified, otherwise fall back to aws-region
+        BACKEND_REGION="${{ inputs.backend-region || inputs.aws-region }}"
+        
+        STATE_KEY="${APPLICATION_NAME}_${ENVIRONMENT}.tfstate"
+        
+        echo "📦 Initializing OpenTofu..."
+        echo "   Bucket: ${BACKEND_BUCKET}"
+        echo "   Region: ${BACKEND_REGION}"
+        echo "   Key: ${STATE_KEY}"
+        
+        tofu init \
+          -backend-config="bucket=${BACKEND_BUCKET}" \
+          -backend-config="key=${STATE_KEY}" \
+          -backend-config="region=${BACKEND_REGION}" \
+          -backend-config="encrypt=true"
+        
+        echo "✅ OpenTofu initialized"
+
+    - name: Regenerate Plan
+      id: plan
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        ENV_TYPE="${{ inputs.environment-type }}"
+        STAGE="${{ inputs.stage }}"
+        PLAN_FILE="tfplan-apply"
+        
+        # Determine which tfvars file to use based on environment type
+        case "$ENV_TYPE" in
+          sandbox)
+            TF_VARS_FILE="tfvars/sandbox.tfvars"
+            ;;
+          development)
+            TF_VARS_FILE="tfvars/development.tfvars"
+            ;;
+          test)
+            TF_VARS_FILE="tfvars/test.tfvars"
+            ;;
+          performance)
+            TF_VARS_FILE="tfvars/performance.tfvars"
+            ;;
+          production)
+            TF_VARS_FILE="tfvars/production.tfvars"
+            ;;
+          *)
+            TF_VARS_FILE="tfvars/sandbox.tfvars"
+            echo "⚠️ Unknown environment type '${ENV_TYPE}', defaulting to sandbox.tfvars"
+            ;;
+        esac
+        
+        echo "🔄 Regenerating plan before apply..."
+        echo "   Environment: ${{ inputs.environment }}"
+        echo "   Environment Type: ${ENV_TYPE}"
+        echo "   TFVars File: ${TF_VARS_FILE}"
+        echo "   Stage: ${STAGE}"
+        
+        # Environment-specific override (optional, loaded after type-specific tfvars)
+        # Allows per-environment customisation without modifying shared tfvars files.
+        # Example: tfvars/demo01.tfvars overrides values from tfvars/production.tfvars
+        # Sanitize environment name to prevent directory traversal in tfvars path
+        ENV_NAME='${{ inputs.environment }}'
+        # Strip any leading path components (basename-like behavior)
+        SAFE_ENV_NAME="${ENV_NAME##*/}"
+        # Allow only safe characters (letters, digits, dot, underscore, dash)
+        SAFE_ENV_NAME="${SAFE_ENV_NAME//[^A-Za-z0-9._-]/}"
+        ENV_SPECIFIC_FILE="tfvars/${SAFE_ENV_NAME}.tfvars"
+        if [ -f "${ENV_SPECIFIC_FILE}" ]; then
+          echo "   Environment Override: ${ENV_SPECIFIC_FILE}"
+        fi
+
+        # Build plan arguments array
+        PLAN_ARGS=(
+          -var-file="tfvars/base.tfvars"
+          -var-file="${TF_VARS_FILE}"
+        )
+        if [ -f "${ENV_SPECIFIC_FILE}" ]; then
+          PLAN_ARGS+=(-var-file="${ENV_SPECIFIC_FILE}")
+        fi
+        PLAN_ARGS+=(
+          -var="environment_name=${{ inputs.environment }}"
+          -var="aws_region=${{ inputs.aws-region }}"
+          -var="client_id=${{ inputs.client-id }}"
+          -var="product=${{ inputs.product }}"
+          -var="owner=${{ inputs.owner }}"
+        )
+        
+        # Optional managed_by variable
+        if [ -n "${{ inputs.managed-by }}" ]; then
+          PLAN_ARGS+=(-var="managed_by=${{ inputs.managed-by }}")
+        fi
+        
+        # Additional variables (newline-separated key=value pairs)
+        if [ -n "${{ inputs.additional-vars }}" ]; then
+          while IFS= read -r var_line; do
+            if [ -n "$var_line" ]; then
+              PLAN_ARGS+=(-var="$var_line")
+            fi
+          done <<< "${{ inputs.additional-vars }}"
+        fi
+        
+        # Add output file
+        PLAN_ARGS+=(-out="${PLAN_FILE}")
+        
+        # Add optional extra arguments
+        if [ -n "${{ inputs.additional-args }}" ]; then
+          PLAN_ARGS+=(${{ inputs.additional-args }})
+        fi
+        
+        # Define log file for error analysis (shared between plan and apply)
+        APPLY_LOG_FILE="tofu-apply-output.log"
+        
+        # Enable pipefail to capture exit code from tofu plan, not tee
+        set -o pipefail
+        
+        # Run plan (with destroy flag if needed)
+        echo "=> Running tofu plan..."
+        PLAN_EXIT_CODE=0
+        if [ "$STAGE" == "destroy" ]; then
+          tofu plan -destroy "${PLAN_ARGS[@]}" 2>&1 | tee "$APPLY_LOG_FILE" || PLAN_EXIT_CODE=$?
+        else
+          tofu plan "${PLAN_ARGS[@]}" 2>&1 | tee "$APPLY_LOG_FILE" || PLAN_EXIT_CODE=$?
+        fi
+        
+        # Disable pipefail for remaining script
+        set +o pipefail
+        
+        # Save log file path and exit code to outputs
+        echo "apply_output_log=$(pwd)/${APPLY_LOG_FILE}" >> $GITHUB_OUTPUT
+        echo "plan_exit_code=${PLAN_EXIT_CODE}" >> $GITHUB_OUTPUT
+        
+        # Exit with the original exit code to propagate success/failure
+        if [ $PLAN_EXIT_CODE -ne 0 ]; then
+          echo "❌ Plan failed with exit code: ${PLAN_EXIT_CODE}"
+          echo "📋 Full output saved to: ${APPLY_LOG_FILE}"
+          exit $PLAN_EXIT_CODE
+        fi
+        
+        echo "plan_file=${PLAN_FILE}" >> $GITHUB_OUTPUT
+        echo "✅ Plan regenerated successfully"
+
+    - name: OpenTofu Apply
+      id: apply
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        PLAN_FILE="${{ steps.plan.outputs.plan_file }}"
+        APPLY_LOG_FILE="tofu-apply-output.log"
+        
+        # Enable pipefail to capture exit code from tofu apply, not tee
+        set -o pipefail
+        
+        echo "=> Running tofu apply..."
+        echo "" >> "$APPLY_LOG_FILE"
+        echo "=== TOFU APPLY OUTPUT ===" >> "$APPLY_LOG_FILE"
+        APPLY_EXIT_CODE=0
+        tofu apply "${PLAN_FILE}" 2>&1 | tee -a "$APPLY_LOG_FILE" || APPLY_EXIT_CODE=$?
+        
+        # Disable pipefail for remaining script
+        set +o pipefail
+        
+        # Save exit code to outputs (for error analysis in workflows)
+        echo "apply_exit_code=${APPLY_EXIT_CODE}" >> $GITHUB_OUTPUT
+        
+        # Exit with the original exit code to propagate success/failure
+        if [ $APPLY_EXIT_CODE -ne 0 ]; then
+          echo "❌ Apply failed with exit code: ${APPLY_EXIT_CODE}"
+          echo "📋 Full output saved to: ${APPLY_LOG_FILE}"
+          exit $APPLY_EXIT_CODE
+        fi
+        
+        echo "applied=true" >> $GITHUB_OUTPUT
+        echo "✅ Apply completed successfully"

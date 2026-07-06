@@ -1,0 +1,24 @@
+meta {
+  name: OPTIONS /health (not allowed)
+  type: http
+  seq: 3
+}
+
+options {
+  url: {{baseUrl}}/health
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "405")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  bru.setVar("responseSchema", bru.getVar("HTTP405_ResponseSchema"))
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

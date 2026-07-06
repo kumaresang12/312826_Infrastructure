@@ -1,0 +1,806 @@
+# =============================================================================
+# Product-Based Orchestration Workflow (all_aws_deploy_via_product)
+# =============================================================================
+# Orchestrates infrastructure deployment based on product selection.
+# Products map to a set of required modules defined in .github/config/product-matrix.json
+#
+# Products are configured per environment via the PRODUCTS_INSTALLED variable in
+# GitHub Environment settings (Settings → Environments → [env] → Variables).
+# Format: Comma-separated list of product keys (e.g., "tools,connectors,canvas")
+#
+# When multiple products are selected, their modules are merged and deduplicated,
+# ensuring each module is deployed only once.
+#
+# Deployment Stages:
+#   - info:  Preview deployment plan - shows which modules would be deployed
+#            without executing any infrastructure changes. Generates summary only.
+#   - plan:  Validates changes - runs terraform plan to preview infrastructure changes
+#   - apply: Executes deployment - runs terraform apply to create/modify infrastructure
+#
+# Module Execution Order:
+#   Phase 0: Network (VPC, Subnets, Transit Gateway)
+#   Phase 1 (Parallel, after Network): Foundation + Aurora
+#   Manual Approval: DNS configuration for ALB
+#   Phase 2 (Sequential): Keycloak → Temporal → Milvus → OPA → MinIO → Redis → LiteLLM → Kafka
+#   Phase 3: Products (Keycloak clients and product configurations)
+#
+# See .github/config/product-matrix.json for product definitions and module mappings.
+# =============================================================================
+
+name: Reinvention.AI - Product Infrastructure Deployment
+run-name: "Reinvention.AI - Product Infrastructure Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - info
+          - plan
+          - apply
+        default: 'info'
+      # -------------------------------------------------------------------------
+      # Product Selection
+      # Products are read from PRODUCTS_INSTALLED environment variable
+      # Configure in: Settings → Environments → [env] → Variables
+      # Format: Comma-separated list (e.g., "tools,connectors,canvas")
+      # Available products: tools, connectors, control_tower, integration_hub,
+      #                     canvas, ent_memory, marketplace, ump, full_platform
+      # -------------------------------------------------------------------------
+
+# =============================================================================
+# Required Permissions for GITHUB_TOKEN
+# =============================================================================
+permissions:
+  contents: write
+  id-token: write
+  actions: read
+
+jobs:
+  # ==========================================================================
+  # INITIALIZATION & MODULE RESOLUTION
+  # ==========================================================================
+  init:
+    name: Initialize & Resolve Modules
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    outputs:
+      start_time: ${{ steps.init.outputs.start_time }}
+      deploy_network: ${{ steps.resolve.outputs.deploy_network }}
+      deploy_foundation: ${{ steps.resolve.outputs.deploy_foundation }}
+      deploy_aurora: ${{ steps.resolve.outputs.deploy_aurora }}
+      deploy_keycloak: ${{ steps.resolve.outputs.deploy_keycloak }}
+      deploy_temporal: ${{ steps.resolve.outputs.deploy_temporal }}
+      deploy_milvus: ${{ steps.resolve.outputs.deploy_milvus }}
+      deploy_opa: ${{ steps.resolve.outputs.deploy_opa }}
+      deploy_minio: ${{ steps.resolve.outputs.deploy_minio }}
+      deploy_redis: ${{ steps.resolve.outputs.deploy_redis }}
+      deploy_litellm: ${{ steps.resolve.outputs.deploy_litellm }}
+      deploy_kafka: ${{ steps.resolve.outputs.deploy_kafka }}
+      selected_products: ${{ steps.resolve.outputs.selected_products }}
+      resolved_modules: ${{ steps.resolve.outputs.resolved_modules }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Initialize
+        id: init
+        run: |
+          echo "start_time=$(date -u +%s)" >> $GITHUB_OUTPUT
+          echo "🚀 Starting RIAI Product-Based Deployment"
+
+      - name: Resolve Products to Modules
+        id: resolve
+        env:
+          PRODUCTS_INSTALLED: ${{ vars.PRODUCTS_INSTALLED }}
+        run: |
+          echo "📦 Resolving product selections to modules..."
+          echo ""
+          
+          # Read products from environment variable
+          if [ -z "$PRODUCTS_INSTALLED" ]; then
+            echo "❌ Error: PRODUCTS_INSTALLED variable not set for environment ${{ inputs.environment }}"
+            echo ""
+            echo "Please configure PRODUCTS_INSTALLED in:"
+            echo "Settings → Environments → ${{ inputs.environment }} → Variables"
+            echo ""
+            echo "Format: Comma-separated list of product keys"
+            echo "Example: tools,connectors,canvas"
+            echo ""
+            echo "Available products: tools, connectors, control_tower, integration_hub,"
+            echo "                    canvas, ent_memory, marketplace, full_platform"
+            exit 1
+          fi
+          
+          echo "📋 PRODUCTS_INSTALLED: $PRODUCTS_INSTALLED"
+          echo ""
+          
+          # Read the product matrix
+          MATRIX_FILE=".github/config/product-matrix.json"
+          if [ ! -f "$MATRIX_FILE" ]; then
+            echo "❌ Product matrix file not found: $MATRIX_FILE"
+            exit 1
+          fi
+          
+          # Initialize module flags
+          NETWORK=false
+          FOUNDATION=false
+          AURORA=false
+          KEYCLOAK=false
+          TEMPORAL=false
+          MILVUS=false
+          OPA=false
+          MINIO=false
+          REDIS=false
+          LITELLM=false
+          KAFKA=false
+          
+          SELECTED_PRODUCTS=""
+          
+          # Function to process a product selection
+          process_product() {
+            local product_key="$1"
+            
+            # Check if product exists in matrix
+            if ! jq --arg key "$product_key" -e '.products[$key]' "$MATRIX_FILE" > /dev/null 2>&1; then
+              echo "⚠️  Warning: Product '${product_key}' not found in matrix, skipping"
+              return
+            fi
+            
+            DISPLAY_NAME=$(jq --arg key "$product_key" -r '.products[$key].displayName // $key' "$MATRIX_FILE")
+            echo "✅ $DISPLAY_NAME selected"
+            SELECTED_PRODUCTS="${SELECTED_PRODUCTS}${DISPLAY_NAME}, "
+            
+            MODULES=$(jq --arg key "$product_key" -r '.products[$key].modules[]' "$MATRIX_FILE" 2>/dev/null)
+            if [ -n "$MODULES" ]; then
+              for module in $MODULES; do
+                case $module in
+                  network) NETWORK=true ;;
+                  foundation) FOUNDATION=true ;;
+                  aurora) AURORA=true ;;
+                  keycloak) KEYCLOAK=true ;;
+                  temporal) TEMPORAL=true ;;
+                  milvus) MILVUS=true ;;
+                  opa) OPA=true ;;
+                  minio) MINIO=true ;;
+                  redis) REDIS=true ;;
+                  litellm) LITELLM=true ;;
+                  kafka) KAFKA=true ;;
+                esac
+              done
+            else
+              echo "  ⚠️ Warning: No modules defined for $product_key in matrix"
+            fi
+          }
+          
+          # Parse comma-separated product list and process each
+          IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
+          for product in "${PRODUCTS[@]}"; do
+            # Trim whitespace
+            product=$(echo "$product" | xargs)
+            if [ -n "$product" ]; then
+              process_product "$product"
+            fi
+          done
+          
+          # Remove trailing comma from selected products
+          SELECTED_PRODUCTS="${SELECTED_PRODUCTS%, }"
+          
+          # Build resolved modules list
+          RESOLVED_MODULES=""
+          [ "$NETWORK" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}network, "
+          [ "$FOUNDATION" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}foundation, "
+          [ "$AURORA" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}aurora, "
+          [ "$KEYCLOAK" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}keycloak, "
+          [ "$TEMPORAL" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}temporal, "
+          [ "$MILVUS" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}milvus, "
+          [ "$OPA" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}opa, "
+          [ "$MINIO" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}minio, "
+          [ "$REDIS" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}redis, "
+          [ "$LITELLM" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}litellm, "
+          [ "$KAFKA" == "true" ] && RESOLVED_MODULES="${RESOLVED_MODULES}kafka, "
+          RESOLVED_MODULES="${RESOLVED_MODULES%, }"
+          
+          # Output results
+          echo ""
+          echo "📋 Deployment Configuration:"
+          echo "  Environment: ${{ inputs.environment }}"
+          echo "  Stage: ${{ inputs.stage }}"
+          echo ""
+          echo "🎯 Selected Products: $SELECTED_PRODUCTS"
+          echo "📦 Needed Modules: $RESOLVED_MODULES"
+          echo ""
+          echo "  Network: $NETWORK"
+          echo "  Foundation: $FOUNDATION"
+          echo "  Aurora: $AURORA"
+          echo "  Keycloak: $KEYCLOAK"
+          echo "  Temporal: $TEMPORAL"
+          echo "  Milvus: $MILVUS"
+          echo "  OPA: $OPA"
+          echo "  MinIO: $MINIO"
+          echo "  Redis: $REDIS"
+          echo "  LiteLLM: $LITELLM"
+          echo "  Kafka: $KAFKA"
+          
+          # Set outputs
+          echo "deploy_network=$NETWORK" >> $GITHUB_OUTPUT
+          echo "deploy_foundation=$FOUNDATION" >> $GITHUB_OUTPUT
+          echo "deploy_aurora=$AURORA" >> $GITHUB_OUTPUT
+          echo "deploy_keycloak=$KEYCLOAK" >> $GITHUB_OUTPUT
+          echo "deploy_temporal=$TEMPORAL" >> $GITHUB_OUTPUT
+          echo "deploy_milvus=$MILVUS" >> $GITHUB_OUTPUT
+          echo "deploy_opa=$OPA" >> $GITHUB_OUTPUT
+          echo "deploy_minio=$MINIO" >> $GITHUB_OUTPUT
+          echo "deploy_redis=$REDIS" >> $GITHUB_OUTPUT
+          echo "deploy_litellm=$LITELLM" >> $GITHUB_OUTPUT
+          echo "deploy_kafka=$KAFKA" >> $GITHUB_OUTPUT
+          echo "selected_products=$SELECTED_PRODUCTS" >> $GITHUB_OUTPUT
+          echo "resolved_modules=$RESOLVED_MODULES" >> $GITHUB_OUTPUT
+          
+          # Validate at least one product was selected
+          if [ -z "$SELECTED_PRODUCTS" ]; then
+            echo ""
+            echo "⚠️ Warning: No products selected. Please select at least one product."
+            exit 1
+          fi
+
+  # ==========================================================================
+  # PHASE 0: NETWORK INFRASTRUCTURE
+  # ==========================================================================
+  network:
+    name: Network
+    needs: init
+    if: |
+      needs.init.outputs.deploy_network == 'true' &&
+      inputs.stage != 'info'
+    uses: ./.github/workflows/cli_network_aws_deployment.yml
+    with:
+      target_environment: ${{ inputs.environment }}
+      execution_mode: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # PHASE 1: INFRASTRUCTURE FOUNDATION (Parallel)
+  # ==========================================================================
+  foundation:
+    name: Foundation
+    needs: [init, network]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_foundation == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      )
+    uses: ./.github/workflows/ot_foundation_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  aurora:
+    name: Aurora
+    needs: [init, network]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_aurora == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      )
+    uses: ./.github/workflows/ot_aurora_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # PHASE 2: CORE SERVICES
+  # ==========================================================================
+  keycloak:
+    name: Keycloak
+    needs: [init, network, foundation, aurora]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_keycloak == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      ) &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped')
+    uses: ./.github/workflows/ot_keycloak_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  temporal:
+    name: Temporal
+    needs: [init, network, foundation, aurora, keycloak]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_temporal == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      ) &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped')
+    uses: ./.github/workflows/ot_temporal_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  milvus:
+    name: Milvus
+    needs: [init, network, foundation, temporal]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_milvus == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      ) &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.temporal.result == 'success' || needs.temporal.result == 'skipped')
+    uses: ./.github/workflows/ot_milvus_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  opa:
+    name: OPA
+    needs: [init, network, foundation, milvus]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_opa == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      ) &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.milvus.result == 'success' || needs.milvus.result == 'skipped')
+    uses: ./.github/workflows/ot_opa_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  minio:
+    name: MinIO
+    needs: [init, network, foundation, opa]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_minio == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      ) &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.opa.result == 'success' || needs.opa.result == 'skipped')
+    uses: ./.github/workflows/ot_minio_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  redis:
+    name: Redis
+    needs: [init, network, foundation, minio]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_redis == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      ) &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.minio.result == 'success' || needs.minio.result == 'skipped')
+    uses: ./.github/workflows/ot_redis_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  litellm:
+    name: LiteLLM
+    needs: [init, network, foundation, redis]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_litellm == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      ) &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.redis.result == 'success' || needs.redis.result == 'skipped')
+    uses: ./.github/workflows/ot_litellm_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  kafka:
+    name: Kafka
+    needs: [init, network, foundation, litellm]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      needs.init.outputs.deploy_kafka == 'true' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (
+        inputs.stage == 'apply' ||
+        (inputs.stage == 'plan' && (needs.network.result == 'skipped' || needs.network.outputs.vpc_exists == 'true'))
+      ) &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.litellm.result == 'success' || needs.litellm.result == 'skipped')
+    uses: ./.github/workflows/ot_kafka_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # PHASE 3: PRODUCTS DEPLOYMENT
+  # Deploys Keycloak clients and product-specific configurations after
+  # all infrastructure modules are ready.
+  # ==========================================================================
+  products:
+    name: Products
+    needs: [init, network, foundation, aurora, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka]
+    if: |
+      always() &&
+      inputs.stage != 'info' &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped') &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.temporal.result == 'success' || needs.temporal.result == 'skipped') &&
+      (needs.milvus.result == 'success' || needs.milvus.result == 'skipped') &&
+      (needs.opa.result == 'success' || needs.opa.result == 'skipped') &&
+      (needs.minio.result == 'success' || needs.minio.result == 'skipped') &&
+      (needs.redis.result == 'success' || needs.redis.result == 'skipped') &&
+      (needs.litellm.result == 'success' || needs.litellm.result == 'skipped') &&
+      (needs.kafka.result == 'success' || needs.kafka.result == 'skipped')
+    uses: ./.github/workflows/ot_products_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # SUMMARY: Deployment Status Report
+  # This job runs for all stages (info, plan, apply) to show configuration
+  # and deployment outcomes. For 'info' stage, it provides a preview of what
+  # would be deployed without executing any infrastructure changes.
+  # ==========================================================================
+  summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    needs: [init, network, foundation, aurora, keycloak, temporal, milvus, opa, minio, redis, litellm, kafka, products]
+    if: always()
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Calculate Duration
+        id: duration
+        run: |
+          START_TIME="${{ needs.init.outputs.start_time }}"
+          END_TIME=$(date -u +%s)
+          DURATION=$((END_TIME - START_TIME))
+          MINUTES=$((DURATION / 60))
+          SECONDS=$((DURATION % 60))
+          echo "duration=${MINUTES}m ${SECONDS}s" >> $GITHUB_OUTPUT
+
+      - name: Generate Deployment Summary
+        env:
+          PRODUCTS_INSTALLED: ${{ vars.PRODUCTS_INSTALLED }}
+        run: |
+          echo "# 🚀 RIAI Product-Based Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| **Environment** | \`${{ inputs.environment }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Stage** | \`${{ inputs.stage }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Duration** | ${{ steps.duration.outputs.duration }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Run ID** | \`${{ github.run_id }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Add info stage notice
+          if [ "${{ inputs.stage }}" == "info" ]; then
+            echo "> 📋 **Info Mode**: This is a preview only. No infrastructure changes were executed." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "## Product Selection" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Selected Products and Modules" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Read the product matrix
+          MATRIX_FILE=".github/config/product-matrix.json"
+          
+          # Parse and display each product with its modules
+          IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
+          for product in "${PRODUCTS[@]}"; do
+            product=$(echo "$product" | xargs)
+            if [ -n "$product" ]; then
+              if jq --arg key "$product" -e '.products[$key]' "$MATRIX_FILE" > /dev/null 2>&1; then
+                DISPLAY_NAME=$(jq --arg key "$product" -r '.products[$key].displayName // $key' "$MATRIX_FILE")
+                MODULE_LIST=$(jq --arg key "$product" -r '.products[$key].modules | join(", ")' "$MATRIX_FILE")
+                echo "**${DISPLAY_NAME}:** \`${MODULE_LIST}\`  " >> $GITHUB_STEP_SUMMARY
+              fi
+            fi
+          done
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Resolved Modules (Deduplicated)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "${{ needs.init.outputs.resolved_modules }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Component Status" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 0: Network Infrastructure" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|-------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Network status
+          NETWORK_STATUS="${{ needs.network.result }}"
+          STAGE="${{ inputs.stage }}"
+          case "$NETWORK_STATUS" in
+            success)
+              if [ "$STAGE" == "plan" ]; then
+                echo "| Network (VPC) | ✅ Executed | Plan validated |" >> $GITHUB_STEP_SUMMARY
+              else
+                echo "| Network (VPC) | ✅ Executed | VPC and subnets ready |" >> $GITHUB_STEP_SUMMARY
+              fi
+              ;;
+            skipped) echo "| Network (VPC) | ⏭️ Skipped | Not required by selected products |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Network (VPC) | ❌ Failed | Check workflow logs |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Network (VPC) | 🚫 Cancelled | Workflow was cancelled |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Network (VPC) | ⚠️ Unknown | Status: $NETWORK_STATUS |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 1: Infrastructure Foundation" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Foundation status
+          FOUNDATION_STATUS="${{ needs.foundation.result }}"
+          FOUNDATION_PLAN="${{ needs.foundation.outputs.plan_summary }}"
+          [ -z "$FOUNDATION_PLAN" ] && FOUNDATION_PLAN="-"
+          case "$FOUNDATION_STATUS" in
+            success) echo "| Foundation (EKS) | ✅ Success | $FOUNDATION_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Foundation (EKS) | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Foundation (EKS) | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Foundation (EKS) | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Foundation (EKS) | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # Aurora status
+          AURORA_STATUS="${{ needs.aurora.result }}"
+          AURORA_PLAN="${{ needs.aurora.outputs.plan_summary }}"
+          [ -z "$AURORA_PLAN" ] && AURORA_PLAN="-"
+          case "$AURORA_STATUS" in
+            success) echo "| Aurora PostgreSQL | ✅ Success | $AURORA_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Aurora PostgreSQL | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Aurora PostgreSQL | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Aurora PostgreSQL | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Aurora PostgreSQL | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 2: Core Services" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Keycloak status
+          KEYCLOAK_STATUS="${{ needs.keycloak.result }}"
+          KEYCLOAK_PLAN="${{ needs.keycloak.outputs.plan_summary }}"
+          [ -z "$KEYCLOAK_PLAN" ] && KEYCLOAK_PLAN="-"
+          case "$KEYCLOAK_STATUS" in
+            success) echo "| Keycloak | ✅ Success | $KEYCLOAK_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Keycloak | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Keycloak | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Keycloak | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Keycloak | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # Temporal status
+          TEMPORAL_STATUS="${{ needs.temporal.result }}"
+          TEMPORAL_PLAN="${{ needs.temporal.outputs.plan_summary }}"
+          [ -z "$TEMPORAL_PLAN" ] && TEMPORAL_PLAN="-"
+          case "$TEMPORAL_STATUS" in
+            success) echo "| Temporal | ✅ Success | $TEMPORAL_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Temporal | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Temporal | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Temporal | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Temporal | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # Milvus status
+          MILVUS_STATUS="${{ needs.milvus.result }}"
+          MILVUS_PLAN="${{ needs.milvus.outputs.plan_summary }}"
+          [ -z "$MILVUS_PLAN" ] && MILVUS_PLAN="-"
+          case "$MILVUS_STATUS" in
+            success) echo "| Milvus | ✅ Success | $MILVUS_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Milvus | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Milvus | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Milvus | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Milvus | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # OPA status
+          OPA_STATUS="${{ needs.opa.result }}"
+          OPA_PLAN="${{ needs.opa.outputs.plan_summary }}"
+          [ -z "$OPA_PLAN" ] && OPA_PLAN="-"
+          case "$OPA_STATUS" in
+            success) echo "| OPA | ✅ Success | $OPA_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| OPA | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| OPA | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| OPA | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| OPA | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # MinIO status
+          MINIO_STATUS="${{ needs.minio.result }}"
+          MINIO_PLAN="${{ needs.minio.outputs.plan_summary }}"
+          [ -z "$MINIO_PLAN" ] && MINIO_PLAN="-"
+          case "$MINIO_STATUS" in
+            success) echo "| MinIO | ✅ Success | $MINIO_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| MinIO | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| MinIO | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| MinIO | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| MinIO | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # Redis status
+          REDIS_STATUS="${{ needs.redis.result }}"
+          REDIS_PLAN="${{ needs.redis.outputs.plan_summary }}"
+          [ -z "$REDIS_PLAN" ] && REDIS_PLAN="-"
+          case "$REDIS_STATUS" in
+            success) echo "| Redis | ✅ Success | $REDIS_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Redis | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Redis | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Redis | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Redis | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # LiteLLM status
+          LITELLM_STATUS="${{ needs.litellm.result }}"
+          LITELLM_PLAN="${{ needs.litellm.outputs.plan_summary }}"
+          [ -z "$LITELLM_PLAN" ] && LITELLM_PLAN="-"
+          case "$LITELLM_STATUS" in
+            success) echo "| LiteLLM | ✅ Success | $LITELLM_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| LiteLLM | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| LiteLLM | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| LiteLLM | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| LiteLLM | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          # Kafka status
+          KAFKA_STATUS="${{ needs.kafka.result }}"
+          KAFKA_PLAN="${{ needs.kafka.outputs.plan_summary }}"
+          [ -z "$KAFKA_PLAN" ] && KAFKA_PLAN="-"
+          case "$KAFKA_STATUS" in
+            success) echo "| Kafka | ✅ Success | $KAFKA_PLAN |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Kafka | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Kafka | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Kafka | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Kafka | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Phase 3: Products" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Enabled Products |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|------------------|" >> $GITHUB_STEP_SUMMARY
+          
+          # Products status
+          PRODUCTS_STATUS="${{ needs.products.result }}"
+          PRODUCTS_ENABLED="${{ needs.products.outputs.enabled_products }}"
+          [ -z "$PRODUCTS_ENABLED" ] && PRODUCTS_ENABLED="-"
+          case "$PRODUCTS_STATUS" in
+            success) echo "| Products | ✅ Success | $PRODUCTS_ENABLED |" >> $GITHUB_STEP_SUMMARY ;;
+            skipped) echo "| Products | ⏭️ Skipped | - |" >> $GITHUB_STEP_SUMMARY ;;
+            failure) echo "| Products | ❌ Failed | - |" >> $GITHUB_STEP_SUMMARY ;;
+            cancelled) echo "| Products | 🚫 Cancelled | - |" >> $GITHUB_STEP_SUMMARY ;;
+            *) echo "| Products | ⚠️ Unknown | - |" >> $GITHUB_STEP_SUMMARY ;;
+          esac
+
+      - name: Check for Failures
+        run: |
+          FAILURES=""
+          
+          if [ "${{ needs.network.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Network, "
+          fi
+          if [ "${{ needs.foundation.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Foundation, "
+          fi
+          if [ "${{ needs.aurora.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Aurora, "
+          fi
+          if [ "${{ needs.keycloak.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Keycloak, "
+          fi
+          if [ "${{ needs.temporal.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Temporal, "
+          fi
+          if [ "${{ needs.milvus.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Milvus, "
+          fi
+          if [ "${{ needs.opa.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}OPA, "
+          fi
+          if [ "${{ needs.minio.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}MinIO, "
+          fi
+          if [ "${{ needs.redis.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Redis, "
+          fi
+          if [ "${{ needs.litellm.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}LiteLLM, "
+          fi
+          if [ "${{ needs.kafka.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Kafka, "
+          fi
+          if [ "${{ needs.products.result }}" == "failure" ]; then
+            FAILURES="${FAILURES}Products, "
+          fi
+          
+          if [ -n "$FAILURES" ]; then
+            FAILURES="${FAILURES%, }"
+            echo "❌ The following components failed: $FAILURES"
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "## ⚠️ Action Required" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "The following components failed: **$FAILURES**" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          else
+            echo "✅ All selected components completed successfully!"
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "## ✅ Deployment Complete" >> $GITHUB_STEP_SUMMARY
+          fi

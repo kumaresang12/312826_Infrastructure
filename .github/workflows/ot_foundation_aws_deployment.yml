@@ -1,0 +1,683 @@
+# =============================================================================
+# GitHub Actions Workflow for EKS Deployment
+# =============================================================================
+# Deploys EKS infrastructure to AWS using OpenTofu
+# Reads network configuration from environment settings
+# Writes outputs to SSM Parameter Store for downstream pipelines
+#
+# Refactored to use reusable composite actions for maintainability.
+# See .github/docs/reusable-actions.md for action documentation.
+# =============================================================================
+
+name: OT Foundation (EKS, EFS, ALB,...) AWS Deployment
+run-name: "OT Foundation AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops03, pesb01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+      eks_desired_size:
+        description: 'EKS desired node count (overrides tfvars, leave empty for default)'
+        required: false
+        default: ''
+      eks_min_size:
+        description: 'EKS minimum node count (overrides tfvars, leave empty for default)'
+        required: false
+        default: ''
+      eks_max_size:
+        description: 'EKS maximum node count (overrides tfvars, leave empty for default)'
+        required: false
+        default: ''
+
+  # Enable calling from ot_riai_all master workflow
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+      eks_desired_size:
+        description: 'EKS desired node count (overrides tfvars)'
+        required: false
+        type: string
+        default: ''
+      eks_min_size:
+        description: 'EKS minimum node count (overrides tfvars)'
+        required: false
+        type: string
+        default: ''
+      eks_max_size:
+        description: 'EKS maximum node count (overrides tfvars)'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'eks'
+  WORKING_DIRECTORY: 'aws/foundation'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 0: VALIDATE ENVIRONMENT
+  # ============================================
+  validate-environment:
+    name: Validate Environment
+    runs-on: ubuntu-latest
+       
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'foundation'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/network/vpc_id
+            /${{ inputs.environment }}/riai/network/vpc_cidr
+            /${{ inputs.environment }}/riai/network/eks_subnet_ids
+            /${{ inputs.environment }}/riai/network/sql_subnet_ids
+            /${{ inputs.environment }}/riai/network/gateway_subnet_ids
+
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: validate-environment
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      # Prisma Cloud Defender secrets (passed via TF_VAR_ prefix)
+      TF_VAR_prisma_defender_service_parameter: ${{ secrets.PRISMA_DEFENDER_SERVICE_PARAMETER }}
+      TF_VAR_prisma_defender_ca_pem: ${{ secrets.PRISMA_DEFENDER_CA_PEM }}
+      TF_VAR_prisma_defender_client_cert_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_CERT_PEM }}
+      TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
+      TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
+      TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          # Normalize account name to uppercase and derive account ID
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Generate Resource Names
+        id: generate-names
+        run: |
+          CLIENT_ID="${{ vars.CLIENT_ID }}"
+          EKS_CLUSTER_NAME="${{ inputs.environment }}-${CLIENT_ID}-eks"
+          echo "eks_cluster_name=$EKS_CLUSTER_NAME" >> $GITHUB_OUTPUT
+          echo "✅ EKS Cluster Name: $EKS_CLUSTER_NAME"
+
+      - name: Add Runner IP to EKS Public Access (if cluster exists)
+        id: whitelist-add
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Domain name from environment settings
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Optional managed_by variable
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          fi
+          
+          # EKS public access CIDRs - use provided value or default to runner IP only
+          if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
+          else
+            # Get runner's public IP for cluster access during deployment
+            RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+            if [ -n "$RUNNER_IP" ]; then
+              RUNNER_CIDR="${RUNNER_IP}/32"
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
+              echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
+            fi
+          fi
+          
+          # Optional ALB certificate ARN
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
+          if [ -n "$ALB_CERT_ARN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          fi
+          
+          
+          # Optional EKS node scaling overrides (input > env var > tfvars)
+          EKS_DESIRED="${{ inputs.eks_desired_size }}"
+          if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
+          if [ -n "$EKS_DESIRED" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_desired_size=${EKS_DESIRED}"$'\n'
+          fi
+          EKS_MIN="${{ inputs.eks_min_size }}"
+          if [ -z "$EKS_MIN" ]; then EKS_MIN="${{ vars.EKS_MIN_SIZE }}"; fi
+          if [ -n "$EKS_MIN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_min_size=${EKS_MIN}"$'\n'
+          fi
+          EKS_MAX="${{ inputs.eks_max_size }}"
+          if [ -z "$EKS_MAX" ]; then EKS_MAX="${{ vars.EKS_MAX_SIZE }}"; fi
+          if [ -n "$EKS_MAX" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: ${{ inputs.stage }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ inputs.environment }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: always() && steps.whitelist-add.outcome == 'success'
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.generate-names.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/eks
+    permissions:
+      id-token: write
+      contents: write
+    env:
+      # Prisma Cloud Defender secrets (passed via TF_VAR_ prefix)
+      TF_VAR_prisma_defender_service_parameter: ${{ secrets.PRISMA_DEFENDER_SERVICE_PARAMETER }}
+      TF_VAR_prisma_defender_ca_pem: ${{ secrets.PRISMA_DEFENDER_CA_PEM }}
+      TF_VAR_prisma_defender_client_cert_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_CERT_PEM }}
+      TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
+      TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
+      TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ inputs.environment }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Add Runner IP to EKS Public Access
+        id: whitelist-add-apply
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Domain name from environment settings
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Optional managed_by variable
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          fi
+          
+          # EKS public access CIDRs - use provided value or default to runner IP only
+          if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
+          else
+            # Get runner's public IP for cluster access during deployment
+            RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+            if [ -n "$RUNNER_IP" ]; then
+              RUNNER_CIDR="${RUNNER_IP}/32"
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
+              echo "runner_cidr=$RUNNER_CIDR" >> $GITHUB_OUTPUT
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
+            fi
+          fi
+          
+          # Optional ALB certificate ARN
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
+          if [ -n "$ALB_CERT_ARN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          fi
+          
+          
+          # Optional EKS node scaling overrides (input > env var > tfvars)
+          EKS_DESIRED="${{ inputs.eks_desired_size }}"
+          if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
+          if [ -n "$EKS_DESIRED" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_desired_size=${EKS_DESIRED}"$'\n'
+          fi
+          EKS_MIN="${{ inputs.eks_min_size }}"
+          if [ -z "$EKS_MIN" ]; then EKS_MIN="${{ vars.EKS_MIN_SIZE }}"; fi
+          if [ -n "$EKS_MIN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_min_size=${EKS_MIN}"$'\n'
+          fi
+          EKS_MAX="${{ inputs.eks_max_size }}"
+          if [ -z "$EKS_MAX" ]; then EKS_MAX="${{ vars.EKS_MAX_SIZE }}"; fi
+          if [ -n "$EKS_MAX" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Verify EKS Cluster
+        run: |
+          EKS_CLUSTER="${{ needs.opentofu-plan.outputs.eks_cluster_name }}"
+          MAX_WAIT=300  # 5 minutes timeout
+          INTERVAL=10
+          
+          echo "=> Verifying EKS cluster: $EKS_CLUSTER"
+          echo "=> Waiting up to ${MAX_WAIT}s for cluster to be active..."
+          
+          elapsed=0
+          while [ $elapsed -lt $MAX_WAIT ]; do
+            STATUS=$(aws eks describe-cluster --name "$EKS_CLUSTER" --query 'cluster.status' --output text 2>/dev/null || echo "PENDING")
+            
+            if [ "$STATUS" == "ACTIVE" ]; then
+              echo "✅ EKS cluster is ACTIVE"
+              break
+            fi
+            
+            echo "Cluster status: $STATUS (${elapsed}s elapsed)"
+            sleep $INTERVAL
+            elapsed=$((elapsed + INTERVAL))
+          done
+          
+          if [ "$STATUS" != "ACTIVE" ]; then
+            echo "❌ ERROR: EKS cluster did not become active within ${MAX_WAIT}s"
+            exit 1
+          fi
+
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: always() && steps.whitelist-add-apply.outcome == 'success'
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Export outputs to YAML
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          ENV_NAME="${{ inputs.environment }}"
+          OUTPUT_DIR="../../environments/${ENV_NAME}/outputs"
+          
+          mkdir -p "$OUTPUT_DIR"
+          
+          # Generate YAML output file
+          echo "# EKS Deployment Outputs" > "$OUTPUT_DIR/eks.yaml"
+          echo "# Generated: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$OUTPUT_DIR/eks.yaml"
+          echo "# Environment: $ENV_NAME" >> "$OUTPUT_DIR/eks.yaml"
+          echo "" >> "$OUTPUT_DIR/eks.yaml"
+          
+          tofu output -json | jq -r 'to_entries | map(select(.value.sensitive != true) | {key: .key, value: .value.value}) | from_entries' | yq -P >> "$OUTPUT_DIR/eks.yaml"
+          
+          echo "Outputs exported to $OUTPUT_DIR/eks.yaml"
+          cat "$OUTPUT_DIR/eks.yaml"
+
+      - name: Commit outputs to repository
+        uses: ./.github/actions/commit-outputs
+        with:
+          commit_message: "chore: Update EKS outputs for ${{ inputs.environment }} [skip ci]"
+          file_pattern: "environments/${{ inputs.environment }}/outputs/eks.yaml"
+
+      - name: Tag deployment
+        continue-on-error: true
+        run: |
+          TAG="foundation-${{ inputs.environment }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f -a "$TAG" \
+            -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -m "Actor: ${{ github.actor }}" \
+            -m "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -m "Ref: ${{ github.ref_name }}"
+          git push origin "$TAG" --force
+
+  # ============================================
+  # JOB 3: OPENTOFU DESTROY
+  # ============================================
+  opentofu-destroy:
+    name: OpenTofu Destroy - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'destroy'
+    environment: 
+      name: ${{ inputs.environment }}
+      url: https://console.aws.amazon.com/eks
+    permissions:
+      id-token: write
+      contents: read
+    
+    env:
+      # Prisma Cloud Defender secrets (passed via TF_VAR_ prefix)
+      TF_VAR_prisma_defender_service_parameter: ${{ secrets.PRISMA_DEFENDER_SERVICE_PARAMETER }}
+      TF_VAR_prisma_defender_ca_pem: ${{ secrets.PRISMA_DEFENDER_CA_PEM }}
+      TF_VAR_prisma_defender_client_cert_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_CERT_PEM }}
+      TF_VAR_prisma_defender_client_key_pem: ${{ secrets.PRISMA_DEFENDER_CLIENT_KEY_PEM }}
+      TF_VAR_prisma_defender_admission_cert_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_CERT_PEM }}
+      TF_VAR_prisma_defender_admission_key_pem: ${{ secrets.PRISMA_DEFENDER_ADMISSION_KEY_PEM }}
+      TF_VAR_prisma_defender_install_bundle: ${{ secrets.PRISMA_DEFENDER_INSTALL_BUNDLE }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ inputs.environment }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Add Runner IP to EKS Public Access
+        id: whitelist-add-destroy
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          
+          # Domain name from environment settings
+          if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Optional managed_by variable
+          if [ -n "${{ vars.MANAGED_BY }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
+          fi
+          
+          # Optional airid for cost allocation tagging
+          if [ -n "${{ vars.AIRID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
+          fi
+          
+          # EKS public access CIDRs - use provided value or default to runner IP only
+          if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}"$'\n'
+          else
+            # Get runner's public IP for cluster access during destroy
+            RUNNER_IP=$(curl -s https://checkip.amazonaws.com)
+            if [ -n "$RUNNER_IP" ]; then
+              RUNNER_CIDR="${RUNNER_IP}/32"
+              ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_public_access_cidrs=[\\\"${RUNNER_CIDR}\\\"]"$'\n'
+              echo "=> EKS public access CIDRs set to: Runner ($RUNNER_CIDR)"
+            fi
+          fi
+          
+          # Optional ALB certificate ARN
+          # Priority: 1) Environment variable ALB_CERTIFICATE_ARN, 2) Repository variable AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+          ALB_CERT_ARN="${{ vars.ALB_CERTIFICATE_ARN }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+          fi
+          if [ -n "$ALB_CERT_ARN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}alb_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          fi
+          
+          
+          # Optional EKS node scaling overrides (input > env var > tfvars)
+          EKS_DESIRED="${{ inputs.eks_desired_size }}"
+          if [ -z "$EKS_DESIRED" ]; then EKS_DESIRED="${{ vars.EKS_DESIRED_SIZE }}"; fi
+          if [ -n "$EKS_DESIRED" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_desired_size=${EKS_DESIRED}"$'\n'
+          fi
+          EKS_MIN="${{ inputs.eks_min_size }}"
+          if [ -z "$EKS_MIN" ]; then EKS_MIN="${{ vars.EKS_MIN_SIZE }}"; fi
+          if [ -n "$EKS_MIN" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_min_size=${EKS_MIN}"$'\n'
+          fi
+          EKS_MAX="${{ inputs.eks_max_size }}"
+          if [ -z "$EKS_MAX" ]; then EKS_MAX="${{ vars.EKS_MAX_SIZE }}"; fi
+          if [ -n "$EKS_MAX" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
+          fi
+          
+          # Store in environment file for next step
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply (Destroy)
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: destroy
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Remove Runner IP from EKS Public Access (cleanup)
+        if: always() && steps.whitelist-add-destroy.outcome == 'success'
+        continue-on-error: true
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+

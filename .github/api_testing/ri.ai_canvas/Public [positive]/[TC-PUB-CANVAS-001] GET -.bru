@@ -1,0 +1,45 @@
+meta {
+  name: [TC-PUB-CANVAS-001] GET /
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/
+  body: none
+  auth: inherit
+}
+
+script:pre-request {
+  bru.setVar("responseCode", "200")
+  bru.setVar("responseContentType", "application/json")
+  bru.setVar("responseTimeMs", bru.getEnvVar("defaultResponseTimeMs") || 3000)
+  
+  const HTTP200_ResponseSchema = {
+    type: "object",
+    properties: {
+      message: {
+        type: "string",
+        enum: ["Server successfully running"]
+      }
+    },
+    required: ["message"],
+    additionalProperties: false
+  }
+  
+  bru.setVar("responseSchema", HTTP200_ResponseSchema)
+  
+}
+
+tests {
+  test("Semantic check: message is 'Server successfully running'", function () {
+    const body = res.getBody()
+    expect(body.message, "Expected root message to be 'Server successfully running'").to.equal("Server successfully running")
+  })
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

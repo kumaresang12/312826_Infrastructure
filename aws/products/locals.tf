@@ -1,0 +1,41 @@
+# =============================================================================
+# Local Values for Products Module
+# =============================================================================
+
+locals {
+  # SSM Parameter Store prefix
+  ssm_prefix = "/${var.environment_name}/riai"
+
+  # =============================================================================
+  # Dynamic URL Construction
+  # =============================================================================
+
+  # Resolve domain_name from variable or SSM
+  resolved_domain_name = (
+    var.domain_name != ""
+    ? var.domain_name
+    : (var.use_ssm_domain ? try(data.aws_ssm_parameter.domain_name[0].value, "") : "")
+  )
+
+  # URL protocol based on enable_https setting
+  url_protocol = var.enable_https ? "https" : "http"
+
+  # Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)
+  environment_base_url = (
+    local.resolved_domain_name != ""
+    ? "${local.url_protocol}://${var.environment_name}.${local.resolved_domain_name}"
+    : ""
+  )
+
+  # =============================================================================
+  # Common tags for all resources
+  # =============================================================================
+  common_tags = merge(var.tags, {
+    EnvironmentName = var.environment_name
+    ClientId        = var.client_id
+    Product         = var.product
+    Owner           = var.owner
+    ManagedBy       = var.managed_by
+    Application     = "products"
+  })
+}

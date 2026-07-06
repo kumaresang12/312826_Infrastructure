@@ -1,0 +1,29 @@
+# Keycloak Deployment Outputs
+# Generated: 2026-02-06T13:19:31Z
+# Environment: devops15
+
+domain_name: riai-le.accenture.com
+environment_name: devops15
+environment_type: sandbox
+keycloak_auth_url: https://devops15.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/auth
+keycloak_config_name: keycloak-config
+keycloak_endpoint: keycloak.keycloak.svc.cluster.local:8080
+keycloak_external_url: https://devops15.riai-le.accenture.com/keycloak
+keycloak_host: keycloak.keycloak.svc.cluster.local
+keycloak_issuer_url: https://devops15.riai-le.accenture.com/keycloak/realms/riai-sec
+keycloak_jwks_url: https://devops15.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/certs
+keycloak_listener_rule_arn: arn:aws:elasticloadbalancing:eu-west-1:787673060237:listener-rule/app/devops15-riai-alb/9c5d467c69a4274c/4911cac72fdb2fcb/ddeec74bc038be13
+keycloak_port: 8080
+keycloak_realm: devops15
+keycloak_realm_config_name: keycloak-realm-config
+keycloak_realm_display_name: RIAI Security
+keycloak_realm_name: riai-sec
+keycloak_realm_url: https://devops15.riai-le.accenture.com/keycloak/realms/devops15
+keycloak_secret_name: keycloak-secret
+keycloak_target_group_arn: arn:aws:elasticloadbalancing:eu-west-1:787673060237:targetgroup/keycloak-devops15-tg/0fb1773d007ddf91
+keycloak_target_group_name: keycloak-devops15-tg
+keycloak_token_url: https://devops15.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/token
+namespace: keycloak
+ssm_prefix: /devops15/riai
+temporal_client_id: temporal
+temporal_client_secret_ssm_path: /devops15/riai/keycloak/temporal/client_secret

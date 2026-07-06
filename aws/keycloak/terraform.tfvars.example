@@ -1,0 +1,63 @@
+# =============================================================================
+# Keycloak Terraform Variables Example
+# =============================================================================
+# This file shows example values for local development/testing.
+# In production, use the tfvars hierarchy (base.tfvars + sandbox/production.tfvars)
+# and pass environment-specific values via GitHub Actions environment variables.
+# =============================================================================
+
+# AWS Configuration (passed from pipeline)
+# aws_region       = "us-east-1"
+# environment_name = "devops03"
+# environment_type = "sandbox"
+
+# Tagging Configuration (passed from pipeline)
+# client_id = "devops03"
+# product   = "common"
+# owner     = "SRE"
+
+# Keycloak Configuration
+keycloak_namespace = "keycloak"
+
+# Keycloak Admin Configuration
+keycloak_admin_user = "admin"
+# keycloak_admin_password should be passed via environment variable TF_VAR_keycloak_admin_password or pipeline secret
+
+# Aurora/PostgreSQL Configuration
+# Aurora endpoint is read from SSM Parameter Store by default (use_aurora_ssm = true)
+# To override, set use_aurora_ssm = false and provide aurora_endpoint
+# use_aurora_ssm  = true
+# aurora_endpoint = "your-aurora-endpoint.region.rds.amazonaws.com"
+postgresql_user = "postgres"
+# postgresql_password should be passed via environment variable TF_VAR_postgresql_password or pipeline secret
+
+# Keycloak Client/Realm Configuration
+client_alias        = "your-client-alias"
+client_display_name = "Your Client Display Name"
+
+# External OIDC Identity Provider Configuration
+sso_oidc_provider_id                    = "00000000-0000-0000-0000-000000000000"
+oidc_identity_provider_alias            = "accenture-oidc"
+oidc_identity_provider_display_name     = "Accenture ESO"
+oidc_identity_provider_client_id        = "your-oidc-client-id"
+oidc_identity_provider_sync_mode        = "IMPORT"
+oidc_identity_provider_client_auth_method = "client_secret_post"
+# oidc_identity_provider_client_secret should be passed via environment variable TF_VAR_oidc_identity_provider_client_secret or pipeline secret
+
+# SMTP Configuration (optional)
+smtp_host = "smtp.example.com"
+smtp_port = "587"
+smtp_user = "your-smtp-user"
+# smtp_password should be passed via environment variable TF_VAR_smtp_password or pipeline secret
+
+# ALB Configuration (read from SSM by default)
+# These are deprecated - values are now read from SSM Parameter Store:
+# - alb_https_listener_arn
+# - autoscaling_group_name
+# - vpc_id
+
+# Health check configuration
+keycloak_health_check_path     = "/keycloak/realms/master"
+keycloak_health_check_interval = 30
+keycloak_health_check_timeout  = 5
+alb_listener_rule_priority     = 100

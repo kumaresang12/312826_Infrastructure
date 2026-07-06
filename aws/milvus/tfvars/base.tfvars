@@ -1,0 +1,33 @@
+# =============================================================================
+# Milvus Base Configuration
+# =============================================================================
+# Technical settings shared across all environment types.
+# These are defaults that can be overridden by environment-specific tfvars.
+# =============================================================================
+
+# Milvus Configuration
+milvus_namespace    = "milvus"
+milvus_release_name = "milvus"
+milvus_chart_version = "5.0.15"  # Pinned 2026-04-09 (app: 2.6.12)
+
+# S3 Configuration
+create_s3_bucket        = true
+s3_bucket_force_destroy = false
+s3_use_iam_role         = true
+
+# Milvus Cluster Configuration
+milvus_cluster_enabled = true
+milvus_service_type    = "ClusterIP"
+milvus_service_port    = 19530
+
+# Storage Configuration
+create_storage_class      = true
+storage_class_name        = "ebs-gp3-sc"
+set_storage_class_default = true
+
+# Pulsar Configuration
+pulsar_enabled   = false
+pulsarv3_enabled = true
+
+# ALB Integration (disabled by default)
+enable_alb_integration = false

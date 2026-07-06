@@ -1,0 +1,5 @@
+apiVersion: v2
+name: dynakube
+description: DynKube custom resource for Dynatrace Operator
+version: 0.1.0
+type: application

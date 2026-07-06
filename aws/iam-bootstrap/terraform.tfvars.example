@@ -1,0 +1,133 @@
+# =============================================================================
+# IAM Bootstrap - Example Configuration
+# =============================================================================
+# Copy this file to terraform.tfvars and customize for your account.
+#
+# This module creates an ACCOUNT-LEVEL IAM role with environment-based
+# trust policy. Branch restrictions are enforced via GitHub Environment
+# protection rules, NOT IAM.
+#
+#   Account Type    | IAM Environments       | GitHub Branch Restrictions
+#   ----------------|------------------------|---------------------------
+#   production      | prod01                 | main, hotfix/*
+#   staging         | uat, demo, performance | main, release/*, hotfix/*
+#   engineering     | dev01, test            | main, release/*, dev, feat/*, bugfix/*
+#   sandbox         | devops*                | all branches
+#
+# IMPORTANT: Configure branch restrictions in GitHub:
+#   Settings → Environments → [env] → Deployment branches
+#
+# =============================================================================
+
+# =============================================================================
+# Required: Account Type
+# =============================================================================
+# Determines branch and environment restrictions automatically.
+# Valid values: "production", "staging", "engineering", "sandbox"
+
+account_type = "sandbox"  # Change to match your account
+
+# =============================================================================
+# Required: GitHub Repository Information
+# =============================================================================
+
+github_org   = "your-organization"
+repo_pattern = "312826_*"  # Wildcard pattern matching all 312826 repos
+
+# =============================================================================
+# Build-Only Repositories (No Environment Binding Required)
+# =============================================================================
+# Repositories that can run CI/build workflows without requiring a GitHub
+# Environment binding. These repos can authenticate using branch-based OIDC
+# subjects (refs/heads/*) instead of environment subjects.
+#
+# Use case: Build pipelines that push to ECR, run tests, etc. that are
+# not tied to a specific deployment environment.
+
+build_only_repos = [
+  "312826_Infrastructure"  # Allows image build workflows without environment
+]
+
+# Branches allowed for build-only workflows
+build_only_branches = ["main", "dev", "feat/*"]
+
+# =============================================================================
+# About Repository Patterns
+# =============================================================================
+# repo_pattern supports wildcards to match multiple repositories:
+#   "312826_*"           - All repos starting with "312826_"
+#   "312826_Reinvention" - Just this specific repo
+#   "*"                  - All repos in the organization (not recommended)
+
+# =============================================================================
+# Required: Terraform State Configuration
+# =============================================================================
+# S3 bucket(s) used for Terraform remote state storage in this account.
+
+terraform_state_buckets = [
+  "your-terraform-state-bucket"
+]
+
+# DynamoDB table(s) for state locking (optional)
+terraform_state_dynamodb_tables = []
+
+# =============================================================================
+# SSM Parameter Prefixes
+# =============================================================================
+# SSM parameter paths that the role can read/write.
+# Leave empty to allow access to all SSM parameters in the account.
+
+ssm_parameter_prefixes = []
+
+# =============================================================================
+# Permission Toggles
+# =============================================================================
+# Enable/disable specific AWS service permissions.
+# Disable unused services for least-privilege security.
+
+# Core infrastructure permissions (usually all enabled)
+enable_eks_access                 = true
+enable_ssm_access                 = true
+enable_ecr_access                 = true
+enable_iam_access                 = true    # Required for IRSA
+enable_vpc_access                 = true
+enable_rds_access                 = true    # Set to false if not using Aurora
+enable_efs_access                 = true    # Set to false if not using EFS
+enable_elb_access                 = true
+enable_waf_access                 = true    # Required for WAF on ALB
+enable_autoscaling_access         = true
+
+enable_ec2_launch_template_access = true    # Required for EKS node groups
+
+# Supporting service permissions
+enable_secrets_manager_access     = true
+enable_kms_access                 = true
+enable_cloudwatch_logs_access     = true    # Includes PutMetricFilter for metric filters
+enable_cloudwatch_alarms_access   = true    # Required for CloudWatch alarms and dashboards
+enable_sns_access                 = true    # Required for alarm notification topics
+enable_route53_access             = true    # Required for ExternalDNS
+enable_acm_access                 = true    # Required for SSL certificates
+
+# Optional: S3 bucket access for artifacts/backups
+enable_s3_access = false
+s3_bucket_arns   = []
+
+# =============================================================================
+# Role Configuration
+# =============================================================================
+
+# IAM role name (account-level, not environment-specific)
+role_name = "github-actions-deploy"
+
+# Maximum session duration in seconds (3600 = 1 hour, 43200 = 12 hours)
+max_session_duration = 3600
+
+# =============================================================================
+# Tags
+# =============================================================================
+
+tags = {
+  Project     = "RIAI"
+  ManagedBy   = "OpenTofu"
+  Purpose     = "GitHub Actions OIDC Authentication"
+}

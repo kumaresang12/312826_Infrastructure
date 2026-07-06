@@ -1,0 +1,200 @@
+# =============================================================================
+# Azure OpenTofu Plan - Composite Action
+# =============================================================================
+# Azure equivalent of the AWS opentofu-plan action. Selects the tfvars profile
+# from the environment type and supplies the common Azure variables, then runs
+# `tofu plan` (or `tofu plan -destroy`).
+#
+# tfvars selection (mirrors AWS): tfvars/base.tfvars + tfvars/<env-type>.tfvars
+# + optional tfvars/<environment>.tfvars override. The profile tfvars set
+# environment_type and the profile-specific sizing/toggles; the core
+# identity/handover variables are passed here via -var.
+#
+# Usage:
+#   - uses: ./.github/actions/azure-opentofu-plan
+#     with:
+#       working-directory:            'azure/foundation'
+#       environment:                  'devops03'
+#       environment-type:             'sandbox'
+#       location:                     'eastus'
+#       subscription-id:              ${{ vars.AZURE_SUBSCRIPTION_ID }}
+#       client-id:                    'riai'
+#       product:                      'common'
+#       owner:                        'SRE'
+#       key-vault-name:               ${{ vars.KEY_VAULT_NAME }}
+#       key-vault-resource-group:     ${{ vars.KEY_VAULT_RESOURCE_GROUP_NAME }}
+#       stage:                        'plan'
+# =============================================================================
+
+name: 'Azure OpenTofu Plan'
+description: 'Generate an OpenTofu execution plan for an Azure module'
+
+inputs:
+  working-directory:
+    description: 'Working directory containing the Terraform files'
+    required: true
+  environment:
+    description: 'Target environment name'
+    required: true
+  environment-type:
+    description: 'Environment type (sandbox, staging, engineering, production)'
+    required: true
+  location:
+    description: 'Azure region'
+    required: true
+  subscription-id:
+    description: 'Azure subscription ID'
+    required: true
+  client-id:
+    description: 'Client ID for resource naming (e.g. riai)'
+    required: true
+  product:
+    description: 'Product name for tagging'
+    required: true
+  owner:
+    description: 'Owner for tagging'
+    required: true
+  key-vault-name:
+    description: 'Handover Key Vault name'
+    required: false
+    default: ''
+  key-vault-resource-group:
+    description: 'Handover Key Vault resource group'
+    required: false
+    default: ''
+  managed-by:
+    description: 'Managed by tag value (optional)'
+    required: false
+    default: ''
+  stage:
+    description: 'Deployment stage (plan, apply, destroy)'
+    required: false
+    default: 'plan'
+  additional-vars:
+    description: 'Additional -var arguments (newline-separated key=value pairs)'
+    required: false
+    default: ''
+  additional-args:
+    description: 'Additional arguments to pass to tofu plan'
+    required: false
+    default: ''
+  plan-output-file:
+    description: 'Output file for the plan'
+    required: false
+    default: 'tfplan'
+
+outputs:
+  plan_file:
+    description: 'Path to the generated plan file'
+    value: ${{ steps.plan.outputs.plan_file }}
+  tfvars_file:
+    description: 'The tfvars file used'
+    value: ${{ steps.plan.outputs.tfvars_file }}
+  plan_summary:
+    description: 'Summary of planned changes'
+    value: ${{ steps.plan.outputs.plan_summary }}
+  plan_exit_code:
+    description: 'Exit code from tofu plan'
+    value: ${{ steps.plan.outputs.plan_exit_code }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: OpenTofu Plan
+      id: plan
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        ENV_TYPE="${{ inputs.environment-type }}"
+        STAGE="${{ inputs.stage }}"
+        PLAN_FILE="${{ inputs.plan-output-file }}"
+        RAW_ENVIRONMENT="${{ inputs.environment }}"
+        SAFE_ENVIRONMENT="$(basename -- "$RAW_ENVIRONMENT")"
+
+        # Determine the tfvars profile from the environment type.
+        case "$ENV_TYPE" in
+          sandbox)     TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
+          staging)     TF_VARS_FILE="tfvars/staging.tfvars" ;;
+          engineering) TF_VARS_FILE="tfvars/engineering.tfvars" ;;
+          production)  TF_VARS_FILE="tfvars/production.tfvars" ;;
+          *)
+            TF_VARS_FILE="tfvars/sandbox.tfvars"
+            echo "⚠️ Unknown environment type '${ENV_TYPE}', defaulting to sandbox.tfvars"
+            ;;
+        esac
+
+        echo "📋 Plan Configuration:"
+        echo "   Environment:      ${RAW_ENVIRONMENT}"
+        echo "   Environment Type: ${ENV_TYPE}"
+        echo "   TFVars File:      ${TF_VARS_FILE}"
+        echo "   Stage:            ${STAGE}"
+
+        # Optional per-environment override (loaded after the type profile).
+        ENV_SPECIFIC_FILE="tfvars/${SAFE_ENVIRONMENT}.tfvars"
+        [ -f "${ENV_SPECIFIC_FILE}" ] && echo "   Environment Override: ${ENV_SPECIFIC_FILE}"
+
+        # Build plan arguments.
+        PLAN_ARGS=(-var-file="tfvars/base.tfvars")
+        [ -f "${TF_VARS_FILE}" ] && PLAN_ARGS+=(-var-file="${TF_VARS_FILE}")
+        [ -f "${ENV_SPECIFIC_FILE}" ] && PLAN_ARGS+=(-var-file="${ENV_SPECIFIC_FILE}")
+
+        PLAN_ARGS+=(
+          -var="environment_name=${{ inputs.environment }}"
+          -var="location=${{ inputs.location }}"
+          -var="subscription_id=${{ inputs.subscription-id }}"
+          -var="client_id=${{ inputs.client-id }}"
+          -var="product=${{ inputs.product }}"
+          -var="owner=${{ inputs.owner }}"
+        )
+
+        # Handover Key Vault (skipped for modules that do not consume it).
+        if [ -n "${{ inputs.key-vault-name }}" ]; then
+          PLAN_ARGS+=(-var="key_vault_name=${{ inputs.key-vault-name }}")
+        fi
+        if [ -n "${{ inputs.key-vault-resource-group }}" ]; then
+          PLAN_ARGS+=(-var="key_vault_resource_group_name=${{ inputs.key-vault-resource-group }}")
+        fi
+        if [ -n "${{ inputs.managed-by }}" ]; then
+          PLAN_ARGS+=(-var="managed_by=${{ inputs.managed-by }}")
+        fi
+
+        # Additional variables (newline-separated key=value pairs).
+        if [ -n "${{ inputs.additional-vars }}" ]; then
+          while IFS= read -r var_line; do
+            [ -n "$var_line" ] && PLAN_ARGS+=(-var="$var_line")
+          done <<< "${{ inputs.additional-vars }}"
+        fi
+
+        PLAN_ARGS+=(-out="${PLAN_FILE}")
+        [ -n "${{ inputs.additional-args }}" ] && PLAN_ARGS+=(${{ inputs.additional-args }})
+
+        PLAN_LOG_FILE="tofu-plan-output.log"
+        set -o pipefail
+        echo "=> Running tofu plan..."
+        PLAN_EXIT_CODE=0
+        if [ "$STAGE" == "destroy" ]; then
+          tofu plan -destroy "${PLAN_ARGS[@]}" 2>&1 | tee "$PLAN_LOG_FILE" || PLAN_EXIT_CODE=$?
+        else
+          tofu plan "${PLAN_ARGS[@]}" 2>&1 | tee "$PLAN_LOG_FILE" || PLAN_EXIT_CODE=$?
+        fi
+        set +o pipefail
+
+        PLAN_OUTPUT=$(cat "$PLAN_LOG_FILE")
+        echo "plan_exit_code=${PLAN_EXIT_CODE}" >> "$GITHUB_OUTPUT"
+
+        if echo "$PLAN_OUTPUT" | grep -q "No changes"; then
+          PLAN_SUMMARY="No changes"
+        else
+          PLAN_SUMMARY=$(echo "$PLAN_OUTPUT" | grep -oE "[0-9]+ to add, [0-9]+ to change, [0-9]+ to destroy" | tail -1)
+          [ -z "$PLAN_SUMMARY" ] && PLAN_SUMMARY="Plan completed"
+        fi
+
+        echo "plan_file=${PLAN_FILE}" >> "$GITHUB_OUTPUT"
+        echo "tfvars_file=${TF_VARS_FILE}" >> "$GITHUB_OUTPUT"
+        echo "plan_summary=${PLAN_SUMMARY}" >> "$GITHUB_OUTPUT"
+
+        if [ $PLAN_EXIT_CODE -ne 0 ]; then
+          echo "❌ Plan failed with exit code: ${PLAN_EXIT_CODE}"
+          exit $PLAN_EXIT_CODE
+        fi
+        echo "✅ Plan generated successfully: ${PLAN_SUMMARY}"

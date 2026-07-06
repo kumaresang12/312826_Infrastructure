@@ -1,0 +1,15 @@
+# =============================================================================
+# RAI Specific Configuration - IAM Bootstrap Backend Configuration
+# =============================================================================
+# This file configures the OpenTofu/Terraform backend for state storage.
+# The backend is configured dynamically via CLI arguments in the pipeline.
+# =============================================================================
+
+terraform {
+  # Backend configured dynamically via CLI:
+  # -backend-config="bucket=<bucket-name>"
+  # -backend-config="key=oidc.tfstate"
+  # -backend-config="region=<region>"
+  # -backend-config="encrypt=true"
+  backend "s3" {}
+}

@@ -1,0 +1,55 @@
+# =============================================================================
+# Temporal Terraform Variables Example
+# =============================================================================
+# This file shows example values for local development/testing.
+# In production, use the tfvars hierarchy (base.tfvars + sandbox/production.tfvars)
+# and pass environment-specific values via GitHub Actions environment variables.
+# =============================================================================
+
+# AWS Configuration (passed from pipeline)
+# aws_region       = "us-east-1"
+# environment_name = "devops03"
+# environment_type = "sandbox"
+
+# Tagging Configuration (passed from pipeline)
+# client_id = "devops03"
+# product   = "common"
+# owner     = "SRE"
+
+# Temporal Configuration
+temporal_namespace    = "temporal"
+temporal_release_name = "riai-temporal"
+
+# PostgreSQL/Aurora Configuration
+# Aurora endpoint is read from SSM Parameter Store by default (use_aurora_ssm = true)
+# To override, set use_aurora_ssm = false and provide postgresql_host
+# use_aurora_ssm = true
+# postgresql_host = "your-aurora-endpoint.region.rds.amazonaws.com"
+postgresql_user = "postgres"
+postgresql_port = "5432"
+# postgresql_password should be passed via environment variable TF_VAR_postgresql_password or pipeline secret
+
+# PostgreSQL SSL Configuration (required when Aurora force_ssl is enabled)
+postgresql_ssl_enabled = false
+postgresql_ssl_mode    = "verify-full"
+# rds_ca_cert_url      = "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem"
+
+# Keycloak Configuration (optional)
+# Keycloak realm URL can be read from SSM or provided explicitly
+# use_keycloak_ssm    = false
+# keycloak_realm_url  = "https://keycloak.example.com/realms/your-realm"
+# keycloak_client_id  = "temporal"
+# keycloak_client_secret should be passed via environment variable TF_VAR_keycloak_client_secret
+# domain_name = "temporal.example.com"
+
+# ALB Configuration (read from SSM by default)
+# These are deprecated - values are now read from SSM Parameter Store:
+# - alb_https_listener_arn
+# - autoscaling_group_name
+# - vpc_id
+
+# Health check configuration
+temporal_health_check_path     = "/temporal"
+temporal_health_check_interval = 30
+temporal_health_check_timeout  = 5
+alb_listener_rule_priority     = 110
