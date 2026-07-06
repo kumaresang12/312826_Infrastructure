@@ -357,6 +357,13 @@ resource "aws_ssm_parameter" "task_sg_id" {
   tags  = local.common_tags
 }
 
+resource "aws_ssm_parameter" "container_port" {
+  name  = "${local.ssm_prefix}/container-port"
+  type  = "String"
+  value = tostring(var.container_port)
+  tags  = local.common_tags
+}
+
 # =============================================================================
 # OUTPUTS
 # =============================================================================
