@@ -252,8 +252,8 @@ resource "aws_security_group" "alb" {
   }
 
   egress {
-    description = "To ECS tasks on ephemeral ports"
-    from_port   = 1024
+    description = "To ECS tasks on any container port (task SG enforces per-app port restriction)"
+    from_port   = 0
     to_port     = 65535
     protocol    = "tcp"
     cidr_blocks = [for s in aws_subnet.private : s.cidr_block]
