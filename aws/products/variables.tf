@@ -237,7 +237,7 @@ variable "enable_codegen_apps" {
 }
 
 variable "codegen_apps_base_domain" {
-  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, defaults to '$${environment_name}.apps.$${domain_name}'."
+  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, automatically constructed as '$${subdomain_name}-codegen-apps.$${domain_name}' (uses subdomain_name from SSM or environment_name as fallback)."
   type        = string
   default     = ""
 }
@@ -300,6 +300,12 @@ variable "integration_hub_path" {
   description = "URL path for Integration Hub (e.g., /integration-hub)"
   type        = string
   default     = "/riai/integration-hub"
+}
+
+variable "ih_agents_base_domain" {
+  description = "Base domain for ih-agent host names. If empty, automatically constructed as '$${subdomain_name}-ih-agents.$${domain_name}' (uses subdomain_name from SSM or environment_name as fallback)."
+  type        = string
+  default     = ""
 }
 
 variable "ih_agents_acm_certificate_arn" {

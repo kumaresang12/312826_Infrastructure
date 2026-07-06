@@ -201,7 +201,7 @@ variable "enable_codegen_apps" {
 }
 
 variable "codegen_apps_base_domain" {
-  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, defaults to '$${environment_name}-codegen-apps.$${domain_name}'."
+  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. Passed from parent products module, which constructs it with subdomain_name (e.g., 'dev-codegen-apps.rockwellautomation.com')."
   type        = string
   default     = ""
 }
