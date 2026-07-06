@@ -128,8 +128,7 @@ jobs:
           cluster_name        = "${CLUSTER_NAME}"
           acm_certificate_arn = "${{ inputs.acm_certificate_arn }}"
 
-          # OIDC (Keycloak) — set vars/secrets in repo settings to enable
-          oidc_enabled       = ${{ vars.SRE_UTILS_OIDC_ISSUER != '' && vars.SRE_UTILS_OIDC_CLIENT_ID != '' }}
+          # OIDC (Keycloak) — set vars/secrets in repo settings
           oidc_issuer        = "${{ vars.SRE_UTILS_OIDC_ISSUER }}"
           oidc_client_id     = "${{ vars.SRE_UTILS_OIDC_CLIENT_ID }}"
           oidc_client_secret = "${{ secrets.SRE_UTILS_OIDC_CLIENT_SECRET }}"
