@@ -54,8 +54,23 @@ module "dashboard" {
   path_prefix        = "/dashboard"
   listener_priority  = 10
 
-  # Task IAM role — add managed policies here for S3, Secrets Manager, etc.
+  # Task IAM role — scoped S3 read access for deployment artifact metadata
   task_role_managed_policy_arns = []
+  task_role_inline_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "S3DeploymentArtifactsRead"
+      Effect = "Allow"
+      Action = [
+        "s3:GetObject",
+        "s3:ListBucket"
+      ]
+      Resource = [
+        "arn:aws:s3:::312826-riai-deployment-artifacts",
+        "arn:aws:s3:::312826-riai-deployment-artifacts/*"
+      ]
+    }]
+  })
 
   tags = {
     Environment = var.environment
