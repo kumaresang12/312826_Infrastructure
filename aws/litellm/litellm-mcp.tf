@@ -55,7 +55,10 @@ locals {
   }
 
   # http/sse servers: transport + url with optional auth
-  # Supports ${environment_name} and ${domain_name} placeholders in URLs for environment-specific endpoints
+  # Supports ${environment_name}, ${url_subdomain}, and ${domain_name} placeholders in URLs for environment-specific endpoints
+  # - ${environment_name} = internal environment identifier (e.g., devops20)
+  # - ${url_subdomain}    = external URL subdomain (e.g., devops20_bg, defaults to environment_name)
+  # - ${domain_name}      = domain name (e.g., reinventionai.accenture.com)
   # auth_type defaults to "none" if not specified (LiteLLM requires explicit enum values)
   # For OAuth2 auth_type, include client_id, client_secret, oauth2_flow, token_url, scopes, static_headers, and mcp_info
   mcp_servers_http = {
@@ -64,7 +67,7 @@ locals {
       {
         alias       = config.alias != "" ? config.alias : name
         transport   = config.transport
-        url         = replace(replace(config.url, "$${environment_name}", var.environment_name), "$${domain_name}", local.domain_name)
+        url         = replace(replace(replace(config.url, "$${environment_name}", var.environment_name), "$${url_subdomain}", local.url_subdomain), "$${domain_name}", local.domain_name)
         auth_type   = config.auth_type != "" ? config.auth_type : "none"
         description = config.description
       },

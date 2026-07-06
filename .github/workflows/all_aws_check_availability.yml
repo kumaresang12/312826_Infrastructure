@@ -519,7 +519,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           AURORA_HOST: "127.0.0.1"
@@ -582,7 +582,7 @@ jobs:
           AURORA_DURATION="${AURORA_DURATION:-N/A}"
 
           echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -731,7 +731,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           DYNATRACE_ACTIVEGATE_ENDPOINT: "https://127.0.0.1:9443"
@@ -782,7 +782,7 @@ jobs:
           DYNATRACE_DURATION="${DYNATRACE_DURATION:-N/A}"
 
           echo "## Dynatrace Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -835,7 +835,7 @@ jobs:
         continue-on-error: true
         env:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           REGION_NAME: ${{ vars.AWS_REGION }}
         run: |
           START_TIME=$(date +%s)
@@ -865,7 +865,7 @@ jobs:
         if: always() && inputs.run_eks_diagnostics == true
         run: |
           echo "## EKS Runtime Diagnostics" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # Find the latest report directory
@@ -911,7 +911,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
         run: |
@@ -938,7 +938,7 @@ jobs:
           ALB_SANITY_STATUS="$(derive_status "${{ steps.alb-sanity.outcome }}" "${{ steps.alb-sanity.outputs.warning }}")"
 
           echo "## ALB Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -984,7 +984,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KAFKA_BROKER_READY_TIMEOUT: "900"
@@ -1012,7 +1012,7 @@ jobs:
           KAFKA_STATUS="$(derive_status "${{ steps.kafka-sanity.outcome }}" "${{ steps.kafka-sanity.outputs.warning }}")"
 
           echo "## Kafka Smoke Test" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -1110,7 +1110,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KEYCLOAK_ENDPOINT: "http://127.0.0.1:8080"
@@ -1157,7 +1157,7 @@ jobs:
           KEYCLOAK_DURATION="${KEYCLOAK_DURATION:-N/A}"
 
           echo "## Keycloak Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1310,7 +1310,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           LITELLM_ENDPOINT: "http://127.0.0.1:4000"
@@ -1381,7 +1381,7 @@ jobs:
           fi
 
           echo "## LiteLLM Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.litellm-api-key.outcome }}" = "failure" ]; then
             echo "⚠️ LiteLLM master key fetch from SSM failed." >> $GITHUB_STEP_SUMMARY
@@ -1582,7 +1582,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MILVUS_ENDPOINT: "http://127.0.0.1:19530"
@@ -1641,7 +1641,7 @@ jobs:
           MILVUS_DURATION="${MILVUS_DURATION:-N/A}"
 
           echo "## Milvus Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1798,7 +1798,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MINIO_ENDPOINT: "http://127.0.0.1:9000"
@@ -1852,7 +1852,7 @@ jobs:
           MINIO_DURATION="${MINIO_DURATION:-N/A}"
 
           echo "## MinIO Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1959,7 +1959,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           OPA_ENDPOINT: "http://127.0.0.1:8181"
@@ -2013,7 +2013,7 @@ jobs:
           OPA_DURATION="${OPA_DURATION:-N/A}"
 
           echo "## OPA Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2142,7 +2142,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           REDIS_HOST: "127.0.0.1"
@@ -2193,7 +2193,7 @@ jobs:
           REDIS_DURATION="${REDIS_DURATION:-N/A}"
 
           echo "## Redis Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2291,7 +2291,7 @@ jobs:
           SECGOV_AUDIT_DURATION="${SECGOV_AUDIT_DURATION:-N/A}"
 
           echo "## SecGov Audit Consumers Kubernetes Validation" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2395,7 +2395,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
@@ -2442,7 +2442,7 @@ jobs:
           TEMPORAL_DURATION="${TEMPORAL_DURATION:-N/A}"
 
           echo "## Temporal Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2612,7 +2612,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TIMESCALEDB_HOST: "127.0.0.1"
@@ -2665,7 +2665,7 @@ jobs:
           TSDB_DURATION="${TSDB_DURATION:-N/A}"
 
           echo "## TimescaleDB Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2746,7 +2746,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           ENTERPRISE_MEMORY_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/enterprise-memory"
@@ -2784,7 +2784,7 @@ jobs:
           EM_DURATION="${EM_DURATION:-N/A}"
 
           echo "## Enterprise Memory Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2864,7 +2864,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           INTEGRATION_HUB_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/integration-hub"
@@ -2912,7 +2912,7 @@ jobs:
           IH_DURATION="${IH_DURATION:-N/A}"
 
           echo "## Integration Hub Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3017,7 +3017,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           SECURITY_API_ENDPOINT: "http://127.0.0.1:8003"
@@ -3064,7 +3064,7 @@ jobs:
           SECURITY_API_DURATION="${SECURITY_API_DURATION:-N/A}"
 
           echo "## Security API Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3145,7 +3145,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TOOLS_API_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/tools"
@@ -3183,7 +3183,7 @@ jobs:
           TOOLS_API_DURATION="${TOOLS_API_DURATION:-N/A}"
 
           echo "## Tools API Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3263,7 +3263,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MARKETPLACE_BASE_DOMAIN: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}"
@@ -3305,7 +3305,7 @@ jobs:
           MARKETPLACE_DURATION="${MARKETPLACE_DURATION:-N/A}"
 
           echo "## Marketplace Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3744,7 +3744,7 @@ jobs:
         if: always()
         run: |
           echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Final Summary Table" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -4168,7 +4168,7 @@ jobs:
           esac
 
           echo "## Overall Result Summary" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Result | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY

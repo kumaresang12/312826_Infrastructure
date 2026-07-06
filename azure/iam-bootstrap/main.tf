@@ -218,7 +218,8 @@ resource "azurerm_role_assignment" "tf_state_blob_contributor" {
 locals {
   aks_roles = (var.use_simplified_owner_mode || !var.enable_aks_access) ? [] : [
     "Azure Kubernetes Service Contributor Role",   # cluster management
-    "Azure Kubernetes Service RBAC Cluster Admin", # in-cluster admin via AAD
+    "Azure Kubernetes Service RBAC Cluster Admin", # in-cluster admin via AAD (Azure RBAC clusters)
+    "Azure Kubernetes Service Cluster Admin Role", # listClusterAdminCredential — admin kubeconfig on local-accounts clusters
   ]
 }
 

@@ -118,9 +118,11 @@ output "milvus_connection_info" {
 output "domain_name" {
   description = "Base domain name used for URL construction"
   value       = local.resolved_domain_name
+  sensitive   = true
 }
 
 output "milvus_external_url" {
   description = "External URL for Milvus access (e.g., https://devops18.app-coe.com/milvus)"
   value       = local.milvus_external_url
+  sensitive   = true
 }

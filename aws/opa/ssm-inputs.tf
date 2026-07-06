@@ -46,6 +46,13 @@ data "aws_ssm_parameter" "environment_base_url" {
   name  = "${local.ssm_prefix}/environment/base_url"
 }
 
+# Subdomain from Foundation (for external URLs)
+# Optional: only read if use_ssm_domain is enabled (backwards compatible)
+data "aws_ssm_parameter" "subdomain_name" {
+  count = var.use_ssm_domain && var.domain_name == "" ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/subdomain_name"
+}
+
 # -----------------------------------------------------------------------------
 # Local Variables - Resolved Values from SSM
 # -----------------------------------------------------------------------------
@@ -65,7 +72,7 @@ locals {
   # =============================================================================
   # Dynamic URL Derivation
   # Priority: 1) Explicit variable, 2) SSM parameter
-  # Pattern: https://{environment_name}.{domain_name}/opa
+  # Pattern: https://{subdomain_name}.{domain_name}/opa
   # =============================================================================
   
   # Resolve domain_name from variable or SSM
@@ -75,13 +82,16 @@ locals {
     : (var.use_ssm_domain ? try(data.aws_ssm_parameter.domain_name[0].value, "") : "")
   )
   
+  # Subdomain for external URLs (from Foundation SSM, defaults to environment_name)
+  subdomain_name = try(data.aws_ssm_parameter.subdomain_name[0].value, var.environment_name)
+  
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"
   
   # Base URL for the environment (e.g., https://devops18.app-coe.com)
   environment_base_url = (
     local.resolved_domain_name != ""
-    ? "${local.url_protocol}://${var.environment_name}.${local.resolved_domain_name}"
+    ? "${local.url_protocol}://${local.subdomain_name}.${local.resolved_domain_name}"
     : ""
   )
   

@@ -47,14 +47,6 @@ on:
         description: 'Additional OpenTofu command arguments'
         required: false
         default: ''
-      database_setup:
-        description: 'Enable database setup (EKS cluster access for module DB init jobs)'
-        required: false
-        type: choice
-        options:
-          - 'no'
-          - 'yes'
-        default: 'no'
 
   # Enable calling from master workflow
   workflow_call:
@@ -72,11 +64,6 @@ on:
         required: false
         type: string
         default: ''
-      database_setup:
-        description: 'Enable database setup (EKS cluster access for module DB init jobs)'
-        required: false
-        type: string
-        default: 'no'
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -401,7 +388,6 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Setup EKS Access
-        if: inputs.database_setup == 'yes'
         id: eks-access
         uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
@@ -410,7 +396,6 @@ jobs:
           whitelist-runner-ip: 'false'
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
         id: whitelist-ip
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -419,7 +404,6 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
@@ -535,7 +519,7 @@ jobs:
           retention-days: 5
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
@@ -585,14 +569,12 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Update kubeconfig for EKS
-        if: inputs.database_setup == 'yes'
         run: |
           aws eks update-kubeconfig \
             --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
         id: whitelist-ip-apply
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -601,7 +583,6 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
@@ -727,7 +708,7 @@ jobs:
           git push origin "$TAG" --force
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
@@ -777,14 +758,12 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Update kubeconfig for EKS
-        if: inputs.database_setup == 'yes'
         run: |
           aws eks update-kubeconfig \
             --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
         id: whitelist-ip-destroy
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -793,7 +772,6 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
@@ -881,7 +859,7 @@ jobs:
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
