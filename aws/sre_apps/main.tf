@@ -141,6 +141,12 @@ variable "tags" {
   default     = {}
 }
 
+variable "github_org" {
+  description = "GitHub organisation name used in the OIDC trust policy for github-actions-ecs-deploy."
+  type        = string
+  default     = "Accenture-NEU"
+}
+
 # ---------------------------------------------------------------------------
 # DNS
 # ---------------------------------------------------------------------------
