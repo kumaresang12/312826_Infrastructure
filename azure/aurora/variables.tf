@@ -17,7 +17,7 @@ variable "location" {
 }
 
 variable "environment_name" {
-  description = "Environment name, used in resource names + handover prefix (e.g. devops03, prod01)."
+  description = "Environment name, used in resource names + handover prefix (e.g. devops18, prod01)."
   type        = string
 
   validation {

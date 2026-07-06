@@ -285,7 +285,7 @@ resource "aws_ssm_parameter" "environment_base_url" {
   name        = "${local.ssm_prefix}/environment/base_url"
   type        = "String"
   value       = local.environment_base_url
-  description = "Base URL for the environment (e.g., https://devops03.riai.accenture.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.accenture.com)"
   overwrite   = true
 
   tags = local.common_tags

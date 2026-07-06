@@ -27,7 +27,7 @@ locals {
   # =============================================================================
   # Dynamic URL Construction
   # Pattern: https://{environment_name}.{domain_name}
-  # Example: https://devops03.riai.accenture.com
+  # Example: https://devops18.riai.accenture.com
   # 
   # NOTE: Module-specific URLs (keycloak, temporal, milvus, opa) are managed
   # by their respective modules, not foundation. Foundation only provides
@@ -37,7 +37,7 @@ locals {
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"
   
-  # Base URL for the environment (e.g., https://devops03.riai.accenture.com)
+  # Base URL for the environment (e.g., https://devops18.riai.accenture.com)
   # Returns empty string if domain_name is not configured
   environment_base_url = var.domain_name != "" ? "${local.url_protocol}://${var.environment_name}.${var.domain_name}" : ""
 

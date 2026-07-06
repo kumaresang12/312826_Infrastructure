@@ -102,7 +102,7 @@ Contains settings that are common across all environments:
 ### Via GitHub Actions
 
 1. Navigate to **Actions** → **OT Aurora AWS Deployment**
-2. Select the target environment (e.g., `devops03`, `prod01`)
+2. Select the target environment (e.g., `devops18`, `prod01`)
 3. Choose the deployment stage:
    - `plan` - Preview changes
    - `apply` - Apply changes
@@ -124,9 +124,9 @@ tofu init \
 tofu plan \
   -var-file="tfvars/base.tfvars" \
   -var-file="tfvars/sandbox.tfvars" \
-  -var="environment_name=devops03" \
+  -var="environment_name=devops18" \
   -var="aws_region=us-east-1" \
-  -var="client_id=DEVOPS03" \
+  -var="client_id=DEVOPS18" \
   -var="product=common" \
   -var="owner=SRE" \
   -var="master_password=YOUR_PASSWORD"
@@ -140,9 +140,9 @@ tofu apply tfplan
 Resources follow the pattern: `{environment_name}-{client_id}-sql`
 
 Examples:
-- Cluster: `devops03-devops03-sql`
-- Instance: `devops03-devops03-sql-01`
-- Subnet Group: `devops03-devops03-sql-sng`
+- Cluster: `devops18-devops18-sql`
+- Instance: `devops18-devops18-sql-01`
+- Subnet Group: `devops18-devops18-sql-sng`
 
 ## Security Considerations
 

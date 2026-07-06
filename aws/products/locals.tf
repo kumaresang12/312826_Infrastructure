@@ -20,7 +20,7 @@ locals {
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"
 
-  # Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)
+  # Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)
   environment_base_url = (
     local.resolved_domain_name != ""
     ? "${local.url_protocol}://${var.environment_name}.${local.resolved_domain_name}"

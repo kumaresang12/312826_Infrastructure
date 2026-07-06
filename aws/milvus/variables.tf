@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -715,7 +715,7 @@ variable "alb_listener_rule_priority" {
 # =============================================================================
 
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -748,7 +748,7 @@ variable "tags" {
 # =============================================================================
 # These variables enable dynamic URL construction for Milvus.
 # URLs are derived using the pattern: https://{environment_name}.{domain_name}/milvus
-# Example: https://devops03.app-coe.com/milvus
+# Example: https://devops18.app-coe.com/milvus
 # =============================================================================
 
 variable "domain_name" {

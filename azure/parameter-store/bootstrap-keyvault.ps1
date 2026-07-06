@@ -14,7 +14,7 @@
       - Hardened, RBAC-authorized Key Vault (soft-delete + purge protection)
 
     Granularity: ONE vault per subscription / account_type. The environment is
-    encoded in each secret-name prefix (e.g. devops03-riai-network-vpc-id),
+    encoded in each secret-name prefix (e.g. devops18-riai-network-vpc-id),
     NOT in a separate vault.
 
     It prints the Vault name + resource ID. Feed the resource ID into
@@ -180,7 +180,7 @@ Write-Host ""
 Write-Host " 2. Modules read/write handover values as secrets named:"
 Write-Host ""
 Write-Host "      <environment>-$ClientId-<category>-<key>"
-Write-Host "      e.g. devops03-$ClientId-network-vpc-id"
+Write-Host "      e.g. devops18-$ClientId-network-vpc-id"
 Write-Host ""
 Write-Host " 3. Pass the vault name to modules (kv-inputs/kv-outputs):"
 Write-Host ""

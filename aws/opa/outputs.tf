@@ -43,7 +43,7 @@ output "domain_name" {
 }
 
 output "opa_external_url" {
-  description = "External URL for OPA access (e.g., https://devops03.app-coe.com/opa)"
+  description = "External URL for OPA access (e.g., https://devops18.app-coe.com/opa)"
   value       = local.opa_external_url
   sensitive   = true
 }
