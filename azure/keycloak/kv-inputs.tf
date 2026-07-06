@@ -83,5 +83,8 @@ locals {
   keycloak_external_url = local.resolved_domain_name != "" ? "${local.environment_base_url}/keycloak" : ""
 
   # Keycloak realm URL for OIDC configuration.
-  keycloak_realm_url = local.resolved_domain_name != "" ? "${local.keycloak_external_url}/realms/${var.client_alias}" : ""
+  # Must use the realm NAME (the id the realm is created with, e.g. "riai-sec"),
+  # NOT client_alias — the realm segment in the URL has to match the actual realm
+  # or downstream OIDC consumers (temporal, opa, ...) get "Realm does not exist".
+  keycloak_realm_url = local.resolved_domain_name != "" ? "${local.keycloak_external_url}/realms/${local.keycloak_realm_name}" : ""
 }
