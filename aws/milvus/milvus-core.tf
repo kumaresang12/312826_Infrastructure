@@ -324,12 +324,7 @@ resource "helm_release" "milvus" {
   }
 
   set {
-    name  = "etcd.extraEnvVars[0].name"
-    value = "ETCD_LOG_LEVEL"
-  }
-
-  set {
-    name  = "etcd.extraEnvVars[0].value"
+    name  = "etcd.logLevel"
     value = var.etcd_log_level
   }
 
