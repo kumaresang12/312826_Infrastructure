@@ -45,7 +45,7 @@ variable "milvus_release_name" {
 variable "milvus_chart_version" {
   description = "Milvus Helm chart version"
   type        = string
-  default     = ""  # Empty string uses latest version
+  default     = "" # Empty string uses latest version
 }
 
 # =============================================================================
@@ -250,6 +250,12 @@ variable "etcd_replicas" {
   description = "Number of etcd replicas"
   type        = number
   default     = 3
+}
+
+variable "etcd_image_tag" {
+  description = "Milvus etcd container image tag (override chart default to patch CVEs)"
+  type        = string
+  default     = "3.5.30-r1"
 }
 
 variable "etcd_storage_size" {
@@ -594,6 +600,16 @@ variable "querynode_mmap_enabled" {
   description = "Enable mmap for querynode to serve data from disk instead of loading all into RAM"
   type        = bool
   default     = false
+}
+
+variable "milvus_log_level" {
+  description = "Milvus global log level (debug, info, warn, error, panic, fatal)"
+  type        = string
+  default     = "warn"
+  validation {
+    condition     = contains(["debug", "info", "warn", "error", "panic", "fatal"], var.milvus_log_level)
+    error_message = "milvus_log_level must be one of: debug, info, warn, error, panic, fatal"
+  }
 }
 
 # =============================================================================
