@@ -97,7 +97,7 @@ data "aws_iam_policy_document" "marketplace_access" {
       "secretsmanager:UpdateSecret"
     ]
     resources = [
-      "arn:aws:secretsmanager:${data.aws_region.current.id}:${data.aws_caller_identity.current.account_id}:secret:riaimkp/${var.environment_name}/*"
+      "arn:aws:secretsmanager:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:secret:riaimkp/${var.environment_name}/*"
     ]
   }
 

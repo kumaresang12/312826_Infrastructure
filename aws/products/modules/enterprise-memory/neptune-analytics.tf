@@ -128,8 +128,3 @@ output "neptune_analytics_security_group_id" {
   value       = var.enable_neptune_analytics ? aws_security_group.neptune_analytics[0].id : null
 }
 
-output "neptune_analytics_private_endpoint_id" {
-  description = "Neptune Analytics Private Graph Endpoint ID"
-  value       = var.enable_neptune_analytics ? aws_neptunegraph_private_graph_endpoint.enterprise_memory[0].id : null
-}
-
