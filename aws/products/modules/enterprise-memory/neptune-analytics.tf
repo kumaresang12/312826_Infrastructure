@@ -1,11 +1,14 @@
 # =============================================================================
-# Neptune Analytics Graph for Enterprise Memory
+# Neptune Analytics Graph for Enterprise Memory (Native Terraform)
 # =============================================================================
 # Creates a Neptune Analytics Graph database for Enterprise Memory with:
 # - Empty graph with zero replicas and 32 m-NCU capacity
 # - Private endpoint (no public connectivity)
 # - Deletion protection enabled
 # - Security group allowing access from EKS cluster
+#
+# NOTE: Requires AWS provider >= 6.26.0 for aws_neptunegraph_graph support
+# CloudFormation backup version available in neptune-analytics-cloudformation.tf.backup
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -73,77 +76,39 @@ resource "aws_vpc_security_group_egress_rule" "neptune_analytics_http_outbound" 
 }
 
 # -----------------------------------------------------------------------------
-# Neptune Analytics Graph (via CloudFormation)
+# Neptune Analytics Graph (Native Terraform)
 # -----------------------------------------------------------------------------
-# Note: Using CloudFormation because OpenTofu AWS provider doesn't support
-# aws_neptuneanalytics_graph resource type yet (as of provider version 5.x)
 
-resource "aws_cloudformation_stack" "neptune_analytics_graph" {
+resource "aws_neptunegraph_graph" "enterprise_memory" {
   count = var.enable_neptune_analytics ? 1 : 0
 
-  name = "${var.environment_name}-riai-enterprise-memory-neptune-stack"
+  graph_name          = "${var.environment_name}-riai-enterprise-memory-graph"
+  provisioned_memory  = 32
+  replica_count       = 0
+  deletion_protection = true
+  public_connectivity = false
 
-  template_body = jsonencode({
-    AWSTemplateFormatVersion = "2010-09-09"
-    Description = "Neptune Analytics Graph for Enterprise Memory"
-    
-    Resources = {
-      NeptuneAnalyticsGraph = {
-        Type = "AWS::NeptuneGraph::Graph"
-        Properties = {
-          GraphName = "${var.environment_name}-riai-enterprise-memory-graph"
-          ProvisionedMemory = 32
-          ReplicaCount = 0
-          DeletionProtection = true
-          PublicConnectivity = false
-          VectorSearchConfiguration = {
-            VectorSearchDimension = 0
-          }
-          Tags = [
-            for key, value in merge(local.module_tags, {
-              Name = "${var.environment_name}-riai-enterprise-memory-graph"
-            }) : {
-              Key   = key
-              Value = value
-            }
-          ]
-        }
-      }
-      
-      NeptunePrivateGraphEndpoint = {
-        Type = "AWS::NeptuneGraph::PrivateGraphEndpoint"
-        Properties = {
-          GraphIdentifier = { Ref = "NeptuneAnalyticsGraph" }
-          VpcId = var.vpc_id
-          SubnetIds = slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids)))
-          SecurityGroupIds = [aws_security_group.neptune_analytics[0].id]
-        }
-      }
-    }
-    
-    Outputs = {
-      GraphId = {
-        Description = "Neptune Analytics Graph ID"
-        Value = { Ref = "NeptuneAnalyticsGraph" }
-      }
-      GraphArn = {
-        Description = "Neptune Analytics Graph ARN"
-        Value = { "Fn::GetAtt" = ["NeptuneAnalyticsGraph", "GraphArn"] }
-      }
-      GraphEndpoint = {
-        Description = "Neptune Analytics Graph Endpoint"
-        Value = { "Fn::GetAtt" = ["NeptuneAnalyticsGraph", "Endpoint"] }
-      }
-      PrivateEndpointId = {
-        Description = "Private Graph Endpoint ID"
-        Value = { Ref = "NeptunePrivateGraphEndpoint" }
-      }
-    }
-  })
+  # Vector search with dimension 0 (disabled)
+  vector_search_configuration {
+    vector_search_dimension = 0
+  }
 
   tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-enterprise-memory-neptune-stack"
+    Name = "${var.environment_name}-riai-enterprise-memory-graph"
   })
+}
+
+# -----------------------------------------------------------------------------
+# Private Graph Endpoint
+# -----------------------------------------------------------------------------
+
+resource "aws_neptunegraph_private_graph_endpoint" "enterprise_memory" {
+  count = var.enable_neptune_analytics ? 1 : 0
+
+  graph_identifier   = aws_neptunegraph_graph.enterprise_memory[0].id
+  vpc_id             = var.vpc_id
+  subnet_ids         = slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids)))
+  security_group_ids = [aws_security_group.neptune_analytics[0].id]
 }
 
 # -----------------------------------------------------------------------------
@@ -152,20 +117,26 @@ resource "aws_cloudformation_stack" "neptune_analytics_graph" {
 
 output "neptune_analytics_graph_id" {
   description = "Neptune Analytics Graph ID"
-  value       = var.enable_neptune_analytics ? aws_cloudformation_stack.neptune_analytics_graph[0].outputs["GraphId"] : null
+  value       = var.enable_neptune_analytics ? aws_neptunegraph_graph.enterprise_memory[0].id : null
 }
 
 output "neptune_analytics_graph_arn" {
   description = "Neptune Analytics Graph ARN"
-  value       = var.enable_neptune_analytics ? aws_cloudformation_stack.neptune_analytics_graph[0].outputs["GraphArn"] : null
+  value       = var.enable_neptune_analytics ? aws_neptunegraph_graph.enterprise_memory[0].arn : null
 }
 
 output "neptune_analytics_graph_endpoint" {
   description = "Neptune Analytics Graph endpoint"
-  value       = var.enable_neptune_analytics ? aws_cloudformation_stack.neptune_analytics_graph[0].outputs["GraphEndpoint"] : null
+  value       = var.enable_neptune_analytics ? aws_neptunegraph_graph.enterprise_memory[0].endpoint : null
 }
 
 output "neptune_analytics_security_group_id" {
   description = "Security group ID for Neptune Analytics Graph"
   value       = var.enable_neptune_analytics ? aws_security_group.neptune_analytics[0].id : null
 }
+
+output "neptune_analytics_private_endpoint_id" {
+  description = "Neptune Analytics Private Graph Endpoint ID"
+  value       = var.enable_neptune_analytics ? aws_neptunegraph_private_graph_endpoint.enterprise_memory[0].id : null
+}
+
