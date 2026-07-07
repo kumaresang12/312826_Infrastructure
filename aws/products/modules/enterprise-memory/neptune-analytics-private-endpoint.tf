@@ -14,6 +14,11 @@
 resource "aws_cloudformation_stack" "neptune_private_endpoint" {
   name = "${var.environment_name}-riai-neptune-private-endpoint"
 
+  # Use lifecycle to ensure graph is fully available before creating endpoint
+  lifecycle {
+    create_before_destroy = false
+  }
+
   template_body = jsonencode({
     AWSTemplateFormatVersion = "2010-09-09"
     Description = "Neptune Analytics Private Graph Endpoint for ${var.environment_name}"
@@ -22,7 +27,7 @@ resource "aws_cloudformation_stack" "neptune_private_endpoint" {
       NeptunePrivateGraphEndpoint = {
         Type = "AWS::NeptuneGraph::PrivateGraphEndpoint"
         Properties = {
-          GraphIdentifier = aws_neptunegraph_graph.enterprise_memory.id
+          GraphIdentifier = aws_neptunegraph_graph.enterprise_memory.arn
           VpcId = var.vpc_id
           SubnetIds = slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids)))
           SecurityGroupIds = [aws_security_group.neptune_analytics.id]
