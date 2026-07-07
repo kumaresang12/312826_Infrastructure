@@ -46,7 +46,7 @@ locals {
     production  = ["prod01"]
     staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo", "uat02", "perf02", "demo04"]
     engineering = ["dev01", "dev02", "test01", "umpdev*", "test02"]    
-    sandbox     = ["devops*", "umpsbx*", "sbeng*", "taksbx01"]
+    sandbox     = ["devops*", "umpsbx*", "sbeng*", "taksbx01", "tlntsbx01"]
     adobe       = ["adobe"]
     adgp        = ["adgp"]
     sap         = ["sap"]
