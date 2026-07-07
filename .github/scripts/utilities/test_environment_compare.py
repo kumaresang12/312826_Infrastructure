@@ -5805,6 +5805,112 @@ class TestLiteLLMSchema:
             "kubernetes": base,
         }
 
+    def _deployment(self, image="ghcr.io/berriai/litellm:main-latest", replicas=1, ready=1):
+        return {
+            "name": "litellm",
+            "replicas": replicas,
+            "ready_replicas": ready,
+            "available_replicas": ready,
+            "images": [image],
+            "container_names": ["litellm"],
+            "service_account_name": "litellm",
+            "container_specs": [{
+                "name": "litellm",
+                "ports": [{"name": "http", "container_port": 4000, "protocol": "TCP"}],
+                "resources": {"requests": {"cpu": "100m"}, "limits": {"cpu": "500m"}},
+                "readiness_probe": {"http_get": {"path": "/health/readiness", "port": "http", "scheme": "HTTP"}},
+                "liveness_probe": {"http_get": {"path": "/health/liveliness", "port": "http", "scheme": "HTTP"}},
+                "volume_mounts": [{"name": "config", "mount_path": "/etc/litellm/config.yaml", "sub_path": "config.yaml"}],
+            }],
+            "volume_refs": [{"name": "config", "config_map_name": "litellm-config"}],
+            "labels": {"app.kubernetes.io/name": "litellm"},
+        }
+
+    def _service(self, port=4000, target_port="http", service_type="NodePort", selector=None):
+        return {
+            "name": "litellm",
+            "type": service_type,
+            "ports": [{"port": port, "target_port": target_port, "protocol": "TCP"}],
+            "selector": selector or {"app.kubernetes.io/name": "litellm", "app.kubernetes.io/instance": "litellm"},
+            "has_cluster_ip": True,
+        }
+
+    def _endpoint(self, ready=1, port=4000):
+        return {
+            "name": "litellm",
+            "ready_addresses_count": ready,
+            "not_ready_addresses_count": 0,
+            "ports": [{"port": port, "protocol": "TCP", "name": "http"}],
+        }
+
+    def _ingress(self, service_name="litellm", service_port=4000, ingress_class="alb", paths=None):
+        paths = paths or ["/"]
+        return {
+            "name": "litellm",
+            "hosts": [],
+            "paths": paths,
+            "backends": [{"path": paths[0], "path_type": "Prefix", "service_name": service_name, "service_port": service_port}],
+            "tls_enabled": False,
+            "ingress_class": ingress_class,
+        }
+
+    def _hpa(self, min_replicas=2, max_replicas=5, scaling_active=True):
+        return {
+            "name": "litellm",
+            "min_replicas": min_replicas,
+            "max_replicas": max_replicas,
+            "current_replicas": min_replicas,
+            "desired_replicas": min_replicas,
+            "target_metrics": [
+                {"type": "Resource", "resource_name": "cpu", "target_type": "Utilization", "average_utilization": 70},
+                {"type": "Resource", "resource_name": "memory", "target_type": "Utilization", "average_utilization": 80},
+            ],
+            "conditions": [
+                {"type": "AbleToScale", "status": "True", "reason": "ReadyForNewScale"},
+                {"type": "ScalingActive", "status": "True" if scaling_active else "False", "reason": "ValidMetricFound" if scaling_active else "FailedGetResourceMetric"},
+            ],
+        }
+
+    def _app_pod(self, name="litellm-abc", ready=True, waiting_reason="", phase="Running"):
+        return {
+            "name": name,
+            "phase": phase,
+            "labels": {"app.kubernetes.io/name": "litellm"},
+            "containers": [{
+                "name": "litellm",
+                "ready": ready,
+                "restart_count": 0,
+                "image": "ghcr.io/berriai/litellm:main-latest",
+                "waiting_reason": waiting_reason,
+                "terminated_reason": "",
+            }],
+        }
+
+    def _job_pod(self, name="litellm-db-init-abc"):
+        return {
+            "name": name,
+            "phase": "Succeeded",
+            "labels": {"app.kubernetes.io/name": "litellm", "job-name": name},
+            "containers": [{
+                "name": "db-create",
+                "ready": False,
+                "restart_count": 0,
+                "image": "postgres:15-alpine",
+                "waiting_reason": "",
+                "terminated_reason": "Completed",
+            }],
+        }
+
+    def _healthy_k8s(self, image="ghcr.io/berriai/litellm:main-latest", replicas=1, ready=1, endpoint_ready=1, hpa=None):
+        return {
+            "deployments": [self._deployment(image=image, replicas=replicas, ready=ready)],
+            "services": [self._service()],
+            "endpoints": [self._endpoint(ready=endpoint_ready)],
+            "ingresses": [self._ingress()],
+            "pods": [self._app_pod(), self._job_pod()],
+            "hpa": [hpa] if hpa else [],
+        }
+
     def test_litellm_schema_exists_and_uses_runtime_supported_sections(self):
         assert os.path.isfile(self._schema_path()), "litellm schema file should exist"
         schema = self._load_litellm_schema()
@@ -5933,15 +6039,129 @@ class TestLiteLLMSchema:
         assert "target_fingerprint" in comparison["all_differences"][0]
         assert "masterkey-value" not in rendered
 
-    def test_litellm_schema_does_not_claim_unsupported_runtime_contracts(self):
+    def test_litellm_schema_exposes_runtime_contract_settings_only(self):
         schema = self._load_litellm_schema()
+        settings = schema.get("settings", {})
+        for key in (
+            "litellm.deployment.image_policy",
+            "litellm.deployment.exists",
+            "litellm.deployment.ready",
+            "litellm.service.exists",
+            "litellm.service.port",
+            "litellm.endpoint.exists",
+            "litellm.endpoint.health",
+            "litellm.ingress.exists",
+            "litellm.ingress.backend",
+            "litellm.hpa.optional",
+            "litellm.pod.health",
+        ):
+            assert key in settings
+            assert settings[key]["compare_mode"] == "exact"
+
         follow_ups = {item.get("id"): item for item in schema.get("follow_up_checks", [])}
-        assert "litellm-deployment-contract" in follow_ups
-        assert "litellm-service-contract" in follow_ups
-        assert "litellm-ingress-contract" in follow_ups
-        assert "Current schema runtime does not enforce" in follow_ups["litellm-deployment-contract"]["description"]
-        assert "Current schema runtime does not enforce" in follow_ups["litellm-service-contract"]["description"]
-        assert "Current schema runtime does not enforce" in follow_ups["litellm-ingress-contract"]["description"]
+        assert "litellm-job-contracts" in follow_ups
+        assert "comparison runtime does not collect Kubernetes Jobs" in follow_ups["litellm-job-contracts"]["description"]
+
+    def test_litellm_db_secret_keys_are_not_exact_fallback_warnings(self):
+        schema = self._load_litellm_schema()
+        source = self._snapshot("devops18", {
+            "secrets": [{
+                "name": "litellm-db-admin-secret",
+                "type": "Opaque",
+                "keys": ["PGHOST", "PGPASSWORD"],
+                "fingerprints": {
+                    "PGHOST": {"_type": "secret_fingerprint", "length": 66, "classes": {"upper": False, "lower": True, "digit": True, "special": True}},
+                    "PGPASSWORD": {"_type": "secret_fingerprint", "length": 13, "classes": {"upper": False, "lower": True, "digit": True, "special": True}},
+                },
+            }],
+        })
+        target = self._snapshot("adobe", {
+            "secrets": [{
+                "name": "litellm-db-admin-secret",
+                "type": "Opaque",
+                "keys": ["PGHOST", "PGPASSWORD"],
+                "fingerprints": {
+                    "PGHOST": {"_type": "secret_fingerprint", "length": 63, "classes": {"upper": False, "lower": True, "digit": True, "special": True}},
+                    "PGPASSWORD": {"_type": "secret_fingerprint", "length": 20, "classes": {"upper": True, "lower": True, "digit": True, "special": True}},
+                },
+            }],
+        })
+
+        comparison = ec.compare_snapshots(source, target, schema=schema)
+        warnings = comparison["warnings"]
+        assert not any(d.get("key") in {"PGHOST", "PGPASSWORD"} for d in warnings)
+        assert not any("falling back to exact comparison" in d.get("schema_notes", "") for d in comparison["all_differences"])
+        assert any(d.get("key") == "PGPASSWORD" and d.get("difference_type") == "pass" for d in comparison["all_differences"])
+
+    def test_litellm_runtime_contract_replaces_noisy_fallbacks_for_healthy_scaled_envs(self):
+        schema = self._load_litellm_schema()
+        source = self._snapshot("devops18", self._healthy_k8s(
+            image="787673060237.dkr.ecr.us-east-1.amazonaws.com/reinvention-ai/litellm-custom:main-20260706-121247aa",
+            replicas=1,
+            ready=1,
+            endpoint_ready=1,
+        ))
+        target = self._snapshot("adobe", self._healthy_k8s(
+            image="ghcr.io/berriai/litellm:main-latest",
+            replicas=2,
+            ready=2,
+            endpoint_ready=2,
+            hpa=self._hpa(),
+        ))
+
+        comparison = ec.compare_snapshots(source, target, schema=schema)
+        warning_keys = {d.get("key") for d in comparison["warnings"]}
+        info_keys = {d.get("key") for d in comparison["info"]}
+        messages = [d["message"] for d in comparison["all_differences"]]
+
+        assert "litellm.deployment.image_policy" in warning_keys
+        assert "litellm.hpa.optional" in info_keys
+        assert not any("ready replicas differ" in m for m in messages)
+        assert not any("Endpoint 'litellm' ready addresses differ" in m for m in messages)
+        assert not any("Pod count differs" in m for m in messages)
+        assert not any("HPA 'litellm' exists only" in m and "may be an addition" in m for m in messages)
+        assert comparison["schema_coverage"]["by_fallback"] == 0
+
+    def test_litellm_service_port_contract_reports_bad_target_port(self):
+        schema = self._load_litellm_schema()
+        source = self._snapshot("devops18", self._healthy_k8s())
+        bad = self._healthy_k8s()
+        bad["services"] = [self._service(port=4000, target_port=4001)]
+        target = self._snapshot("adobe", bad)
+
+        comparison = ec.compare_snapshots(source, target, schema=schema)
+        assert any(d.get("key") == "litellm.service.port" for d in comparison["warnings"])
+
+    def test_litellm_ingress_backend_contract_reports_wrong_service(self):
+        schema = self._load_litellm_schema()
+        source = self._snapshot("devops18", self._healthy_k8s())
+        bad = self._healthy_k8s()
+        bad["ingresses"] = [self._ingress(service_name="wrong-service")]
+        target = self._snapshot("adobe", bad)
+
+        comparison = ec.compare_snapshots(source, target, schema=schema)
+        assert any(d.get("key") == "litellm.ingress.backend" for d in comparison["warnings"])
+
+    def test_litellm_crashloop_app_pod_is_meaningful_warning(self):
+        schema = self._load_litellm_schema()
+        source = self._snapshot("devops18", self._healthy_k8s())
+        bad = self._healthy_k8s()
+        bad["pods"] = [self._app_pod(name="litellm-bad", ready=False, waiting_reason="CrashLoopBackOff"), self._job_pod()]
+        target = self._snapshot("adobe", bad)
+
+        comparison = ec.compare_snapshots(source, target, schema=schema)
+        pod_findings = [d for d in comparison["warnings"] if d.get("key") == "litellm.pod.health"]
+        assert pod_findings
+        assert "CrashLoopBackOff" in str(pod_findings[0].get("target_value", ""))
+
+    def test_litellm_hpa_present_but_broken_is_warning(self):
+        schema = self._load_litellm_schema()
+        source = self._snapshot("devops18", self._healthy_k8s(hpa=self._hpa()))
+        bad = self._healthy_k8s(hpa=self._hpa(min_replicas=3, max_replicas=2, scaling_active=False))
+        target = self._snapshot("adobe", bad)
+
+        comparison = ec.compare_snapshots(source, target, schema=schema)
+        assert any(d.get("key") == "litellm.hpa.health" for d in comparison["warnings"])
 
     def test_litellm_schema_has_metadata_only_terraform_refs(self):
         schema = self._load_litellm_schema()

@@ -9,9 +9,9 @@
 # rule exists, and must not affect status, severity, fingerprints, ignore logic,
 # or compare-mode matching.
 #
-# Deployment/Service/Ingress structural checks such as container port 4000,
-# probes, service targetPort, and ALB backend validation are not enforced by
-# schema runtime today. They are listed under follow_up_checks only.
+# Deployment/Service/Ingress/HPA/Pod contract checks are runtime-enforced by
+# LiteLLM-specific comparison code that emits settings-backed findings. Terraform
+# references remain reviewer metadata only.
 
 terraform_source_refs:
   - type: terraform
@@ -118,6 +118,236 @@ settings:
     review_needed: false
     notes: "Ignore Helm release payload metadata; it can include rendered sensitive values."
 
+  PGHOST:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-db-init.tf
+        line: 35
+        name: PGHOST
+        reason: Runtime snapshots keep Secret values as fingerprints only, so hostname pattern validation is not possible without exposing the value.
+    notes: "Ignore exact PGHOST fingerprint drift; raw hostname is intentionally unavailable in comparison artifacts."
+
+  PGPASSWORD:
+    severity: warning
+    compare_mode: policy
+    review_needed: false
+    policy:
+      min_length: 12
+      required_classes:
+        - lower
+        - digit
+        - special
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-db-init.tf
+        line: 34
+        name: PGPASSWORD
+        reason: Secret value is collected only as a fingerprint; policy validates length/classes without exposing it.
+    notes: "Validate database admin password fingerprint policy without exact comparison."
+
+  PGPORT:
+    severity: warning
+    compare_mode: policy
+    review_needed: false
+    policy:
+      min_length: 4
+      max_length: 5
+      required_classes:
+        - digit
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-db-init.tf
+        line: 36
+        name: PGPORT
+        reason: Secret value is fingerprint-only, so exact port validation is not available in runtime comparison.
+    notes: "Validate only fingerprint shape for the database port; raw value is intentionally unavailable."
+
+  PGUSER:
+    severity: warning
+    compare_mode: policy
+    review_needed: false
+    policy:
+      min_length: 1
+      required_classes:
+        - lower
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-db-init.tf
+        line: 33
+        name: PGUSER
+        reason: Secret value is fingerprint-only, so username pattern validation is not available in runtime comparison.
+    notes: "Validate only fingerprint shape for the database user; raw value is intentionally unavailable."
+
+  litellm.deployment.image_policy:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 82
+        name: image.repository
+        reason: LiteLLM image repository can be official GHCR or a custom ECR image.
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 87
+        name: image.tag
+        reason: LiteLLM image tag is environment-configured.
+    notes: "Runtime policy allows official LiteLLM and custom ECR LiteLLM images but still surfaces image drift."
+
+  litellm.deployment.exists:
+    severity: critical
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Deployment/litellm to exist in both environments."
+
+  litellm.deployment.ready:
+    severity: critical
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires at least one ready LiteLLM replica."
+
+  litellm.deployment.container:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires a litellm application container."
+
+  litellm.deployment.container_port:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 103
+        name: service.port
+        reason: LiteLLM service and container routing are expected on port 4000.
+    notes: "Runtime contract requires the LiteLLM container to expose port 4000/TCP."
+
+  litellm.deployment.config_mount:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 146
+        name: proxy_config
+        reason: Helm renders LiteLLM proxy config into the runtime config file.
+    notes: "Runtime contract validates only mount path metadata, never config body content."
+
+  litellm.deployment.resources:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 254
+        name: resources.requests.cpu
+        reason: Terraform sets LiteLLM resource requests and limits through Helm values.
+    notes: "Runtime contract checks resource request/limit metadata only."
+
+  litellm.service.type:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract allows ClusterIP and NodePort because routing mode is environment-specific."
+
+  litellm.service.exists:
+    severity: critical
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Service/litellm to exist in both environments."
+
+  litellm.service.port:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 103
+        name: service.port
+        reason: LiteLLM service port is configured from Terraform.
+    notes: "Runtime contract requires Service/litellm to expose port 4000 and target the LiteLLM app port."
+
+  litellm.service.selector:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Service/litellm selector metadata to target LiteLLM pods."
+
+  litellm.endpoint.health:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires at least one ready LiteLLM endpoint address and endpoint port 4000."
+
+  litellm.endpoint.exists:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Endpoint/litellm metadata to be present for backend health validation."
+
+  litellm.ingress.exists:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Ingress/litellm to exist when LiteLLM is expected to be ALB-routed."
+
+  litellm.ingress.class:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 300
+        name: ingress.className
+        reason: LiteLLM Helm ingress class is set from Terraform.
+    notes: "Runtime contract validates ALB ingress class metadata."
+
+  litellm.ingress.path:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 315
+        name: ingress.hosts[0].paths[0].path
+        reason: LiteLLM Helm ingress path is set from Terraform.
+    notes: "Runtime contract requires Ingress/litellm to include path '/'."
+
+  litellm.ingress.backend:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract validates backend service metadata only."
+
+  litellm.hpa.optional:
+    severity: info
+    compare_mode: exact
+    review_needed: false
+    notes: "LiteLLM HPA is optional and may differ by environment."
+
+  litellm.hpa.health:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "When LiteLLM HPA exists, runtime contract validates safe HPA health metadata."
+
+  litellm.pod.health:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract checks active LiteLLM app pod health and ignores completed job pods."
+
 resource_rules:
   - id: ignore-litellm-config-configmap
     kind: ConfigMap
@@ -152,33 +382,34 @@ resource_rules:
 
 follow_up_checks:
   - id: litellm-deployment-contract
-    status: future
+    status: implemented
     scope:
       component: litellm
       resource_type: Deployment
       resource_name: litellm
     description: >
-      Documentation only. Current schema runtime does not enforce container
-      port 4000, required probes, service account, or config mount path for
-      Deployment/litellm.
+      Runtime-enforced by LiteLLM-specific comparison checks for existence,
+      ready replicas, image policy, container name, port 4000, config mount path,
+      and resource request/limit metadata.
   - id: litellm-service-contract
-    status: future
+    status: implemented
     scope:
       component: litellm
       resource_type: Service
       resource_name: litellm
     description: >
-      Documentation only. Current schema runtime does not enforce Service/litellm
-      type, service port 4000, or targetPort 4000 from schema rules.
+      Runtime-enforced by LiteLLM-specific comparison checks for existence,
+      allowed Service type, service port 4000, targetPort resolution, and
+      selector metadata.
   - id: litellm-ingress-contract
-    status: future
+    status: implemented
     scope:
       component: litellm
       resource_type: Ingress
       resource_name: litellm
     description: >
-      Documentation only. Current schema runtime does not enforce ALB class,
-      backend service, backend port, or path semantics from schema rules.
+      Runtime-enforced by LiteLLM-specific comparison checks for existence, ALB
+      class, path '/', and backend service metadata.
   - id: litellm-job-contracts
     status: future
     scope:
@@ -190,23 +421,22 @@ follow_up_checks:
       Jobs, so DB init and provisioning job success should be checked by a
       separate functional or sanity workflow.
   - id: litellm-generated-pod-and-replicaset-noise
-    status: future
+    status: partial
     scope:
       component: litellm
       resource_type: Pod/ReplicaSet
       resource_name: litellm-*
     description: >
-      Documentation only. Current Pod comparison does not consume schema
-      resource_rules, and current runtime does not collect ReplicaSets. Generated
-      Pod and ReplicaSet name handling needs runtime support before it can be
-      claimed as schema-enforced.
+      Pod health is runtime-enforced for active LiteLLM app pods and completed
+      job pods are ignored as noise. ReplicaSets are still not collected and
+      remain a future runtime enhancement.
   - id: litellm-optional-hpa-pdb-pvc
-    status: future
+    status: partial
     scope:
       component: litellm
       resource_type: HPA/PodDisruptionBudget/PVC
       resource_name: litellm
     description: >
-      Documentation only. HPA, PDB, and PVC are not required for the first
-      LiteLLM schema pass; external-RDS deployments should not require embedded
-      PostgreSQL PVCs.
+      HPA optionality and safe HPA health metadata are runtime-enforced. PDB and
+      PVC are not required for the first LiteLLM runtime contract pass;
+      external-RDS deployments should not require embedded PostgreSQL PVCs.

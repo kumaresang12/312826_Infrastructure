@@ -661,6 +661,126 @@ def _find_redis_container(containers: list[dict[str, Any]]) -> dict[str, Any] | 
     return None
 
 
+def _find_named_container(containers: list[dict[str, Any]], name: str) -> dict[str, Any] | None:
+    for container in containers or []:
+        if container.get("name") == name:
+            return container
+    return None
+
+
+def _container_port_map(container: dict[str, Any] | None) -> dict[str, int]:
+    port_map: dict[str, int] = {}
+    if not container:
+        return port_map
+    for port in container.get("ports", []) or []:
+        port_num = _to_int_port(port.get("container_port", port.get("containerPort")))
+        port_name = str(port.get("name", "") or "")
+        if port_name and port_num is not None:
+            port_map[port_name] = port_num
+    return port_map
+
+
+def _container_has_port(
+    container: dict[str, Any] | None, *, expected_port: int, expected_name: str = "",
+    expected_protocol: str = "TCP",
+) -> bool:
+    if not container:
+        return False
+    for port in container.get("ports", []) or []:
+        port_num = _to_int_port(port.get("container_port", port.get("containerPort")))
+        port_name = str(port.get("name", "") or "")
+        protocol = str(port.get("protocol", "TCP") or "TCP").upper()
+        if protocol != expected_protocol.upper():
+            continue
+        if port_num == expected_port:
+            return True
+        if expected_name and port_name == expected_name and port_num == expected_port:
+            return True
+    return False
+
+
+def _litellm_allowed_image(image: str) -> bool:
+    normalized = str(image or "").lower()
+    return (
+        normalized.startswith("ghcr.io/berriai/litellm:")
+        or "/reinvention-ai/litellm-custom:" in normalized
+    )
+
+
+def _litellm_has_config_mount(container: dict[str, Any] | None) -> bool | None:
+    if not container or "volume_mounts" not in container:
+        return None
+    for mount in container.get("volume_mounts", []) or []:
+        mount_path = str(mount.get("mount_path", "") or "")
+        sub_path = str(mount.get("sub_path", "") or "")
+        if mount_path == "/etc/litellm/config.yaml":
+            return True
+        if mount_path == "/etc/litellm" and sub_path == "config.yaml":
+            return True
+    return False
+
+
+def _litellm_has_resources(container: dict[str, Any] | None) -> bool | None:
+    if not container or "resources" not in container:
+        return None
+    resources = container.get("resources", {})
+    return isinstance(resources, dict) and bool(resources.get("requests")) and bool(resources.get("limits"))
+
+
+def _litellm_service_port_ok(service: dict[str, Any] | None, port_map: dict[str, int]) -> bool:
+    if not service:
+        return False
+    for entry in service.get("ports", []) or []:
+        service_port = _to_int_port(entry.get("port"))
+        protocol = str(entry.get("protocol", "TCP") or "TCP").upper()
+        target = entry.get("target_port")
+        target_port = _to_int_port(target)
+        named_target_ok = isinstance(target, str) and port_map.get(target) == 4000
+        if service_port == 4000 and protocol == "TCP" and (target_port == 4000 or named_target_ok):
+            return True
+    return False
+
+
+def _litellm_endpoint_port_ok(endpoint: dict[str, Any] | None) -> bool:
+    if not endpoint:
+        return False
+    for entry in endpoint.get("ports", []) or []:
+        if _to_int_port(entry.get("port")) == 4000 and str(entry.get("protocol", "TCP")).upper() == "TCP":
+            return True
+    return False
+
+
+def _litellm_ingress_backend_ok(ingress: dict[str, Any] | None) -> bool | None:
+    if not ingress:
+        return False
+    if "backends" not in ingress:
+        return None
+    for backend in ingress.get("backends", []) or []:
+        if backend.get("service_name") != "litellm":
+            continue
+        service_port = backend.get("service_port")
+        if _to_int_port(service_port) == 4000 or str(service_port) == "http":
+            return True
+    return False
+
+
+def _litellm_hpa_broken_reasons(hpa: dict[str, Any]) -> list[str]:
+    reasons: list[str] = []
+    min_replicas = _to_int_port(hpa.get("min_replicas"))
+    max_replicas = _to_int_port(hpa.get("max_replicas"))
+    if min_replicas is not None and min_replicas < 1:
+        reasons.append("minReplicas is less than 1")
+    if min_replicas is not None and max_replicas is not None and max_replicas < min_replicas:
+        reasons.append("maxReplicas is less than minReplicas")
+    for condition in hpa.get("conditions", []) or []:
+        ctype = str(condition.get("type", ""))
+        status = str(condition.get("status", ""))
+        if ctype in {"AbleToScale", "ScalingActive"} and status == "False":
+            reason = str(condition.get("reason", "") or ctype)
+            reasons.append(f"{ctype}=False ({reason})")
+    return reasons
+
+
 def _build_safe_value_entry(key: str, value: str, *, resource_type: str = "ConfigMap",
                             resource_name: str = "") -> dict[str, Any]:
     """Build a structured safe-value metadata entry for a single key.
@@ -875,6 +995,74 @@ def collect_namespace_info(namespace: str) -> dict[str, Any]:
     return {"name": namespace, "exists": exists, "labels": labels}
 
 
+def _safe_probe_metadata(probe: Any) -> dict[str, Any]:
+    """Return probe metadata without command bodies or env values."""
+    if not isinstance(probe, dict) or not probe:
+        return {}
+    result: dict[str, Any] = {}
+    http_get = probe.get("httpGet")
+    if isinstance(http_get, dict):
+        result["http_get"] = {
+            "path": http_get.get("path", ""),
+            "port": http_get.get("port", ""),
+            "scheme": http_get.get("scheme", ""),
+        }
+    tcp_socket = probe.get("tcpSocket")
+    if isinstance(tcp_socket, dict):
+        result["tcp_socket"] = {"port": tcp_socket.get("port", "")}
+    if isinstance(probe.get("exec"), dict):
+        result["exec_present"] = True
+    for field in ("initialDelaySeconds", "periodSeconds", "timeoutSeconds", "failureThreshold"):
+        if field in probe:
+            result[field] = probe.get(field)
+    return result
+
+
+def _collect_safe_container_specs(containers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collect safe pod-template container metadata; never include env values."""
+    container_specs: list[dict[str, Any]] = []
+    for c in containers:
+        port_entries = []
+        for p in c.get("ports", []):
+            port_entries.append({
+                "name": p.get("name", ""),
+                "container_port": p.get("containerPort"),
+                "protocol": (p.get("protocol") or "TCP"),
+            })
+        volume_mounts = []
+        for mount in c.get("volumeMounts", []) or []:
+            volume_mounts.append({
+                "name": mount.get("name", ""),
+                "mount_path": mount.get("mountPath", ""),
+                "sub_path": mount.get("subPath", ""),
+                "read_only": bool(mount.get("readOnly", False)),
+            })
+        container_specs.append({
+            "name": c.get("name", ""),
+            "ports": port_entries,
+            "resources": c.get("resources", {}),
+            "readiness_probe": _safe_probe_metadata(c.get("readinessProbe")),
+            "liveness_probe": _safe_probe_metadata(c.get("livenessProbe")),
+            "volume_mounts": volume_mounts,
+        })
+    return container_specs
+
+
+def _collect_safe_volume_refs(volumes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collect safe volume reference metadata by name and referenced resource only."""
+    refs: list[dict[str, Any]] = []
+    for volume in volumes or []:
+        entry: dict[str, Any] = {"name": volume.get("name", "")}
+        config_map = volume.get("configMap")
+        if isinstance(config_map, dict):
+            entry["config_map_name"] = config_map.get("name", "")
+        elif "secret" in volume:
+            entry["secret_ref_present"] = True
+        if len(entry) > 1:
+            refs.append(entry)
+    return refs
+
+
 def collect_deployments(namespace: str) -> list[dict[str, Any]]:
     """Collect deployment metadata."""
     data = _kubectl_json(["get", "deployments", "-n", namespace])
@@ -894,6 +1082,9 @@ def collect_deployments(namespace: str) -> list[dict[str, Any]]:
             "available_replicas": status.get("availableReplicas", 0),
             "images": [c.get("image", "") for c in containers],
             "container_names": [c.get("name", "") for c in containers],
+            "service_account_name": template_spec.get("serviceAccountName", ""),
+            "container_specs": _collect_safe_container_specs(containers),
+            "volume_refs": _collect_safe_volume_refs(template_spec.get("volumes", [])),
             "labels": metadata.get("labels", {}),
         })
     return result
@@ -1044,15 +1235,27 @@ def collect_ingresses(namespace: str) -> list[dict[str, Any]]:
         rules = spec.get("rules", [])
         hosts: list[str] = []
         paths: list[str] = []
+        backends: list[dict[str, Any]] = []
         for rule in rules:
             if rule.get("host"):
                 hosts.append(rule["host"])
             for path_entry in rule.get("http", {}).get("paths", []):
                 paths.append(path_entry.get("path", "/"))
+                backend = path_entry.get("backend", {}).get("service", {})
+                service_port = backend.get("port", {}) if isinstance(backend, dict) else {}
+                backend_entry = {
+                    "path": path_entry.get("path", "/"),
+                    "path_type": path_entry.get("pathType", ""),
+                    "service_name": backend.get("name", "") if isinstance(backend, dict) else "",
+                    "service_port": service_port.get("number", service_port.get("name", "")) if isinstance(service_port, dict) else "",
+                }
+                if backend_entry["service_name"] or backend_entry["service_port"]:
+                    backends.append(backend_entry)
         result.append({
             "name": metadata.get("name", ""),
             "hosts": hosts,
             "paths": paths,
+            "backends": backends,
             "tls_enabled": len(tls) > 0,
             "ingress_class": spec.get("ingressClassName", metadata.get("annotations", {}).get("kubernetes.io/ingress.class", "")),
         })
@@ -1212,12 +1415,25 @@ def collect_hpa(namespace: str) -> list[dict[str, Any]]:
         metadata = item.get("metadata", {})
         spec = item.get("spec", {})
         status = item.get("status", {})
+        target_metrics: list[dict[str, Any]] = []
+        for metric in spec.get("metrics", []) or []:
+            resource = metric.get("resource", {})
+            target = resource.get("target", {}) if isinstance(resource, dict) else {}
+            if resource:
+                target_metrics.append({
+                    "type": metric.get("type", ""),
+                    "resource_name": resource.get("name", ""),
+                    "target_type": target.get("type", ""),
+                    "average_utilization": target.get("averageUtilization"),
+                    "average_value": target.get("averageValue"),
+                })
         result.append({
             "name": metadata.get("name", ""),
             "min_replicas": spec.get("minReplicas", 0),
             "max_replicas": spec.get("maxReplicas", 0),
             "current_replicas": status.get("currentReplicas", 0),
             "desired_replicas": status.get("desiredReplicas", 0),
+            "target_metrics": target_metrics,
             "conditions": [
                 {"type": c.get("type", ""), "status": c.get("status", ""), "reason": c.get("reason", "")}
                 for c in status.get("conditions", [])
@@ -1819,6 +2035,316 @@ def _assign_finding_ids(findings: list[dict[str, Any]]) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _litellm_contract_finding(
+    severity: str, category: str, message: str, *, key_path: str,
+    source_val: Any = None, target_val: Any = None,
+    difference_type: str = "contract_mismatch", classification_reason: str = "",
+    **ctx: Any,
+) -> dict[str, Any]:
+    return _diff_entry(
+        severity, category, message,
+        source_val=source_val, target_val=target_val,
+        direction="mismatch", difference_type=difference_type,
+        key_path=key_path, classification_reason=classification_reason,
+        **ctx,
+    )
+
+
+def _compare_litellm_deployment_contract(
+    src: dict[str, Any], tgt: dict[str, Any], *,
+    src_env: str, tgt_env: str, component: str, namespace: str,
+) -> list[dict[str, Any]]:
+    diffs: list[dict[str, Any]] = []
+    ctx = dict(component=component, namespace=namespace, resource_name="litellm",
+               source_environment=src_env, target_environment=tgt_env)
+
+    src_images = sorted(src.get("images", []))
+    tgt_images = sorted(tgt.get("images", []))
+    if src_images != tgt_images:
+        src_allowed = all(_litellm_allowed_image(i) for i in src_images)
+        tgt_allowed = all(_litellm_allowed_image(i) for i in tgt_images)
+        reason = (
+            "LiteLLM image repositories are allowed but differ by environment"
+            if src_allowed and tgt_allowed
+            else "LiteLLM image should use an allowed official or custom repository"
+        )
+        diffs.append(_litellm_contract_finding(
+            SEVERITY_WARNING, "Deployment",
+            f"LiteLLM Deployment image differs between '{src_env}' and '{tgt_env}'",
+            key_path="litellm.deployment.image_policy",
+            source_val=src_images, target_val=tgt_images,
+            difference_type="metadata_difference",
+            classification_reason=reason,
+            **ctx,
+        ))
+
+    src_ready = src.get("ready_replicas", 0) or 0
+    tgt_ready = tgt.get("ready_replicas", 0) or 0
+    if src_ready < 1 or tgt_ready < 1:
+        sev = SEVERITY_CRITICAL if src_ready >= 1 and tgt_ready < 1 else SEVERITY_WARNING
+        diffs.append(_litellm_contract_finding(
+            sev, "Deployment",
+            "LiteLLM Deployment should have at least one ready replica in each environment",
+            key_path="litellm.deployment.ready",
+            source_val=src_ready, target_val=tgt_ready,
+            classification_reason="LiteLLM app availability requires ready replicas",
+            **ctx,
+        ))
+
+    src_container = _find_named_container(src.get("container_specs", []) or [], "litellm")
+    tgt_container = _find_named_container(tgt.get("container_specs", []) or [], "litellm")
+    if src.get("container_specs") or tgt.get("container_specs"):
+        if not src_container or not tgt_container:
+            diffs.append(_litellm_contract_finding(
+                SEVERITY_WARNING, "Deployment",
+                "LiteLLM Deployment should define a container named 'litellm' in both environments",
+                key_path="litellm.deployment.container",
+                source_val=bool(src_container), target_val=bool(tgt_container),
+                classification_reason="LiteLLM runtime contract expects a litellm application container",
+                **ctx,
+            ))
+        else:
+            src_port_ok = _container_has_port(src_container, expected_port=4000, expected_name="http")
+            tgt_port_ok = _container_has_port(tgt_container, expected_port=4000, expected_name="http")
+            if not src_port_ok or not tgt_port_ok:
+                diffs.append(_litellm_contract_finding(
+                    SEVERITY_WARNING, "Deployment",
+                    "LiteLLM container should expose port 4000/TCP",
+                    key_path="litellm.deployment.container_port",
+                    source_val=src_container.get("ports", []), target_val=tgt_container.get("ports", []),
+                    classification_reason="LiteLLM service and ingress route to the app on port 4000",
+                    **ctx,
+                ))
+
+            src_mount_ok = _litellm_has_config_mount(src_container)
+            tgt_mount_ok = _litellm_has_config_mount(tgt_container)
+            if src_mount_ok is not None and tgt_mount_ok is not None and (not src_mount_ok or not tgt_mount_ok):
+                diffs.append(_litellm_contract_finding(
+                    SEVERITY_WARNING, "Deployment",
+                    "LiteLLM config file should be mounted at /etc/litellm/config.yaml",
+                    key_path="litellm.deployment.config_mount",
+                    source_val=src_mount_ok, target_val=tgt_mount_ok,
+                    classification_reason="LiteLLM Helm config is expected to be available at the runtime config path",
+                    **ctx,
+                ))
+
+            src_resources_ok = _litellm_has_resources(src_container)
+            tgt_resources_ok = _litellm_has_resources(tgt_container)
+            if src_resources_ok is not None and tgt_resources_ok is not None and (not src_resources_ok or not tgt_resources_ok):
+                diffs.append(_litellm_contract_finding(
+                    SEVERITY_WARNING, "Deployment",
+                    "LiteLLM container resources should include both requests and limits",
+                    key_path="litellm.deployment.resources",
+                    source_val=src_container.get("resources", {}), target_val=tgt_container.get("resources", {}),
+                    classification_reason="Terraform sets LiteLLM resource requests and limits through Helm values",
+                    **ctx,
+                ))
+
+    return diffs
+
+
+def _compare_litellm_hpa_contract(
+    hpa: dict[str, Any], *, side: str, env_name: str, src_env: str, tgt_env: str, namespace: str,
+) -> list[dict[str, Any]]:
+    reasons = _litellm_hpa_broken_reasons(hpa)
+    if not reasons:
+        return []
+    source_val = reasons if side == "source" else None
+    target_val = reasons if side == "target" else None
+    return [_diff_entry(
+        SEVERITY_WARNING, "HPA",
+        f"LiteLLM HPA in '{env_name}' should have valid replica bounds and active scaling conditions",
+        source_val=source_val, target_val=target_val,
+        direction="mismatch", difference_type="contract_mismatch",
+        component="litellm", namespace=namespace, resource_name="litellm",
+        source_environment=src_env, target_environment=tgt_env,
+        key_path="litellm.hpa.health",
+        classification_reason="LiteLLM HPA is optional, but when present it should be healthy",
+    )]
+
+
+def _compare_litellm_cross_resource_contracts(
+    src_k8s: dict[str, Any], tgt_k8s: dict[str, Any], *,
+    src_env: str, tgt_env: str, component: str, namespace: str,
+) -> list[dict[str, Any]]:
+    diffs: list[dict[str, Any]] = []
+    ctx = dict(component=component, namespace=namespace, resource_name="litellm",
+               source_environment=src_env, target_environment=tgt_env)
+    src_deploy = next((d for d in src_k8s.get("deployments", []) if d.get("name") == "litellm"), None)
+    tgt_deploy = next((d for d in tgt_k8s.get("deployments", []) if d.get("name") == "litellm"), None)
+    if src_deploy and tgt_deploy:
+        diffs.extend(_compare_litellm_deployment_contract(
+            src_deploy, tgt_deploy, src_env=src_env, tgt_env=tgt_env,
+            component=component, namespace=namespace,
+        ))
+
+    src_container = _find_named_container((src_deploy or {}).get("container_specs", []) or [], "litellm")
+    tgt_container = _find_named_container((tgt_deploy or {}).get("container_specs", []) or [], "litellm")
+    src_ports = _container_port_map(src_container)
+    tgt_ports = _container_port_map(tgt_container)
+    src_service = next((s for s in src_k8s.get("services", []) if s.get("name") == "litellm"), None)
+    tgt_service = next((s for s in tgt_k8s.get("services", []) if s.get("name") == "litellm"), None)
+    if src_service and tgt_service:
+        src_type_ok = str(src_service.get("type", "")).upper() in {"CLUSTERIP", "NODEPORT"}
+        tgt_type_ok = str(tgt_service.get("type", "")).upper() in {"CLUSTERIP", "NODEPORT"}
+        if not src_type_ok or not tgt_type_ok:
+            diffs.append(_litellm_contract_finding(
+                SEVERITY_WARNING, "Service",
+                "LiteLLM Service should use ClusterIP or NodePort",
+                key_path="litellm.service.type",
+                source_val=src_service.get("type", ""), target_val=tgt_service.get("type", ""),
+                classification_reason="NodePort is acceptable for ALB mode; ClusterIP is acceptable for internal/nginx routing",
+                **ctx,
+            ))
+        src_port_ok = _litellm_service_port_ok(src_service, src_ports)
+        tgt_port_ok = _litellm_service_port_ok(tgt_service, tgt_ports)
+        if not src_port_ok or not tgt_port_ok:
+            diffs.append(_litellm_contract_finding(
+                SEVERITY_WARNING, "Service",
+                "LiteLLM Service should expose port 4000/TCP and target the LiteLLM app port",
+                key_path="litellm.service.port",
+                source_val=src_service.get("ports", []), target_val=tgt_service.get("ports", []),
+                classification_reason="LiteLLM runtime traffic is expected on service port 4000",
+                **ctx,
+            ))
+        selector_keys = ("app.kubernetes.io/name", "app", "app.kubernetes.io/instance")
+        src_selector_ok = any(str(src_service.get("selector", {}).get(k, "")).lower() == "litellm" for k in selector_keys)
+        tgt_selector_ok = any(str(tgt_service.get("selector", {}).get(k, "")).lower() == "litellm" for k in selector_keys)
+        if not src_selector_ok or not tgt_selector_ok:
+            diffs.append(_litellm_contract_finding(
+                SEVERITY_WARNING, "Service",
+                "LiteLLM Service selector should target LiteLLM app labels",
+                key_path="litellm.service.selector",
+                source_val=src_service.get("selector", {}), target_val=tgt_service.get("selector", {}),
+                classification_reason="Service selector should route traffic to LiteLLM pods",
+                **ctx,
+            ))
+
+    src_endpoint = next((e for e in src_k8s.get("endpoints", []) if e.get("name") == "litellm"), None)
+    tgt_endpoint = next((e for e in tgt_k8s.get("endpoints", []) if e.get("name") == "litellm"), None)
+    if src_endpoint and tgt_endpoint:
+        src_ready_ok = (src_endpoint.get("ready_addresses_count", 0) or 0) >= 1
+        tgt_ready_ok = (tgt_endpoint.get("ready_addresses_count", 0) or 0) >= 1
+        src_endpoint_port_ok = _litellm_endpoint_port_ok(src_endpoint)
+        tgt_endpoint_port_ok = _litellm_endpoint_port_ok(tgt_endpoint)
+        if not src_ready_ok or not tgt_ready_ok or not src_endpoint_port_ok or not tgt_endpoint_port_ok:
+            diffs.append(_litellm_contract_finding(
+                SEVERITY_WARNING, "Endpoint",
+                "LiteLLM Endpoint should have at least one ready address and expose port 4000",
+                key_path="litellm.endpoint.health",
+                source_val={"ready": src_endpoint.get("ready_addresses_count", 0), "ports": src_endpoint.get("ports", [])},
+                target_val={"ready": tgt_endpoint.get("ready_addresses_count", 0), "ports": tgt_endpoint.get("ports", [])},
+                classification_reason="LiteLLM service must have ready backend endpoints",
+                **ctx,
+            ))
+
+    src_ingress = next((i for i in src_k8s.get("ingresses", []) if i.get("name") == "litellm"), None)
+    tgt_ingress = next((i for i in tgt_k8s.get("ingresses", []) if i.get("name") == "litellm"), None)
+    if src_ingress and tgt_ingress:
+        src_class_ok = src_ingress.get("ingress_class") == "alb"
+        tgt_class_ok = tgt_ingress.get("ingress_class") == "alb"
+        if not src_class_ok or not tgt_class_ok:
+            diffs.append(_litellm_contract_finding(
+                SEVERITY_WARNING, "Ingress",
+                "LiteLLM Ingress should use class 'alb'",
+                key_path="litellm.ingress.class",
+                source_val=src_ingress.get("ingress_class", ""), target_val=tgt_ingress.get("ingress_class", ""),
+                classification_reason="LiteLLM Helm ingress uses ALB class for direct ALB mode",
+                **ctx,
+            ))
+        src_path_ok = "/" in (src_ingress.get("paths", []) or [])
+        tgt_path_ok = "/" in (tgt_ingress.get("paths", []) or [])
+        if not src_path_ok or not tgt_path_ok:
+            diffs.append(_litellm_contract_finding(
+                SEVERITY_WARNING, "Ingress",
+                "LiteLLM Ingress should include path '/'",
+                key_path="litellm.ingress.path",
+                source_val=src_ingress.get("paths", []), target_val=tgt_ingress.get("paths", []),
+                classification_reason="LiteLLM ALB ingress should route the root path to the service",
+                **ctx,
+            ))
+        src_backend_ok = _litellm_ingress_backend_ok(src_ingress)
+        tgt_backend_ok = _litellm_ingress_backend_ok(tgt_ingress)
+        if src_backend_ok is not None and tgt_backend_ok is not None and (not src_backend_ok or not tgt_backend_ok):
+            diffs.append(_litellm_contract_finding(
+                SEVERITY_WARNING, "Ingress",
+                "LiteLLM Ingress backend should point to Service/litellm on port 4000",
+                key_path="litellm.ingress.backend",
+                source_val=src_ingress.get("backends", []), target_val=tgt_ingress.get("backends", []),
+                classification_reason="Ingress backend should route to the LiteLLM service",
+                **ctx,
+            ))
+
+    for side, env_name, hpa_list in (("source", src_env, src_k8s.get("hpa", [])), ("target", tgt_env, tgt_k8s.get("hpa", []))):
+        hpa = next((h for h in hpa_list if h.get("name") == "litellm"), None)
+        if hpa:
+            diffs.extend(_compare_litellm_hpa_contract(
+                hpa, side=side, env_name=env_name, src_env=src_env, tgt_env=tgt_env, namespace=namespace,
+            ))
+
+    return diffs
+
+
+def _is_litellm_job_pod(pod: dict[str, Any]) -> bool:
+    labels = pod.get("labels", {}) or {}
+    return bool(labels.get("job-name") or labels.get("batch.kubernetes.io/job-name"))
+
+
+def _is_litellm_app_pod(pod: dict[str, Any]) -> bool:
+    labels = pod.get("labels", {}) or {}
+    if _is_litellm_job_pod(pod):
+        return False
+    if pod.get("phase") == "Succeeded":
+        return False
+    return (
+        labels.get("app.kubernetes.io/name") == "litellm"
+        or labels.get("app") == "litellm"
+    )
+
+
+def _litellm_pod_health_issues(pods: list[dict[str, Any]]) -> list[str]:
+    issues: list[str] = []
+    active_app_pods = [pod for pod in pods if _is_litellm_app_pod(pod)]
+    ready_app_containers = 0
+    unhealthy_waiting = {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError", "Error"}
+    for pod in active_app_pods:
+        for container in pod.get("containers", []) or []:
+            if container.get("name") != "litellm":
+                continue
+            if container.get("ready"):
+                ready_app_containers += 1
+            waiting = str(container.get("waiting_reason", "") or "")
+            terminated = str(container.get("terminated_reason", "") or "")
+            if waiting in unhealthy_waiting:
+                issues.append(f"{pod.get('name', '<unknown>')} waiting_reason={waiting}")
+            elif terminated and terminated != "Completed":
+                issues.append(f"{pod.get('name', '<unknown>')} terminated_reason={terminated}")
+    if active_app_pods and ready_app_containers < 1:
+        issues.append("no ready LiteLLM app containers")
+    return issues
+
+
+def _compare_litellm_pods(
+    source_pods: list[dict[str, Any]], target_pods: list[dict[str, Any]], *,
+    src_env: str, tgt_env: str, component: str, namespace: str,
+) -> list[dict[str, Any]]:
+    source_issues = _litellm_pod_health_issues(source_pods)
+    target_issues = _litellm_pod_health_issues(target_pods)
+    if not source_issues and not target_issues:
+        return []
+    return [_diff_entry(
+        SEVERITY_WARNING, "Pod",
+        "LiteLLM app pods should be healthy and have at least one ready app container",
+        source_val=source_issues or None,
+        target_val=target_issues or None,
+        direction="mismatch", difference_type="contract_mismatch",
+        component=component, namespace=namespace, resource_name="",
+        source_environment=src_env, target_environment=tgt_env,
+        key_path="litellm.pod.health",
+        classification_reason="LiteLLM pod health check ignores completed job pods and focuses on active app pods",
+    )]
+
+
 def _compare_resource_lists(
     source_list: list[dict[str, Any]], target_list: list[dict[str, Any]],
     resource_type: str, critical_if_missing: bool = True, *,
@@ -1875,6 +2401,75 @@ def _compare_resource_lists(
 
     ctx = dict(component=component, namespace=namespace, source_environment=src_env, target_environment=tgt_env)
 
+    if component == "litellm" and resource_type == "HPA":
+        source_only_litellm_hpa = "litellm" in (source_names - target_names)
+        target_only_litellm_hpa = "litellm" in (target_names - source_names)
+        for name in sorted(source_names - target_names):
+            if name != "litellm":
+                continue
+            diffs.append(_diff_entry(
+                SEVERITY_INFO, resource_type,
+                f"LiteLLM HPA '{name}' exists only in source '{src_env}'; HPA is optional and may differ by environment",
+                direction="source-only", resource_name=name,
+                difference_type="metadata_difference",
+                key_path="litellm.hpa.optional",
+                classification_reason="LiteLLM autoscaling is environment-specific; absence is not a generic required-resource failure",
+                **ctx,
+            ))
+        for name in sorted(target_names - source_names):
+            if name != "litellm":
+                continue
+            diffs.append(_diff_entry(
+                SEVERITY_INFO, resource_type,
+                f"LiteLLM HPA '{name}' exists only in target '{tgt_env}'; HPA is optional and may differ by environment",
+                direction="target-only", resource_name=name,
+                difference_type="metadata_difference",
+                key_path="litellm.hpa.optional",
+                classification_reason="LiteLLM autoscaling is environment-specific; absence is not a generic required-resource failure",
+                **ctx,
+            ))
+        if source_only_litellm_hpa:
+            source_names.remove("litellm")
+        if target_only_litellm_hpa:
+            target_names.remove("litellm")
+
+    if component == "litellm":
+        required_litellm_resources = {
+            "Deployment": ("litellm.deployment.exists", SEVERITY_CRITICAL, "LiteLLM application Deployment is required"),
+            "Service": ("litellm.service.exists", SEVERITY_CRITICAL, "LiteLLM Service is required for in-cluster routing"),
+            "Endpoint": ("litellm.endpoint.exists", SEVERITY_WARNING, "LiteLLM Endpoint is required to verify ready service backends"),
+            "Ingress": ("litellm.ingress.exists", SEVERITY_WARNING, "LiteLLM Ingress is required for ALB routing"),
+        }
+        contract = required_litellm_resources.get(resource_type)
+        if contract:
+            key_path, sev, reason = contract
+            source_only_required = "litellm" in (source_names - target_names)
+            target_only_required = "litellm" in (target_names - source_names)
+            if source_only_required:
+                diffs.append(_diff_entry(
+                    sev, resource_type,
+                    f"LiteLLM {resource_type}/litellm exists in source '{src_env}' but missing in target '{tgt_env}'",
+                    direction="source-only", resource_name="litellm",
+                    difference_type="resource_missing",
+                    key_path=key_path,
+                    source_val=True, target_val=False,
+                    classification_reason=reason,
+                    **ctx,
+                ))
+                source_names.remove("litellm")
+            if target_only_required:
+                diffs.append(_diff_entry(
+                    SEVERITY_WARNING, resource_type,
+                    f"LiteLLM {resource_type}/litellm exists only in target '{tgt_env}'",
+                    direction="target-only", resource_name="litellm",
+                    difference_type="resource_extra",
+                    key_path=key_path,
+                    source_val=False, target_val=True,
+                    classification_reason=reason,
+                    **ctx,
+                ))
+                target_names.remove("litellm")
+
     # Resources in source but not target
     for name in sorted(source_names - target_names):
         is_noisy = _is_noisy_resource(name)
@@ -1925,9 +2520,10 @@ def _compare_single_resource(
     is_secret = resource_type == "Secret"
     is_configmap = resource_type == "ConfigMap"
     is_workload = resource_type in ("Deployment", "StatefulSet")
+    is_litellm_deployment = component == "litellm" and resource_type == "Deployment" and name == "litellm"
 
     # Image comparison for workloads
-    if is_workload:
+    if is_workload and not is_litellm_deployment:
         src_images = sorted(src.get("images", []))
         tgt_images = sorted(tgt.get("images", []))
         if src_images != tgt_images:
@@ -1970,10 +2566,12 @@ def _compare_single_resource(
             ))
 
     # Endpoint comparison
-    if resource_type == "Endpoint":
+    if resource_type == "Endpoint" and not (component == "litellm" and name == "litellm"):
         src_ready = src.get("ready_addresses_count", 0)
         tgt_ready = tgt.get("ready_addresses_count", 0)
-        if src_ready > 0 and tgt_ready == 0:
+        if component == "litellm" and name == "litellm" and src_ready > 0 and tgt_ready > 0:
+            pass
+        elif src_ready > 0 and tgt_ready == 0:
             diffs.append(_diff_entry(
                 SEVERITY_CRITICAL, resource_type,
                 f"Endpoint '{name}' has {src_ready} ready addresses in source '{src_env}' but none in target '{tgt_env}'",
@@ -2334,7 +2932,7 @@ def _compare_single_resource(
             ))
 
     # HPA comparison
-    if resource_type == "HPA":
+    if resource_type == "HPA" and not (component == "litellm" and name == "litellm"):
         for field in ("min_replicas", "max_replicas"):
             if src.get(field) != tgt.get(field):
                 diffs.append(_diff_entry(
@@ -2360,7 +2958,7 @@ def _compare_single_resource(
             ))
 
     # Ingress comparison
-    if resource_type == "Ingress":
+    if resource_type == "Ingress" and not (component == "litellm" and name == "litellm"):
         if src.get("hosts") != tgt.get("hosts"):
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
@@ -2379,7 +2977,7 @@ def _compare_single_resource(
             ))
 
     # Service type comparison
-    if resource_type == "Service":
+    if resource_type == "Service" and not (component == "litellm" and name == "litellm"):
         if src.get("type") and tgt.get("type") and src.get("type") != tgt.get("type"):
             diffs.append(_diff_entry(
                 SEVERITY_WARNING, resource_type,
@@ -2667,11 +3265,23 @@ def compare_snapshots(
                     finding["target_observation"] = f"Service/{tgt_ref} is missing in namespace {ns}."
                 diffs.append(finding)
 
+    if component == "litellm":
+        diffs.extend(_compare_litellm_cross_resource_contracts(
+            src_k8s, tgt_k8s,
+            src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
+        ))
+
     # Pod comparison
-    diffs.extend(_compare_pods(
-        src_k8s.get("pods", []), tgt_k8s.get("pods", []),
-        src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
-    ))
+    if component == "litellm":
+        diffs.extend(_compare_litellm_pods(
+            src_k8s.get("pods", []), tgt_k8s.get("pods", []),
+            src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
+        ))
+    else:
+        diffs.extend(_compare_pods(
+            src_k8s.get("pods", []), tgt_k8s.get("pods", []),
+            src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
+        ))
 
     # Enrich with inspection metadata
     enrich_all_differences(diffs, src_env, tgt_env)
@@ -2712,9 +3322,10 @@ def compare_snapshots(
     _assign_finding_ids(ignored_findings)
 
     # Classify
-    critical = [d for d in diffs if d["severity"] == SEVERITY_CRITICAL]
-    warnings = [d for d in diffs if d["severity"] == SEVERITY_WARNING]
-    info = [d for d in diffs if d["severity"] == SEVERITY_INFO]
+    status_findings = [d for d in diffs if d.get("difference_type") != "pass"]
+    critical = [d for d in status_findings if d["severity"] == SEVERITY_CRITICAL]
+    warnings = [d for d in status_findings if d["severity"] == SEVERITY_WARNING]
+    info = [d for d in status_findings if d["severity"] == SEVERITY_INFO]
 
     overall_status = STATUS_PASS
     if critical:
