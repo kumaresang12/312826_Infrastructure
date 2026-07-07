@@ -272,7 +272,7 @@ jobs:
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Read sync_opa_policies_s3 flag from Terraform output
-        id: sync-flag
+        id: tofu-outputs
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           SYNC_FLAG=$(tofu output -raw sync_opa_policies_s3 2>/dev/null || echo "true")
@@ -280,12 +280,11 @@ jobs:
           echo "📋 sync_opa_policies_s3 = ${SYNC_FLAG}"
 
       - name: Sync OPA Policies to S3 File System
-        if: steps.sync-flag.outputs.sync_opa_policies_s3 == 'true'
-        uses: ./.github/actions/sync-opa-policies
+        if: steps.tofu-outputs.outputs.sync_opa_policies_s3 == 'true'
+        uses: Accenture-NEU/312826_OPA_Policies/.github/actions/sync-to-s3@dev
         with:
-          environment: ${{ inputs.environment }}
           client-id: ${{ vars.CLIENT_ID }}
-          git-token: ${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}
+          environment: ${{ inputs.environment }}
 
       - name: Restart OPA Deployment
         run: |
