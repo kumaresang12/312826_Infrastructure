@@ -177,6 +177,17 @@ locals {
 
   # SSM parameter prefix — the deploy workflow reads from here
   ssm_prefix = "/sre-apps/${local.cluster_name}"
+
+  # Security response headers — applied to both ALB listeners (port 80 + 443)
+  # Note: Cache-Control and Referrer-Policy are not supported as native ALB
+  # listener attributes; configure those at the nginx/application layer.
+  alb_security_headers = {
+    strict_transport_security = "max-age=31536000; includeSubDomains; preload"
+    x_content_type_options    = "nosniff"
+    x_frame_options           = "SAMEORIGIN"
+    server_enabled            = false
+    content_security_policy   = "default-src 'self' 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js-cdn.dynatrace.com; img-src * data: blob:; font-src * data:; connect-src *; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self' blob: https://view.officeapps.live.com https://docs.google.com https://www.youtube.com; worker-src 'self' blob:; frame-ancestors 'self'"
+  }
 }
 
 # =============================================================================

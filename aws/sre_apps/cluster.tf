@@ -297,6 +297,13 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
 
+  # Security Headers
+  routing_http_response_strict_transport_security_header_value = local.alb_security_headers.strict_transport_security
+  routing_http_response_x_content_type_options_header_value    = local.alb_security_headers.x_content_type_options
+  routing_http_response_x_frame_options_header_value           = local.alb_security_headers.x_frame_options
+  routing_http_response_server_enabled                         = local.alb_security_headers.server_enabled
+  routing_http_response_content_security_policy_header_value   = local.alb_security_headers.content_security_policy
+
   default_action {
     type = "redirect"
     redirect {
@@ -315,6 +322,13 @@ resource "aws_lb_listener" "https" {
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.acm_certificate_arn
+
+  # Security Headers
+  routing_http_response_strict_transport_security_header_value = local.alb_security_headers.strict_transport_security
+  routing_http_response_x_content_type_options_header_value    = local.alb_security_headers.x_content_type_options
+  routing_http_response_x_frame_options_header_value           = local.alb_security_headers.x_frame_options
+  routing_http_response_server_enabled                         = local.alb_security_headers.server_enabled
+  routing_http_response_content_security_policy_header_value   = local.alb_security_headers.content_security_policy
 
   # Catch-all default: 404 for any unmatched path.
   # Individual apps register listener rules via the deploy workflow.
