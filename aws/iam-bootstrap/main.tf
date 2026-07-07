@@ -1016,6 +1016,49 @@ resource "aws_iam_role_policy" "kms_access" {
 }
 
 # =============================================================================
+# Neptune Graph Access Policy
+# =============================================================================
+# Required for Neptune Analytics Graph management
+
+data "aws_iam_policy_document" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  statement {
+    sid    = "NeptuneGraphManagement"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:CreateGraph",
+      "neptune-graph:DeleteGraph",
+      "neptune-graph:UpdateGraph",
+      "neptune-graph:GetGraph",
+      "neptune-graph:ListGraphs",
+      "neptune-graph:TagResource",
+      "neptune-graph:UntagResource",
+      "neptune-graph:ListTagsForResource",
+      "neptune-graph:CreateGraphSnapshot",
+      "neptune-graph:DeleteGraphSnapshot",
+      "neptune-graph:GetGraphSnapshot",
+      "neptune-graph:ListGraphSnapshots",
+      "neptune-graph:RestoreGraphFromSnapshot",
+      "neptune-graph:CreateGraphUsingImportTask",
+      "neptune-graph:GetGraphSummary",
+      "neptune-graph:GetImportTask",
+      "neptune-graph:ListImportTasks",
+      "neptune-graph:CancelImportTask"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  name   = "neptune-graph-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.neptune_graph_access[0].json
+}
+
+# =============================================================================
 # CloudWatch Logs Access Policy
 # =============================================================================
 # Required for log group management
