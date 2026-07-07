@@ -74,6 +74,12 @@ variable "enable_enterprise_memory" {
   default     = false
 }
 
+variable "enable_neptune_analytics" {
+  description = "Enable Neptune Analytics Graph for Enterprise Memory"
+  type        = bool
+  default     = false
+}
+
 variable "enable_integration_hub" {
   description = "Enable Integration Hub product deployment"
   type        = bool

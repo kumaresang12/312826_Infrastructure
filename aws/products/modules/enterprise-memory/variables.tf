@@ -176,3 +176,31 @@ variable "enterprisememory_namespace" {
   type        = string
   default     = "enterprise-memory"
 }
+
+# =============================================================================
+# Neptune Analytics Configuration
+# =============================================================================
+
+variable "enable_neptune_analytics" {
+  description = "Enable Neptune Analytics Graph for Enterprise Memory"
+  type        = bool
+  default     = false
+}
+
+variable "vpc_id" {
+  description = "VPC ID for Neptune Analytics Graph"
+  type        = string
+  default     = ""
+}
+
+variable "private_subnet_ids" {
+  description = "Private subnet IDs for Neptune Analytics Graph (requires 2 subnets)"
+  type        = list(string)
+  default     = []
+}
+
+variable "eks_cluster_security_group_id" {
+  description = "EKS cluster security group ID for Neptune Analytics ingress rules"
+  type        = string
+  default     = ""
+}

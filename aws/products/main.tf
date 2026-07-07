@@ -255,6 +255,12 @@ module "enterprise_memory" {
   db_init_image           = var.db_init_image
   db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
 
+  # Neptune Analytics Configuration
+  enable_neptune_analytics  = var.enable_neptune_analytics
+  vpc_id                    = local.vpc_id
+  private_subnet_ids        = local.private_subnet_ids
+  eks_cluster_security_group_id = local.eks_cluster_security_group_id
+
   # Tags
   tags = local.common_tags
 }
