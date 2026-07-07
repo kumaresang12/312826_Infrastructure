@@ -231,6 +231,7 @@ resource "aws_iam_role_policy" "task_inline" {
 # Only allows ingress from the ALB security group on the container port.
 # =============================================================================
 
+#checkov:skip=CKV2_AWS_5: SG is attached to ECS tasks by the deploy-sre-app workflow (via SSM); attachment is outside this Terraform module's scope by design.
 resource "aws_security_group" "task" {
   name        = "${local.prefix}-tasks-sg"
   description = "Ingress for ${var.app_name} ECS tasks (from ALB only)"
