@@ -258,6 +258,12 @@ variable "etcd_image_tag" {
   default     = "3.5.30-r1"
 }
 
+variable "etcd_log_level" {
+  description = "etcd log level (debug, info, warn, error, panic, fatal)"
+  type        = string
+  default     = "warn"
+}
+
 variable "etcd_storage_size" {
   description = "Storage size for etcd PVC"
   type        = string
