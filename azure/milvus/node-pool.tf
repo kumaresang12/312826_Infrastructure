@@ -12,6 +12,17 @@
 # the cluster (the CI service principal holds Contributor).
 # =============================================================================
 
+locals {
+  # Inherit the cluster's node + pod subnets from the existing default node pool
+  # unless explicitly overridden. Azure enforces "all or none" of the node pools
+  # setting a pod subnet, so a cluster using Azure CNI dynamic IP allocation
+  # (pod_subnet_id on the default pool) forces new pools to set it too.
+  _aks_default_np = data.azurerm_kubernetes_cluster.aks.default_node_pool[0]
+
+  node_pool_vnet_subnet_id = var.node_pool_subnet_id != "" ? var.node_pool_subnet_id : try(local._aks_default_np.vnet_subnet_id, null)
+  node_pool_pod_subnet_id  = var.node_pool_pod_subnet_id != "" ? var.node_pool_pod_subnet_id : try(local._aks_default_np.pod_subnet_id, null)
+}
+
 resource "azurerm_kubernetes_cluster_node_pool" "milvus" {
   count = var.enable_dedicated_node_pool ? 1 : 0
 
@@ -32,8 +43,12 @@ resource "azurerm_kubernetes_cluster_node_pool" "milvus" {
     nodeclass = "milvus"
   }
 
-  # Optional subnet override (defaults to the cluster's node subnet when empty).
-  vnet_subnet_id = var.node_pool_subnet_id != "" ? var.node_pool_subnet_id : null
+  # Subnet wiring — inherit the cluster's node + pod subnets from the existing
+  # default node pool unless overridden. Azure requires "all or none" of the
+  # cluster's node pools to set a pod subnet (Azure CNI dynamic IP allocation),
+  # so when the default pool has a pod_subnet_id the new pool must set it too.
+  vnet_subnet_id = local.node_pool_vnet_subnet_id
+  pod_subnet_id  = local.node_pool_pod_subnet_id
 
   tags = local.common_tags
 

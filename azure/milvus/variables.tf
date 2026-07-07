@@ -261,7 +261,13 @@ variable "node_pool_zones" {
 }
 
 variable "node_pool_subnet_id" {
-  description = "Subnet ID for the dedicated Milvus node pool (empty = the cluster's node subnet)."
+  description = "Node (VNet) subnet ID for the dedicated Milvus node pool (empty = inherit the cluster's default node pool subnet)."
+  type        = string
+  default     = ""
+}
+
+variable "node_pool_pod_subnet_id" {
+  description = "Pod subnet ID for the dedicated Milvus node pool (empty = inherit the cluster's default node pool pod subnet). Required by Azure CNI dynamic IP allocation — Azure enforces all-or-none pod subnets across node pools."
   type        = string
   default     = ""
 }
