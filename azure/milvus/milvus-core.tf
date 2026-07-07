@@ -116,9 +116,11 @@ resource "helm_release" "milvus" {
 
   # Object-storage root path (prefix inside the container). MUST be non-empty:
   # Milvus 2.6 StorageV2 (arrow filesystem) fails query/streaming node init with
-  # "CreateDir requires a non-empty path" when rootPath is empty.
+  # "CreateDir requires a non-empty path" when the rootPath is empty. With
+  # externalS3.enabled=true the chart renders the config's minio.rootPath from
+  # externalS3.rootPath (NOT minio.rootPath — that only applies to bundled MinIO).
   set {
-    name  = "minio.rootPath"
+    name  = "externalS3.rootPath"
     value = var.milvus_root_path
   }
 
