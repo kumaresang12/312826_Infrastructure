@@ -313,11 +313,7 @@ data "aws_iam_policy_document" "eks_access" {
       "eks:UpdateAccessEntry",
       "eks:AssociateAccessPolicy",
       "eks:DisassociateAccessPolicy",
-      "eks:ListAssociatedAccessPolicies",
-      "eks:CreateFargateProfile",
-      "eks:DeleteFargateProfile",
-      "eks:DescribeFargateProfile",
-      "eks:ListFargateProfiles"
+      "eks:ListAssociatedAccessPolicies"
     ]
     resources = ["*"]
   }
@@ -590,27 +586,12 @@ data "aws_iam_policy_document" "s3_access" {
   }
 }
 
-# Managed policy (not inline) — s3_access is large enough to push the role over
-# the 10240-byte inline policy aggregate limit.
-# STATE MIGRATION: if upgrading from inline, run:
-#   tofu state rm 'aws_iam_role_policy.s3_access[0]'
-resource "aws_iam_policy" "s3_access" {
+resource "aws_iam_role_policy" "s3_access" {
   count = var.enable_s3_access ? 1 : 0
 
-  name        = "${var.role_name}-s3-access"
-  description = "S3 artifact storage and backup operations"
-  policy      = data.aws_iam_policy_document.s3_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-s3-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "s3_access" {
-  count = var.enable_s3_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.s3_access[0].arn
+  name   = "s3-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.s3_access[0].json
 }
 
 # =============================================================================
@@ -903,95 +884,49 @@ resource "aws_iam_role_policy_attachment" "rds_access" {
 }
 
 # =============================================================================
-# Storage Access Policy (EFS + KMS — consolidated)
+# EFS Access Policy
 # =============================================================================
-# Merged into a single managed policy to stay within the 10 managed-policy
-# per-role quota. Replaces separate efs_access and kms_access resources.
-# Enabled when either EFS or KMS access is requested.
+# Required for EFS file system management
 
-data "aws_iam_policy_document" "storage_access" {
-  count = var.enable_efs_access || var.enable_kms_access ? 1 : 0
+data "aws_iam_policy_document" "efs_access" {
+  count = var.enable_efs_access ? 1 : 0
 
-  dynamic "statement" {
-    for_each = var.enable_efs_access ? [1] : []
-    content {
-      sid    = "EFSManagement"
-      effect = "Allow"
-      actions = [
-        "elasticfilesystem:CreateFileSystem",
-        "elasticfilesystem:DeleteFileSystem",
-        "elasticfilesystem:DescribeFileSystems",
-        "elasticfilesystem:CreateMountTarget",
-        "elasticfilesystem:DeleteMountTarget",
-        "elasticfilesystem:DescribeMountTargets",
-        "elasticfilesystem:DescribeMountTargetSecurityGroups",
-        "elasticfilesystem:ModifyMountTargetSecurityGroups",
-        "elasticfilesystem:CreateAccessPoint",
-        "elasticfilesystem:DeleteAccessPoint",
-        "elasticfilesystem:DescribeAccessPoints",
-        "elasticfilesystem:TagResource",
-        "elasticfilesystem:UntagResource",
-        "elasticfilesystem:ListTagsForResource",
-        "elasticfilesystem:PutBackupPolicy",
-        "elasticfilesystem:DescribeBackupPolicy",
-        "elasticfilesystem:PutLifecycleConfiguration",
-        "elasticfilesystem:DescribeLifecycleConfiguration",
-        "elasticfilesystem:PutFileSystemPolicy",
-        "elasticfilesystem:DeleteFileSystemPolicy",
-        "elasticfilesystem:DescribeFileSystemPolicy"
-      ]
-      resources = ["*"]
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.enable_kms_access ? [1] : []
-    content {
-      sid    = "KMSKeyManagement"
-      effect = "Allow"
-      actions = [
-        "kms:CreateKey",
-        "kms:DescribeKey",
-        "kms:GetKeyPolicy",
-        "kms:GetKeyRotationStatus",
-        "kms:ListResourceTags",
-        "kms:PutKeyPolicy",
-        "kms:TagResource",
-        "kms:UntagResource",
-        "kms:EnableKeyRotation",
-        "kms:DisableKeyRotation",
-        "kms:ScheduleKeyDeletion",
-        "kms:CreateAlias",
-        "kms:DeleteAlias",
-        "kms:UpdateAlias",
-        "kms:ListAliases"
-      ]
-      resources = ["*"]
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.enable_kms_access ? [1] : []
-    content {
-      sid    = "KMSEncryptDecrypt"
-      effect = "Allow"
-      actions = [
-        "kms:Encrypt",
-        "kms:Decrypt",
-        "kms:GenerateDataKey",
-        "kms:GenerateDataKeyWithoutPlaintext"
-      ]
-      resources = ["*"]
-    }
+  statement {
+    sid    = "EFSManagement"
+    effect = "Allow"
+    actions = [
+      "elasticfilesystem:CreateFileSystem",
+      "elasticfilesystem:DeleteFileSystem",
+      "elasticfilesystem:DescribeFileSystems",
+      "elasticfilesystem:CreateMountTarget",
+      "elasticfilesystem:DeleteMountTarget",
+      "elasticfilesystem:DescribeMountTargets",
+      "elasticfilesystem:DescribeMountTargetSecurityGroups",
+      "elasticfilesystem:ModifyMountTargetSecurityGroups",
+      "elasticfilesystem:CreateAccessPoint",
+      "elasticfilesystem:DeleteAccessPoint",
+      "elasticfilesystem:DescribeAccessPoints",
+      "elasticfilesystem:TagResource",
+      "elasticfilesystem:UntagResource",
+      "elasticfilesystem:ListTagsForResource",
+      "elasticfilesystem:PutBackupPolicy",
+      "elasticfilesystem:DescribeBackupPolicy",
+      "elasticfilesystem:PutLifecycleConfiguration",
+      "elasticfilesystem:DescribeLifecycleConfiguration",
+      "elasticfilesystem:PutFileSystemPolicy",
+      "elasticfilesystem:DeleteFileSystemPolicy",
+      "elasticfilesystem:DescribeFileSystemPolicy"
+    ]
+    resources = ["*"]
   }
 }
 
-resource "aws_iam_role_policy" "storage_access" {
-  count = var.enable_efs_access || var.enable_kms_access ? 1 : 0
+resource "aws_iam_role_policy" "efs_access" {
+  count = var.enable_efs_access ? 1 : 0
 
-  name   = "storage-access"
+  name   = "efs-access"
   role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.storage_access[0].json
+  policy = data.aws_iam_policy_document.efs_access[0].json
 }
 
 # =============================================================================
@@ -1028,17 +963,65 @@ resource "aws_iam_role_policy" "secrets_manager_access" {
   policy = data.aws_iam_policy_document.secrets_manager_access[0].json
 }
 
+# =============================================================================
+# KMS Access Policy
+# =============================================================================
+# Required for encryption key management
+
+data "aws_iam_policy_document" "kms_access" {
+  count = var.enable_kms_access ? 1 : 0
+
+  statement {
+    sid    = "KMSKeyManagement"
+    effect = "Allow"
+    actions = [
+      "kms:CreateKey",
+      "kms:DescribeKey",
+      "kms:GetKeyPolicy",
+      "kms:GetKeyRotationStatus",
+      "kms:ListResourceTags",
+      "kms:PutKeyPolicy",
+      "kms:TagResource",
+      "kms:UntagResource",
+      "kms:EnableKeyRotation",
+      "kms:DisableKeyRotation",
+      "kms:ScheduleKeyDeletion",
+      "kms:CreateAlias",
+      "kms:DeleteAlias",
+      "kms:UpdateAlias",
+      "kms:ListAliases"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "KMSEncryptDecrypt"
+    effect = "Allow"
+    actions = [
+      "kms:Encrypt",
+      "kms:Decrypt",
+      "kms:GenerateDataKey",
+      "kms:GenerateDataKeyWithoutPlaintext"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "kms_access" {
+  count = var.enable_kms_access ? 1 : 0
+
+  name   = "kms-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.kms_access[0].json
+}
 
 # =============================================================================
-# CloudWatch Access Policy (Logs + Alarms + Dashboards — consolidated)
+# CloudWatch Logs Access Policy
 # =============================================================================
-# Merged into a single managed policy to stay within the 10 managed-policy
-# per-role quota. Replaces separate cloudwatch_logs_access and
-# cloudwatch_alarms_access resources.
-# Enabled when either logs or alarms access is requested.
+# Required for log group management
 
-data "aws_iam_policy_document" "cloudwatch_access" {
-  count = var.enable_cloudwatch_logs_access || var.enable_cloudwatch_alarms_access ? 1 : 0
+data "aws_iam_policy_document" "cloudwatch_logs_access" {
+  count = var.enable_cloudwatch_logs_access ? 1 : 0
 
   statement {
     sid    = "CloudWatchLogsAccess"
@@ -1065,27 +1048,6 @@ data "aws_iam_policy_document" "cloudwatch_access" {
       "logs:DescribeResourcePolicies",
       "logs:CreateLogDelivery",
       "logs:DeleteLogDelivery"
-    ]
-    resources = ["*"]
-  }
-
-  statement {
-    sid    = "CloudWatchAlarmsAndDashboards"
-    effect = "Allow"
-    actions = [
-      "cloudwatch:PutMetricAlarm",
-      "cloudwatch:DeleteAlarms",
-      "cloudwatch:DescribeAlarms",
-      "cloudwatch:DescribeAlarmsForMetric",
-      "cloudwatch:EnableAlarmActions",
-      "cloudwatch:DisableAlarmActions",
-      "cloudwatch:PutDashboard",
-      "cloudwatch:DeleteDashboards",
-      "cloudwatch:GetDashboard",
-      "cloudwatch:ListDashboards",
-      "cloudwatch:ListTagsForResource",
-      "cloudwatch:TagResource",
-      "cloudwatch:UntagResource"
     ]
     resources = ["*"]
   }
@@ -1129,23 +1091,50 @@ resource "aws_iam_role_policy" "sns_access" {
   policy = data.aws_iam_policy_document.sns_access[0].json
 }
 
-resource "aws_iam_policy" "cloudwatch_access" {
-  count = var.enable_cloudwatch_logs_access || var.enable_cloudwatch_alarms_access ? 1 : 0
+# =============================================================================
+# CloudWatch Alarms and Dashboards Access Policy
+# =============================================================================
+# Required for creating/managing CloudWatch alarms and dashboards
 
-  name        = "${var.role_name}-cloudwatch-access"
-  description = "CloudWatch Logs, Alarms, and Dashboards management permissions"
-  policy      = data.aws_iam_policy_document.cloudwatch_access[0].json
+data "aws_iam_policy_document" "cloudwatch_alarms_access" {
+  count = var.enable_cloudwatch_alarms_access ? 1 : 0
 
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-cloudwatch-access"
-  })
+  statement {
+    sid    = "CloudWatchAlarmsAndDashboards"
+    effect = "Allow"
+    actions = [
+      "cloudwatch:PutMetricAlarm",
+      "cloudwatch:DeleteAlarms",
+      "cloudwatch:DescribeAlarms",
+      "cloudwatch:DescribeAlarmsForMetric",
+      "cloudwatch:EnableAlarmActions",
+      "cloudwatch:DisableAlarmActions",
+      "cloudwatch:PutDashboard",
+      "cloudwatch:DeleteDashboards",
+      "cloudwatch:GetDashboard",
+      "cloudwatch:ListDashboards",
+      "cloudwatch:ListTagsForResource",
+      "cloudwatch:TagResource",
+      "cloudwatch:UntagResource"
+    ]
+    resources = ["*"]
+  }
 }
 
-resource "aws_iam_role_policy_attachment" "cloudwatch_access" {
-  count = var.enable_cloudwatch_logs_access || var.enable_cloudwatch_alarms_access ? 1 : 0
+resource "aws_iam_role_policy" "cloudwatch_alarms_access" {
+  count = var.enable_cloudwatch_alarms_access ? 1 : 0
 
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.cloudwatch_access[0].arn
+  name   = "cloudwatch-alarms-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.cloudwatch_alarms_access[0].json
+}
+
+resource "aws_iam_role_policy" "cloudwatch_logs_access" {
+  count = var.enable_cloudwatch_logs_access ? 1 : 0
+
+  name   = "cloudwatch-logs-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.cloudwatch_logs_access[0].json
 }
 
 # =============================================================================
@@ -1623,10 +1612,19 @@ data "aws_iam_policy_document" "serverless_access" {
   }
 }
 
-resource "aws_iam_role_policy" "serverless_access" {
-  name   = "serverless-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.serverless_access.json
+resource "aws_iam_policy" "serverless_access" {
+  name        = "${var.role_name}-serverless-access"
+  description = "SQS, EventBridge, and Lambda management permissions"
+  policy      = data.aws_iam_policy_document.serverless_access.json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-serverless-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "serverless_access" {
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.serverless_access.arn
 }
 
 # =============================================================================
