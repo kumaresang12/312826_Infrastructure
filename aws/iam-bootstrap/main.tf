@@ -51,6 +51,8 @@ locals {
     adgp        = ["adgp"]
     sap         = ["sap"]
     oracle      = ["oracle"]
+    pega        = ["pega"]
+    myisp       = ["myisp"]
   }
 
   # Get environment patterns for the current account type
