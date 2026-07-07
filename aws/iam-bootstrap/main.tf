@@ -313,7 +313,11 @@ data "aws_iam_policy_document" "eks_access" {
       "eks:UpdateAccessEntry",
       "eks:AssociateAccessPolicy",
       "eks:DisassociateAccessPolicy",
-      "eks:ListAssociatedAccessPolicies"
+      "eks:ListAssociatedAccessPolicies",
+      "eks:CreateFargateProfile",
+      "eks:DeleteFargateProfile",
+      "eks:DescribeFargateProfile",
+      "eks:ListFargateProfiles"
     ]
     resources = ["*"]
   }
@@ -586,12 +590,27 @@ data "aws_iam_policy_document" "s3_access" {
   }
 }
 
-resource "aws_iam_role_policy" "s3_access" {
+# Managed policy (not inline) — s3_access is large enough to push the role over
+# the 10240-byte inline policy aggregate limit.
+# STATE MIGRATION: if upgrading from inline, run:
+#   tofu state rm 'aws_iam_role_policy.s3_access[0]'
+resource "aws_iam_policy" "s3_access" {
   count = var.enable_s3_access ? 1 : 0
 
-  name   = "s3-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.s3_access[0].json
+  name        = "${var.role_name}-s3-access"
+  description = "S3 artifact storage and backup operations"
+  policy      = data.aws_iam_policy_document.s3_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-s3-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "s3_access" {
+  count = var.enable_s3_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.s3_access[0].arn
 }
 
 # =============================================================================
@@ -921,12 +940,25 @@ data "aws_iam_policy_document" "efs_access" {
   }
 }
 
-resource "aws_iam_role_policy" "efs_access" {
+# Managed policy — converted to reduce inline policy aggregate size.
+# STATE MIGRATION: tofu state rm 'aws_iam_role_policy.efs_access[0]'
+resource "aws_iam_policy" "efs_access" {
   count = var.enable_efs_access ? 1 : 0
 
-  name   = "efs-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.efs_access[0].json
+  name        = "${var.role_name}-efs-access"
+  description = "EFS file system management permissions"
+  policy      = data.aws_iam_policy_document.efs_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-efs-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "efs_access" {
+  count = var.enable_efs_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.efs_access[0].arn
 }
 
 # =============================================================================
@@ -1007,12 +1039,25 @@ data "aws_iam_policy_document" "kms_access" {
   }
 }
 
-resource "aws_iam_role_policy" "kms_access" {
+# Managed policy — converted to reduce inline policy aggregate size.
+# STATE MIGRATION: tofu state rm 'aws_iam_role_policy.kms_access[0]'
+resource "aws_iam_policy" "kms_access" {
   count = var.enable_kms_access ? 1 : 0
 
-  name   = "kms-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.kms_access[0].json
+  name        = "${var.role_name}-kms-access"
+  description = "KMS encryption key management permissions"
+  policy      = data.aws_iam_policy_document.kms_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-kms-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "kms_access" {
+  count = var.enable_kms_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.kms_access[0].arn
 }
 
 # =============================================================================
@@ -1129,12 +1174,25 @@ resource "aws_iam_role_policy" "cloudwatch_alarms_access" {
   policy = data.aws_iam_policy_document.cloudwatch_alarms_access[0].json
 }
 
-resource "aws_iam_role_policy" "cloudwatch_logs_access" {
+# Managed policy — converted to reduce inline policy aggregate size.
+# STATE MIGRATION: tofu state rm 'aws_iam_role_policy.cloudwatch_logs_access[0]'
+resource "aws_iam_policy" "cloudwatch_logs_access" {
   count = var.enable_cloudwatch_logs_access ? 1 : 0
 
-  name   = "cloudwatch-logs-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.cloudwatch_logs_access[0].json
+  name        = "${var.role_name}-cloudwatch-logs-access"
+  description = "CloudWatch Logs group management permissions"
+  policy      = data.aws_iam_policy_document.cloudwatch_logs_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-cloudwatch-logs-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "cloudwatch_logs_access" {
+  count = var.enable_cloudwatch_logs_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.cloudwatch_logs_access[0].arn
 }
 
 # =============================================================================
