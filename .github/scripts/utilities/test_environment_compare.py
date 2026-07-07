@@ -5773,6 +5773,228 @@ class TestMinioSchema:
         assert re.search(r"\b(devops14|devops15|devops18)\b", content) is None
 
 
+class TestLiteLLMSchema:
+    """Tests for the runtime-effective LiteLLM schema pass."""
+
+    def _schema_dir(self):
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+
+    def _schema_path(self):
+        return os.path.join(self._schema_dir(), "litellm.schema.yaml")
+
+    def _load_litellm_schema(self):
+        return ec.load_schema_registry(schema_dir=self._schema_dir(), component="litellm").get("litellm", {})
+
+    def _snapshot(self, env, k8s):
+        base = {
+            "namespace": {"name": "litellm", "exists": True, "labels": {}},
+            "deployments": [],
+            "statefulsets": [],
+            "services": [],
+            "endpoints": [],
+            "ingresses": [],
+            "configmaps": [],
+            "secrets": [],
+            "hpa": [],
+            "pvc": [],
+            "pods": [],
+        }
+        base.update(k8s)
+        return {
+            "run": {"environment": env, "component": "litellm", "namespace": "litellm"},
+            "kubernetes": base,
+        }
+
+    def test_litellm_schema_exists_and_uses_runtime_supported_sections(self):
+        assert os.path.isfile(self._schema_path()), "litellm schema file should exist"
+        schema = self._load_litellm_schema()
+        assert schema, "litellm schema should load successfully"
+        assert "settings" in schema
+        assert "resource_rules" in schema
+        assert "resource_contracts" not in schema
+        assert "optional_resources" not in schema
+        assert "policy_checks" not in schema
+
+    def test_litellm_schema_expected_settings_are_runtime_effective_ignores(self):
+        schema = self._load_litellm_schema()
+        for key in ("config.yaml", "ca.crt", "release"):
+            entry = ec.get_schema_entry(schema, key)
+            assert entry["compare_mode"] == "ignore"
+            assert entry["severity"] == "ignore"
+            assert entry["review_needed"] is False
+
+    def test_litellm_resource_rules_match_only_safe_generated_or_sensitive_resources(self):
+        schema = self._load_litellm_schema()
+        rules = schema.get("resource_rules", [])
+
+        expected_ignored = [
+            ("ConfigMap", "litellm-config"),
+            ("ConfigMap", "kube-root-ca.crt"),
+            ("Secret", "sh.helm.release.v1.litellm.v12"),
+            ("Secret", "dynatrace-bootstrapper-certs"),
+        ]
+        for kind, name in expected_ignored:
+            ignored, reason = ec._should_ignore_resource(kind, name, rules)
+            assert ignored, f"{kind}/{name} should be ignored by litellm schema"
+            assert reason
+
+        assert not ec._should_ignore_resource("Secret", "litellm-masterkey", rules)[0]
+        assert not ec._should_ignore_resource("Deployment", "litellm", rules)[0]
+        assert not ec._should_ignore_resource("Service", "litellm", rules)[0]
+        assert not ec._should_ignore_resource("Ingress", "litellm", rules)[0]
+
+    def test_litellm_schema_runtime_suppresses_litellm_config_body(self):
+        import json
+
+        schema = self._load_litellm_schema()
+        raw_source = "SYNTHETIC_DO_NOT_LEAK_SOURCE_CONFIG_BODY"
+        raw_target = "SYNTHETIC_DO_NOT_LEAK_TARGET_CONFIG_BODY"
+        source = self._snapshot("devops18", {
+            "configmaps": [{
+                "name": "litellm-config",
+                "keys": ["config.yaml"],
+                "values": {
+                    "config.yaml": {
+                        "_type": "safe_value",
+                        "value": raw_source,
+                        "value_hash": "sha256:source",
+                        "value_truncated": False,
+                    },
+                },
+            }],
+        })
+        target = self._snapshot("adobe", {
+            "configmaps": [{
+                "name": "litellm-config",
+                "keys": ["config.yaml"],
+                "values": {
+                    "config.yaml": {
+                        "_type": "safe_value",
+                        "value": raw_target,
+                        "value_hash": "sha256:target",
+                        "value_truncated": False,
+                    },
+                },
+            }],
+        })
+
+        comparison = ec.compare_snapshots(source, target, schema=schema)
+        rendered = json.dumps(comparison, default=str)
+        assert comparison["summary"]["total_differences"] == 0
+        assert raw_source not in rendered
+        assert raw_target not in rendered
+
+    def test_litellm_schema_runtime_suppresses_generated_configmap_and_helm_secret(self):
+        schema = self._load_litellm_schema()
+        source = self._snapshot("devops18", {
+            "configmaps": [{"name": "kube-root-ca.crt", "keys": ["ca.crt"]}],
+            "secrets": [{"name": "sh.helm.release.v1.litellm.v2", "type": "helm.sh/release.v1", "keys": ["release"]}],
+        })
+        target = self._snapshot("adobe", {
+            "configmaps": [],
+            "secrets": [],
+        })
+
+        comparison = ec.compare_snapshots(source, target, schema=schema)
+        assert comparison["summary"]["total_differences"] == 0
+        assert comparison["schema_coverage"]["ignored_by_schema"] == 2
+        assert not comparison["ignored_findings"]
+
+    def test_litellm_secret_values_are_fingerprint_only_and_policy_can_pass(self):
+        import json
+
+        schema = self._load_litellm_schema()
+        source_fp = {"_type": "secret_fingerprint", "length": 32, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
+        target_fp = {"_type": "secret_fingerprint", "length": 40, "classes": {"upper": True, "lower": True, "digit": True, "special": True}}
+        source = self._snapshot("devops18", {
+            "secrets": [{"name": "litellm-masterkey", "type": "Opaque", "keys": ["masterkey"], "fingerprints": {"masterkey": source_fp}}],
+        })
+        target = self._snapshot("adobe", {
+            "secrets": [{"name": "litellm-masterkey", "type": "Opaque", "keys": ["masterkey"], "fingerprints": {"masterkey": target_fp}}],
+        })
+        secret_policy_schema = {
+            **schema,
+            "settings": {
+                **schema.get("settings", {}),
+                "masterkey": {
+                    "severity": "critical",
+                    "compare_mode": "policy",
+                    "policy": {"min_length": 24, "required_classes": ["upper", "lower", "digit"]},
+                    "review_needed": False,
+                },
+            },
+        }
+
+        comparison = ec.compare_snapshots(source, target, schema=secret_policy_schema)
+        rendered = json.dumps(comparison, default=str)
+        assert comparison["summary"]["total_differences"] == 1
+        assert comparison["all_differences"][0]["difference_type"] == "pass"
+        assert "source_fingerprint" in comparison["all_differences"][0]
+        assert "target_fingerprint" in comparison["all_differences"][0]
+        assert "masterkey-value" not in rendered
+
+    def test_litellm_schema_does_not_claim_unsupported_runtime_contracts(self):
+        schema = self._load_litellm_schema()
+        follow_ups = {item.get("id"): item for item in schema.get("follow_up_checks", [])}
+        assert "litellm-deployment-contract" in follow_ups
+        assert "litellm-service-contract" in follow_ups
+        assert "litellm-ingress-contract" in follow_ups
+        assert "Current schema runtime does not enforce" in follow_ups["litellm-deployment-contract"]["description"]
+        assert "Current schema runtime does not enforce" in follow_ups["litellm-service-contract"]["description"]
+        assert "Current schema runtime does not enforce" in follow_ups["litellm-ingress-contract"]["description"]
+
+    def test_litellm_schema_has_metadata_only_terraform_refs(self):
+        schema = self._load_litellm_schema()
+        refs = schema.get("terraform_source_refs", [])
+        actual_refs = {(ref.get("file"), ref.get("line")) for ref in refs}
+        expected_refs = {
+            ("aws/litellm/litellm-core.tf", 54),
+            ("aws/litellm/litellm-core.tf", 98),
+            ("aws/litellm/litellm-core.tf", 103),
+            ("aws/litellm/litellm-core.tf", 300),
+            ("aws/litellm/litellm-db-init.tf", 51),
+            ("aws/litellm/litellm-teams-keys.tf", 173),
+            ("aws/litellm/litellm-teams-keys.tf", 177),
+            ("aws/litellm/litellm-irsa.tf", 159),
+            ("aws/litellm/litellm-models.tf", 31),
+        }
+        assert expected_refs.issubset(actual_refs)
+
+        finding_without_refs = {
+            "key": "config.yaml",
+            "difference_type": "value_mismatch",
+            "source_value": "source-config",
+            "target_value": "target-config",
+        }
+        finding_with_refs = dict(finding_without_refs)
+        entry_without_refs = {"severity": "ignore", "compare_mode": "ignore", "review_needed": False}
+        entry_with_refs = ec.get_schema_entry(schema, "config.yaml")
+
+        ec._apply_schema_to_findings([finding_without_refs], {"settings": {"config.yaml": entry_without_refs}})
+        ec._apply_schema_to_findings([finding_with_refs], {"settings": {"config.yaml": entry_with_refs}})
+
+        ignored_keys = {"classification_reason", "schema_notes", "terraform_references"}
+        normalized_without = {k: v for k, v in finding_without_refs.items() if k not in ignored_keys}
+        normalized_with = {k: v for k, v in finding_with_refs.items() if k not in ignored_keys}
+        assert normalized_with == normalized_without
+
+    def test_litellm_schema_does_not_embed_raw_sensitive_values(self):
+        from pathlib import Path
+        import re
+
+        content = Path(self._schema_path()).read_text(encoding="utf-8")
+        forbidden_patterns = [
+            r"sk-[A-Za-z0-9]{20,}",
+            r"postgres(?:ql)?://",
+            r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+            r"AKIA[0-9A-Z]{16}",
+            r"(?i)(password|token|api[_-]?key)\s*[:=]\s*['\"][^'\"]{8,}",
+            r"\b(devops18|dev01|787673060237)\b",
+        ]
+        for pattern in forbidden_patterns:
+            assert re.search(pattern, content) is None, f"raw sensitive pattern matched: {pattern}"
+
+
 # ===========================================================================
 # Safety Tests - Raw Secret Never Leaks
 # ===========================================================================
