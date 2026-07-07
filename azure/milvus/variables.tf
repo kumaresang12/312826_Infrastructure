@@ -261,15 +261,21 @@ variable "node_pool_zones" {
 }
 
 variable "node_pool_subnet_id" {
-  description = "Node (VNet) subnet ID for the dedicated Milvus node pool (empty = inherit the cluster's default node pool subnet)."
+  description = "Node (VNet) subnet ID for the dedicated Milvus node pool (empty = read from the network handover published by azure/network)."
   type        = string
   default     = ""
 }
 
 variable "node_pool_pod_subnet_id" {
-  description = "Pod subnet ID for the dedicated Milvus node pool (empty = inherit the cluster's default node pool pod subnet). Required by Azure CNI dynamic IP allocation — Azure enforces all-or-none pod subnets across node pools."
+  description = "Pod subnet ID for the dedicated Milvus node pool (empty = read from the network handover). Required by Azure CNI dynamic IP allocation — Azure enforces all-or-none pod subnets across node pools."
   type        = string
   default     = ""
+}
+
+variable "read_network_from_key_vault" {
+  description = "Read the node + pod subnet IDs (for the dedicated node pool) from the network handover in the Key Vault (published by azure/network). Set false to supply node_pool_subnet_id + node_pool_pod_subnet_id explicitly."
+  type        = bool
+  default     = true
 }
 
 # =============================================================================

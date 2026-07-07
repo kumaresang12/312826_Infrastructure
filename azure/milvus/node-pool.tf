@@ -10,18 +10,12 @@
 # on the existing (autoscaling) system/default node pool. Enable it for
 # production isolation. Creating a node pool requires control-plane access to
 # the cluster (the CI service principal holds Contributor).
+#
+# Subnet wiring: the cluster uses Azure CNI with dynamic pod IP allocation, so
+# Azure enforces "all or none" of the node pools setting a pod subnet. The node
+# + pod subnet IDs are resolved in kv-inputs.tf from the network handover
+# (published by azure/network) or the *_subnet_id overrides.
 # =============================================================================
-
-locals {
-  # Inherit the cluster's node + pod subnets from the existing default node pool
-  # unless explicitly overridden. Azure enforces "all or none" of the node pools
-  # setting a pod subnet, so a cluster using Azure CNI dynamic IP allocation
-  # (pod_subnet_id on the default pool) forces new pools to set it too.
-  _aks_default_np = data.azurerm_kubernetes_cluster.aks.default_node_pool[0]
-
-  node_pool_vnet_subnet_id = var.node_pool_subnet_id != "" ? var.node_pool_subnet_id : try(local._aks_default_np.vnet_subnet_id, null)
-  node_pool_pod_subnet_id  = var.node_pool_pod_subnet_id != "" ? var.node_pool_pod_subnet_id : try(local._aks_default_np.pod_subnet_id, null)
-}
 
 resource "azurerm_kubernetes_cluster_node_pool" "milvus" {
   count = var.enable_dedicated_node_pool ? 1 : 0
