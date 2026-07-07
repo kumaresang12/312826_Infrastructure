@@ -903,62 +903,106 @@ resource "aws_iam_role_policy_attachment" "rds_access" {
 }
 
 # =============================================================================
-# EFS Access Policy
+# Storage Access Policy (EFS + KMS — consolidated)
 # =============================================================================
-# Required for EFS file system management
+# Merged into a single managed policy to stay within the 10 managed-policy
+# per-role quota. Replaces separate efs_access and kms_access resources.
+# Enabled when either EFS or KMS access is requested.
 
-data "aws_iam_policy_document" "efs_access" {
-  count = var.enable_efs_access ? 1 : 0
+data "aws_iam_policy_document" "storage_access" {
+  count = var.enable_efs_access || var.enable_kms_access ? 1 : 0
 
-  statement {
-    sid    = "EFSManagement"
-    effect = "Allow"
-    actions = [
-      "elasticfilesystem:CreateFileSystem",
-      "elasticfilesystem:DeleteFileSystem",
-      "elasticfilesystem:DescribeFileSystems",
-      "elasticfilesystem:CreateMountTarget",
-      "elasticfilesystem:DeleteMountTarget",
-      "elasticfilesystem:DescribeMountTargets",
-      "elasticfilesystem:DescribeMountTargetSecurityGroups",
-      "elasticfilesystem:ModifyMountTargetSecurityGroups",
-      "elasticfilesystem:CreateAccessPoint",
-      "elasticfilesystem:DeleteAccessPoint",
-      "elasticfilesystem:DescribeAccessPoints",
-      "elasticfilesystem:TagResource",
-      "elasticfilesystem:UntagResource",
-      "elasticfilesystem:ListTagsForResource",
-      "elasticfilesystem:PutBackupPolicy",
-      "elasticfilesystem:DescribeBackupPolicy",
-      "elasticfilesystem:PutLifecycleConfiguration",
-      "elasticfilesystem:DescribeLifecycleConfiguration",
-      "elasticfilesystem:PutFileSystemPolicy",
-      "elasticfilesystem:DeleteFileSystemPolicy",
-      "elasticfilesystem:DescribeFileSystemPolicy"
-    ]
-    resources = ["*"]
+  dynamic "statement" {
+    for_each = var.enable_efs_access ? [1] : []
+    content {
+      sid    = "EFSManagement"
+      effect = "Allow"
+      actions = [
+        "elasticfilesystem:CreateFileSystem",
+        "elasticfilesystem:DeleteFileSystem",
+        "elasticfilesystem:DescribeFileSystems",
+        "elasticfilesystem:CreateMountTarget",
+        "elasticfilesystem:DeleteMountTarget",
+        "elasticfilesystem:DescribeMountTargets",
+        "elasticfilesystem:DescribeMountTargetSecurityGroups",
+        "elasticfilesystem:ModifyMountTargetSecurityGroups",
+        "elasticfilesystem:CreateAccessPoint",
+        "elasticfilesystem:DeleteAccessPoint",
+        "elasticfilesystem:DescribeAccessPoints",
+        "elasticfilesystem:TagResource",
+        "elasticfilesystem:UntagResource",
+        "elasticfilesystem:ListTagsForResource",
+        "elasticfilesystem:PutBackupPolicy",
+        "elasticfilesystem:DescribeBackupPolicy",
+        "elasticfilesystem:PutLifecycleConfiguration",
+        "elasticfilesystem:DescribeLifecycleConfiguration",
+        "elasticfilesystem:PutFileSystemPolicy",
+        "elasticfilesystem:DeleteFileSystemPolicy",
+        "elasticfilesystem:DescribeFileSystemPolicy"
+      ]
+      resources = ["*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_kms_access ? [1] : []
+    content {
+      sid    = "KMSKeyManagement"
+      effect = "Allow"
+      actions = [
+        "kms:CreateKey",
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:GetKeyRotationStatus",
+        "kms:ListResourceTags",
+        "kms:PutKeyPolicy",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:EnableKeyRotation",
+        "kms:DisableKeyRotation",
+        "kms:ScheduleKeyDeletion",
+        "kms:CreateAlias",
+        "kms:DeleteAlias",
+        "kms:UpdateAlias",
+        "kms:ListAliases"
+      ]
+      resources = ["*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_kms_access ? [1] : []
+    content {
+      sid    = "KMSEncryptDecrypt"
+      effect = "Allow"
+      actions = [
+        "kms:Encrypt",
+        "kms:Decrypt",
+        "kms:GenerateDataKey",
+        "kms:GenerateDataKeyWithoutPlaintext"
+      ]
+      resources = ["*"]
+    }
   }
 }
 
-# Managed policy — converted to reduce inline policy aggregate size.
-# STATE MIGRATION: tofu state rm 'aws_iam_role_policy.efs_access[0]'
-resource "aws_iam_policy" "efs_access" {
-  count = var.enable_efs_access ? 1 : 0
+resource "aws_iam_policy" "storage_access" {
+  count = var.enable_efs_access || var.enable_kms_access ? 1 : 0
 
-  name        = "${var.role_name}-efs-access"
-  description = "EFS file system management permissions"
-  policy      = data.aws_iam_policy_document.efs_access[0].json
+  name        = "${var.role_name}-storage-access"
+  description = "EFS file system and KMS encryption key management permissions"
+  policy      = data.aws_iam_policy_document.storage_access[0].json
 
   tags = merge(local.common_tags, {
-    Name = "${var.role_name}-efs-access"
+    Name = "${var.role_name}-storage-access"
   })
 }
 
-resource "aws_iam_role_policy_attachment" "efs_access" {
-  count = var.enable_efs_access ? 1 : 0
+resource "aws_iam_role_policy_attachment" "storage_access" {
+  count = var.enable_efs_access || var.enable_kms_access ? 1 : 0
 
   role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.efs_access[0].arn
+  policy_arn = aws_iam_policy.storage_access[0].arn
 }
 
 # =============================================================================
@@ -995,70 +1039,6 @@ resource "aws_iam_role_policy" "secrets_manager_access" {
   policy = data.aws_iam_policy_document.secrets_manager_access[0].json
 }
 
-# =============================================================================
-# KMS Access Policy
-# =============================================================================
-# Required for encryption key management
-
-data "aws_iam_policy_document" "kms_access" {
-  count = var.enable_kms_access ? 1 : 0
-
-  statement {
-    sid    = "KMSKeyManagement"
-    effect = "Allow"
-    actions = [
-      "kms:CreateKey",
-      "kms:DescribeKey",
-      "kms:GetKeyPolicy",
-      "kms:GetKeyRotationStatus",
-      "kms:ListResourceTags",
-      "kms:PutKeyPolicy",
-      "kms:TagResource",
-      "kms:UntagResource",
-      "kms:EnableKeyRotation",
-      "kms:DisableKeyRotation",
-      "kms:ScheduleKeyDeletion",
-      "kms:CreateAlias",
-      "kms:DeleteAlias",
-      "kms:UpdateAlias",
-      "kms:ListAliases"
-    ]
-    resources = ["*"]
-  }
-
-  statement {
-    sid    = "KMSEncryptDecrypt"
-    effect = "Allow"
-    actions = [
-      "kms:Encrypt",
-      "kms:Decrypt",
-      "kms:GenerateDataKey",
-      "kms:GenerateDataKeyWithoutPlaintext"
-    ]
-    resources = ["*"]
-  }
-}
-
-# Managed policy — converted to reduce inline policy aggregate size.
-# STATE MIGRATION: tofu state rm 'aws_iam_role_policy.kms_access[0]'
-resource "aws_iam_policy" "kms_access" {
-  count = var.enable_kms_access ? 1 : 0
-
-  name        = "${var.role_name}-kms-access"
-  description = "KMS encryption key management permissions"
-  policy      = data.aws_iam_policy_document.kms_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-kms-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "kms_access" {
-  count = var.enable_kms_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.kms_access[0].arn
-}
 
 # =============================================================================
 # CloudWatch Access Policy (Logs + Alarms + Dashboards — consolidated)
