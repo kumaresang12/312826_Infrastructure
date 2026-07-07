@@ -178,7 +178,7 @@ variable "enable_ssm_access" {
 }
 
 variable "ssm_parameter_prefixes" {
-  description = "List of SSM parameter path prefixes to allow access (e.g., ['/devops01/riai', '/devops03/riai', '/prod01/riai'])"
+  description = "List of SSM parameter path prefixes to allow access (e.g., ['/devops01/riai', '/devops18/riai', '/prod01/riai'])"
   type        = list(string)
   default     = []
 }
@@ -310,12 +310,6 @@ variable "enable_codeartifact_read_access" {
 
 variable "enable_codeartifact_publish_access" {
   description = "Enable permissions for publishing npm and Python (PyPI) packages to CodeArtifact. Only needed for library/shared-component repos — not for application repos that only consume packages."
-  type        = bool
-  default     = false
-}
-
-variable "enable_cloudfront_access" {
-  description = "Enable CloudFront permissions for CDN deployment (distributions, OAC, key groups, policies)"
   type        = bool
   default     = false
 }

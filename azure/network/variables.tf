@@ -24,7 +24,7 @@ variable "location" {
 }
 
 variable "environment_name" {
-  description = "Logical environment name (parallels the GitHub environment, e.g. 'devops03', 'prod01'). Used for naming and the handover secret prefix."
+  description = "Logical environment name (parallels the GitHub environment, e.g. 'devops18', 'prod01'). Used for naming and the handover secret prefix."
   type        = string
 
   validation {

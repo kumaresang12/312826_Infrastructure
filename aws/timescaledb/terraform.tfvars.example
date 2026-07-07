@@ -8,11 +8,11 @@
 
 # AWS Configuration (passed from pipeline)
 # aws_region       = "us-east-1"
-# environment_name = "devops03"
+# environment_name = "devops18"
 # environment_type = "sandbox"
 
 # Tagging Configuration (passed from pipeline)
-# client_id = "devops03"
+# client_id = "devops18"
 # product   = "common"
 # owner     = "SRE"
 

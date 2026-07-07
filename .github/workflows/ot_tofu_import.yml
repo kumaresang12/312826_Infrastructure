@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops03, dev01, adobe)'
+        description: 'Target Environment (e.g., devops18, dev01, adobe)'
         required: true
         type: string
       module:
