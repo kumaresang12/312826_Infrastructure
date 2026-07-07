@@ -186,7 +186,7 @@ resource "aws_iam_role_policy" "ih_agents_task_execution_secrets" {
       Action = [
         "secretsmanager:GetSecretValue",
       ]
-      Resource = "arn:aws:secretsmanager:${data.aws_region.ih_agents[0].name}:${local.ih_agents_account_id}:secret:${var.environment_name}-ih-agents/*"
+      Resource = "arn:aws:secretsmanager:${data.aws_region.ih_agents[0].id}:${local.ih_agents_account_id}:secret:${var.environment_name}-ih-agents/*"
     }]
   })
 }

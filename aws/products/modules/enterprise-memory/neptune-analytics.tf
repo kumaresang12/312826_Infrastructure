@@ -88,10 +88,8 @@ resource "aws_neptunegraph_graph" "enterprise_memory" {
   deletion_protection = true
   public_connectivity = false
 
-  # Vector search with dimension 0 (disabled)
-  vector_search_configuration {
-    vector_search_dimension = 0
-  }
+  # No vector search configuration (vector search disabled)
+  # Note: vector_search_dimension cannot be 0, so we omit the entire block
 
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-riai-enterprise-memory-graph"
@@ -99,17 +97,12 @@ resource "aws_neptunegraph_graph" "enterprise_memory" {
 }
 
 # -----------------------------------------------------------------------------
-# Private Graph Endpoint
+# NOTE: Private Graph Endpoint Configuration
 # -----------------------------------------------------------------------------
-
-resource "aws_neptunegraph_private_graph_endpoint" "enterprise_memory" {
-  count = var.enable_neptune_analytics ? 1 : 0
-
-  graph_identifier   = aws_neptunegraph_graph.enterprise_memory[0].id
-  vpc_id             = var.vpc_id
-  subnet_ids         = slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids)))
-  security_group_ids = [aws_security_group.neptune_analytics[0].id]
-}
+# As of AWS Provider 6.53, there is no aws_neptunegraph_private_graph_endpoint
+# resource available in Terraform. With public_connectivity = false, the graph
+# is only accessible from within the VPC via its private DNS endpoint.
+# The security group controls access from the EKS cluster.
 
 # -----------------------------------------------------------------------------
 # Outputs
