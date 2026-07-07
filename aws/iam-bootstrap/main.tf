@@ -1061,12 +1061,15 @@ resource "aws_iam_role_policy_attachment" "kms_access" {
 }
 
 # =============================================================================
-# CloudWatch Logs Access Policy
+# CloudWatch Access Policy (Logs + Alarms + Dashboards — consolidated)
 # =============================================================================
-# Required for log group management
+# Merged into a single managed policy to stay within the 10 managed-policy
+# per-role quota. Replaces separate cloudwatch_logs_access and
+# cloudwatch_alarms_access resources.
+# Enabled when either logs or alarms access is requested.
 
-data "aws_iam_policy_document" "cloudwatch_logs_access" {
-  count = var.enable_cloudwatch_logs_access ? 1 : 0
+data "aws_iam_policy_document" "cloudwatch_access" {
+  count = var.enable_cloudwatch_logs_access || var.enable_cloudwatch_alarms_access ? 1 : 0
 
   statement {
     sid    = "CloudWatchLogsAccess"
@@ -1093,6 +1096,27 @@ data "aws_iam_policy_document" "cloudwatch_logs_access" {
       "logs:DescribeResourcePolicies",
       "logs:CreateLogDelivery",
       "logs:DeleteLogDelivery"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "CloudWatchAlarmsAndDashboards"
+    effect = "Allow"
+    actions = [
+      "cloudwatch:PutMetricAlarm",
+      "cloudwatch:DeleteAlarms",
+      "cloudwatch:DescribeAlarms",
+      "cloudwatch:DescribeAlarmsForMetric",
+      "cloudwatch:EnableAlarmActions",
+      "cloudwatch:DisableAlarmActions",
+      "cloudwatch:PutDashboard",
+      "cloudwatch:DeleteDashboards",
+      "cloudwatch:GetDashboard",
+      "cloudwatch:ListDashboards",
+      "cloudwatch:ListTagsForResource",
+      "cloudwatch:TagResource",
+      "cloudwatch:UntagResource"
     ]
     resources = ["*"]
   }
@@ -1136,63 +1160,23 @@ resource "aws_iam_role_policy" "sns_access" {
   policy = data.aws_iam_policy_document.sns_access[0].json
 }
 
-# =============================================================================
-# CloudWatch Alarms and Dashboards Access Policy
-# =============================================================================
-# Required for creating/managing CloudWatch alarms and dashboards
+resource "aws_iam_policy" "cloudwatch_access" {
+  count = var.enable_cloudwatch_logs_access || var.enable_cloudwatch_alarms_access ? 1 : 0
 
-data "aws_iam_policy_document" "cloudwatch_alarms_access" {
-  count = var.enable_cloudwatch_alarms_access ? 1 : 0
-
-  statement {
-    sid    = "CloudWatchAlarmsAndDashboards"
-    effect = "Allow"
-    actions = [
-      "cloudwatch:PutMetricAlarm",
-      "cloudwatch:DeleteAlarms",
-      "cloudwatch:DescribeAlarms",
-      "cloudwatch:DescribeAlarmsForMetric",
-      "cloudwatch:EnableAlarmActions",
-      "cloudwatch:DisableAlarmActions",
-      "cloudwatch:PutDashboard",
-      "cloudwatch:DeleteDashboards",
-      "cloudwatch:GetDashboard",
-      "cloudwatch:ListDashboards",
-      "cloudwatch:ListTagsForResource",
-      "cloudwatch:TagResource",
-      "cloudwatch:UntagResource"
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_role_policy" "cloudwatch_alarms_access" {
-  count = var.enable_cloudwatch_alarms_access ? 1 : 0
-
-  name   = "cloudwatch-alarms-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.cloudwatch_alarms_access[0].json
-}
-
-# Managed policy — converted to reduce inline policy aggregate size.
-# STATE MIGRATION: tofu state rm 'aws_iam_role_policy.cloudwatch_logs_access[0]'
-resource "aws_iam_policy" "cloudwatch_logs_access" {
-  count = var.enable_cloudwatch_logs_access ? 1 : 0
-
-  name        = "${var.role_name}-cloudwatch-logs-access"
-  description = "CloudWatch Logs group management permissions"
-  policy      = data.aws_iam_policy_document.cloudwatch_logs_access[0].json
+  name        = "${var.role_name}-cloudwatch-access"
+  description = "CloudWatch Logs, Alarms, and Dashboards management permissions"
+  policy      = data.aws_iam_policy_document.cloudwatch_access[0].json
 
   tags = merge(local.common_tags, {
-    Name = "${var.role_name}-cloudwatch-logs-access"
+    Name = "${var.role_name}-cloudwatch-access"
   })
 }
 
-resource "aws_iam_role_policy_attachment" "cloudwatch_logs_access" {
-  count = var.enable_cloudwatch_logs_access ? 1 : 0
+resource "aws_iam_role_policy_attachment" "cloudwatch_access" {
+  count = var.enable_cloudwatch_logs_access || var.enable_cloudwatch_alarms_access ? 1 : 0
 
   role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.cloudwatch_logs_access[0].arn
+  policy_arn = aws_iam_policy.cloudwatch_access[0].arn
 }
 
 # =============================================================================
