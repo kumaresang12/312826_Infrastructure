@@ -6003,6 +6003,105 @@ class TestLiteLLMSchema:
 class TestSafetyNoLeakInNewArtifacts:
     """Ensure raw secrets never appear in gap reports, schema templates, or auto-generated output."""
 
+    def test_litellm_config_body_is_redacted_in_safe_value_entry(self):
+        import hashlib
+        import json
+
+        raw_config = "\n".join([
+            "general_settings:",
+            "  master_key: os.environ/LITELLM_MASTER_KEY",
+            "mcp_servers:",
+            "  pinkfish:",
+            "    url: https://example.invalid/sensitive-route",
+        ])
+
+        entry = ec._build_safe_value_entry(
+            "config.yaml",
+            raw_config,
+            resource_type="ConfigMap",
+            resource_name="litellm-config",
+        )
+        serialized = json.dumps(entry, sort_keys=True)
+
+        assert entry["_type"] == "redacted_config_body"
+        assert entry["value"] == ec._REDACTED_CONFIG_BODY_PLACEHOLDER
+        assert entry["value_type"] == "redacted"
+        assert entry["value_redacted"] is True
+        assert entry["value_hash"] == f"sha256:{hashlib.sha256(raw_config.encode()).hexdigest()}"
+        assert entry["byte_length"] == len(raw_config.encode())
+        assert "general_settings" not in serialized
+        assert "mcp_servers" not in serialized
+        assert "pinkfish" not in serialized
+        assert "example.invalid" not in serialized
+
+    def test_source_and_target_snapshot_artifacts_do_not_contain_litellm_config_body(self):
+        import json
+
+        source_body = "\n".join([
+            "general_settings:",
+            "  master_key: os.environ/LITELLM_MASTER_KEY",
+            "mcp_servers:",
+            "  source_only:",
+            "    url: https://source.example.invalid/mcp",
+        ])
+        target_body = "\n".join([
+            "general_settings:",
+            "  master_key: os.environ/LITELLM_MASTER_KEY",
+            "mcp_servers:",
+            "  target_only:",
+            "    url: https://target.example.invalid/mcp",
+        ])
+        cert_body = "-----BEGIN CERTIFICATE-----\n" + ("A" * 160) + "\n-----END CERTIFICATE-----"
+
+        def collect_for(config_body):
+            with unittest.mock.patch.object(ec, "collect_namespace_info", return_value={"name": "litellm", "exists": True, "labels": {}}), \
+                 unittest.mock.patch.object(ec, "collect_deployments", return_value=[]), \
+                 unittest.mock.patch.object(ec, "collect_statefulsets", return_value=[]), \
+                 unittest.mock.patch.object(ec, "collect_pods", return_value=[]), \
+                 unittest.mock.patch.object(ec, "collect_services", return_value=[]), \
+                 unittest.mock.patch.object(ec, "collect_endpoints", return_value=[]), \
+                 unittest.mock.patch.object(ec, "collect_ingresses", return_value=[]), \
+                 unittest.mock.patch.object(ec, "collect_hpa", return_value=[]), \
+                 unittest.mock.patch.object(ec, "collect_pvcs", return_value=[]), \
+                 unittest.mock.patch.object(ec, "_kubectl_json", return_value={
+                     "items": [
+                         {"metadata": {"name": "litellm-config"}, "data": {"config.yaml": config_body}},
+                         {"metadata": {"name": "kube-root-ca.crt"}, "data": {"ca.crt": cert_body}},
+                     ],
+                 }):
+                return ec.collect_snapshot(
+                    "devops18",
+                    "litellm",
+                    "litellm",
+                    include_secrets=False,
+                    include_safe_value_metadata=True,
+                )
+
+        source_snapshot = collect_for(source_body)
+        target_snapshot = collect_for(target_body)
+
+        for snapshot, raw_body in ((source_snapshot, source_body), (target_snapshot, target_body)):
+            artifact = json.dumps(snapshot, sort_keys=True, default=str)
+            assert raw_body not in artifact
+            assert "general_settings" not in artifact
+            assert "mcp_servers" not in artifact
+            assert "source.example.invalid" not in artifact
+            assert "target.example.invalid" not in artifact
+            assert "BEGIN CERTIFICATE" not in artifact
+            assert ec._REDACTED_CONFIG_BODY_PLACEHOLDER in artifact
+
+            cms = {cm["name"]: cm for cm in snapshot["kubernetes"]["configmaps"]}
+            assert cms["litellm-config"]["keys"] == ["config.yaml"]
+            assert cms["kube-root-ca.crt"]["keys"] == ["ca.crt"]
+            litellm_value = cms["litellm-config"]["values"]["config.yaml"]
+            ca_value = cms["kube-root-ca.crt"]["values"]["ca.crt"]
+            assert litellm_value["value_redacted"] is True
+            assert ca_value["value_redacted"] is True
+            assert litellm_value["value"] == ec._REDACTED_CONFIG_BODY_PLACEHOLDER
+            assert ca_value["value"] == ec._REDACTED_CONFIG_BODY_PLACEHOLDER
+            assert litellm_value["value_hash"].startswith("sha256:")
+            assert ca_value["value_hash"].startswith("sha256:")
+
     def test_no_leak_in_schema_gap_report(self):
         import json
         RAW = "DO_NOT_LEAK_987654321_SAFETY!"

@@ -478,6 +478,18 @@ def _safe_value_preview(value: str, max_len: int = 200) -> str:
 
 _MAX_SAFE_VALUE_LEN: Final[int] = 500
 _REDACTED_CONFIG_BODY_PLACEHOLDER: Final[str] = "<REDACTED_CONFIG_BODY>"
+_CONFIGMAP_BODY_REDACTION_RULES: Final[tuple[tuple[re.Pattern[str], re.Pattern[str], str], ...]] = (
+    (
+        re.compile(r"^kube-root-ca\.crt$"),
+        re.compile(r".*"),
+        "Kubernetes-generated ConfigMap body",
+    ),
+    (
+        re.compile(r"^litellm-config$"),
+        re.compile(r"^config\.ya?ml$"),
+        "LiteLLM config body may contain sensitive provider/model configuration",
+    ),
+)
 
 
 _REDIS_CONF_REQUIREPASS_RE: Final[re.Pattern[str]] = re.compile(
@@ -492,7 +504,50 @@ def _sanitize_redis_conf_value(value: str) -> str:
     return _REDIS_CONF_REQUIREPASS_RE.sub(r"\1<REDACTED>\3", value)
 
 
-def _redacted_config_body_metadata(value_entry: Any) -> dict[str, Any]:
+def _should_redact_configmap_body(resource_name: str, key: str) -> tuple[bool, str]:
+    """Return whether a ConfigMap key body should be omitted from user artifacts."""
+    for name_re, key_re, reason in _CONFIGMAP_BODY_REDACTION_RULES:
+        if name_re.match(resource_name or "") and key_re.match(key or ""):
+            return True, reason
+    return False, ""
+
+
+def _redacted_config_body_entry(
+    key: str,
+    value: str,
+    *,
+    resource_type: str = "ConfigMap",
+    resource_name: str = "",
+    reason: str = "ConfigMap body redacted",
+) -> dict[str, Any]:
+    """Build metadata for a ConfigMap value without carrying the body text."""
+    h = hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()
+    return {
+        "key": key,
+        "resource_type": resource_type,
+        "resource_name": resource_name,
+        "_type": "redacted_config_body",
+        "value_type": "redacted",
+        "value": _REDACTED_CONFIG_BODY_PLACEHOLDER,
+        "value_hash": f"sha256:{h}",
+        "value_truncated": False,
+        "original_value_truncated": len(value) > _MAX_SAFE_VALUE_LEN,
+        "value_redacted": True,
+        "redaction_reason": reason,
+        "line_count": len(value.splitlines()) if value else 0,
+        "byte_length": len(value.encode("utf-8", errors="replace")),
+    }
+
+
+def _is_redacted_config_body(value: Any) -> bool:
+    return isinstance(value, dict) and value.get("_type") == "redacted_config_body"
+
+
+def _redacted_config_body_metadata(
+    value_entry: Any,
+    *,
+    reason: str = "ignored config body may contain sensitive data",
+) -> dict[str, Any]:
     """Return metadata for an ignored config body without carrying the body text."""
     if isinstance(value_entry, dict):
         raw_value = str(value_entry.get("value", ""))
@@ -507,7 +562,7 @@ def _redacted_config_body_metadata(value_entry: Any) -> dict[str, Any]:
         "_type": "redacted_config_body",
         "value": _REDACTED_CONFIG_BODY_PLACEHOLDER,
         "value_redacted": True,
-        "redaction_reason": "ignored config body may contain sensitive Redis requirepass",
+        "redaction_reason": reason,
         "line_count": len(raw_value.splitlines()) if raw_value else 0,
         "byte_length": len(raw_value.encode("utf-8", errors="replace")) if raw_value else 0,
         "value_truncated": value_truncated,
@@ -530,7 +585,10 @@ def _sanitize_ignored_sensitive_configmap_finding(finding: dict[str, Any]) -> No
         val_key = f"{side}_val"
         value_key = f"{side}_value"
         hash_key = f"{side}_value_hash"
-        metadata = _redacted_config_body_metadata(finding.get(val_key, finding.get(value_key)))
+        metadata = _redacted_config_body_metadata(
+            finding.get(val_key, finding.get(value_key)),
+            reason="ignored config body may contain sensitive Redis requirepass",
+        )
         finding[val_key] = metadata
         finding[value_key] = _REDACTED_CONFIG_BODY_PLACEHOLDER
         if metadata.get("value_hash"):
@@ -615,6 +673,16 @@ def _build_safe_value_entry(key: str, value: str, *, resource_type: str = "Confi
         "resource_type": resource_type,
         "resource_name": resource_name,
     }
+
+    should_redact, redaction_reason = _should_redact_configmap_body(resource_name, key)
+    if should_redact:
+        return _redacted_config_body_entry(
+            key,
+            value,
+            resource_type=resource_type,
+            resource_name=resource_name,
+            reason=redaction_reason,
+        )
 
     safe_value = _sanitize_redis_conf_value(value) if key == "redis.conf" else value
 
@@ -1374,13 +1442,31 @@ def _apply_env_tokens(value: str, env_tokens: list[dict[str, str]]) -> str:
 
 
 def _unwrap_safe_value(val: Any) -> tuple[Any, str | None]:
-    """Unwrap a safe_value dict to (raw_value, value_hash).
+    """Unwrap a hash-backed value dict to (display_value, value_hash).
 
-    Returns the original val and None hash if not a safe_value wrapper.
+    Returns the original val and None hash if not a supported wrapper.
     """
-    if isinstance(val, dict) and val.get("_type") == "safe_value":
+    if isinstance(val, dict) and val.get("_type") in {"safe_value", "redacted_config_body"}:
         return val.get("value", ""), val.get("value_hash")
     return val, None
+
+
+def _value_redaction_reason(*values: Any) -> str:
+    for value in values:
+        if _is_redacted_config_body(value):
+            return str(value.get("redaction_reason") or "ConfigMap body redacted")
+    return ""
+
+
+def _configmap_value_preview(value: Any) -> str:
+    """Return a safe display string for a ConfigMap value wrapper."""
+    if _is_redacted_config_body(value):
+        h = str(value.get("value_hash", ""))
+        suffix = f" [{h[:19]}]" if h.startswith("sha256:") else ""
+        return f"{_REDACTED_CONFIG_BODY_PLACEHOLDER}{suffix}"
+    if isinstance(value, dict) and value.get("_type") == "safe_value":
+        return _safe_value_preview(str(value.get("value", "")))
+    return _safe_value_preview(str(value))
 
 
 def compare_exact(
@@ -1412,12 +1498,17 @@ def compare_exact(
     if s_hash and t_hash:
         if s_hash == t_hash:
             return {"difference_type": "pass"}
-        return {
+        result = {
             "difference_type": "exact_mismatch",
             "message": f"Key '{key}' value differs between '{src_env}' and '{tgt_env}'",
             "source_value_hash": s_hash,
             "target_value_hash": t_hash,
         }
+        redaction_reason = _value_redaction_reason(source_val, target_val)
+        if redaction_reason:
+            result["value_redacted"] = True
+            result["redaction_reason"] = redaction_reason
+        return result
 
     # Normalize to string for comparison
     s_str = str(s_raw) if s_raw is not None else ""
@@ -1920,8 +2011,12 @@ def _compare_single_resource(
                     src_preview = "***REDACTED***"
                     is_redacted = True
                     redact_reason = "sensitive key (fingerprinted)"
+                elif _is_redacted_config_body(raw_val):
+                    src_preview = _configmap_value_preview(raw_val)
+                    is_redacted = True
+                    redact_reason = str(raw_val.get("redaction_reason") or "ConfigMap body redacted")
                 elif isinstance(raw_val, dict) and raw_val.get("_type") == "safe_value":
-                    src_preview = _safe_value_preview(raw_val.get("value", ""))
+                    src_preview = _configmap_value_preview(raw_val)
                 elif raw_val and _is_sensitive_key(k):
                     src_preview = "***REDACTED***"
                     is_redacted = True
@@ -1963,8 +2058,12 @@ def _compare_single_resource(
                     tgt_preview = "***REDACTED***"
                     is_redacted = True
                     redact_reason = "sensitive key (fingerprinted)"
+                elif _is_redacted_config_body(raw_val):
+                    tgt_preview = _configmap_value_preview(raw_val)
+                    is_redacted = True
+                    redact_reason = str(raw_val.get("redaction_reason") or "ConfigMap body redacted")
                 elif isinstance(raw_val, dict) and raw_val.get("_type") == "safe_value":
-                    tgt_preview = _safe_value_preview(raw_val.get("value", ""))
+                    tgt_preview = _configmap_value_preview(raw_val)
                 elif raw_val and _is_sensitive_key(k):
                     tgt_preview = "***REDACTED***"
                     is_redacted = True
@@ -1998,7 +2097,11 @@ def _compare_single_resource(
                 # Use value_hash for safe_value entries to compare correctly
                 s_is_sv = isinstance(s_val, dict) and s_val.get("_type") == "safe_value"
                 t_is_sv = isinstance(t_val, dict) and t_val.get("_type") == "safe_value"
-                if s_is_sv and t_is_sv:
+                s_is_redacted = _is_redacted_config_body(s_val)
+                t_is_redacted = _is_redacted_config_body(t_val)
+                s_is_hash_backed = s_is_sv or s_is_redacted
+                t_is_hash_backed = t_is_sv or t_is_redacted
+                if s_is_hash_backed and t_is_hash_backed:
                     if s_val.get("value_hash") == t_val.get("value_hash"):
                         continue
                 elif s_val == t_val:
@@ -2007,22 +2110,21 @@ def _compare_single_resource(
                 is_redacted_v = _is_sensitive_key(k)
                 s_is_fp = isinstance(s_val, dict) and s_val.get("_type") == "secret_fingerprint"
                 t_is_fp = isinstance(t_val, dict) and t_val.get("_type") == "secret_fingerprint"
+                is_body_redacted = s_is_redacted or t_is_redacted
 
                 extra_fields: dict[str, Any] = {}
                 if is_redacted_v or s_is_fp or t_is_fp:
                     s_display = "***REDACTED***"
                     t_display = "***REDACTED***"
                     redact_r = "sensitive key name" if is_redacted_v else "secret_fingerprint"
-                elif s_is_sv or t_is_sv:
-                    s_raw = s_val.get("value", "") if s_is_sv else str(s_val)
-                    t_raw = t_val.get("value", "") if t_is_sv else str(t_val)
-                    s_display = _safe_value_preview(s_raw)
-                    t_display = _safe_value_preview(t_raw)
-                    redact_r = ""
-                    if s_is_sv:
+                elif s_is_hash_backed or t_is_hash_backed:
+                    s_display = _configmap_value_preview(s_val)
+                    t_display = _configmap_value_preview(t_val)
+                    redact_r = _value_redaction_reason(s_val, t_val)
+                    if s_is_hash_backed:
                         extra_fields["source_val"] = s_val
                         extra_fields["source_value_hash"] = s_val.get("value_hash", "")
-                    if t_is_sv:
+                    if t_is_hash_backed:
                         extra_fields["target_val"] = t_val
                         extra_fields["target_value_hash"] = t_val.get("value_hash", "")
                 else:
@@ -2037,7 +2139,7 @@ def _compare_single_resource(
                     direction="mismatch", area=AREA_CONFIGMAP_VALUES, key_path=k,
                     difference_type="value_mismatch",
                     classification_reason="Value mismatch; may be valid per environment",
-                    value_redacted=is_redacted_v or s_is_fp or t_is_fp,
+                    value_redacted=is_redacted_v or s_is_fp or t_is_fp or is_body_redacted,
                     redaction_reason=redact_r, **ctx,
                 )
                 entry.update(extra_fields)
