@@ -986,23 +986,12 @@ data "aws_iam_policy_document" "storage_access" {
   }
 }
 
-resource "aws_iam_policy" "storage_access" {
+resource "aws_iam_role_policy" "storage_access" {
   count = var.enable_efs_access || var.enable_kms_access ? 1 : 0
 
-  name        = "${var.role_name}-storage-access"
-  description = "EFS file system and KMS encryption key management permissions"
-  policy      = data.aws_iam_policy_document.storage_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-storage-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "storage_access" {
-  count = var.enable_efs_access || var.enable_kms_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.storage_access[0].arn
+  name   = "storage-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.storage_access[0].json
 }
 
 # =============================================================================
@@ -1634,19 +1623,10 @@ data "aws_iam_policy_document" "serverless_access" {
   }
 }
 
-resource "aws_iam_policy" "serverless_access" {
-  name        = "${var.role_name}-serverless-access"
-  description = "SQS, EventBridge, and Lambda management permissions"
-  policy      = data.aws_iam_policy_document.serverless_access.json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-serverless-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "serverless_access" {
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.serverless_access.arn
+resource "aws_iam_role_policy" "serverless_access" {
+  name   = "serverless-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.serverless_access.json
 }
 
 # =============================================================================
