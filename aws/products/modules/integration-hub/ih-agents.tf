@@ -63,6 +63,12 @@ data "aws_ssm_parameter" "ih_agents_vpc_id" {
   name  = "${local.ssm_prefix}/vpc/id"
 }
 
+# Look up VPC details (CIDR block) for security group rules
+data "aws_vpc" "ih_agents" {
+  count = var.enable_ih_agents ? 1 : 0
+  id    = data.aws_ssm_parameter.ih_agents_vpc_id[0].value
+}
+
 data "aws_ssm_parameter" "ih_agents_private_subnet_ids" {
   count = var.enable_ih_agents ? 1 : 0
   # Private subnets where workloads run. Published by the Network module.
@@ -507,6 +513,21 @@ resource "aws_security_group_rule" "ih_agents_alb_egress_to_tasks" {
   source_security_group_id = aws_security_group.ih_agents_tasks[0].id
   security_group_id        = aws_security_group.ih_agents_alb[0].id
   description              = "TCP egress to ih-agents tasks for health checks and traffic"
+}
+
+# Additional egress rule using VPC CIDR for reliable health checks.
+# The security-group reference above should suffice, but CIDR-based egress
+# ensures ALB can always reach Fargate task ENIs regardless of SG evaluation timing.
+resource "aws_security_group_rule" "ih_agents_alb_egress_to_vpc" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  type              = "egress"
+  from_port         = 0
+  to_port           = 65535
+  protocol          = "tcp"
+  cidr_blocks       = [data.aws_vpc.ih_agents[0].cidr_block]
+  security_group_id = aws_security_group.ih_agents_alb[0].id
+  description       = "TCP egress to VPC CIDR for health checks to Fargate task ENIs"
 }
 
 # -----------------------------------------------------------------------------
