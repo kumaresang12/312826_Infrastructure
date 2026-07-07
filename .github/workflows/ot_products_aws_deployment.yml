@@ -95,7 +95,6 @@ jobs:
       enable_canvas_ide: ${{ steps.resolve.outputs.enable_canvas_ide }}
       enable_control_tower: ${{ steps.resolve.outputs.enable_control_tower }}
       enable_enterprise_memory: ${{ steps.resolve.outputs.enable_enterprise_memory }}
-      enable_neptune_analytics: ${{ steps.resolve.outputs.enable_neptune_analytics }}
       enable_integration_hub: ${{ steps.resolve.outputs.enable_integration_hub }}
       enable_tools: ${{ steps.resolve.outputs.enable_tools }}
       enable_connectors: ${{ steps.resolve.outputs.enable_connectors }}
@@ -107,7 +106,6 @@ jobs:
         id: resolve
         env:
           PRODUCTS_INSTALLED: ${{ vars.PRODUCTS_INSTALLED }}
-          ENABLE_NEPTUNE_ANALYTICS: ${{ vars.ENABLE_NEPTUNE_ANALYTICS }}
         run: |
           echo "📦 Resolving product selections from PRODUCTS_INSTALLED..."
           echo ""
@@ -245,15 +243,6 @@ jobs:
           echo "enable_ump=$UMP" >> $GITHUB_OUTPUT
           echo "enable_construct=$CONSTRUCT" >> $GITHUB_OUTPUT
           echo "enabled_products=$ENABLED_PRODUCTS" >> $GITHUB_OUTPUT
-          
-          # Neptune Analytics (optional, defaults to false)
-          NEPTUNE_ANALYTICS="${ENABLE_NEPTUNE_ANALYTICS:-false}"
-          echo "enable_neptune_analytics=$NEPTUNE_ANALYTICS" >> $GITHUB_OUTPUT
-          
-          if [ "$NEPTUNE_ANALYTICS" == "true" ]; then
-            echo ""
-            echo "🔮 Neptune Analytics: ENABLED for Enterprise Memory"
-          fi
           
           # Validate at least one product was selected
           if [ -z "$ENABLED_PRODUCTS" ]; then

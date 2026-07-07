@@ -292,12 +292,6 @@ variable "enterprise_memory_path" {
   default     = "/riai/enterprise-memory"
 }
 
-variable "enable_neptune_analytics" {
-  description = "Enable Neptune Analytics Graph within Enterprise Memory"
-  type        = bool
-  default     = true
-}
-
 # -----------------------------------------------------------------------------
 # Integration Hub Configuration
 # -----------------------------------------------------------------------------

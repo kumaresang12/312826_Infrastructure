@@ -181,12 +181,6 @@ variable "enterprisememory_namespace" {
 # Neptune Analytics Configuration
 # =============================================================================
 
-variable "enable_neptune_analytics" {
-  description = "Enable Neptune Analytics Graph for Enterprise Memory"
-  type        = bool
-  default     = false
-}
-
 variable "vpc_id" {
   description = "VPC ID for Neptune Analytics Graph"
   type        = string

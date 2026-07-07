@@ -16,7 +16,7 @@
 # -----------------------------------------------------------------------------
 
 resource "aws_security_group" "neptune_analytics" {
-  count = var.enable_neptune_analytics ? 1 : 0
+  count = var.enable_enterprise_memory ? 1 : 0
 
   name        = "${var.environment_name}-riai-enterprise-memory-neptune-sg"
   description = "Security group for Neptune Analytics Graph (Enterprise Memory)"
@@ -29,7 +29,7 @@ resource "aws_security_group" "neptune_analytics" {
 
 # Inbound rule: Allow HTTPS (443) from EKS cluster security group
 resource "aws_vpc_security_group_ingress_rule" "neptune_analytics_https_from_eks" {
-  count = var.enable_neptune_analytics ? 1 : 0
+  count = var.enable_enterprise_memory ? 1 : 0
 
   security_group_id            = aws_security_group.neptune_analytics[0].id
   description                  = "Allow HTTPS from EKS cluster"
@@ -45,7 +45,7 @@ resource "aws_vpc_security_group_ingress_rule" "neptune_analytics_https_from_eks
 
 # Outbound rule: Allow HTTPS (443) to internet
 resource "aws_vpc_security_group_egress_rule" "neptune_analytics_https_outbound" {
-  count = var.enable_neptune_analytics ? 1 : 0
+  count = var.enable_enterprise_memory ? 1 : 0
 
   security_group_id = aws_security_group.neptune_analytics[0].id
   description       = "Allow HTTPS to internet"
@@ -61,7 +61,7 @@ resource "aws_vpc_security_group_egress_rule" "neptune_analytics_https_outbound"
 
 # Outbound rule: Allow HTTP (80) to internet
 resource "aws_vpc_security_group_egress_rule" "neptune_analytics_http_outbound" {
-  count = var.enable_neptune_analytics ? 1 : 0
+  count = var.enable_enterprise_memory ? 1 : 0
 
   security_group_id = aws_security_group.neptune_analytics[0].id
   description       = "Allow HTTP to internet"
@@ -80,7 +80,7 @@ resource "aws_vpc_security_group_egress_rule" "neptune_analytics_http_outbound" 
 # -----------------------------------------------------------------------------
 
 resource "aws_neptunegraph_graph" "enterprise_memory" {
-  count = var.enable_neptune_analytics ? 1 : 0
+  count = var.enable_enterprise_memory ? 1 : 0
 
   graph_name          = "${var.environment_name}-riai-enterprise-memory-graph"
   provisioned_memory  = 32
@@ -110,21 +110,21 @@ resource "aws_neptunegraph_graph" "enterprise_memory" {
 
 output "neptune_analytics_graph_id" {
   description = "Neptune Analytics Graph ID"
-  value       = var.enable_neptune_analytics ? aws_neptunegraph_graph.enterprise_memory[0].id : null
+  value       = var.enable_enterprise_memory ? aws_neptunegraph_graph.enterprise_memory[0].id : null
 }
 
 output "neptune_analytics_graph_arn" {
   description = "Neptune Analytics Graph ARN"
-  value       = var.enable_neptune_analytics ? aws_neptunegraph_graph.enterprise_memory[0].arn : null
+  value       = var.enable_enterprise_memory ? aws_neptunegraph_graph.enterprise_memory[0].arn : null
 }
 
 output "neptune_analytics_graph_endpoint" {
   description = "Neptune Analytics Graph endpoint"
-  value       = var.enable_neptune_analytics ? aws_neptunegraph_graph.enterprise_memory[0].endpoint : null
+  value       = var.enable_enterprise_memory ? aws_neptunegraph_graph.enterprise_memory[0].endpoint : null
 }
 
 output "neptune_analytics_security_group_id" {
   description = "Security group ID for Neptune Analytics Graph"
-  value       = var.enable_neptune_analytics ? aws_security_group.neptune_analytics[0].id : null
+  value       = var.enable_enterprise_memory ? aws_security_group.neptune_analytics[0].id : null
 }
 
