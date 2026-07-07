@@ -315,7 +315,11 @@ data "aws_iam_policy_document" "eks_access" {
       "eks:UpdateAccessEntry",
       "eks:AssociateAccessPolicy",
       "eks:DisassociateAccessPolicy",
-      "eks:ListAssociatedAccessPolicies"
+      "eks:ListAssociatedAccessPolicies",
+      "eks:CreateFargateProfile",
+      "eks:DeleteFargateProfile",
+      "eks:DescribeFargateProfile",
+      "eks:ListFargateProfiles"
     ]
     resources = ["*"]
   }
