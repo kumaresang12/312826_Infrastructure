@@ -612,7 +612,6 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_neptune_analytics=${{ needs.resolve-products.outputs.enable_neptune_analytics }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -802,7 +801,6 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_neptune_analytics=${{ needs.resolve-products.outputs.enable_neptune_analytics }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
