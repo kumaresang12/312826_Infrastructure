@@ -122,15 +122,18 @@ resource "keycloak_generic_role_mapper" "construct_backend_construct_web_viewer"
 }
 
 # Enterprise Memory Backend <-> UMP Backend Integration
-# Adds an audience mapper to UMP Backend so access tokens include
-# enterprise-memory-backend-core in aud.
-resource "keycloak_openid_audience_protocol_mapper" "ump_backend_enterprise_memory_backend_audience" {
-  count                    = var.enable_ump && var.enable_enterprise_memory ? 1 : 0
-  realm_id                 = local.keycloak_realm_name
-  client_id                = module.ump[0].keycloak_backend_client_uuid
-  name                     = "enterprise-memory-backend-core-audience"
+# Adds UMP Backend client roles to Enterprise Memory Backend client scope.
 
-  included_client_audience = module.enterprise_memory[0].keycloak_backend_client_id
-  add_to_access_token      = true
-  add_to_id_token          = false
+resource "keycloak_generic_role_mapper" "enterprise_memory_backend_ump_backend_manager" {
+  count     = var.enable_ump && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.enterprise_memory[0].keycloak_backend_client_uuid
+  role_id   = module.ump[0].ump_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "enterprise_memory_backend_ump_backend_viewer" {
+  count     = var.enable_ump && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.enterprise_memory[0].keycloak_backend_client_uuid
+  role_id   = module.ump[0].ump_backend_viewer_role_id
 }

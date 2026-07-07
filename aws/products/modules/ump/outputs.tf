@@ -27,6 +27,16 @@ output "keycloak_backend_client_uuid" {
   value       = keycloak_openid_client.ump_backend.id
 }
 
+output "ump_backend_manager_role_id" {
+  description = "Keycloak role ID for the UMP Backend manager client role"
+  value       = keycloak_role.ump_backend_manager.id
+}
+
+output "ump_backend_viewer_role_id" {
+  description = "Keycloak role ID for the UMP Backend viewer client role"
+  value       = keycloak_role.ump_backend_viewer.id
+}
+
 output "keycloak_realm" {
   description = "Keycloak realm name"
   value       = var.keycloak_realm_name
