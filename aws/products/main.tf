@@ -119,8 +119,12 @@ module "canvas" {
   canvas_service_account_name = var.canvas_service_account_name
 
   # Codegen-apps (ECS Fargate substrate for user-provided apps)
-  enable_codegen_apps                  = var.enable_codegen_apps
-  codegen_apps_base_domain             = var.codegen_apps_base_domain
+  enable_codegen_apps      = var.enable_codegen_apps
+  codegen_apps_base_domain = (
+    var.codegen_apps_base_domain != ""
+    ? var.codegen_apps_base_domain
+    : (local.resolved_domain_name != "" ? "${local.subdomain_name}-codegen-apps.${local.resolved_domain_name}" : "")
+  )
   codegen_apps_acm_certificate_arn     = var.codegen_apps_acm_certificate_arn
   codegen_apps_alb_ingress_cidr_blocks = var.codegen_apps_alb_ingress_cidr_blocks
   codegen_apps_log_retention_days      = var.codegen_apps_log_retention_days
@@ -335,7 +339,13 @@ module "integration_hub" {
   integration_hub_path = var.integration_hub_path
   environment_base_url = local.environment_base_url
 
-  ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
+  # IH-Agents (ECS Fargate substrate for Integration Hub agents)
+  ih_agents_base_domain = (
+    var.ih_agents_base_domain != ""
+    ? var.ih_agents_base_domain
+    : (local.resolved_domain_name != "" ? "${local.subdomain_name}-ih-agents.${local.resolved_domain_name}" : "")
+  )
+  ih_agents_acm_certificate_arn = var.ih_agents_acm_certificate_arn
 
   # Kubernetes namespace
   integration_hub_namespace = var.integration_hub_namespace

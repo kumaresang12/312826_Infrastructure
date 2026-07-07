@@ -98,9 +98,10 @@ data "aws_ssm_parameter" "environment_base_url" {
 }
 
 # Subdomain from Foundation (for external URLs)
-# Optional: only read if use_ssm_domain is enabled (backwards compatible)
+# Always read from SSM when SSM is enabled - independent of domain_name source
+# This supports Blue-Green deployments where subdomain_name != environment_name
 data "aws_ssm_parameter" "subdomain_name" {
-  count = var.use_ssm_domain && var.domain_name == "" ? 1 : 0
+  count = var.use_ssm_domain ? 1 : 0
   name  = "${local.ssm_prefix}/environment/subdomain_name"
 }
 
