@@ -95,10 +95,10 @@ litellm_model_list = [
   {
     model_name = "whisper"
     litellm_params = {
-      model       = "azure/whisper-1"
+      model       = "azure/azure-whisper-1"
       api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
       api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
-      api_version = "2024-02-01"
+      api_version = "2024-02-15-preview"
     model_info = {
       mode = "audio_transcription"
     }
