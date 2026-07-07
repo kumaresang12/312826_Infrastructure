@@ -235,14 +235,9 @@ resource "aws_security_group" "alb" {
   description = "Controls traffic to and from the SRE Apps ALB"
   vpc_id      = aws_vpc.sre_apps.id
 
-  ingress {
-    description = "HTTP (redirects to HTTPS)"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
+  # Port 80 ingress is intentionally omitted. The HTTP listener redirect is
+  # kept in place for ALB-internal use but port 80 is not exposed at the SG
+  # level — users must connect over HTTPS directly.
   ingress {
     description = "HTTPS"
     from_port   = 443
@@ -281,6 +276,9 @@ resource "aws_lb" "sre_apps" {
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
   subnets            = aws_subnet.public[*].id
+
+  enable_deletion_protection = true
+  drop_invalid_header_fields = true
 
   # Access logs can be enabled here if an S3 bucket is available
   # access_logs { bucket = "..." enabled = true }
