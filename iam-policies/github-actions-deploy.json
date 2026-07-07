@@ -318,7 +318,29 @@
         "neptune-graph:GetGraphSummary",
         "neptune-graph:GetImportTask",
         "neptune-graph:ListImportTasks",
-        "neptune-graph:CancelImportTask"
+        "neptune-graph:CancelImportTask",
+        "neptune-graph:CreatePrivateGraphEndpoint",
+        "neptune-graph:DeletePrivateGraphEndpoint",
+        "neptune-graph:GetPrivateGraphEndpoint",
+        "neptune-graph:ListPrivateGraphEndpoints"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CloudFormationManagement",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateStack",
+        "cloudformation:UpdateStack",
+        "cloudformation:DeleteStack",
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DescribeStackResource",
+        "cloudformation:DescribeStackResources",
+        "cloudformation:GetTemplate",
+        "cloudformation:ValidateTemplate",
+        "cloudformation:ListStacks",
+        "cloudformation:ListStackResources"
       ],
       "Resource": "*"
     }

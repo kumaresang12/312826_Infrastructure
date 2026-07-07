@@ -1044,9 +1044,34 @@ data "aws_iam_policy_document" "neptune_graph_access" {
       "neptune-graph:GetGraphSummary",
       "neptune-graph:GetImportTask",
       "neptune-graph:ListImportTasks",
-      "neptune-graph:CancelImportTask"
+      "neptune-graph:CancelImportTask",
+      "neptune-graph:CreatePrivateGraphEndpoint",
+      "neptune-graph:DeletePrivateGraphEndpoint",
+      "neptune-graph:GetPrivateGraphEndpoint",
+      "neptune-graph:ListPrivateGraphEndpoints"
     ]
     resources = ["*"]
+  }
+
+  # CloudFormation permissions for Neptune Private Endpoints
+  # (Terraform AWS Provider does not support Private Graph Endpoints)
+  statement {
+    sid    = "CloudFormationForNeptune"
+    effect = "Allow"
+    actions = [
+      "cloudformation:CreateStack",
+      "cloudformation:UpdateStack",
+      "cloudformation:DeleteStack",
+      "cloudformation:DescribeStacks",
+      "cloudformation:DescribeStackEvents",
+      "cloudformation:DescribeStackResources",
+      "cloudformation:GetTemplate",
+      "cloudformation:ValidateTemplate",
+      "cloudformation:ListStacks"
+    ]
+    resources = [
+      "arn:${local.aws_partition}:cloudformation:*:${local.aws_account_id}:stack/*-riai-neptune-*/*"
+    ]
   }
 }
 

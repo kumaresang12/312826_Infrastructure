@@ -3,12 +3,12 @@
 # =============================================================================
 # Creates a Neptune Analytics Graph database for Enterprise Memory with:
 # - Empty graph with zero replicas and 32 m-NCU capacity
-# - Private endpoint (no public connectivity)
+# - Private VPC endpoint via CloudFormation (see neptune-analytics-private-endpoint.tf)
 # - Deletion protection enabled
 # - Security group allowing access from EKS cluster
 #
 # NOTE: Requires AWS provider >= 6.26.0 for aws_neptunegraph_graph support
-# CloudFormation backup version available in neptune-analytics-cloudformation.tf.backup
+# CloudFormation backup version available in neptune-analytics-cloudformation.tf.txt
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -85,14 +85,6 @@ resource "aws_neptunegraph_graph" "enterprise_memory" {
     Name = "${var.environment_name}-riai-enterprise-memory-graph"
   })
 }
-
-# -----------------------------------------------------------------------------
-# NOTE: Private Graph Endpoint Configuration
-# -----------------------------------------------------------------------------
-# As of AWS Provider 6.53, there is no aws_neptunegraph_private_graph_endpoint
-# resource available in Terraform. With public_connectivity = false, the graph
-# is only accessible from within the VPC via its private DNS endpoint.
-# The security group controls access from the EKS cluster.
 
 # -----------------------------------------------------------------------------
 # Outputs
