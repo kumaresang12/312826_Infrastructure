@@ -8,7 +8,8 @@
 # the AWS pattern, only the fetch command changes (aws s3 cp -> az storage blob
 # download) and the image (amazonlinux+awscli -> azure-cli, which ships python3).
 #
-# Uses the .tftpl extension because it contains templatefile() ${...} variables.
+# Uses the .tftpl extension because it is rendered by templatefile() with
+# placeholder variables (namespace, images, storage secret, sync interval, ...).
 # =============================================================================
 apiVersion: apps/v1
 kind: Deployment
