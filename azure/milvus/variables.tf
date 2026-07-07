@@ -122,6 +122,12 @@ variable "storage_container_name" {
   default     = "milvus"
 }
 
+variable "milvus_root_path" {
+  description = "Object-storage root path (prefix inside the container) for Milvus data. MUST be non-empty — Milvus 2.6 StorageV2 (arrow filesystem) fails with 'CreateDir requires a non-empty path' when empty."
+  type        = string
+  default     = "file"
+}
+
 variable "blob_endpoint_suffix" {
   description = "Azure Blob endpoint host suffix used by Milvus (accessKey.blob.<suffix>). Public cloud = core.windows.net."
   type        = string

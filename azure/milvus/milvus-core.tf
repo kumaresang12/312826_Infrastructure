@@ -114,6 +114,14 @@ resource "helm_release" "milvus" {
     value = "false"
   }
 
+  # Object-storage root path (prefix inside the container). MUST be non-empty:
+  # Milvus 2.6 StorageV2 (arrow filesystem) fails query/streaming node init with
+  # "CreateDir requires a non-empty path" when rootPath is empty.
+  set {
+    name  = "minio.rootPath"
+    value = var.milvus_root_path
+  }
+
   # =============================================================================
   # HA Configurations - Root Coordinator
   # =============================================================================
