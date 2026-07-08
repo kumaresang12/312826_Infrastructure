@@ -211,6 +211,13 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-opus-4-5"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-5-20251101-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-sonnet-4-6"
     litellm_params = {
       model           = "bedrock/global.anthropic.claude-sonnet-4-6"
@@ -239,6 +246,13 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-opus-4-5"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-opus-4-5-20251101-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-opus-4-7-us"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-opus-4-7"
@@ -263,6 +277,13 @@ litellm_model_list = [
     model_name = "cohere.embed-multilingual-v3"
     litellm_params = {
       model           = "bedrock/cohere.embed-multilingual-v3"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-amazon-titan-embed-text-v2"
+    litellm_params = {
+      model           = "bedrock/amazon.titan-embed-text-v2:0"
       aws_region_name = "us-east-1"
     }
   },
