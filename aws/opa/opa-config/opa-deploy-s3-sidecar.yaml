@@ -170,6 +170,18 @@ spec:
                 sleep 2
               done
               echo "OPA is healthy. Initial data was loaded from $${DATA_DIR} via --data at startup."
+              
+              # Wait additional time for OPA to fully load and index all policy data
+              echo "Waiting for OPA to load all policies..."
+              for i in $(seq 1 30); do
+                # Try to access a policy file to verify data is loaded
+                if curl -sf "$${OPA_URL}/v1/data" 2>/dev/null | grep -q '.'; then
+                  echo "OPA data is ready"
+                  break
+                fi
+                echo "Waiting for OPA data... ($i/30)"
+                sleep 1
+              done
 
               # For each JSON file on the S3 mount (except data.json which is a
               # no-op placeholder), GET the current value of the matching OPA
@@ -188,9 +200,14 @@ spec:
                     opa_path=$(printf '%s' "$rel_path" | sed 's/\.json$//')
                     result=$(curl -sf "$${OPA_URL}/v1/data/$opa_path")
                     if [ $? -eq 0 ]; then
-                      # Write back as {key: result} so OPA loads the file at the
-                      # correct path on the next restart.
-                      printf '%s\n' "$result" | jq --arg k "$opa_path" '{($k): (.result // {})}' > "$file"
+                      # Extract .result from the response
+                      data=$(printf '%s\n' "$result" | jq -r '.result')
+                      # Only write back if we got actual data (not empty/null)
+                      if [ "$data" != "null" ] && [ "$data" != "{}" ] && [ -n "$data" ]; then
+                        printf '%s\n' "$result" | jq --arg k "$opa_path" '{($k): (.result)}' > "$file"
+                      else
+                        echo "WARN: got empty data for $opa_path at $(date -Iseconds), skipping write"
+                      fi
                     else
                       echo "WARN: could not sync $opa_path at $(date -Iseconds)"
                     fi
