@@ -93,7 +93,7 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
-    model_name = "whisper"
+    model_name = "azure-whisper"
     litellm_params = {
       model       = "azure/azure-whisper"
       api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
