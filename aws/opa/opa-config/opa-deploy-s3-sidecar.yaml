@@ -147,12 +147,16 @@ spec:
         #   Startup  — OPA loads all JSON files from /var/opa/data at pod start
         #              via the positional --data argument; no explicit restore is
         #              needed here.
-        #   Snapshot — Query GET /v1/data once to obtain the full OPA data
-        #              document, then write one file per top-level key (excluding
-        #              bundle-managed roots declared in BUNDLE_ROOTS). New paths
-        #              added via PUT /v1/data/<key> after startup are
-        #              automatically discovered and written to S3. Files for
-        #              paths deleted via DELETE /v1/data/<key> are removed.
+        #   Snapshot — Walk every .json file on the S3-backed mount and query
+        #              its corresponding OPA data path to get the current value.
+        #              Writes back {key: value} preserving the nested directory
+        #              structure synced by 312826_OPA_Policies (e.g.
+        #              v1/tenants/riai-sec/product_rules/canvas.json).
+        #              New top-level keys added via PUT /v1/data/<key> that have
+        #              no existing file or directory are written as a flat file
+        #              at the root of DATA_DIR so they survive pod restarts.
+        #              Files for paths deleted via DELETE /v1/data/<path> are
+        #              removed from the mount (and therefore from S3).
         #   Shutdown — SIGTERM triggers one final snapshot before the container
         #              exits, minimising data loss during graceful restarts.
         - name: data-persistence
@@ -196,30 +200,45 @@ spec:
                   return
                 }
 
-                # Write one file per top-level data key that is not bundle-managed.
-                # Queries OPA root once — covers both pre-existing keys and any
-                # new keys added via PUT /v1/data/<key> after startup.
+                # ── Part 1: sync existing data files ────────────────────────────
+                # Walk every .json file on the S3-backed mount and sync its
+                # content with the current OPA in-memory state.  Preserves the
+                # nested directory structure written to S3 by 312826_OPA_Policies
+                # (e.g. v1/tenants/riai-sec/product_rules/canvas.json).
+                find "$${DATA_DIR}" -type f -name "*.json" | \
+                while IFS= read -r file; do
+                  # Relative path without .json suffix, e.g.:
+                  #   "v1/tenants/riai-sec/product_rules/canvas"
+                  rel="${file#$${DATA_DIR}/}"
+                  data_path="${rel%.json}"
+                  key=$(basename "$data_path")
+
+                  opa_path_result=$(curl -sf "$${OPA_URL}/v1/data/$data_path") || continue
+
+                  if printf '%s' "$opa_path_result" | jq -e 'has("result")' >/dev/null 2>&1; then
+                    # Write {key: value} matching the original file format
+                    printf '%s' "$opa_path_result" | \
+                      jq --arg k "$key" '{($k): .result}' > "$file"
+                  else
+                    # Path was removed via the Data API — delete the file from S3
+                    echo "Removing deleted path file: $file"
+                    rm -f "$file"
+                  fi
+                done
+
+                # ── Part 2: persist new top-level keys added via Data API ───────
+                # Top-level keys (excluding bundle roots) that have no
+                # corresponding file or directory on the mount were added via
+                # PUT /v1/data/<key> at runtime.  Write them as flat JSON files
+                # at DATA_DIR root so they survive pod restarts.
                 printf '%s' "$result" | \
                   jq -r --argjson excl "$bundle_roots_jq" \
                     '(.result // {}) | keys[] | select(. as $k | ($excl | index($k)) == null)' | \
                 while IFS= read -r key; do
-                  value=$(printf '%s' "$result" | jq --arg k "$key" '{($k): (.result[$k] // {})}')
-                  printf '%s\n' "$value" > "$${DATA_DIR}/$key.json"
-                done
-
-                # Remove files whose key no longer exists in OPA (e.g. after a
-                # DELETE /v1/data/<key>) and any stale bundle-root files that
-                # should not live on the data mount.
-                find "$${DATA_DIR}" -maxdepth 1 -name "*.json" -type f | \
-                while IFS= read -r file; do
-                  key=$(basename "$file" .json)
-                  if ! printf '%s' "$result" | jq -e \
-                      --arg k "$key" \
-                      --argjson excl "$bundle_roots_jq" \
-                      '((.result // {}) | has($k)) and (($excl | index($k)) == null)' \
-                      >/dev/null 2>&1; then
-                    echo "Removing stale file: $file"
-                    rm -f "$file"
+                  if [ ! -e "$${DATA_DIR}/$key" ] && [ ! -f "$${DATA_DIR}/$key.json" ]; then
+                    value=$(printf '%s' "$result" | jq --arg k "$key" '{($k): (.result[$k] // {})}')
+                    printf '%s\n' "$value" > "$${DATA_DIR}/$key.json"
+                    echo "New top-level key persisted: $${DATA_DIR}/$key.json"
                   fi
                 done
 
