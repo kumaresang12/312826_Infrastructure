@@ -38,14 +38,19 @@ spec:
           command: ["sh", "-c"]
           args:
            - |
-             set -euo pipefail
+             set -uo pipefail
              dnf -y install awscli python3 >/dev/null
              mkdir -p /bundle
 
-             # Download the initial bundle BEFORE starting the HTTP server so
-             # OPA never receives a 404 or a partial file on first poll.
-             echo "Downloading initial bundle from ${BUNDLE_S3_URI} ..."
-             aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz
+             # Wait for the bundle to appear in S3 before starting the HTTP
+             # server. This handles the race condition where the pod starts
+             # before 312826_OPA_Policies has pushed bundle.tar.gz, and also
+             # makes the container tolerant of an initially empty bucket.
+             echo "Waiting for bundle at ${BUNDLE_S3_URI} ..."
+             until aws s3 cp "${BUNDLE_S3_URI}" /bundle/bundle.tar.gz 2>/dev/null; do
+               echo "Bundle not available yet, retrying in 10s ..."
+               sleep 10
+             done
              echo "Initial bundle ready at $(date -Iseconds)"
 
              # Background loop: refresh the bundle on the configured interval.
@@ -133,23 +138,23 @@ spec:
             - name: opa-s3-persistence
               mountPath: /var/opa/data
 
-        # Sidecar: mirror OPA Data API state back to the individual JSON files on
-        # the S3-mounted volume. OPA's native disk store (BadgerDB) cannot run on
-        # an S3 FUSE mount because Mountpoint for S3 does not implement rename(2).
+        # Sidecar: mirror OPA Data API state back to individual JSON files on
+        # the S3-mounted volume. OPA's native disk store (BadgerDB) cannot run
+        # on an S3 FUSE mount because Mountpoint for S3 does not implement
+        # rename(2).
         #
         # How it works:
-        #   Startup  — OPA loads all JSON files from /var/opa/data via --data at
-        #              pod start; no explicit restore is needed here.
-        #   Snapshot — For every .json file found on the S3 mount, GET the current
-        #              value of the matching OPA data path and overwrite the file
-        #              in place (one whole-file write per file = one S3 PutObject;
-        #              no rename required).
+        #   Startup  — OPA loads all JSON files from /var/opa/data at pod start
+        #              via the positional --data argument; no explicit restore is
+        #              needed here.
+        #   Snapshot — Query GET /v1/data once to obtain the full OPA data
+        #              document, then write one file per top-level key (excluding
+        #              bundle-managed roots declared in BUNDLE_ROOTS). New paths
+        #              added via PUT /v1/data/<key> after startup are
+        #              automatically discovered and written to S3. Files for
+        #              paths deleted via DELETE /v1/data/<key> are removed.
         #   Shutdown — SIGTERM triggers one final snapshot before the container
         #              exits, minimising data loss during graceful restarts.
-        #
-        # Example: /var/opa/data/v1/tenants/riai-sec/product_rules/canvas.json
-        #   maps to OPA path  GET /v1/data/v1/tenants/riai-sec/product_rules/canvas
-        #   and is written back to the same file on each snapshot cycle.
         - name: data-persistence
           image: alpine:3.20
           env:
@@ -159,6 +164,12 @@ spec:
               value: "${persist_interval_seconds}"
             - name: DATA_DIR
               value: "/var/opa/data"
+            # Comma-separated top-level OPA data keys owned by the bundle
+            # (matches the bundle manifest's roots field). These paths are
+            # managed exclusively by the 312826_OPA_Policies pipeline and
+            # must not be written to the S3 data mount.
+            - name: BUNDLE_ROOTS
+              value: "authz"
           command: ["sh", "-c"]
           args:
             - |
@@ -169,13 +180,12 @@ spec:
               until curl -sf "$${OPA_URL}/health" >/dev/null 2>&1; do
                 sleep 2
               done
-              echo "OPA is healthy. Initial data was loaded from $${DATA_DIR} via --data at startup."
-              
+              echo "OPA is healthy. Initial data loaded from $${DATA_DIR} at startup."
+
               # Wait additional time for OPA to fully load and index all policy data
               echo "Waiting for OPA to load all policies..."
               for i in $(seq 1 30); do
-                # Try to access a policy file to verify data is loaded
-                if curl -sf "$${OPA_URL}/v1/data" 2>/dev/null | grep -q '.'; then
+                if curl -sf "$${OPA_URL}/v1/data" 2>/dev/null | jq -e '.result' >/dev/null 2>&1; then
                   echo "OPA data is ready"
                   break
                 fi
@@ -183,39 +193,58 @@ spec:
                 sleep 1
               done
 
-              # For each JSON file on the S3 mount (except data.json which is a
-              # no-op placeholder), GET the current value of the matching OPA
-              # data path and overwrite the file in place, preserving the wrapper.
-              #
-              # Convention: each file wraps its content under its own key so that
-              # OPA merges it at the correct path when it loads /var/opa/data.
-              #   File  : poc.json  = {"poc": {...}}
-              #   OPA   : GET /v1/data/poc -> .result = {...}
-              #   Write : {"poc": {...}} back to poc.json
+              # Build a jq JSON array from the BUNDLE_ROOTS env var.
+              # "authz"        -> ["authz"]
+              # "authz,system" -> ["authz","system"]
+              bundle_roots_jq=$(printf '%s' "$${BUNDLE_ROOTS}" | \
+                awk 'BEGIN{printf "["} {n=split($0,a,","); for(i=1;i<=n;i++){if(i>1)printf ","; printf "\"%s\"",a[i]}} END{printf "]"}')
+
               snapshot() {
                 echo "Snapshot starting at $(date -Iseconds) ..."
-                find "$${DATA_DIR}" -name "*.json" ! -name "data.json" -type f -print0 | \
-                  while IFS= read -r -d '' file; do
-                    rel_path=$(printf '%s' "$file" | sed "s|$${DATA_DIR}/||")
-                    opa_path=$(printf '%s' "$rel_path" | sed 's/\.json$//')
-                    result=$(curl -sf "$${OPA_URL}/v1/data/$opa_path")
-                    if [ $? -eq 0 ]; then
-                      # Extract .result from the response
-                      data=$(printf '%s\n' "$result" | jq -r '.result')
-                      # Only write back if we got actual data (not empty/null)
-                      if [ "$data" != "null" ] && [ "$data" != "{}" ] && [ -n "$data" ]; then
-                        printf '%s\n' "$result" | jq --arg k "$opa_path" '{($k): (.result)}' > "$file"
-                      else
-                        echo "WARN: got empty data for $opa_path at $(date -Iseconds), skipping write"
-                      fi
-                    else
-                      echo "WARN: could not sync $opa_path at $(date -Iseconds)"
-                    fi
-                  done
+
+                result=$(curl -sf "$${OPA_URL}/v1/data") || {
+                  echo "WARN: could not reach OPA at $(date -Iseconds)"
+                  return
+                }
+
+                # Check if result has actual data before proceeding with write
+                result_data=$(printf '%s' "$result" | jq -r '.result // empty')
+                if [ -z "$result_data" ]; then
+                  echo "WARN: OPA returned empty data at $(date -Iseconds), skipping snapshot"
+                  return
+                fi
+
+                # Write one file per top-level data key that is not bundle-managed.
+                # Queries OPA root once — covers both pre-existing keys and any
+                # new keys added via PUT /v1/data/<key> after startup.
+                printf '%s' "$result" | \
+                  jq -r --argjson excl "$bundle_roots_jq" \
+                    '(.result // {}) | keys[] | select(. as $k | ($excl | index($k)) == null)' | \
+                while IFS= read -r key; do
+                  value=$(printf '%s' "$result" | jq --arg k "$key" '{($k): (.result[$k] // {})}')
+                  printf '%s\n' "$value" > "$${DATA_DIR}/$key.json"
+                done
+
+                # Remove files whose key no longer exists in OPA (e.g. after a
+                # DELETE /v1/data/<key>) and any stale bundle-root files that
+                # should not live on the data mount.
+                find "$${DATA_DIR}" -maxdepth 1 -name "*.json" -type f | \
+                while IFS= read -r file; do
+                  key=$(basename "$file" .json)
+                  if ! printf '%s' "$result" | jq -e \
+                      --arg k "$key" \
+                      --argjson excl "$bundle_roots_jq" \
+                      '((.result // {}) | has($k)) and (($excl | index($k)) == null)' \
+                      >/dev/null 2>&1; then
+                    echo "Removing stale file: $file"
+                    rm -f "$file"
+                  fi
+                done
+
                 echo "Snapshot complete at $(date -Iseconds)"
               }
 
-              trap 'echo "Termination signal; running final snapshot..."; snapshot; exit 0' TERM INT
+              trap 'echo "SIGTERM received; running final snapshot ..."; snapshot; exit 0' TERM INT
 
               while true; do
                 snapshot
