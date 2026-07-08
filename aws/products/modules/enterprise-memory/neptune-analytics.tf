@@ -3,69 +3,12 @@
 # =============================================================================
 # Creates a Neptune Analytics Graph database for Enterprise Memory with:
 # - Empty graph with zero replicas and 32 m-NCU capacity
-# - Private VPC endpoint via CloudFormation (see neptune-analytics-private-endpoint.tf)
+# - Private VPC endpoint via aws_vpc_endpoint (see neptune-analytics-private-endpoint.tf)
 # - Deletion protection enabled
-# - Security group allowing access from EKS cluster
+# - No public connectivity
 #
 # NOTE: Requires AWS provider >= 6.26.0 for aws_neptunegraph_graph support
-# CloudFormation backup version available in neptune-analytics-cloudformation.tf.txt
 # =============================================================================
-
-# -----------------------------------------------------------------------------
-# Security Group for Neptune Analytics
-# -----------------------------------------------------------------------------
-
-resource "aws_security_group" "neptune_analytics" {
-  name        = "${var.environment_name}-riai-enterprise-memory-neptune-sg"
-  description = "Security group for Neptune Analytics Graph (Enterprise Memory)"
-  vpc_id      = var.vpc_id
-
-  tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-enterprise-memory-neptune-sg"
-  })
-}
-
-# Inbound rule: Allow HTTPS (443) from EKS cluster security group
-resource "aws_vpc_security_group_ingress_rule" "neptune_analytics_https_from_eks" {
-  security_group_id            = aws_security_group.neptune_analytics.id
-  description                  = "Allow HTTPS from EKS cluster"
-  from_port                    = 443
-  to_port                      = 443
-  ip_protocol                  = "tcp"
-  referenced_security_group_id = var.eks_cluster_security_group_id
-
-  tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-enterprise-memory-neptune-from-eks"
-  })
-}
-
-# Outbound rule: Allow HTTPS (443) to internet
-resource "aws_vpc_security_group_egress_rule" "neptune_analytics_https_outbound" {
-  security_group_id = aws_security_group.neptune_analytics.id
-  description       = "Allow HTTPS to internet"
-  from_port         = 443
-  to_port           = 443
-  ip_protocol       = "tcp"
-  cidr_ipv4         = "0.0.0.0/0"
-
-  tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-enterprise-memory-neptune-https-out"
-  })
-}
-
-# Outbound rule: Allow HTTP (80) to internet
-resource "aws_vpc_security_group_egress_rule" "neptune_analytics_http_outbound" {
-  security_group_id = aws_security_group.neptune_analytics.id
-  description       = "Allow HTTP to internet"
-  from_port         = 80
-  to_port           = 80
-  ip_protocol       = "tcp"
-  cidr_ipv4         = "0.0.0.0/0"
-
-  tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-enterprise-memory-neptune-http-out"
-  })
-}
 
 # -----------------------------------------------------------------------------
 # Neptune Analytics Graph (Native Terraform)
@@ -103,10 +46,5 @@ output "neptune_analytics_graph_arn" {
 output "neptune_analytics_graph_endpoint" {
   description = "Neptune Analytics Graph endpoint"
   value       = aws_neptunegraph_graph.enterprise_memory.endpoint
-}
-
-output "neptune_analytics_security_group_id" {
-  description = "Security group ID for Neptune Analytics Graph"
-  value       = aws_security_group.neptune_analytics.id
 }
 

@@ -1,74 +1,91 @@
 # =============================================================================
-# Neptune Analytics Private Graph Endpoint (CloudFormation)
+# Neptune Analytics VPC Endpoint (Native Terraform)
 # =============================================================================
-# Creates a private VPC endpoint for Neptune Analytics Graph.
-# NOTE: Terraform AWS Provider does not support Private Graph Endpoints yet,
-# so we use CloudFormation via aws_cloudformation_stack resource.
+# Creates an Interface VPC Endpoint for Neptune Analytics service.
+# This allows private connectivity to Neptune Analytics from within the VPC.
+#
+# Benefits over CloudFormation Private Graph Endpoint:
+# - Native Terraform resource (no CloudFormation workaround)
+# - Service-level endpoint (not graph-specific, no timing issues)
+# - Works with any Neptune Analytics Graph in the region
+# - Automatic private DNS resolution
 #
 # Requirements:
-# - Neptune Graph must already exist (dependency on aws_neptunegraph_graph)
-# - Requires 2 private subnets in the VPC
+# - Requires private subnets in the VPC (at least 2 for HA)
 # - Security group controls access from EKS cluster
 # =============================================================================
 
-resource "aws_cloudformation_stack" "neptune_private_endpoint" {
-  name = "${var.environment_name}-riai-neptune-private-endpoint"
-
-  # Use lifecycle to ensure graph is fully available before creating endpoint
-  lifecycle {
-    create_before_destroy = false
-  }
-
-  template_body = jsonencode({
-    AWSTemplateFormatVersion = "2010-09-09"
-    Description = "Neptune Analytics Private Graph Endpoint for ${var.environment_name}"
-
-    Resources = {
-      NeptunePrivateGraphEndpoint = {
-        Type = "AWS::NeptuneGraph::PrivateGraphEndpoint"
-        Properties = {
-          GraphIdentifier = aws_neptunegraph_graph.enterprise_memory.id
-          VpcId = var.vpc_id
-          SubnetIds = slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids)))
-          SecurityGroupIds = [aws_security_group.neptune_analytics.id]
-        }
-      }
-    }
-
-    Outputs = {
-      PrivateEndpointId = {
-        Description = "Neptune Analytics Private Endpoint ID"
-        Value = { Ref = "NeptunePrivateGraphEndpoint" }
-      }
-      VpcId = {
-        Description = "VPC ID where the private endpoint is deployed"
-        Value = { "Fn::GetAtt" = ["NeptunePrivateGraphEndpoint", "VpcId"] }
-      }
-      VpcEndpointId = {
-        Description = "VPC Endpoint ID"
-        Value = { "Fn::GetAtt" = ["NeptunePrivateGraphEndpoint", "VpcEndpointId"] }
-      }
-    }
-  })
+# Security group for Neptune Analytics VPC Endpoint
+resource "aws_security_group" "neptune_vpc_endpoint" {
+  name        = "${var.environment_name}-riai-neptune-vpce-sg"
+  description = "Security group for Neptune Analytics VPC Endpoint"
+  vpc_id      = var.vpc_id
 
   tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-neptune-private-endpoint-stack"
+    Name = "${var.environment_name}-riai-neptune-vpce-sg"
   })
-
-  # Ensure graph exists before creating private endpoint
-  depends_on = [aws_neptunegraph_graph.enterprise_memory]
 }
+
+# Inbound rule: Allow HTTPS (443) from EKS cluster security group
+resource "aws_vpc_security_group_ingress_rule" "neptune_vpce_https_from_eks" {
+  security_group_id            = aws_security_group.neptune_vpc_endpoint.id
+  description                  = "Allow HTTPS from EKS cluster to Neptune VPC Endpoint"
+  from_port                    = 443
+  to_port                      = 443
+  ip_protocol                  = "tcp"
+  referenced_security_group_id = var.eks_cluster_security_group_id
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-riai-neptune-vpce-from-eks"
+  })
+}
+
+# Inbound rule: Allow Neptune Analytics port (8182) from EKS cluster
+resource "aws_vpc_security_group_ingress_rule" "neptune_vpce_graph_from_eks" {
+  security_group_id            = aws_security_group.neptune_vpc_endpoint.id
+  description                  = "Allow Neptune Analytics Graph access from EKS cluster"
+  from_port                    = 8182
+  to_port                      = 8182
+  ip_protocol                  = "tcp"
+  referenced_security_group_id = var.eks_cluster_security_group_id
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-riai-neptune-graph-from-eks"
+  })
+}
+
+# VPC Endpoint for Neptune Analytics service
+resource "aws_vpc_endpoint" "neptune_analytics" {
+  vpc_id              = var.vpc_id
+  service_name        = "com.amazonaws.${data.aws_region.current.name}.neptune-graph"
+  vpc_endpoint_type   = "Interface"
+  subnet_ids          = var.private_subnet_ids
+  security_group_ids  = [aws_security_group.neptune_vpc_endpoint.id]
+  private_dns_enabled = true
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-riai-neptune-analytics-vpce"
+  })
+}
+
+# Data source to get current AWS region
+data "aws_region" "current" {}
 
 # -----------------------------------------------------------------------------
 # Outputs
 # -----------------------------------------------------------------------------
 
-output "neptune_analytics_private_endpoint_id" {
-  description = "Neptune Analytics Private Endpoint ID"
-  value       = aws_cloudformation_stack.neptune_private_endpoint.outputs["PrivateEndpointId"]
-}
-
 output "neptune_analytics_vpc_endpoint_id" {
   description = "VPC Endpoint ID for Neptune Analytics"
-  value       = aws_cloudformation_stack.neptune_private_endpoint.outputs["VpcEndpointId"]
+  value       = aws_vpc_endpoint.neptune_analytics.id
+}
+
+output "neptune_analytics_vpc_endpoint_dns_entries" {
+  description = "DNS entries for Neptune Analytics VPC Endpoint"
+  value       = aws_vpc_endpoint.neptune_analytics.dns_entry
+}
+
+output "neptune_analytics_vpc_endpoint_state" {
+  description = "State of Neptune Analytics VPC Endpoint"
+  value       = aws_vpc_endpoint.neptune_analytics.state
 }
