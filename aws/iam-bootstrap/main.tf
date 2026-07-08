@@ -1054,25 +1054,18 @@ data "aws_iam_policy_document" "neptune_graph_access" {
     resources = ["*"]
   }
 
-  # CloudFormation permissions for Neptune Private Endpoints
-  # (Terraform AWS Provider does not support Private Graph Endpoints)
+  # EC2 VPC Endpoint permissions for Neptune Analytics private connectivity
   statement {
-    sid    = "CloudFormationForNeptune"
+    sid    = "VpcEndpointForNeptune"
     effect = "Allow"
     actions = [
-      "cloudformation:CreateStack",
-      "cloudformation:UpdateStack",
-      "cloudformation:DeleteStack",
-      "cloudformation:DescribeStacks",
-      "cloudformation:DescribeStackEvents",
-      "cloudformation:DescribeStackResources",
-      "cloudformation:GetTemplate",
-      "cloudformation:ValidateTemplate",
-      "cloudformation:ListStacks"
+      "ec2:CreateVpcEndpoint",
+      "ec2:DeleteVpcEndpoints",
+      "ec2:DescribeVpcEndpoints",
+      "ec2:ModifyVpcEndpoint",
+      "ec2:DescribeVpcEndpointServices"
     ]
-    resources = [
-      "arn:${local.aws_partition}:cloudformation:*:${local.aws_account_id}:stack/*-riai-neptune-*/*"
-    ]
+    resources = ["*"]
   }
 }
 
