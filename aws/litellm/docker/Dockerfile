@@ -17,7 +17,7 @@
 #   docker run -p 4000:4000 reinvention-ai/litellm:latest
 # =============================================================================
 
-ARG LITELLM_VERSION=v1.84.0
+ARG LITELLM_VERSION=v1.90.0
 FROM ghcr.io/berriai/litellm:${LITELLM_VERSION}
 
 LABEL maintainer="Reinvention.AI Platform Team"
@@ -46,7 +46,7 @@ RUN npm install -g \
 # is missing columns (e.g., source_url on LiteLLM_MCPServerTable), causing
 # runtime errors when the Prisma client expects them.
 RUN python -m pip install --no-cache-dir \
-    "litellm-proxy-extras==0.4.72" \
+    "litellm-proxy-extras==0.4.74" \
     mcp-server-fetch \
     skillz
 
