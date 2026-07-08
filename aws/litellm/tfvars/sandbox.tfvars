@@ -246,7 +246,7 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "bedrock-claude-opus-4-5"
+    model_name = "bedrock-claude-opus-4-5-us"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-opus-4-5-20251101-v1:0"
       aws_region_name = "us-east-1"
