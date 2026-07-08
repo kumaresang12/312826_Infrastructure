@@ -92,6 +92,18 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
+    model_name = "azure-whisper"
+    litellm_params = {
+      model       = "azure/azure-whisper"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-15-preview"
+    model_info = {
+      mode = "audio_transcription"
+    }
+    }
+  }, 
+  {
     model_name = "gpt-image-2"
     litellm_params = {
       model       = "azure/gpt-image-2"
