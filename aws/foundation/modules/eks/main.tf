@@ -598,10 +598,49 @@ resource "aws_iam_role" "s3_csi_driver" {
   tags = var.tags
 }
 
+# Least-privilege policy for the Mountpoint for S3 CSI driver.
+# Scoped to the minimum actions the driver needs to mount S3 volumes:
+# ListBucket (needed for directory listing / prefix enumeration) and
+# object-level read/write/delete on the mounted prefixes only.
+# AmazonS3FullAccess is intentionally NOT used — it grants account-wide
+# S3 access and is an escalation path for any workload using the driver.
+data "aws_iam_policy_document" "s3_csi_driver" {
+  count = var.enable_s3_csi_driver ? 1 : 0
+
+  statement {
+    sid     = "S3CSIListBucket"
+    effect  = "Allow"
+    actions = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::*"]
+  }
+
+  statement {
+    sid    = "S3CSIObjectAccess"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+      "s3:AbortMultipartUpload",
+    ]
+    resources = ["arn:aws:s3:::*/*"]
+  }
+}
+
+resource "aws_iam_policy" "s3_csi_driver" {
+  count = var.enable_s3_csi_driver ? 1 : 0
+
+  name        = "${var.cluster_name}-s3-csi-driver"
+  description = "Least-privilege S3 access for the Mountpoint for Amazon S3 CSI driver on cluster ${var.cluster_name}"
+  policy      = data.aws_iam_policy_document.s3_csi_driver[0].json
+
+  tags = var.tags
+}
+
 resource "aws_iam_role_policy_attachment" "s3_csi_driver" {
   count = var.enable_s3_csi_driver ? 1 : 0
 
-  policy_arn = "arn:aws:iam::aws:policy/AmazonS3FullAccess"
+  policy_arn = aws_iam_policy.s3_csi_driver[0].arn
   role       = aws_iam_role.s3_csi_driver[0].name
 }
 

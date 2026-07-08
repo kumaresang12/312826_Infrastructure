@@ -15,7 +15,8 @@ environment_type = "performance"
 # Faster sync for performance (30 seconds)
 opa_sync_interval_seconds = 30
 
-# Mirrors production retention to catch lifecycle-related issues pre-prod
+# Shorter retention than production (30d vs 90d), but enough to exercise
+# lifecycle-related behaviour pre-prod without the storage cost of production
 opa_s3_noncurrent_version_days = 30
 
 # Balanced — fast enough for perf testing, cost-controlled vs 5s

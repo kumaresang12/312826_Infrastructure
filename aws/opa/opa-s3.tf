@@ -42,8 +42,11 @@ resource "aws_s3_bucket_versioning" "opa_s3_versioning" {
 # each time. Non-current versions expire after opa_s3_noncurrent_version_days
 # (default 30). Expired delete markers are also cleaned up automatically.
 #
-# Rule 2 — opa/bundles/ (low-churn): keep only the 3 most recent non-current
-# versions of bundle.tar.gz for rollback, without unbounded growth.
+# Rule 2 — opa/bundles/ (low-churn): expire non-current versions older than
+# opa_s3_noncurrent_version_days, while retaining the 3 most recent non-current
+# versions of bundle.tar.gz for rollback. Both conditions must be met before a
+# version is deleted — the 3-version floor prevents premature deletion even if
+# versions are newer than the day threshold.
 resource "aws_s3_bucket_lifecycle_configuration" "opa_s3_lifecycle" {
   bucket = aws_s3_bucket.opa_s3_configmap.id
 
