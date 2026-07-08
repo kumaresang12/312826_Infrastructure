@@ -718,6 +718,7 @@ data "aws_iam_policy_document" "iam_access" {
         "autoscaling.amazonaws.com",
         "eks.amazonaws.com",
         "eks-nodegroup.amazonaws.com",
+        "eks-fargate.amazonaws.com",
         "elasticfilesystem.amazonaws.com",
         "wafv2.amazonaws.com",
       ]
