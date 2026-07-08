@@ -209,8 +209,8 @@ spec:
                 while IFS= read -r file; do
                   # Relative path without .json suffix, e.g.:
                   #   "v1/tenants/riai-sec/product_rules/canvas"
-                  rel="${file#$${DATA_DIR}/}"
-                  data_path="${rel%.json}"
+                  rel="$${file#$${DATA_DIR}/}"
+                  data_path="$${rel%.json}"
                   key=$(basename "$data_path")
 
                   opa_path_result=$(curl -sf "$${OPA_URL}/v1/data/$data_path") || continue
