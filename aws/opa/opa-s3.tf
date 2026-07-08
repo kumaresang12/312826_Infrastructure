@@ -35,6 +35,64 @@ resource "aws_s3_bucket_versioning" "opa_s3_versioning" {
   }
 }
 
+# Lifecycle rules for the OPA S3 bucket.
+#
+# Rule 1 — opa/data/ (high-churn): the data-persistence sidecar overwrites
+# files every opa_persist_interval_seconds seconds, creating a new S3 version
+# each time. Non-current versions expire after opa_s3_noncurrent_version_days
+# (default 30). Expired delete markers are also cleaned up automatically.
+#
+# Rule 2 — opa/bundles/ (low-churn): keep only the 3 most recent non-current
+# versions of bundle.tar.gz for rollback, without unbounded growth.
+resource "aws_s3_bucket_lifecycle_configuration" "opa_s3_lifecycle" {
+  bucket = aws_s3_bucket.opa_s3_configmap.id
+
+  rule {
+    id     = "expire-old-data-versions"
+    status = "Enabled"
+
+    filter {
+      prefix = "opa/data/"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.opa_s3_noncurrent_version_days
+    }
+
+    # Remove delete markers left after all versions of an object are gone,
+    # preventing marker accumulation on the opa/data/ prefix.
+    expiration {
+      expired_object_delete_marker = true
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+
+  rule {
+    id     = "cap-bundle-versions"
+    status = "Enabled"
+
+    filter {
+      prefix = "opa/bundles/"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days           = var.opa_s3_noncurrent_version_days
+      newer_noncurrent_versions = 3
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
 resource "aws_s3_object" "prefix_opa" {
   bucket  = aws_s3_bucket.opa_s3_configmap.id
   key     = "opa/"
@@ -47,72 +105,24 @@ resource "aws_s3_object" "prefix_bundles" {
   content = ""
 }
 
+# Upload OPA bundle to S3.
+# The bundle.tar.gz must exist at this path before running tofu apply.
+# Build it locally with: aws/opa/opa-config/build-bundle.sh
+# The etag ensures Terraform re-uploads the bundle whenever its content changes.
+resource "aws_s3_object" "opa_bundle" {
+  bucket = aws_s3_bucket.opa_s3_configmap.id
+  key    = "opa/bundles/bundle.tar.gz"
+  source = "${path.module}/opa-config/bundle.tar.gz"
+  etag   = filemd5("${path.module}/opa-config/bundle.tar.gz")
+
+  depends_on = [aws_s3_object.prefix_bundles]
+}
+
 # Persistence prefix for OPA Data API writes (mounted via Mountpoint for S3 CSI driver)
 resource "aws_s3_object" "prefix_data" {
   bucket  = aws_s3_bucket.opa_s3_configmap.id
   key     = "opa/data/"
   content = ""
-}
-
-# Upload OPA bundle to S3
-resource "aws_s3_object" "opa_bundle" {
-  count = length(fileset(path.module, "opa-config/bundle.tar.gz")) > 0 ? 1 : 0
-
-  bucket = aws_s3_bucket.opa_s3_configmap.id
-  key    = "opa/bundles/bundle.tar.gz"
-  source = "${path.module}/opa-config/bundle.tar.gz"
-
-  # source_hash is the authoritative change-detection trigger for the AWS
-  # provider: whenever the local file's MD5 changes, OpenTofu re-uploads the
-  # object regardless of what is stored in state. etag mirrors the hash so the
-  # S3 object's ETag attribute stays accurate after upload.
-  source_hash = filemd5("${path.module}/opa-config/bundle.tar.gz")
-  etag        = filemd5("${path.module}/opa-config/bundle.tar.gz")
-
-  # Metadata tags for tracking
-  metadata = {
-    "policy-version"   = var.opa_policy_version
-    "semantic-version" = var.opa_semantic_version
-    "git-revision"     = var.opa_revision
-    "github-run-id"    = var.opa_github_run_id
-    "environment"      = var.environment_name
-    "bundle-type"      = "opa-bundle"
-  }
-
-  tags = local.common_tags
-}
-
-# =============================================================================
-# Seed sample OPA data to the S3 File System prefix (opa/data/)
-# =============================================================================
-# Each JSON file under opa-config/data/ is uploaded to S3 at opa/data/<name>
-# and exposed at /var/opa/data/<name> by the Mountpoint S3 CSI driver.
-#
-# File-to-OPA-path convention (how the sidecar derives the REST path):
-#   poc.json           -> GET /v1/data/poc           -> data.poc
-#   business_units.json-> GET /v1/data/business_units-> data.business_units
-#   roles.json         -> GET /v1/data/roles         -> data.roles
-#
-# Do NOT add files named data.json at the root — OPA merges those at root
-# level but the sidecar would derive path "data" (data.data) which is wrong.
-# =============================================================================
-locals {
-  opa_data_files = fileset("${path.module}/opa-config/data", "**/*.json")
-}
-
-resource "aws_s3_object" "opa_data_seed" {
-  for_each = local.opa_data_files
-
-  bucket       = aws_s3_bucket.opa_s3_configmap.id
-  key          = "opa/data/${each.value}"
-  source       = "${path.module}/opa-config/data/${each.value}"
-  source_hash  = filemd5("${path.module}/opa-config/data/${each.value}")
-  etag         = filemd5("${path.module}/opa-config/data/${each.value}")
-  content_type = "application/json"
-
-  tags = merge(local.common_tags, {
-    "data-type" = "opa-sample-data"
-  })
 }
 
 data "aws_caller_identity" "current" {}
@@ -340,6 +350,7 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
     kubernetes_service_account.opa_sa,
     kubernetes_secret.opa_credentials,
     kubectl_manifest.opa_s3_persistence_pvc,
+    aws_s3_object.opa_bundle,
   ]
 }
 

@@ -16,7 +16,10 @@ opa_namespace = "opa"
 opa_sync_interval_seconds = 60
 
 # Data API persistence snapshot interval in seconds
-opa_persist_interval_seconds = 30
+opa_persist_interval_seconds = 5
+
+# Number of days to retain non-current S3 object versions (overridden per environment)
+opa_s3_noncurrent_version_days = 30
 
 # =============================================================================
 # Tagging Configuration (defaults)

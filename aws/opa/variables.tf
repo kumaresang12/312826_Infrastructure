@@ -43,35 +43,15 @@ variable "opa_sync_interval_seconds" {
 }
 
 variable "opa_persist_interval_seconds" {
-  description = "Interval in seconds for the persistence sidecar to snapshot the OPA Data API state to the S3-mounted volume"
+  description = "Interval in seconds for the persistence sidecar to snapshot the OPA Data API state to the S3-mounted volume. Lower values reduce data loss on crash but increase S3 PutObject request costs (each cycle writes one file per data key)."
+  type        = number
+  default     = 5
+}
+
+variable "opa_s3_noncurrent_version_days" {
+  description = "Days to retain non-current S3 object versions. The data-persistence sidecar writes every opa_persist_interval_seconds, so versions accumulate quickly. Set higher in production for a longer audit window."
   type        = number
   default     = 30
-}
-
-
-
-variable "opa_policy_version" {
-  description = "OPA policy version (e.g., v1, v2)"
-  type        = string
-  default     = "v1"
-}
-
-variable "opa_semantic_version" {
-  description = "OPA bundle semantic version (e.g., 0.0.1-alpha)"
-  type        = string
-  default     = "0.0.1-alpha"
-}
-
-variable "opa_revision" {
-  description = "Git revision (short SHA) of the policies repository"
-  type        = string
-  default     = "unknown"
-}
-
-variable "opa_github_run_id" {
-  description = "GitHub Actions run ID that built this bundle"
-  type        = string
-  default     = "manual"
 }
 
 variable "opa_bearer_token" {
