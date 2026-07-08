@@ -24,6 +24,37 @@ spec:
           persistentVolumeClaim:
             claimName: opa-s3-persistence-pvc
 
+      # ── Init container: remove stale flat root-level *.json files that
+      # conflict with nested directories synced by 312826_OPA_Policies before
+      # OPA starts. e.g. if both /var/opa/data/v1.json (written by the old
+      # data-persistence sidecar) and /var/opa/data/v1/ (synced by
+      # 312826_OPA_Policies) exist on the S3 mount, OPA will fail with a
+      # merge error. The directory wins; the flat file is deleted here so
+      # OPA starts cleanly on the next pod rollout.
+      initContainers:
+        - name: data-migration
+          image: alpine:3.20
+          env:
+            - name: DATA_DIR
+              value: "/var/opa/data"
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -uo pipefail
+              echo "data-migration: scanning $${DATA_DIR} for stale flat files ..."
+              find "$${DATA_DIR}" -maxdepth 1 -name "*.json" -type f | \
+              while IFS= read -r stale_file; do
+                dir_name="$${stale_file%.json}"
+                if [ -d "$dir_name" ]; then
+                  echo "Removing stale flat file conflicting with directory: $stale_file"
+                  rm -f "$stale_file"
+                fi
+              done
+              echo "data-migration: done."
+          volumeMounts:
+            - name: opa-s3-persistence
+              mountPath: /var/opa/data
+
       containers:
         # Sidecar: sync bundle from S3 + serve it locally
         - name: bundle-sync
