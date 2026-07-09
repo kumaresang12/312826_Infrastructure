@@ -154,13 +154,13 @@ resource "null_resource" "neptune_private_graph_endpoint" {
 
       # Poll for AVAILABLE status
       echo "Waiting for endpoint to become AVAILABLE..."
-      for i in $(seq 1 20); do
+      for i in $(seq 1 10); do
         sleep 30
         LIST_OUTPUT=$(aws neptune-graph list-private-graph-endpoints \
           --graph-identifier "$GRAPH_ID" \
           --region "$REGION" \
           --output json 2>&1)
-        echo "  [$i/20] $LIST_OUTPUT"
+        echo "  [$i/10] $LIST_OUTPUT"
         if echo "$LIST_OUTPUT" | grep -q '"AVAILABLE"'; then
           echo "Endpoint is AVAILABLE!"
           exit 0
@@ -170,7 +170,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
           exit 1
         fi
       done
-      echo "ERROR: Timeout after 10 minutes"
+      echo "ERROR: Timeout after 5 minutes"
       exit 1
     EOF
   }
