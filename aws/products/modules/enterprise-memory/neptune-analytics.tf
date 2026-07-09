@@ -18,8 +18,8 @@ resource "aws_neptunegraph_graph" "enterprise_memory" {
   graph_name          = "${var.environment_name}-riai-enterprise-memory-graph"
   provisioned_memory  = 32
   replica_count       = 0
-  deletion_protection = false
-  public_connectivity = true
+  deletion_protection = true
+  public_connectivity = false
 
   # No vector search configuration (vector search disabled)
   # Note: vector_search_dimension cannot be 0, so we omit the entire block
