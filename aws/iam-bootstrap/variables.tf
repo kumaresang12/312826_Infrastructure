@@ -239,6 +239,11 @@ variable "enable_kms_access" {
   default     = true
 }
 
+variable "enable_neptune_graph_access" {
+  description = "Enable permissions for Neptune Analytics Graph management"
+  type        = bool
+  default     = true
+}
 variable "enable_cloudwatch_logs_access" {
   description = "Enable permissions for CloudWatch Logs management (includes PutMetricFilter)"
   type        = bool
