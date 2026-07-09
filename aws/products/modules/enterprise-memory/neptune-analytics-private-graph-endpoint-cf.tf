@@ -127,7 +127,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
     graph_id         = aws_neptunegraph_graph.enterprise_memory.id
     vpc_id           = var.vpc_id
     security_group   = aws_security_group.neptune_vpc_endpoint.id
-    subnet_ids       = join(",", slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids))))
+    subnet_ids       = join(",", slice(var.private_subnet_ids, 0, 1))
     aws_region       = var.aws_region
     environment_name = var.environment_name
   }
@@ -194,26 +194,14 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         done
       fi
 
-      # Find default SG of the VPC (required alongside custom SG)
-      DEFAULT_SG=$(aws ec2 describe-security-groups \
-        --filters "Name=vpc-id,Values=$VPC_ID" "Name=group-name,Values=default" \
-        --region "$REGION" \
-        --query "SecurityGroups[0].GroupId" \
-        --output text 2>/dev/null || echo "")
-      echo "Default SG: '$DEFAULT_SG'"
-
-      SG_IDS="$SG_ID"
-      if [[ -n "$DEFAULT_SG" && "$DEFAULT_SG" != "None" && "$DEFAULT_SG" != "None" ]]; then
-        SG_IDS="$SG_ID $DEFAULT_SG"
-      fi
-      echo "Using SGs: $SG_IDS"
+      echo "Using SG: $SG_ID"
 
       echo "Creating private graph endpoint..."
       aws neptune-graph create-private-graph-endpoint \
         --graph-identifier "$GRAPH_ID" \
         --vpc-id "$VPC_ID" \
         --subnet-ids $SUBNET_IDS_SPACED \
-        --vpc-security-group-ids $SG_IDS \
+        --vpc-security-group-ids "$SG_ID" \
         --region "$REGION"
       CREATE_EXIT=$?
       echo "Create exit code: $CREATE_EXIT"
