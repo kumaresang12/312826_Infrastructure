@@ -200,4 +200,12 @@ locals {
       }
     }] : []
   )
+
+  # Helm values for CSI integration (merged unconditionally to avoid type issues)
+  # When CSI is disabled or no secrets defined, this produces an empty map
+  csi_helm_values = merge(
+    length(local.csi_volumes) > 0 ? { extraVolumes = local.csi_volumes } : {},
+    length(local.csi_volume_mounts) > 0 ? { extraVolumeMounts = local.csi_volume_mounts } : {},
+    length(local.csi_env_from) > 0 ? { envFrom = local.csi_env_from } : {}
+  )
 }

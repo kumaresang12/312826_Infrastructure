@@ -153,14 +153,9 @@ resource "helm_release" "litellm" {
       # ==========================================================================
       # Secrets Store CSI Driver Integration (ASCP)
       # When enabled, secrets are mounted via CSI and synced to K8s Secrets
+      # The csi_helm_values local handles empty cases to avoid type mismatch
       # ==========================================================================
-      var.enable_secrets_csi && length(local.csi_volumes) > 0 ? {
-        extraVolumes      = local.csi_volumes
-        extraVolumeMounts = local.csi_volume_mounts
-      } : {},
-      var.enable_secrets_csi && length(local.csi_env_from) > 0 ? {
-        envFrom = local.csi_env_from
-      } : {}
+      local.csi_helm_values
     ))),
     var.litellm_config_yaml != "" ? var.litellm_config_yaml : ""
   ]
