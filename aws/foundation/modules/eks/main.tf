@@ -123,12 +123,15 @@ resource "aws_eks_cluster" "main" {
     }
   }
 
-  # EKS Auto Mode - Networking (pod networking, NOT load balancing)
+  # EKS Auto Mode - Networking (elastic load balancing)
+  # NOTE: AWS requires compute, storage, and networking to all be enabled or disabled together.
+  # Enabling this installs a built-in LB controller, but it only acts on Kubernetes Ingress/Service
+  # resources with ALB annotations. Our Terraform-managed ALB is unaffected.
   dynamic "kubernetes_network_config" {
     for_each = var.enable_auto_mode ? [1] : []
     content {
       elastic_load_balancing {
-        enabled = false
+        enabled = true
       }
     }
   }
@@ -141,6 +144,7 @@ resource "aws_eks_cluster" "main" {
     aws_iam_role_policy_attachment.eks_compute_policy,
     aws_iam_role_policy_attachment.eks_block_storage_policy,
     aws_iam_role_policy_attachment.eks_networking_policy,
+    aws_iam_role_policy_attachment.eks_load_balancing_policy,
   ]
 
   tags = merge(var.tags, {
@@ -381,6 +385,12 @@ resource "aws_iam_role_policy_attachment" "eks_block_storage_policy" {
 resource "aws_iam_role_policy_attachment" "eks_networking_policy" {
   count      = var.enable_auto_mode ? 1 : 0
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSNetworkingPolicy"
+  role       = aws_iam_role.eks_cluster.name
+}
+
+resource "aws_iam_role_policy_attachment" "eks_load_balancing_policy" {
+  count      = var.enable_auto_mode ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKSLoadBalancingPolicy"
   role       = aws_iam_role.eks_cluster.name
 }
 
