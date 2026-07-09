@@ -127,7 +127,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
     graph_id         = aws_neptunegraph_graph.enterprise_memory.id
     vpc_id           = var.vpc_id
     security_group   = aws_security_group.neptune_vpc_endpoint.id
-    subnet_ids       = join(",", slice(var.private_subnet_ids, 0, 1))
+    subnet_ids       = "subnet-09c45eca3f0e3e18b" # TEST: hardcoded us-east-1b subnet
     aws_region       = var.aws_region
     environment_name = var.environment_name
   }
