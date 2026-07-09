@@ -92,9 +92,13 @@ resource "null_resource" "neptune_private_graph_endpoint" {
 
       # Create the endpoint
       echo "Creating private graph endpoint..."
+      # Convert comma-separated subnet IDs to space-separated for AWS CLI
+      SUBNET_IDS_SPACED=$(echo "${self.triggers.subnet_ids}" | tr ',' ' ')
+      echo "Subnet IDs: $SUBNET_IDS_SPACED"
       aws neptune-graph create-private-graph-endpoint \
         --graph-identifier "$GRAPH_ID" \
         --vpc-id "$VPC_ID" \
+        --subnet-ids $SUBNET_IDS_SPACED \
         --vpc-security-group-ids "$SG_ID" \
         --region "$REGION"
 
