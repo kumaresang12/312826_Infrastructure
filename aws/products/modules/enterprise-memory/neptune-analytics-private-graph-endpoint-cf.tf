@@ -120,12 +120,25 @@ resource "null_resource" "neptune_private_graph_endpoint" {
       fi
 
       # Create the endpoint - capture full output
+      # NOTE: default SG of the VPC is also required (discovered via Console testing)
+      DEFAULT_SG=$(aws ec2 describe-security-groups \
+        --filters "Name=vpc-id,Values=$VPC_ID" "Name=group-name,Values=default" \
+        --region "$REGION" \
+        --query "SecurityGroups[0].GroupId" \
+        --output text 2>/dev/null || echo "")
+      echo "Default SG: $DEFAULT_SG"
+      SG_IDS="$SG_ID"
+      if [[ -n "$DEFAULT_SG" && "$DEFAULT_SG" != "None" ]]; then
+        SG_IDS="$SG_ID $DEFAULT_SG"
+      fi
+      echo "Using SGs: $SG_IDS"
+
       echo "Creating private graph endpoint..."
       CREATE_OUTPUT=$(aws neptune-graph create-private-graph-endpoint \
         --graph-identifier "$GRAPH_ID" \
         --vpc-id "$VPC_ID" \
         --subnet-ids $SUBNET_IDS_SPACED \
-        --vpc-security-group-ids "$SG_ID" \
+        --vpc-security-group-ids $SG_IDS \
         --region "$REGION" \
         --output json 2>&1)
       CREATE_EXIT=$?
