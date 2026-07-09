@@ -242,6 +242,21 @@ variable "eks_addons_versions" {
   default     = {}
 }
 
+# =============================================================================
+# EKS Auto Mode Configuration
+# =============================================================================
+
+variable "enable_eks_auto_mode" {
+  description = "Enable EKS Auto Mode. When enabled, AWS manages compute (Karpenter), storage (EBS), and node lifecycle. Managed node groups and core add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI) are not needed."
+  type        = bool
+  default     = false
+}
+
+variable "eks_auto_mode_node_pools" {
+  description = "List of EKS Auto Mode node pools. Valid values: general-purpose, system"
+  type        = list(string)
+  default     = ["general-purpose", "system"]
+}
 
 # EFS Configuration
 variable "efs_enable" {

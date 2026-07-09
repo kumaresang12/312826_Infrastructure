@@ -21,7 +21,7 @@ resource "aws_ssm_parameter" "vpc_id" {
   value       = local.resolved_vpc_id
   description = "VPC ID for the environment"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -35,7 +35,7 @@ resource "aws_ssm_parameter" "vpc_cidr" {
   value       = local.resolved_vpc_cidr
   description = "VPC CIDR block"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -52,7 +52,7 @@ resource "aws_ssm_parameter" "eks_cluster_name" {
   value       = module.eks.cluster_name
   description = "EKS cluster name"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -66,7 +66,7 @@ resource "aws_ssm_parameter" "eks_cluster_endpoint" {
   value       = module.eks.cluster_endpoint
   description = "EKS cluster API endpoint"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -80,7 +80,7 @@ resource "aws_ssm_parameter" "eks_cluster_ca_certificate" {
   value       = module.eks.cluster_certificate_authority_data
   description = "EKS cluster CA certificate (base64 encoded)"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -94,7 +94,7 @@ resource "aws_ssm_parameter" "eks_oidc_provider_arn" {
   value       = module.eks.oidc_provider_arn
   description = "EKS OIDC provider ARN for IRSA"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -108,7 +108,7 @@ resource "aws_ssm_parameter" "eks_oidc_provider_url" {
   value       = module.eks.oidc_provider_url
   description = "EKS OIDC provider URL"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -122,7 +122,7 @@ resource "aws_ssm_parameter" "eks_kubernetes_version" {
   value       = var.kubernetes_version
   description = "Kubernetes version running on EKS"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -152,13 +152,13 @@ resource "aws_ssm_parameter" "eks_node_role_arn" {
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "efs_file_system_id" {
   count = var.efs_enable ? 1 : 0
-  
+
   name        = "${local.ssm_prefix}/efs/file_system_id"
   type        = "String"
   value       = module.efs[0].efs_id
   description = "EFS file system ID"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -168,13 +168,13 @@ resource "aws_ssm_parameter" "efs_file_system_id" {
 
 resource "aws_ssm_parameter" "efs_dns_name" {
   count = var.efs_enable ? 1 : 0
-  
+
   name        = "${local.ssm_prefix}/efs/dns_name"
   type        = "String"
   value       = module.efs[0].efs_dns_name
   description = "EFS DNS name for mounting"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -186,12 +186,14 @@ resource "aws_ssm_parameter" "efs_dns_name" {
 # Autoscaling Group Information (for downstream services)
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "autoscaling_group_name" {
+  count = var.enable_eks_auto_mode ? 0 : 1
+
   name        = "${local.ssm_prefix}/autoscaling/group_name"
   type        = "String"
   value       = module.eks.node_group_autoscaling_group_name
   description = "EKS node group autoscaling group name"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -208,7 +210,7 @@ resource "aws_ssm_parameter" "environment_name" {
   value       = var.environment_name
   description = "Environment name"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -222,7 +224,7 @@ resource "aws_ssm_parameter" "environment_type" {
   value       = var.environment_type
   description = "Environment type (sandbox, development, production)"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -236,7 +238,7 @@ resource "aws_ssm_parameter" "aws_account_id" {
   value       = data.aws_caller_identity.current.account_id
   description = "AWS Account ID"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -250,7 +252,7 @@ resource "aws_ssm_parameter" "aws_region" {
   value       = var.aws_region
   description = "AWS Region"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {
@@ -264,7 +266,7 @@ resource "aws_ssm_parameter" "subdomain_name" {
   value       = local.subdomain_name
   description = "Subdomain for external URLs (may differ from environment_name for Blue-Green deployments)"
   overwrite   = true
-  
+
   tags = local.common_tags
 
   lifecycle {

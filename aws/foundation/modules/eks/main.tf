@@ -103,11 +103,44 @@ resource "aws_eks_cluster" "main" {
     authentication_mode = var.access_config_authentication_mode
   }
 
+  # EKS Auto Mode - Compute configuration
+  dynamic "compute_config" {
+    for_each = var.enable_auto_mode ? [1] : []
+    content {
+      enabled       = true
+      node_pools    = var.auto_mode_node_pools
+      node_role_arn = aws_iam_role.auto_mode_nodes[0].arn
+    }
+  }
+
+  # EKS Auto Mode - Storage configuration (EBS managed by Auto Mode)
+  dynamic "storage_config" {
+    for_each = var.enable_auto_mode ? [1] : []
+    content {
+      block_storage {
+        enabled = true
+      }
+    }
+  }
+
+  # EKS Auto Mode - Networking (pod networking, NOT load balancing)
+  dynamic "kubernetes_network_config" {
+    for_each = var.enable_auto_mode ? [1] : []
+    content {
+      elastic_load_balancing {
+        enabled = false
+      }
+    }
+  }
+
   enabled_cluster_log_types = var.enabled_cluster_log_types
 
   depends_on = [
     aws_iam_role_policy_attachment.eks_cluster_policy,
     aws_iam_role_policy_attachment.eks_vpc_resource_controller,
+    aws_iam_role_policy_attachment.eks_compute_policy,
+    aws_iam_role_policy_attachment.eks_block_storage_policy,
+    aws_iam_role_policy_attachment.eks_networking_policy,
   ]
 
   tags = merge(var.tags, {
@@ -268,6 +301,8 @@ resource "aws_iam_openid_connect_provider" "eks" {
 
 # EKS Node Group
 resource "aws_eks_node_group" "main" {
+  count = var.enable_auto_mode ? 0 : 1
+
   cluster_name    = aws_eks_cluster.main.name
   node_group_name = var.node_group_name != null ? var.node_group_name : "${var.cluster_name}-nodes"
   node_role_arn   = aws_iam_role.eks_nodes.arn
@@ -308,7 +343,7 @@ resource "aws_iam_role" "eks_cluster" {
 
   assume_role_policy = jsonencode({
     Statement = [{
-      Action = "sts:AssumeRole"
+      Action = var.enable_auto_mode ? ["sts:AssumeRole", "sts:TagSession"] : ["sts:AssumeRole"]
       Effect = "Allow"
       Principal = {
         Service = "eks.amazonaws.com"
@@ -327,6 +362,25 @@ resource "aws_iam_role_policy_attachment" "eks_cluster_policy" {
 
 resource "aws_iam_role_policy_attachment" "eks_vpc_resource_controller" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSVPCResourceController"
+  role       = aws_iam_role.eks_cluster.name
+}
+
+# EKS Auto Mode - Additional cluster role policies
+resource "aws_iam_role_policy_attachment" "eks_compute_policy" {
+  count      = var.enable_auto_mode ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKSComputePolicy"
+  role       = aws_iam_role.eks_cluster.name
+}
+
+resource "aws_iam_role_policy_attachment" "eks_block_storage_policy" {
+  count      = var.enable_auto_mode ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKSBlockStoragePolicy"
+  role       = aws_iam_role.eks_cluster.name
+}
+
+resource "aws_iam_role_policy_attachment" "eks_networking_policy" {
+  count      = var.enable_auto_mode ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKSNetworkingPolicy"
   role       = aws_iam_role.eks_cluster.name
 }
 
@@ -363,9 +417,43 @@ resource "aws_iam_role_policy_attachment" "eks_container_registry_policy" {
   role       = aws_iam_role.eks_nodes.name
 }
 
+# =============================================================================
+# EKS Auto Mode Node IAM Role
+# =============================================================================
+resource "aws_iam_role" "auto_mode_nodes" {
+  count = var.enable_auto_mode ? 1 : 0
+
+  name = "${var.cluster_name}-auto-node-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = {
+        Service = "ec2.amazonaws.com"
+      }
+    }]
+  })
+
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "auto_mode_worker_node_minimal" {
+  count      = var.enable_auto_mode ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKSWorkerNodeMinimalPolicy"
+  role       = aws_iam_role.auto_mode_nodes[0].name
+}
+
+resource "aws_iam_role_policy_attachment" "auto_mode_ecr_pull" {
+  count      = var.enable_auto_mode ? 1 : 0
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly"
+  role       = aws_iam_role.auto_mode_nodes[0].name
+}
+
 # EKS Add-ons
 resource "aws_eks_addon" "coredns" {
-  count = var.enable_coredns ? 1 : 0
+  count = var.enable_coredns && !var.enable_auto_mode ? 1 : 0
 
   cluster_name                    = aws_eks_cluster.main.name
   addon_name                      = "coredns"
@@ -380,7 +468,7 @@ resource "aws_eks_addon" "coredns" {
 }
 
 resource "aws_eks_addon" "kube_proxy" {
-  count = var.enable_kube_proxy ? 1 : 0
+  count = var.enable_kube_proxy && !var.enable_auto_mode ? 1 : 0
 
   cluster_name                    = aws_eks_cluster.main.name
   addon_name                      = "kube-proxy"
@@ -393,7 +481,7 @@ resource "aws_eks_addon" "kube_proxy" {
 }
 
 resource "aws_eks_addon" "vpc_cni" {
-  count = var.enable_vpc_cni ? 1 : 0
+  count = var.enable_vpc_cni && !var.enable_auto_mode ? 1 : 0
 
   cluster_name                    = aws_eks_cluster.main.name
   addon_name                      = "vpc-cni"
@@ -406,7 +494,7 @@ resource "aws_eks_addon" "vpc_cni" {
 }
 
 resource "aws_eks_addon" "ebs_csi_driver" {
-  count = var.enable_ebs_csi_driver ? 1 : 0
+  count = var.enable_ebs_csi_driver && !var.enable_auto_mode ? 1 : 0
 
   cluster_name                    = aws_eks_cluster.main.name
   addon_name                      = "aws-ebs-csi-driver"
@@ -441,7 +529,7 @@ resource "aws_eks_addon" "efs_csi_driver" {
 
   depends_on = [
     aws_iam_role_policy_attachment.efs_csi_driver,
-    aws_eks_node_group.main
+    aws_eks_cluster.main,
   ]
 
   tags = var.tags
@@ -459,7 +547,7 @@ resource "aws_eks_addon" "cloudwatch_observability" {
 
   depends_on = [
     aws_iam_role_policy_attachment.cloudwatch_observability,
-    aws_eks_node_group.main
+    aws_eks_cluster.main,
   ]
 
   tags = var.tags

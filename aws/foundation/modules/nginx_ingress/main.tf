@@ -177,11 +177,11 @@ resource "helm_release" "nginx_ingress" {
 # -----------------------------------------------------------------------------
 resource "aws_lb_target_group" "nginx_ingress" {
   name     = "${var.name_prefix}-nginx-tg"
-  port     = var.node_port_http
+  port     = var.enable_auto_mode ? 80 : var.node_port_http
   protocol = "HTTP"
   vpc_id   = var.vpc_id
 
-  target_type = "instance"
+  target_type = var.enable_auto_mode ? "ip" : "instance"
 
   health_check {
     enabled             = true
@@ -190,7 +190,7 @@ resource "aws_lb_target_group" "nginx_ingress" {
     timeout             = 5
     interval            = 30
     path                = "/"
-    port                = tostring(var.node_port_http)
+    port                = var.enable_auto_mode ? "traffic-port" : tostring(var.node_port_http)
     protocol            = "HTTP"
     matcher             = "404"
   }
@@ -201,8 +201,6 @@ resource "aws_lb_target_group" "nginx_ingress" {
 
   lifecycle {
     create_before_destroy = true
-    # Ignore port changes during plan when the data source value is computed
-    # The NodePort doesn't change unless the Kubernetes service is recreated
     ignore_changes = [port]
   }
 
@@ -232,10 +230,38 @@ resource "aws_lb_listener_rule" "nginx_ingress" {
   })
 }
 
-# -----------------------------------------------------------------------------
-# Auto-register EKS nodes into the NGINX target group
-# -----------------------------------------------------------------------------
+# ASG attachment for instance-based target group (standard mode only)
 resource "aws_autoscaling_attachment" "nginx_ingress" {
+  count = var.enable_auto_mode ? 0 : 1
+
   autoscaling_group_name = var.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.nginx_ingress.arn
+}
+
+# -----------------------------------------------------------------------------
+# TargetGroupBinding for Auto Mode (IP-based target registration)
+# Requires AWS Load Balancer Controller to be installed in the cluster.
+# The LB Controller watches TargetGroupBinding CRDs and registers pod IPs.
+# -----------------------------------------------------------------------------
+resource "kubernetes_manifest" "nginx_target_group_binding" {
+  count = var.enable_auto_mode ? 1 : 0
+
+  manifest = {
+    apiVersion = "elbv2.k8s.aws/v1beta1"
+    kind       = "TargetGroupBinding"
+    metadata = {
+      name      = "nginx-ingress-tgb"
+      namespace = var.namespace
+    }
+    spec = {
+      serviceRef = {
+        name = "ingress-nginx-controller"
+        port = 80
+      }
+      targetGroupARN = aws_lb_target_group.nginx_ingress.arn
+      targetType     = "ip"
+    }
+  }
+
+  depends_on = [helm_release.nginx_ingress]
 }

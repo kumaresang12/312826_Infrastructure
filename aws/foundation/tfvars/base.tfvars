@@ -75,6 +75,18 @@ eks_addons_versions = {
 }
 
 # =============================================================================
+# EKS Auto Mode Configuration
+# =============================================================================
+# When enabled, AWS manages compute, storage, and node lifecycle.
+# Managed node groups, CoreDNS, kube-proxy, VPC CNI, and EBS CSI add-ons
+# are automatically provided by Auto Mode and should not be deployed separately.
+# The ALB remains Terraform-managed (elastic_load_balancing is NOT enabled).
+# =============================================================================
+
+enable_eks_auto_mode     = true
+eks_auto_mode_node_pools = ["general-purpose", "system"]
+
+# =============================================================================
 # EFS Configuration
 # =============================================================================
 

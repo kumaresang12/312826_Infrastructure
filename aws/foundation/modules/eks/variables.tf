@@ -110,6 +110,22 @@ variable "enabled_cluster_log_types" {
   default     = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
 }
 
+# =============================================================================
+# EKS Auto Mode Configuration
+# =============================================================================
+
+variable "enable_auto_mode" {
+  description = "Enable EKS Auto Mode. When enabled, AWS manages compute, storage, and node lifecycle. Managed node groups and most add-ons are not needed."
+  type        = bool
+  default     = false
+}
+
+variable "auto_mode_node_pools" {
+  description = "List of EKS Auto Mode node pools to create. Valid values: general-purpose, system"
+  type        = list(string)
+  default     = ["general-purpose", "system"]
+}
+
 # Node Group Configuration
 variable "node_group_name" {
   description = "Name for the EKS node group"

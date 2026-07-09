@@ -67,8 +67,15 @@ variable "alb_path_patterns" {
 }
 
 variable "autoscaling_group_name" {
-  description = "Name of the EKS node group autoscaling group (for target registration)"
+  description = "Name of the EKS node group autoscaling group (for target registration). Not used when Auto Mode is enabled."
   type        = string
+  default     = null
+}
+
+variable "enable_auto_mode" {
+  description = "Whether EKS Auto Mode is enabled. Changes target group type from instance to ip."
+  type        = bool
+  default     = false
 }
 
 # -----------------------------------------------------------------------------

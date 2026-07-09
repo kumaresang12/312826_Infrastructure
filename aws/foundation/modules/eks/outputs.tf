@@ -44,25 +44,25 @@ output "cluster_certificate_authority_data" {
   value       = aws_eks_cluster.main.certificate_authority[0].data
 }
 
-# Node Group Outputs
+# Node Group Outputs (null when Auto Mode is enabled)
 output "node_group_arn" {
   description = "Amazon Resource Name (ARN) of the EKS Node Group"
-  value       = aws_eks_node_group.main.arn
+  value       = var.enable_auto_mode ? null : aws_eks_node_group.main[0].arn
 }
 
 output "node_group_status" {
   description = "Status of the EKS Node Group"
-  value       = aws_eks_node_group.main.status
+  value       = var.enable_auto_mode ? null : aws_eks_node_group.main[0].status
 }
 
 output "node_group_capacity_type" {
   description = "Type of capacity associated with the EKS Node Group"
-  value       = aws_eks_node_group.main.capacity_type
+  value       = var.enable_auto_mode ? null : aws_eks_node_group.main[0].capacity_type
 }
 
 output "node_group_instance_types" {
   description = "Set of instance types associated with the EKS Node Group"
-  value       = aws_eks_node_group.main.instance_types
+  value       = var.enable_auto_mode ? null : aws_eks_node_group.main[0].instance_types
 }
 
 # IAM Role Outputs
@@ -77,13 +77,13 @@ output "cluster_iam_role_arn" {
 }
 
 output "node_group_iam_role_name" {
-  description = "IAM role name associated with EKS node group"
-  value       = aws_iam_role.eks_nodes.name
+  description = "IAM role name associated with EKS node group (Auto Mode node role when enabled)"
+  value       = var.enable_auto_mode ? aws_iam_role.auto_mode_nodes[0].name : aws_iam_role.eks_nodes.name
 }
 
 output "node_group_iam_role_arn" {
-  description = "IAM role ARN associated with EKS node group"
-  value       = aws_iam_role.eks_nodes.arn
+  description = "IAM role ARN associated with EKS node group (Auto Mode node role when enabled)"
+  value       = var.enable_auto_mode ? aws_iam_role.auto_mode_nodes[0].arn : aws_iam_role.eks_nodes.arn
 }
 
 # OIDC Provider Outputs
@@ -112,13 +112,23 @@ output "cluster_name" {
 
 # Node Group Name
 output "node_group_name" {
-  description = "The name of the EKS node group"
-  value       = aws_eks_node_group.main.node_group_name
+  description = "The name of the EKS node group (null when Auto Mode is enabled)"
+  value       = var.enable_auto_mode ? null : aws_eks_node_group.main[0].node_group_name
 }
 
 # Autoscaling Group Name (for downstream services)
 output "node_group_autoscaling_group_name" {
-  description = "Name of the autoscaling group for the EKS node group"
-  value       = aws_eks_node_group.main.resources[0].autoscaling_groups[0].name
+  description = "Name of the autoscaling group for the EKS node group (null when Auto Mode is enabled)"
+  value       = var.enable_auto_mode ? null : aws_eks_node_group.main[0].resources[0].autoscaling_groups[0].name
 }
 
+# Auto Mode outputs
+output "auto_mode_enabled" {
+  description = "Whether EKS Auto Mode is enabled"
+  value       = var.enable_auto_mode
+}
+
+output "auto_mode_node_role_arn" {
+  description = "ARN of the Auto Mode node IAM role"
+  value       = var.enable_auto_mode ? aws_iam_role.auto_mode_nodes[0].arn : null
+}

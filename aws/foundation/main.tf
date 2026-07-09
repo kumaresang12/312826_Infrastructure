@@ -92,6 +92,10 @@ module "eks" {
   enable_cloudwatch_observability = var.eks_enable_cloudwatch_observability
   addons_versions                 = var.eks_addons_versions
 
+  # Auto Mode configuration
+  enable_auto_mode     = var.enable_eks_auto_mode
+  auto_mode_node_pools = var.eks_auto_mode_node_pools
+
   tags = local.common_tags
 }
 
@@ -365,7 +369,8 @@ module "nginx_ingress" {
   alb_https_listener_arn     = module.alb[0].https_listener_arn
   alb_listener_rule_priority = var.nginx_ingress_alb_rule_priority
   alb_path_patterns          = var.nginx_ingress_alb_path_patterns
-  autoscaling_group_name     = module.eks.node_group_autoscaling_group_name
+  autoscaling_group_name     = var.enable_eks_auto_mode ? null : module.eks.node_group_autoscaling_group_name
+  enable_auto_mode           = var.enable_eks_auto_mode
 
   # Network
   vpc_id   = local.resolved_vpc_id

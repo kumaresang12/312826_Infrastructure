@@ -56,8 +56,13 @@ output "eks_oidc_provider_url" {
 }
 
 output "eks_node_group_name" {
-  description = "EKS node group name"
+  description = "EKS node group name (null when Auto Mode is enabled)"
   value       = module.eks.node_group_name
+}
+
+output "eks_auto_mode_enabled" {
+  description = "Whether EKS Auto Mode is enabled"
+  value       = var.enable_eks_auto_mode
 }
 
 # =============================================================================
