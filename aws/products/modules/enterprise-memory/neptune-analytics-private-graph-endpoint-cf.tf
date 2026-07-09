@@ -51,56 +51,97 @@ resource "aws_vpc_security_group_ingress_rule" "neptune_vpce_graph_from_eks" {
   })
 }
 
-resource "aws_cloudformation_stack" "neptune_private_graph_endpoint" {
-  name = "${var.environment_name}-riai-enterprise-memory-neptune-pge"
-
-  # CloudFormation will handle waiting for the graph to be available
+resource "null_resource" "neptune_private_graph_endpoint" {
   depends_on = [aws_neptunegraph_graph.enterprise_memory]
 
-  template_body = jsonencode({
-    AWSTemplateFormatVersion = "2010-09-09"
-    Description              = "Neptune Analytics Private Graph Endpoint for Enterprise Memory"
+  triggers = {
+    graph_id         = aws_neptunegraph_graph.enterprise_memory.id
+    vpc_id           = var.vpc_id
+    security_group   = aws_security_group.neptune_vpc_endpoint.id
+    subnet_ids       = join(",", slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids))))
+    aws_region       = var.aws_region
+  }
 
-    Resources = {
-      PrivateGraphEndpoint = {
-        Type = "AWS::NeptuneGraph::PrivateGraphEndpoint"
-        Properties = {
-          # Use Graph ID (not ARN) - must match pattern: g-[a-z0-9]{10}
-          GraphIdentifier  = aws_neptunegraph_graph.enterprise_memory.id
-          VpcId            = var.vpc_id
-          SubnetIds        = slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids)))
-          SecurityGroupIds = [aws_security_group.neptune_vpc_endpoint.id]
-        }
-      }
-    }
+  provisioner "local-exec" {
+    command = <<-EOF
+      set -e
+      GRAPH_ID="${self.triggers.graph_id}"
+      VPC_ID="${self.triggers.vpc_id}"
+      SG_ID="${self.triggers.security_group}"
+      REGION="${self.triggers.aws_region}"
 
-    Outputs = {
-      PrivateGraphEndpointId = {
-        Description = "Private Graph Endpoint ID"
-        Value       = { Ref = "PrivateGraphEndpoint" }
-      }
-      VpcEndpointId = {
-        Description = "VPC Endpoint ID"
-        Value       = { "Fn::GetAtt" = ["PrivateGraphEndpoint", "VpcEndpointId"] }
-      }
-    }
-  })
+      echo "=== Neptune Private Graph Endpoint ==="
+      echo "Graph ID:  $GRAPH_ID"
+      echo "VPC ID:    $VPC_ID"
+      echo "Region:    $REGION"
 
-  tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-enterprise-memory-neptune-pge"
-  })
+      # Check if endpoint already exists
+      EXISTING=$(aws neptune-graph get-private-graph-endpoint \
+        --graph-identifier "$GRAPH_ID" \
+        --vpc-id "$VPC_ID" \
+        --region "$REGION" \
+        --query 'status' \
+        --output text 2>&1 || echo "NOT_FOUND")
+
+      echo "Current endpoint status: $EXISTING"
+
+      if [[ "$EXISTING" == "AVAILABLE" ]]; then
+        echo "Endpoint already AVAILABLE - nothing to do."
+        exit 0
+      fi
+
+      # Create the endpoint
+      echo "Creating private graph endpoint..."
+      aws neptune-graph create-private-graph-endpoint \
+        --graph-identifier "$GRAPH_ID" \
+        --vpc-id "$VPC_ID" \
+        --security-group-ids "$SG_ID" \
+        --region "$REGION"
+
+      # Poll until AVAILABLE or FAILED
+      echo "Waiting for endpoint to become AVAILABLE..."
+      for i in $(seq 1 30); do
+        sleep 30
+        STATUS=$(aws neptune-graph get-private-graph-endpoint \
+          --graph-identifier "$GRAPH_ID" \
+          --vpc-id "$VPC_ID" \
+          --region "$REGION" \
+          --query 'status' \
+          --output text 2>&1 || echo "NOT_FOUND")
+        echo "  [$i/30] Status: $STATUS"
+        if [[ "$STATUS" == "AVAILABLE" ]]; then
+          echo "Endpoint is AVAILABLE!"
+          exit 0
+        elif [[ "$STATUS" == "FAILED" || "$STATUS" == "NOT_FOUND" ]]; then
+          echo "ERROR: Endpoint creation failed with status: $STATUS"
+          exit 1
+        fi
+      done
+      echo "ERROR: Timeout waiting for endpoint after 15 minutes"
+      exit 1
+    EOF
+    interpreter = ["bash", "-c"]
+  }
+
+  provisioner "local-exec" {
+    when       = destroy
+    on_failure = continue
+    command    = <<-EOF
+      aws neptune-graph delete-private-graph-endpoint \
+        --graph-identifier "${self.triggers.graph_id}" \
+        --vpc-id "${self.triggers.vpc_id}" \
+        --region "${self.triggers.aws_region}" || true
+    EOF
+    interpreter = ["bash", "-c"]
+  }
 }
 
 # -----------------------------------------------------------------------------
 # Outputs
 # -----------------------------------------------------------------------------
 
-output "neptune_private_graph_endpoint_id" {
-  description = "Private Graph Endpoint ID"
-  value       = aws_cloudformation_stack.neptune_private_graph_endpoint.outputs["PrivateGraphEndpointId"]
-}
-
-output "neptune_private_graph_vpc_endpoint_id" {
-  description = "VPC Endpoint ID created by Private Graph Endpoint"
-  value       = aws_cloudformation_stack.neptune_private_graph_endpoint.outputs["VpcEndpointId"]
+output "neptune_private_graph_endpoint_vpc_id" {
+  description = "VPC ID for which the Private Graph Endpoint was created"
+  value       = var.vpc_id
+  depends_on  = [null_resource.neptune_private_graph_endpoint]
 }
