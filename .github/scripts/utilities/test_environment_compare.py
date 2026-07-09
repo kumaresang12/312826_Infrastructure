@@ -2604,6 +2604,85 @@ class TestDev01NVAdobeComparison:
 
 
 # ===========================================================================
+# Test: LiteLLM secret keys have schema rules (zero fallback)
+# ===========================================================================
+
+
+class TestLitellmSecretKeysSchemaZeroFallback:
+    """Verify all LiteLLM secret keys have explicit schema rules so no fallback findings occur.
+
+    These keys come from:
+    - Secret/litellm-dbcredentials: password, postgres-password, username
+    - Secret/litellm-masterkey: masterkey
+    - Secret/litellm-postgresql: password, postgres-password
+    """
+
+    def _load_litellm_schema(self):
+        schema_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+        schema_path = os.path.join(schema_dir, "litellm.schema.yaml")
+        schema = load_schema(schema_path)
+        assert schema, "litellm.schema.yaml must be loadable"
+        return schema
+
+    def test_password_has_schema_rule(self):
+        schema = self._load_litellm_schema()
+        settings = schema.get("settings", {})
+        assert "password" in settings, "password key must have a schema entry"
+        assert settings["password"]["compare_mode"] == "policy"
+
+    def test_postgres_password_has_schema_rule(self):
+        schema = self._load_litellm_schema()
+        settings = schema.get("settings", {})
+        assert "postgres-password" in settings, "postgres-password key must have a schema entry"
+        assert settings["postgres-password"]["compare_mode"] == "policy"
+
+    def test_username_has_schema_rule(self):
+        schema = self._load_litellm_schema()
+        settings = schema.get("settings", {})
+        assert "username" in settings, "username key must have a schema entry"
+        assert settings["username"]["compare_mode"] == "policy"
+
+    def test_masterkey_has_schema_rule(self):
+        schema = self._load_litellm_schema()
+        settings = schema.get("settings", {})
+        assert "masterkey" in settings, "masterkey key must have a schema entry"
+        assert settings["masterkey"]["compare_mode"] == "policy"
+
+    def test_all_litellm_secret_keys_covered(self):
+        """Comprehensive check: all 6 fallback secret keys from dev01->adobe comparison are covered."""
+        schema = self._load_litellm_schema()
+        settings = schema.get("settings", {})
+        expected_keys = ["password", "postgres-password", "username", "masterkey"]
+        missing = [k for k in expected_keys if k not in settings]
+        assert not missing, f"Secret keys missing from litellm schema: {missing}"
+
+    def test_password_uniqueness_policy(self):
+        """password must enforce uniqueness to prevent cross-env reuse."""
+        schema = self._load_litellm_schema()
+        entry = schema["settings"]["password"]
+        assert entry["policy"].get("uniqueness") == "unique_required"
+
+    def test_masterkey_uniqueness_policy(self):
+        """masterkey must enforce uniqueness to prevent cross-env access."""
+        schema = self._load_litellm_schema()
+        entry = schema["settings"]["masterkey"]
+        assert entry["policy"].get("uniqueness") == "unique_required"
+
+    def test_no_fallback_for_litellm_secret_keys(self):
+        """Simulate schema classification for each secret key to confirm zero fallback."""
+        schema = self._load_litellm_schema()
+        resource_rules = ec.get_resource_rules(schema)
+
+        secret_keys = ["password", "postgres-password", "username", "masterkey"]
+        for key in secret_keys:
+            coverage = ec._empty_schema_coverage()
+            diff = {"resource_name": key, "category": "Secret", "severity": "warning"}
+            ec._classify_finding_schema_coverage(diff, schema, resource_rules, coverage)
+            assert coverage["by_fallback"] == 0, f"Key \''{key}'\'' fell through to fallback"
+            assert coverage["by_schema_rule"] == 1, f"Key \''{key}'\'' not classified as schema rule"
+
+
+# ===========================================================================
 # Run tests standalone
 # ===========================================================================
 

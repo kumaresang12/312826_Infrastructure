@@ -349,6 +349,56 @@ settings:
     review_needed: false
     notes: "Runtime contract checks active LiteLLM app pod health and ignores completed job pods."
 
+  # --- Secret/litellm-dbcredentials keys ---
+  # These keys are from the litellm-dbcredentials Kubernetes Secret.
+  # Raw values are collected as fingerprints only; policy validates structure.
+  password:
+    severity: warning
+    compare_mode: policy
+    review_needed: false
+    policy:
+      min_length: 12
+      required_classes:
+        - lower
+        - digit
+      uniqueness: unique_required
+    notes: "Database password from litellm-dbcredentials Secret. Validate fingerprint policy; raw value never exposed."
+
+  postgres-password:
+    severity: warning
+    compare_mode: policy
+    review_needed: false
+    policy:
+      min_length: 12
+      required_classes:
+        - lower
+        - digit
+      uniqueness: unique_required
+    notes: "PostgreSQL password from litellm-dbcredentials/litellm-postgresql Secret. Validate fingerprint policy; raw value never exposed."
+
+  username:
+    severity: info
+    compare_mode: policy
+    review_needed: false
+    policy:
+      min_length: 1
+      required_classes:
+        - lower
+    notes: "Database username from litellm-dbcredentials Secret. Not sensitive enough for uniqueness enforcement; same username across environments is acceptable."
+
+  # --- Secret/litellm-masterkey keys ---
+  masterkey:
+    severity: warning
+    compare_mode: policy
+    review_needed: false
+    policy:
+      min_length: 16
+      required_classes:
+        - lower
+        - digit
+      uniqueness: unique_required
+    notes: "LiteLLM master API key. Must be unique per environment to prevent cross-environment access. Validate fingerprint policy; raw value never exposed."
+
 resource_rules:
   - id: ignore-litellm-config-configmap
     kind: ConfigMap
