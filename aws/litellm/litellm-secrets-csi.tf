@@ -25,6 +25,59 @@
 # =============================================================================
 
 # -----------------------------------------------------------------------------
+# Locals for grouping secrets by secret_name (required for ASCP)
+# When extracting multiple keys from the same secret, they must be in ONE entry
+# with multiple jmesPath items. Duplicate objectName entries cause mount errors.
+# -----------------------------------------------------------------------------
+locals {
+  # Group model secrets by secret_name for jmesPath consolidation
+  # Result: { "riai/sandbox/azure-openai" = { "API_KEY" = {...}, "ENDPOINT" = {...} }, ... }
+  model_secrets_with_key = {
+    for env_var, config in var.litellm_model_secrets :
+    env_var => config
+    if config.secret_key != ""
+  }
+
+  model_secrets_grouped = {
+    for secret_name in distinct([for k, v in local.model_secrets_with_key : v.secret_name]) :
+    secret_name => {
+      for env_var, config in local.model_secrets_with_key :
+      env_var => config
+      if config.secret_name == secret_name
+    }
+  }
+
+  # Whole-secret entries (no jmesPath needed)
+  model_secrets_whole = {
+    for env_var, config in var.litellm_model_secrets :
+    env_var => config
+    if config.secret_key == ""
+  }
+
+  # Same grouping for MCP secrets
+  mcp_secrets_with_key = {
+    for env_var, config in var.litellm_mcp_secrets :
+    env_var => config
+    if config.secret_key != ""
+  }
+
+  mcp_secrets_grouped = {
+    for secret_name in distinct([for k, v in local.mcp_secrets_with_key : v.secret_name]) :
+    secret_name => {
+      for env_var, config in local.mcp_secrets_with_key :
+      env_var => config
+      if config.secret_name == secret_name
+    }
+  }
+
+  mcp_secrets_whole = {
+    for env_var, config in var.litellm_mcp_secrets :
+    env_var => config
+    if config.secret_key == ""
+  }
+}
+
+# -----------------------------------------------------------------------------
 # SecretProviderClass for Model Secrets (API keys, endpoints)
 # -----------------------------------------------------------------------------
 resource "kubernetes_manifest" "litellm_model_secrets_provider" {
@@ -46,29 +99,28 @@ resource "kubernetes_manifest" "litellm_model_secrets_provider" {
       provider = "aws"
       parameters = {
         # JSON array of secret descriptors for the AWS provider
-        # Each object maps a Secrets Manager secret to a file/alias
-        # Use concat of two homogeneous lists to avoid OpenTofu type mismatch
+        # Secrets are GROUPED by secret_name - each secret appears ONCE with all jmesPath entries
         objects = yamlencode(concat(
-          # Secrets WITH jmesPath extraction (JSON secrets)
+          # Grouped secrets with jmesPath extraction (multiple keys from same secret)
           [
-            for env_var, config in var.litellm_model_secrets : {
-              objectName = config.secret_name
+            for secret_name, entries in local.model_secrets_grouped : {
+              objectName = secret_name
               objectType = "secretsmanager"
-              jmesPath = [{
-                path        = config.secret_key
-                objectAlias = env_var
-              }]
+              jmesPath = [
+                for env_var, config in entries : {
+                  path        = config.secret_key
+                  objectAlias = env_var
+                }
+              ]
             }
-            if config.secret_key != ""
           ],
-          # Secrets WITHOUT jmesPath (whole secret value)
+          # Whole-secret entries (no jmesPath, one env var per secret)
           [
-            for env_var, config in var.litellm_model_secrets : {
+            for env_var, config in local.model_secrets_whole : {
               objectName  = config.secret_name
               objectType  = "secretsmanager"
               objectAlias = env_var
             }
-            if config.secret_key == ""
           ]
         ))
       }
@@ -115,28 +167,29 @@ resource "kubernetes_manifest" "litellm_mcp_secrets_provider" {
     spec = {
       provider = "aws"
       parameters = {
-        # Use concat of two homogeneous lists to avoid OpenTofu type mismatch
+        # JSON array of secret descriptors for the AWS provider
+        # Secrets are GROUPED by secret_name - each secret appears ONCE with all jmesPath entries
         objects = yamlencode(concat(
-          # Secrets WITH jmesPath extraction (JSON secrets)
+          # Grouped secrets with jmesPath extraction (multiple keys from same secret)
           [
-            for env_var, config in var.litellm_mcp_secrets : {
-              objectName = config.secret_name
+            for secret_name, entries in local.mcp_secrets_grouped : {
+              objectName = secret_name
               objectType = "secretsmanager"
-              jmesPath = [{
-                path        = config.secret_key
-                objectAlias = env_var
-              }]
+              jmesPath = [
+                for env_var, config in entries : {
+                  path        = config.secret_key
+                  objectAlias = env_var
+                }
+              ]
             }
-            if config.secret_key != ""
           ],
-          # Secrets WITHOUT jmesPath (whole secret value)
+          # Whole-secret entries (no jmesPath, one env var per secret)
           [
-            for env_var, config in var.litellm_mcp_secrets : {
+            for env_var, config in local.mcp_secrets_whole : {
               objectName  = config.secret_name
               objectType  = "secretsmanager"
               objectAlias = env_var
             }
-            if config.secret_key == ""
           ]
         ))
       }
