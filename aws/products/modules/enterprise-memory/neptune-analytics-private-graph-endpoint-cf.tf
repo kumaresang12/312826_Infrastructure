@@ -51,48 +51,11 @@ resource "aws_vpc_security_group_ingress_rule" "neptune_vpce_graph_from_eks" {
   })
 }
 
-# Wait for Neptune Graph to be fully available using null_resource
-resource "null_resource" "wait_for_neptune_graph" {
-  # Trigger on graph creation/changes
-  triggers = {
-    graph_id = aws_neptunegraph_graph.enterprise_memory.id
-  }
-
-  provisioner "local-exec" {
-    command = <<-EOT
-      echo "Waiting for Neptune Graph ${aws_neptunegraph_graph.enterprise_memory.id} to be available..."
-      for i in {1..30}; do
-        STATUS=$(aws neptune-graph get-graph --graph-identifier ${aws_neptunegraph_graph.enterprise_memory.id} --region ${var.aws_region} --query 'status' --output text 2>/dev/null || echo "NOT_FOUND")
-        echo "Attempt $i: Graph status is $STATUS"
-        if [ "$STATUS" = "AVAILABLE" ]; then
-          echo "Graph is now AVAILABLE"
-          exit 0
-        fi
-        if [ "$STATUS" = "NOT_FOUND" ] || [ "$STATUS" = "FAILED" ] || [ "$STATUS" = "DELETING" ]; then
-          echo "Graph is in invalid state: $STATUS"
-          exit 1
-        fi
-        echo "Waiting 20 seconds before next check..."
-        sleep 20
-      done
-      echo "Timeout waiting for graph to become available"
-      exit 1
-    EOT
-    
-    interpreter = ["bash", "-c"]
-  }
-
-  depends_on = [aws_neptunegraph_graph.enterprise_memory]
-}
-
 resource "aws_cloudformation_stack" "neptune_private_graph_endpoint" {
   name = "${var.environment_name}-riai-enterprise-memory-neptune-pge"
 
-  # Wait for Neptune Graph to be fully available before creating Private Graph Endpoint
-  depends_on = [
-    aws_neptunegraph_graph.enterprise_memory,
-    null_resource.wait_for_neptune_graph
-  ]
+  # CloudFormation will handle waiting for the graph to be available
+  depends_on = [aws_neptunegraph_graph.enterprise_memory]
 
   template_body = jsonencode({
     AWSTemplateFormatVersion = "2010-09-09"
