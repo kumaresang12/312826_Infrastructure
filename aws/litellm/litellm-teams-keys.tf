@@ -160,7 +160,6 @@ resource "terraform_data" "litellm_teams_keys_hash" {
     teams          = var.litellm_teams
     keys           = var.litellm_keys
     helm_revision  = helm_release.litellm.metadata[0].revision
-    database_mode  = var.litellm_database_mode
   }))
 }
 
