@@ -25,6 +25,63 @@
 # =============================================================================
 
 # -----------------------------------------------------------------------------
+# RBAC for CSI Driver Secret Sync
+# -----------------------------------------------------------------------------
+# The EKS ASCP add-on doesn't grant cluster-wide secret permissions by default.
+# We must grant the CSI driver permission to create/update secrets in the
+# litellm namespace for secretObjects sync to work.
+# -----------------------------------------------------------------------------
+resource "kubernetes_role" "csi_driver_secret_sync" {
+  count = var.enable_secrets_csi ? 1 : 0
+
+  metadata {
+    name      = "csi-driver-secret-sync"
+    namespace = var.litellm_namespace
+    labels = {
+      "app.kubernetes.io/name"       = "litellm"
+      "app.kubernetes.io/component"  = "secrets-csi-rbac"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+
+  rule {
+    api_groups = [""]
+    resources  = ["secrets"]
+    verbs      = ["get", "list", "watch", "create", "update", "patch", "delete"]
+  }
+
+  depends_on = [kubernetes_namespace.litellm]
+}
+
+resource "kubernetes_role_binding" "csi_driver_secret_sync" {
+  count = var.enable_secrets_csi ? 1 : 0
+
+  metadata {
+    name      = "csi-driver-secret-sync"
+    namespace = var.litellm_namespace
+    labels = {
+      "app.kubernetes.io/name"       = "litellm"
+      "app.kubernetes.io/component"  = "secrets-csi-rbac"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role.csi_driver_secret_sync[0].metadata[0].name
+  }
+
+  subject {
+    kind      = "ServiceAccount"
+    name      = "secrets-store-csi-driver"
+    namespace = "aws-secrets-manager"
+  }
+
+  depends_on = [kubernetes_namespace.litellm]
+}
+
+# -----------------------------------------------------------------------------
 # Locals for grouping secrets by secret_name (required for ASCP)
 # When extracting multiple keys from the same secret, they must be in ONE entry
 # with multiple jmesPath items. Duplicate objectName entries cause mount errors.
