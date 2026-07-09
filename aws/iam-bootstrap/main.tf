@@ -1069,7 +1069,19 @@ data "aws_iam_policy_document" "neptune_graph_access" {
       "ec2:DeleteVpcEndpoints",
       "ec2:DescribeVpcEndpoints",
       "ec2:ModifyVpcEndpoint",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
+      "ec2:CreateTags",
       "ec2:DescribeVpcEndpointServices"
+    ]
+    resources = ["*"]
+  }
+  statement {
+    sid    = "CloudTrailLookupForNeptuneDiagnostics"
+    effect = "Allow"
+    actions = [
+      "cloudtrail:LookupEvents"
     ]
     resources = ["*"]
   }
