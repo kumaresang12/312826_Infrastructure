@@ -1086,7 +1086,25 @@ data "aws_iam_policy_document" "neptune_graph_access" {
     ]
     resources = ["*"]
   }
+
+  # Cloud Control API permissions for AWSCC Terraform provider
+  # Required by awscc_neptunegraph_private_graph_endpoint
+  statement {
+    sid    = "CloudControlAPIAccess"
+    effect = "Allow"
+    actions = [
+      "cloudformation:GetResource",
+      "cloudformation:CreateResource",
+      "cloudformation:UpdateResource",
+      "cloudformation:DeleteResource",
+      "cloudformation:ListResources"
+    ]
+    resources = ["*"]
+  }
+
 }
+
+
 
 resource "aws_iam_policy" "neptune_graph_access" {
   count = var.enable_neptune_graph_access ? 1 : 0
