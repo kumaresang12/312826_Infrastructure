@@ -111,6 +111,7 @@ output "enabled_policies" {
     vpc_access                 = var.enable_vpc_access
     rds_access                 = var.enable_rds_access
     efs_access                 = var.enable_efs_access
+    neptune_graph_access       = var.enable_neptune_graph_access
     secrets_manager_access     = var.enable_secrets_manager_access
     kms_access                 = var.enable_kms_access
     cloudwatch_logs_access     = var.enable_cloudwatch_logs_access
