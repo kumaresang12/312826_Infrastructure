@@ -176,7 +176,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
             aws ec2 create-tags \
               --resources "$CURRENT_VPCE_ID" \
               --tags \
-                Key=Name,Value="${ENV_NAME}-riai-neptune-private-graph-endpoint" \
+                Key=Name,Value="$ENV_NAME-riai-neptune-private-graph-endpoint" \
                 Key=Environment,Value="$ENV_NAME" \
                 Key=ManagedBy,Value="IAC" \
                 Key=Service,Value="NeptuneGraph" \
