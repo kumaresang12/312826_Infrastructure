@@ -357,20 +357,6 @@
         "cloudformation:ListStackResources"
       ],
       "Resource": "*"
-    },
-    {
-      "Sid": "CloudControlAPIAccess",
-      "Effect": "Allow",
-      "Action": [
-        "cloudformation:GetResource",
-        "cloudformation:CreateResource",
-        "cloudformation:UpdateResource",
-        "cloudformation:DeleteResource",
-        "cloudformation:ListResources",
-        "cloudformation:GetResourceRequestStatus",
-        "cloudformation:ListResourceRequests"
-      ],
-      "Resource": "*"
     }
   ]
 }

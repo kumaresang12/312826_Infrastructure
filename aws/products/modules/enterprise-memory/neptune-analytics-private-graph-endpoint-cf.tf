@@ -1,12 +1,21 @@
 # =============================================================================
-# Neptune Analytics Private Graph Endpoint (AWSCC native resource)
+# Neptune Analytics Private Graph Endpoint (null_resource + Neptune native CLI)
 # =============================================================================
-# Creates a graph-specific private endpoint using the AWSCC provider.
-# awscc_neptunegraph_private_graph_endpoint is available since AWSCC ~> 1.x
-# The aws provider (hashicorp/aws) does not yet have this resource natively.
+# Creates a graph-specific private endpoint via Neptune's own API:
+#   aws neptune-graph create-private-graph-endpoint
+#
+# Why CLI and not a Terraform provider resource?
+# - aws provider (hashicorp/aws): does not have this resource yet (≤ v6.54)
+# - awscc provider (hashicorp/awscc): fails because Neptune's Cloud Control
+#   Type Handler polls by vpc_endpoint_id (only available in AVAILABLE state)
+#   instead of (graphId, vpcId) - this is an AWS bug in the handler.
+# - Neptune native CLI: works reliably because it polls via
+#   get-private-graph-endpoint using (graphId, vpcId), not vpc_endpoint_id.
 #
 # This endpoint will appear in the AWS Console under:
 # Neptune Analytics > Graphs > [Graph Name] > Connectivity & security > Graph private endpoints
+#
+# Backup of the awscc approach: neptune-analytics-private-graph-endpoint-cf.tf.awscc-backup
 # =============================================================================
 
 # Data source to get current AWS region
@@ -112,14 +121,114 @@ resource "aws_vpc_security_group_egress_rule" "neptune_vpce_http_outbound" {
   })
 }
 
-resource "awscc_neptunegraph_private_graph_endpoint" "enterprise_memory" {
-  graph_identifier   = aws_neptunegraph_graph.enterprise_memory.id
-  vpc_id             = var.vpc_id
-  subnet_ids         = slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids)))
-  security_group_ids = [aws_security_group.neptune_vpc_endpoint.id]
+resource "null_resource" "neptune_private_graph_endpoint" {
+  triggers = {
+    graph_id          = aws_neptunegraph_graph.enterprise_memory.id
+    vpc_id            = var.vpc_id
+    subnet_ids        = join(",", slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids))))
+    security_group_id = aws_security_group.neptune_vpc_endpoint.id
+    aws_region        = var.aws_region
+  }
+
+  # Create via Neptune native API
+  provisioner "local-exec" {
+    command = <<-EOF
+      set -e
+
+      GRAPH_ID="${self.triggers.graph_id}"
+      VPC_ID="${self.triggers.vpc_id}"
+      REGION="${self.triggers.aws_region}"
+      SUBNET_ARGS=$(echo "${self.triggers.subnet_ids}" | tr ',' '\n' | while read s; do printf '%s ' "$s"; done)
+      SG_ID="${self.triggers.security_group_id}"
+
+      echo "Creating Neptune private graph endpoint for graph $GRAPH_ID in VPC $VPC_ID..."
+      aws neptune-graph create-private-graph-endpoint \
+        --graph-identifier "$GRAPH_ID" \
+        --vpc-id "$VPC_ID" \
+        --subnet-ids $SUBNET_ARGS \
+        --vpc-security-group-ids "$SG_ID" \
+        --region "$REGION" || true
+
+      echo "Waiting for Neptune private graph endpoint to become AVAILABLE..."
+      for i in $(seq 1 40); do
+        STATUS=$(aws neptune-graph get-private-graph-endpoint \
+          --graph-identifier "$GRAPH_ID" \
+          --vpc-id "$VPC_ID" \
+          --region "$REGION" \
+          --query 'status' --output text 2>/dev/null || echo "NOT_FOUND")
+
+        echo "  Attempt $i/40: status=$STATUS"
+
+        if [ "$STATUS" = "AVAILABLE" ]; then
+          echo "Neptune private graph endpoint is AVAILABLE."
+          exit 0
+        fi
+
+        if [ "$STATUS" = "FAILED" ]; then
+          echo "ERROR: Neptune private graph endpoint creation FAILED"
+          exit 1
+        fi
+
+        sleep 30
+      done
+
+      echo "ERROR: Timeout waiting for Neptune private graph endpoint"
+      exit 1
+    EOF
+  }
+
+  # Delete via Neptune native API
+  provisioner "local-exec" {
+    when = destroy
+    command = <<-EOF
+      set -e
+
+      GRAPH_ID="${self.triggers.graph_id}"
+      VPC_ID="${self.triggers.vpc_id}"
+      REGION="${self.triggers.aws_region}"
+
+      STATUS=$(aws neptune-graph get-private-graph-endpoint \
+        --graph-identifier "$GRAPH_ID" \
+        --vpc-id "$VPC_ID" \
+        --region "$REGION" \
+        --query 'status' --output text 2>/dev/null || echo "NOT_FOUND")
+
+      if [ "$STATUS" = "NOT_FOUND" ] || [ "$STATUS" = "DELETING" ]; then
+        echo "Neptune private graph endpoint not found or already deleting, skipping."
+        exit 0
+      fi
+
+      echo "Deleting Neptune private graph endpoint for graph $GRAPH_ID in VPC $VPC_ID..."
+      aws neptune-graph delete-private-graph-endpoint \
+        --graph-identifier "$GRAPH_ID" \
+        --vpc-id "$VPC_ID" \
+        --region "$REGION"
+
+      for i in $(seq 1 30); do
+        STATUS=$(aws neptune-graph get-private-graph-endpoint \
+          --graph-identifier "$GRAPH_ID" \
+          --vpc-id "$VPC_ID" \
+          --region "$REGION" \
+          --query 'status' --output text 2>/dev/null || echo "NOT_FOUND")
+
+        echo "  Attempt $i/30: status=$STATUS"
+
+        if [ "$STATUS" = "NOT_FOUND" ]; then
+          echo "Neptune private graph endpoint deleted successfully."
+          exit 0
+        fi
+
+        sleep 30
+      done
+
+      echo "Timeout waiting for Neptune private graph endpoint deletion"
+      exit 1
+    EOF
+  }
 
   depends_on = [
     aws_neptunegraph_graph.enterprise_memory,
+    aws_security_group.neptune_vpc_endpoint,
     aws_vpc_security_group_egress_rule.neptune_vpce_https_outbound,
     aws_vpc_security_group_egress_rule.neptune_vpce_graph_outbound,
     aws_vpc_security_group_egress_rule.neptune_vpce_http_outbound,
@@ -135,12 +244,7 @@ resource "awscc_neptunegraph_private_graph_endpoint" "enterprise_memory" {
 
 output "neptune_private_graph_endpoint_vpc_id" {
   description = "VPC ID for which the Private Graph Endpoint was created"
-  value       = awscc_neptunegraph_private_graph_endpoint.enterprise_memory.vpc_id
-}
-
-output "neptune_private_graph_endpoint_vpc_endpoint_id" {
-  description = "VPC Endpoint ID for the Neptune Analytics Private Graph Endpoint"
-  value       = awscc_neptunegraph_private_graph_endpoint.enterprise_memory.vpc_endpoint_id
+  value       = var.vpc_id
 }
 
 
