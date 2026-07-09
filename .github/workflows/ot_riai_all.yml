@@ -19,13 +19,44 @@
 # =============================================================================
 
 name: Reinvention.AI - Component Deployment
-run-name: "Reinvention.AI - Component Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+run-name: >-
+  RIAI - Comp Deploy - ${{ inputs.environment }} - ${{ inputs.stage }} [ ${{
+  (inputs.deploy_network && inputs.deploy_foundation && inputs.deploy_aurora
+  && !inputs.deploy_keycloak && !inputs.deploy_temporal && !inputs.deploy_milvus
+  && !inputs.deploy_opa && !inputs.deploy_minio && !inputs.deploy_redis
+  && !inputs.deploy_litellm && !inputs.deploy_kafka && !inputs.deploy_secgov
+  && !inputs.deploy_timescaledb && !inputs.deploy_products) && ' Phase 1'
+  || (!inputs.deploy_network && !inputs.deploy_foundation && !inputs.deploy_aurora
+  && inputs.deploy_keycloak && inputs.deploy_temporal && inputs.deploy_milvus
+  && inputs.deploy_opa && inputs.deploy_minio && inputs.deploy_redis
+  && inputs.deploy_litellm && inputs.deploy_kafka && inputs.deploy_secgov
+  && inputs.deploy_timescaledb && !inputs.deploy_products) && ' Phase 2'
+  || (!inputs.deploy_network && inputs.deploy_foundation && inputs.deploy_aurora
+  && inputs.deploy_keycloak && inputs.deploy_temporal && inputs.deploy_milvus
+  && inputs.deploy_opa && inputs.deploy_minio && inputs.deploy_redis
+  && inputs.deploy_litellm && inputs.deploy_kafka && inputs.deploy_secgov
+  && inputs.deploy_timescaledb && inputs.deploy_products) && ' Default selection'
+  || format('{0}{1}{2}{3}{4}{5}{6}{7}{8}{9}{10}{11}{12}{13}',
+  inputs.deploy_network && ' NET' || '',
+  inputs.deploy_foundation && ' FND' || '',
+  inputs.deploy_aurora && ' AUR' || '',
+  inputs.deploy_keycloak && ' KC' || '',
+  inputs.deploy_temporal && ' TMP' || '',
+  inputs.deploy_milvus && ' MLV' || '',
+  inputs.deploy_opa && ' OPA' || '',
+  inputs.deploy_minio && ' MIN' || '',
+  inputs.deploy_redis && ' RDS' || '',
+  inputs.deploy_litellm && ' LLM' || '',
+  inputs.deploy_kafka && ' KFK' || '',
+  inputs.deploy_secgov && ' SEC' || '',
+  inputs.deploy_timescaledb && ' TSDB' || '',
+  inputs.deploy_products && ' PRD' || '') }} ]
 
 on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        description: 'Target Environment (e.g., devops01, devops18, prod01)'
         required: true
         type: string
         default: ''

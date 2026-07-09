@@ -1,0 +1,294 @@
+# =============================================================================
+# Master Orchestration Workflow (ot_riai_all_azure)
+# =============================================================================
+# Azure equivalent of ot_riai_all.yml. Orchestrates the MIGRATED Azure
+# components in dependency order:
+#
+#   Phase 0: Network (VNet, Subnets, NAT Gateway)
+#   Phase 1 (parallel, after Network): Foundation (AKS/AppGw/Files/WI) + Aurora (PostgreSQL)
+#   Manual Approval: DNS configuration for the Application Gateway
+#   Phase 2: downstream services (keycloak, temporal migrated; milvus, opa, ...
+#            NOT YET MIGRATED). Toggles + placeholders are kept so this
+#            orchestrator extends cleanly as each service workflow is ported.
+# =============================================================================
+
+name: Reinvention.AI - Azure Component Deployment
+run-name: "Reinvention.AI - Azure Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops18, prod01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options: [plan, apply, destroy]
+        default: 'plan'
+      deploy_network:
+        description: 'Network (VNet, Subnets, NAT Gateway)'
+        required: false
+        type: boolean
+        default: false
+      deploy_foundation:
+        description: 'Foundation (AKS, App Gateway, Azure Files, Workload Identity)'
+        required: false
+        type: boolean
+        default: true
+      deploy_aurora:
+        description: 'Aurora (PostgreSQL Flexible Server)'
+        required: false
+        type: boolean
+        default: true
+      deploy_keycloak:
+        description: 'Keycloak (IAM on AKS, after Foundation + Aurora)'
+        required: false
+        type: boolean
+        default: false
+      deploy_temporal:
+        description: 'Temporal (workflows on AKS, after Foundation + Aurora + Keycloak)'
+        required: false
+        type: boolean
+        default: false
+      deploy_milvus:
+        description: 'Milvus (vector DB on AKS, after Foundation)'
+        required: false
+        type: boolean
+        default: false
+      deploy_opa:
+        description: 'OPA (policy agent on AKS, after Foundation)'
+        required: false
+        type: boolean
+        default: false
+      require_dns_approval:
+        description: 'DNS Approval (Manual step after App Gateway)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
+jobs:
+  init:
+    name: Initialize Deployment
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      start_time: ${{ steps.init.outputs.start_time }}
+    steps:
+      - name: Initialize
+        id: init
+        run: |
+          echo "start_time=$(date -u +%s)" >> $GITHUB_OUTPUT
+          echo "🚀 Starting RIAI Azure Infrastructure Deployment"
+          echo "  Environment: ${{ inputs.environment }}"
+          echo "  Stage:       ${{ inputs.stage }}"
+          echo "  Network:     ${{ inputs.deploy_network }}"
+          echo "  Foundation:  ${{ inputs.deploy_foundation }}"
+          echo "  Aurora:      ${{ inputs.deploy_aurora }}"
+          echo "  Keycloak:    ${{ inputs.deploy_keycloak }}"
+          echo "  Temporal:    ${{ inputs.deploy_temporal }}"
+          echo "  Milvus:      ${{ inputs.deploy_milvus }}"
+          echo "  OPA:         ${{ inputs.deploy_opa }}"
+
+  # ==========================================================================
+  # PHASE 0: NETWORK
+  # ==========================================================================
+  network:
+    name: Network
+    needs: init
+    if: inputs.deploy_network && inputs.stage != 'destroy'
+    uses: ./.github/workflows/ot_network_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # PHASE 1: FOUNDATION + AURORA (parallel, after Network)
+  # ==========================================================================
+  foundation:
+    name: Foundation
+    needs: [init, network]
+    if: |
+      always() &&
+      inputs.deploy_foundation &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped')
+    uses: ./.github/workflows/ot_foundation_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  aurora:
+    name: Aurora
+    needs: [init, network]
+    if: |
+      always() &&
+      inputs.deploy_aurora &&
+      (needs.network.result == 'success' || needs.network.result == 'skipped')
+    uses: ./.github/workflows/ot_aurora_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # ==========================================================================
+  # MANUAL APPROVAL: DNS configuration for the Application Gateway
+  # ==========================================================================
+  dns-approval:
+    name: DNS Configuration Approval
+    needs: [foundation, aurora]
+    if: |
+      always() &&
+      inputs.require_dns_approval &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      inputs.stage != 'destroy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: dns-approval
+    steps:
+      - name: DNS Configuration Required
+        run: |
+          echo "🔔 Manual Approval Required"
+          echo "Foundation deployed. Point DNS records at the Application Gateway public IP,"
+          echo "verify propagation, then approve to continue to Phase 2 (downstream services)."
+          echo "Environment: ${{ inputs.environment }} | Stage: ${{ inputs.stage }}"
+
+  # ==========================================================================
+  # PHASE 2: DOWNSTREAM SERVICES
+  # ==========================================================================
+  # Keycloak is the first downstream service migrated to Azure. It runs after
+  # Foundation + Aurora (and the optional DNS approval gate), since it needs the
+  # AKS cluster, the PostgreSQL server, and a resolvable domain for the realm.
+  keycloak:
+    name: Keycloak
+    needs: [foundation, aurora, dns-approval]
+    if: |
+      always() &&
+      inputs.deploy_keycloak &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+    uses: ./.github/workflows/ot_keycloak_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # Temporal runs after Keycloak (it creates its Web OIDC client in the realm)
+  # as well as Foundation + Aurora (AKS cluster + PostgreSQL server) and the
+  # optional DNS approval gate.
+  temporal:
+    name: Temporal
+    needs: [foundation, aurora, dns-approval, keycloak]
+    if: |
+      always() &&
+      inputs.deploy_temporal &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
+      (needs.keycloak.result == 'success' || needs.keycloak.result == 'skipped')
+    uses: ./.github/workflows/ot_temporal_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # Milvus runs after Foundation (it only needs the AKS cluster; it creates its
+  # own Storage Account and has no DB/Keycloak dependency). Gated on the DNS
+  # approval only to keep phase-2 ordering consistent.
+  milvus:
+    name: Milvus
+    needs: [foundation, dns-approval]
+    if: |
+      always() &&
+      inputs.deploy_milvus &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+    uses: ./.github/workflows/ot_milvus_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # OPA runs after Foundation (it only needs the AKS cluster; it creates its own
+  # Storage Account for the policy bundle and has no DB/Keycloak dependency).
+  opa:
+    name: OPA
+    needs: [foundation, dns-approval]
+    if: |
+      always() &&
+      inputs.deploy_opa &&
+      (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
+      (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped')
+    uses: ./.github/workflows/ot_opa_azure_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+    secrets: inherit
+
+  # Remaining services (minio, redis, litellm, kafka, secgov, timescaledb,
+  # products) are not yet migrated. Add a job per service here as it is ported,
+  # gated on its upstream dependencies.
+  downstream-placeholder:
+    name: Downstream Services (pending migration)
+    needs: [foundation, aurora, dns-approval]
+    if: always() && inputs.stage != 'destroy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Notice
+        run: |
+          echo "ℹ️ Migrated downstream services: keycloak, temporal, milvus, opa."
+          echo "   Pending: minio, redis, litellm, kafka,"
+          echo "   secgov, timescaledb, products."
+
+  # ==========================================================================
+  # SUMMARY
+  # ==========================================================================
+  summary:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: [init, network, foundation, aurora, dns-approval, keycloak, temporal, milvus, opa]
+    if: always()
+    steps:
+      - name: Generate Summary
+        run: |
+          echo "# 🚀 RIAI Azure Deployment Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | \`${{ inputs.environment }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Stage | \`${{ inputs.stage }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Status | Plan Summary |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Network (VNet) | ${{ needs.network.result }} | - |" >> $GITHUB_STEP_SUMMARY
+          FOUNDATION_PLAN="${{ needs.foundation.outputs.plan_summary }}"; [ -z "$FOUNDATION_PLAN" ] && FOUNDATION_PLAN="-"
+          AURORA_PLAN="${{ needs.aurora.outputs.plan_summary }}"; [ -z "$AURORA_PLAN" ] && AURORA_PLAN="-"
+          echo "| Foundation (AKS) | ${{ needs.foundation.result }} | $FOUNDATION_PLAN |" >> $GITHUB_STEP_SUMMARY
+          echo "| Aurora (PostgreSQL) | ${{ needs.aurora.result }} | $AURORA_PLAN |" >> $GITHUB_STEP_SUMMARY
+          echo "| DNS Approval | ${{ needs.dns-approval.result }} | - |" >> $GITHUB_STEP_SUMMARY
+          KEYCLOAK_PLAN="${{ needs.keycloak.outputs.plan_summary }}"; [ -z "$KEYCLOAK_PLAN" ] && KEYCLOAK_PLAN="-"
+          echo "| Keycloak (IAM) | ${{ needs.keycloak.result }} | $KEYCLOAK_PLAN |" >> $GITHUB_STEP_SUMMARY
+          TEMPORAL_PLAN="${{ needs.temporal.outputs.plan_summary }}"; [ -z "$TEMPORAL_PLAN" ] && TEMPORAL_PLAN="-"
+          echo "| Temporal (Workflows) | ${{ needs.temporal.result }} | $TEMPORAL_PLAN |" >> $GITHUB_STEP_SUMMARY
+          MILVUS_PLAN="${{ needs.milvus.outputs.plan_summary }}"; [ -z "$MILVUS_PLAN" ] && MILVUS_PLAN="-"
+          echo "| Milvus (Vector DB) | ${{ needs.milvus.result }} | $MILVUS_PLAN |" >> $GITHUB_STEP_SUMMARY
+          OPA_PLAN="${{ needs.opa.outputs.plan_summary }}"; [ -z "$OPA_PLAN" ] && OPA_PLAN="-"
+          echo "| OPA (Policy Agent) | ${{ needs.opa.result }} | $OPA_PLAN |" >> $GITHUB_STEP_SUMMARY

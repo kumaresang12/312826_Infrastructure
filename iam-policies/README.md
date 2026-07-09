@@ -22,7 +22,7 @@ The RIAI infrastructure uses **OIDC-based authentication** instead of long-term 
 Roles follow the pattern: `github-actions-{environment}-deploy`
 
 Examples:
-- `github-actions-devops03-deploy` (Sandbox)
+- `github-actions-devops18-deploy` (Sandbox)
 - `github-actions-dev01-deploy` (Development)
 - `github-actions-prod01-deploy` (Production)
 

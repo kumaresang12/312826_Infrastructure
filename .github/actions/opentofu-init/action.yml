@@ -18,7 +18,7 @@
 #     with:
 #       working-directory: 'aws/foundation'
 #       application-name: 'eks'
-#       environment: 'devops03'
+#       environment: 'devops18'
 #       backend-bucket: ${{ vars.OT_BACKEND_BUCKET_SANDBOX }}
 #       aws-region: ${{ vars.AWS_REGION }}
 #

@@ -1,0 +1,51 @@
+server:
+  config:
+    persistence:
+      defaultStore: default
+      visibilityStore: visibility
+      numHistoryShards: 512
+      datastores:
+        default:
+          sql:
+            createDatabase: true
+            manageSchema: true
+            pluginName: postgres12
+            driverName: postgres12
+            databaseName: temporal
+            connectAddr: "_HOST_:5432"
+            connectProtocol: tcp
+            user: _USERNAME_
+            password: _PASSWORD_
+            maxConns: 20
+            maxIdleConns: 20
+            maxConnLifetime: "1h"
+        visibility:
+          sql:
+            createDatabase: true
+            manageSchema: true
+            pluginName: postgres12
+            driverName: postgres12
+            databaseName: temporal_visibility
+            connectAddr: "_HOST_:5432"
+            connectProtocol: tcp
+            user: _USERNAME_
+            password: _PASSWORD_
+            maxConns: 20
+            maxIdleConns: 20
+            maxConnLifetime: "1h"
+
+shims:
+  dockerize: false
+  elasticsearchTool: false
+
+schema:
+  useHelmHooks: false
+
+web:
+  additionalEnv:
+    - name: TEMPORAL_AUTH_ENABLED
+      value: "true"
+    - name: TEMPORAL_AUTH_SCOPES
+      value: "openid,email,profile"
+    - name: TEMPORAL_UI_PUBLIC_PATH
+      value: "/temporal"

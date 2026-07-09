@@ -34,12 +34,12 @@ If you need to migrate an environment from the old files:
 
 ### GitHub Environment Setup
 
-1. Create a GitHub Environment with the environment name (e.g., `devops03`)
+1. Create a GitHub Environment with the environment name (e.g., `devops18`)
 2. Set the following GitHub Environment Variables:
    - `AWS_ACCOUNT_TYPE` - sandbox or engineering
    - `AWS_REGION` - e.g., us-east-1
    - `ENVIRONMENT_TYPE` - sandbox, development, or production
-   - `CLIENT_ID` - e.g., devops03
+   - `CLIENT_ID` - e.g., devops18
    - `PRODUCT` - e.g., common, tools, connectors
    - `OWNER` - e.g., SRE, PE
    - `MANAGED_BY` - (Optional) defaults to "SRE IAC DevOps"

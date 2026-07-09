@@ -65,7 +65,7 @@ The following infrastructure modules are available:
 
 ## Configuration Examples
 
-### Development Environment (devops03)
+### Development Environment (devops18)
 For a development environment with basic tools and connector testing:
 ```
 tools,connectors
@@ -128,10 +128,10 @@ The workflow will:
 
 ### Missing Variable
 ```
-❌ Error: PRODUCTS_INSTALLED variable not set for environment devops03
+❌ Error: PRODUCTS_INSTALLED variable not set for environment devops18
 
 Please configure PRODUCTS_INSTALLED in:
-Settings → Environments → devops03 → Variables
+Settings → Environments → devops18 → Variables
 
 Format: Comma-separated list of product keys
 Example: tools,connectors,canvas

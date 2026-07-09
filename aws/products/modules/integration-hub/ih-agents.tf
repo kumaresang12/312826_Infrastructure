@@ -39,13 +39,9 @@ locals {
   ih_agents_log_group   = "/aws/ecs/${var.environment_name}/ih-agents"
   ih_agents_ssm_prefix  = "${local.ssm_prefix}/integration_hub/ih-agents"
 
-  # Per-env base domain for ih-agent host names. Override via var.ih_agents_base_domain;
-  # defaults to ${env}.agents.<domain_name>.
-  ih_agents_base_domain = (
-    var.ih_agents_base_domain != ""
-    ? var.ih_agents_base_domain
-    : (var.domain_name != "" ? "${var.environment_name}.agents.${var.domain_name}" : "")
-  )
+  # Per-env base domain for ih-agent host names. Passed from parent products module,
+  # which constructs it with subdomain_name (not environment_name).
+  ih_agents_base_domain = var.ih_agents_base_domain
 
   # TODO S3 bucket for ih-agent artifacts -> Shared with Canvas, cross product dependency!!
   ih_agents_artifacts_bucket = "riai-${var.environment_name}-builder-agent-artifacts"

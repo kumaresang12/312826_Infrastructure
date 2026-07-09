@@ -45,12 +45,14 @@ output "ssm_minio_console_endpoint" {
 
 output "minio_console_external_url" {
   description = "MinIO Console external URL via ALB (only if ALB integration enabled)"
-  value       = var.enable_alb_integration && var.domain_name != "" ? "https://${var.environment_name}.${var.domain_name}/minio-console" : ""
+  value       = var.enable_alb_integration && var.domain_name != "" ? "https://${local.subdomain_name}.${var.domain_name}/minio-console" : ""
+  sensitive   = true
 }
 
 output "minio_api_subdomain_url" {
   description = "MinIO API dedicated subdomain URL for presigned URLs (only if enable_minio_api_subdomain is true)"
-  value       = var.enable_minio_api_subdomain && var.domain_name != "" ? "https://${var.environment_name}-minio.${var.domain_name}" : ""
+  value       = var.enable_minio_api_subdomain && var.domain_name != "" ? "https://${local.subdomain_name}-minio.${var.domain_name}" : ""
+  sensitive   = true
 }
 
 output "minio_console_target_group_arn" {

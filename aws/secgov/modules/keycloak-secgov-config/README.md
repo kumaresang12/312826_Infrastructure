@@ -1,6 +1,5 @@
 # keycloak-secgov-config — SecGov Keycloak Configuration
 
-> **Jira:** [RIAI-2794](https://acn-reinvention-ai.atlassian.net/browse/RIAI-2794)  
 > **Parent module:** `aws/secgov/`  
 > **Feature flag:** `enable_secgov_realm`
 
@@ -18,19 +17,26 @@ It does **not** create or destroy the realm itself — the realm is owned by the
 | `tenant-admin` | Client Role | Full control over tenant resources |
 | `audit-viewer` | Client Role | Read-only access to audit events and decision logs |
 | `security-admin` | Client Role | Manages security policies and governance controls |
-| `Admin` | Realm Group | Assigned `tenant-admin` + `security-admin` |
-| `Tenant Admin` | Realm Group | Assigned `tenant-admin` |
+| `platform-admin` | Client Role | Platform-level administration across all tenants  |
+| `tenant-policy-manager` | Client Role | Manages tenant-level policies and governance configurations  |
+| `tenant-developer` | Client Role | Developer access within a tenant scope  |
+| `Admin` | Realm Group | Assigned `tenant-admin` + `security-admin` + `platform-admin` |
+| `Tenant Admin` | Realm Group | Assigned `tenant-admin` + `tenant-policy-manager` |
 | `Security Admin` | Realm Group | Assigned `security-admin` |
 | `Viewer` | Realm Group | Assigned `audit-viewer` |
+| `Tenant Manager` | Realm Group | Assigned `tenant-policy-manager`  |
+| `Developer` | Realm Group | Assigned `tenant-developer`  |
 
 ### Group → Role assignments
 
 | Group | Roles |
 |-------|-------|
-| Admin | `tenant-admin`, `security-admin` |
-| Tenant Admin | `tenant-admin` |
+| Admin | `tenant-admin`, `security-admin`, `platform-admin` |
+| Tenant Admin | `tenant-admin`, `tenant-policy-manager` |
 | Security Admin | `security-admin` |
 | Viewer | `audit-viewer` |
+| Tenant Manager | `tenant-policy-manager` |
+| Developer | `tenant-developer` |
 
 ---
 

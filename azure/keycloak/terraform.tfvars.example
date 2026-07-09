@@ -1,0 +1,60 @@
+# =============================================================================
+# Keycloak Module (Azure) - Example tfvars
+# =============================================================================
+# Copy to terraform.tfvars and adjust for a local/manual run. In CI these values
+# come from the GitHub workflow (-var, additional-vars, TF_VAR_* secrets) and
+# the tfvars/ profiles.
+
+# --- Identity / handover -----------------------------------------------------
+subscription_id               = "00000000-0000-0000-0000-000000000000"
+location                      = "eastus"
+environment_name              = "devops03"
+environment_type              = "sandbox"
+client_id                     = "riai"
+product                       = "common"
+owner                         = "SRE"
+managed_by                    = "SRE IAC DevOps"
+
+key_vault_name                = "riai-sandbox-kv"
+key_vault_resource_group_name = "riai-sandbox-rg"
+
+# --- AKS access --------------------------------------------------------------
+read_aks_from_key_vault = true
+aks_use_admin_config    = true
+# aks_cluster_name_override   = "riai-devops03-aks"   # only if read_aks_from_key_vault = false
+# aks_resource_group_override = "riai-devops03-rg"
+
+# --- PostgreSQL (handover) ---------------------------------------------------
+use_postgres_kv     = true
+postgresql_user     = "admincoe"
+postgresql_password = "REPLACE_ME"            # sensitive — prefer TF_VAR_postgresql_password
+
+# --- Keycloak ----------------------------------------------------------------
+keycloak_namespace      = "keycloak"
+keycloak_service_port   = 8080
+keycloak_admin_user     = "admin"
+keycloak_admin_password = "REPLACE_ME"        # sensitive — prefer TF_VAR_keycloak_admin_password
+
+# --- Realm / client ----------------------------------------------------------
+client_alias        = "devops03"
+client_display_name = "RIAI DevOps03"
+
+# --- URL construction --------------------------------------------------------
+domain_name  = "app-coe.com"                  # https://devops03.app-coe.com/keycloak
+enable_https = true
+
+# --- AGIC ingress ------------------------------------------------------------
+enable_ingress      = true
+appgw_ssl_cert_name = ""                       # name of the cert on the App Gateway; empty = HTTP only
+
+# --- SMTP (optional) ---------------------------------------------------------
+smtp_host     = ""
+smtp_port     = "587"
+smtp_from     = "noreply@example.com"
+smtp_user     = ""
+smtp_password = ""                             # sensitive — prefer TF_VAR_smtp_password
+
+# --- External OIDC identity provider -----------------------------------------
+sso_oidc_provider_id                 = "a1b2c3d4-1a2b-4c3d-9e8f-1234abcd5678"
+oidc_identity_provider_client_id     = "0f9e8d7c-6b5a-4321-a1b2-c3d4e5f67890"
+oidc_identity_provider_client_secret = "REPLACE_ME"   # sensitive — prefer TF_VAR_oidc_identity_provider_client_secret

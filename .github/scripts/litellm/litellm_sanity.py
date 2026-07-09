@@ -20,12 +20,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Standard-library imports
+import base64                                        # noqa: E402  # pylint: disable=wrong-import-position
 import json                                          # noqa: E402  # pylint: disable=wrong-import-position
+import random                                        # noqa: E402  # pylint: disable=wrong-import-position
 import logging                                       # noqa: E402  # pylint: disable=wrong-import-position
 import os                                            # noqa: E402  # pylint: disable=wrong-import-position
 import re                                            # noqa: E402  # pylint: disable=wrong-import-position
 import socket                                        # noqa: E402  # pylint: disable=wrong-import-position
 import struct                                        # noqa: E402  # pylint: disable=wrong-import-position
+from urllib.parse import urlparse                    # noqa: E402  # pylint: disable=wrong-import-position
+from enum import Enum                                # noqa: E402  # pylint: disable=wrong-import-position
 from time import perf_counter                        # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                             # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request          # noqa: E402  # pylint: disable=wrong-import-position
@@ -43,7 +47,9 @@ from utilities.test_result import TestResult         # noqa: E402  # pylint: dis
 # LiteLLM HTTP proxy (port 4000)
 LITELLM_ENDPOINT: Final[str] = os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4000")
 LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "")
-LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "15"))
+LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "30"))
+# Maximum number of retry attempts for model checks when a timeout error occurs.
+LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK_MAX_RETRIES", "3"))
 
 LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_DEFAULT", "1"))
 # GPT-5 models may require a higher max_tokens value to respond to even a simple "ping" message, depending on their configuration.
@@ -57,6 +63,9 @@ LITELLM_DB_USER: Final[str] = os.getenv("LITELLM_DB_USER", "")
 LITELLM_DB_PASSWORD: Final[str] = os.getenv("LITELLM_DB_PASSWORD", "")
 LITELLM_INTERNAL_DB_EXPECT_REACHABLE: Final[bool] = os.getenv("LITELLM_INTERNAL_DB_EXPECT_REACHABLE", "false").strip().lower() == "true"
 
+# Maximum bytes to read when downloading a provider-returned image URL (guards against oversized downloads)
+_MAX_IMAGE_DOWNLOAD_BYTES: Final[int] = 5 * 1024 * 1024  # 5 MB
+
 # Component name for logging and results
 COMPONENT_NAME: Final[str] = "litellm"
 
@@ -65,6 +74,52 @@ _base: SanityBase = SanityBase(COMPONENT_NAME, LITELLM_ENDPOINT)
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
+
+
+# ==========================================================================
+# Helper functions and classes
+# ==========================================================================
+class ModelType(Enum):
+    """Broad model-capability category used to route sanity checks to the correct endpoint."""
+    CHAT = "chat"
+    EMBEDDING = "embedding"
+    IMAGING = "imaging"
+
+
+def _classify_model(model_name: str) -> ModelType:
+    """Classify a model name into a broad capability category.
+
+    Classification is based on well-known name patterns and is intentionally
+    conservative: when no recognised marker is found the model is assumed to be
+    a CHAT model so that unclassified models are still exercised via
+    /v1/chat/completions.
+    """
+    normalized_model_name = model_name.lower()
+
+    _EMBEDDING_MARKERS = (
+        "text-embedding",
+        ".embed-",
+        "cohere.embed-",
+        "embeddings",
+    )
+    _IMAGING_MARKERS = (
+        "dall-e",
+        "dalle",
+        "-image",
+        "stability",
+        "stable-diffusion",
+        "sdxl",
+        "imagen",
+        "flux",
+        "titan-image",
+        "midjourney",
+    )
+
+    if any(marker in normalized_model_name for marker in _EMBEDDING_MARKERS):
+        return ModelType.EMBEDDING
+    if any(marker in normalized_model_name for marker in _IMAGING_MARKERS):
+        return ModelType.IMAGING
+    return ModelType.CHAT
 
 
 # ==========================================================================
@@ -336,6 +391,96 @@ def check_health(
         )
 
 
+def check_auth_required_endpoint_reachability(
+    endpoint_url: str,
+    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+    test_case: str = "TC-PUB-LITELLM-003",
+) -> None:
+    """Validate a LiteLLM protected endpoint is reachable and requires authentication (HTTP 401)."""
+    function_name: Final[str] = f"{component_name_friendly} [Connectivity Check]"
+
+    run_logger.info(
+        "===> [%s] Checking %s connectivity at %s (expecting HTTP 401) <===",
+        test_case,
+        component_name_friendly,
+        endpoint_url,
+    )
+    request_started_at: float = perf_counter()
+
+    try:
+        req = Request(endpoint_url, method="GET")
+        with urlopen(req, timeout=timeout_seconds) as response:
+            status_code: int = response.status
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+
+        # NOTE: urllib.request.urlopen raises HTTPError for 401 responses, which is handled in the except block below.
+        # If we receive a 200 here, it means the endpoint is publicly accessible without authentication, which is a
+        # security issue.
+        if status_code == 200:
+            run_results.add_failed(
+                function_name,
+                (
+                    f"endpoint={endpoint_url}; expected HTTP 401, got HTTP 200 "
+                    "(security breach: protected endpoint is publicly accessible)"
+                ),
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        run_results.add_failed(
+            function_name,
+            f"endpoint={endpoint_url}; expected HTTP 401, got HTTP {status_code}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+
+        if e.code == 401:
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint_url}, HTTP status={e.code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        # NOTE: HTTPError is only raised for non-2xx responses; a 200 status will not reach this branch.
+        run_results.add_failed(
+            function_name,
+            f"endpoint={endpoint_url}; expected HTTP 401, got HTTPError {e.code}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        run_logger.debug("Traceback details:", exc_info=True)
+
+    except URLError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(
+            function_name,
+            f"endpoint={endpoint_url}; URLError: {e.reason}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        run_logger.debug("Traceback details:", exc_info=True)
+
+    except (OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(
+            function_name,
+            f"endpoint={endpoint_url}; {type(e).__name__}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        run_logger.debug("Traceback details:", exc_info=True)
+
+
 def check_models_endpoint(
         litellm_endpoint: str = LITELLM_ENDPOINT,
         litellm_api_key: str = LITELLM_API_KEY,
@@ -422,7 +567,7 @@ def check_models_endpoint(
 
 
 def _extract_http_error_reason(response_body: str) -> str:
-    """Helper: Extract a concise reason from an HTTP error response body."""
+    """Extract a masked, single-line HTTP error reason truncated to 100 chars."""
     if not response_body:
         return ""
 
@@ -439,17 +584,14 @@ def _extract_http_error_reason(response_body: str) -> str:
     if not isinstance(raw_message, str) or not raw_message.strip():
         return ""
 
-    # Prefer explicit code-style reasons when available.
-    coded_match = re.search(r"\b\d{3,}:\s[^\"\n\r]+", raw_message)
-    if coded_match:
-        return coded_match.group(0).strip()
+    # Keep full upstream message details where available; flatten newlines for table output.
+    detailed_message = mask_sensitive_data(raw_message.strip())
+    detailed_message = detailed_message.replace("\r\n", "\n").replace("\r", "\n")
+    detailed_message = re.sub(r"\n+", " / ", detailed_message)
+    detailed_message = re.sub(r"\s{2,}", " ", detailed_message).strip()
 
-    # Extract nested JSON-style message from provider exceptions.
-    nested_message_match = re.search(r'\"message\"\s*:\s*\"([^\"]+)\"', raw_message)
-    if nested_message_match:
-        return nested_message_match.group(1).strip()
-
-    return ""
+    # Truncate to 100 characters for table display; the (masked) full response body is logged in debug mode.
+    return detailed_message[:100]
 
 
 def _format_http_error_summary(e: HTTPError, response_body: str) -> str:
@@ -482,7 +624,6 @@ def _check_chat_completion(
     """Helper function: Send a minimal /v1/chat/completions request for one model."""
     function_name: str = f"{component_name_friendly} [Chat Completion '{model_name}']"
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
-    request_started_at: float = perf_counter()
 
     normalized_model = model_name.lower()
     max_tokens = (
@@ -501,90 +642,102 @@ def _check_chat_completion(
     run_logger.info("===> Checking %s chat completions at %s (model=%s) <===", component_name_friendly, chat_url, model_name)
     run_logger.debug("Using chat payload for model '%s': max_tokens=%s", model_name, max_tokens)
 
-    try:
-        headers: dict[str, str] = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {litellm_api_key}",
-        }
-        req = Request(chat_url, data=payload, headers=headers, method="POST")
-        with urlopen(req, timeout=timeout_seconds) as response:
-            status_code: int = response.status
-            body: str = response.read().decode("utf-8")
+    for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
+        request_started_at: float = perf_counter()
+        try:
+            headers: dict[str, str] = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {litellm_api_key}",
+            }
+            req = Request(chat_url, data=payload, headers=headers, method="POST")
+            with urlopen(req, timeout=timeout_seconds) as response:
+                status_code: int = response.status
+                body: str = response.read().decode("utf-8")
 
-        if status_code != 200:
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_logger.warning(
-                "--> %s chat completions check for model '%s' returned HTTP %d; recording as warning",
+            if status_code != 200:
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_logger.warning(
+                    "--> %s chat completions check for model '%s' returned HTTP %d; recording as warning",
+                    component_name_friendly,
+                    model_name,
+                    status_code,
+                )
+                run_results.add_warned(
+                    function_name,
+                    f"endpoint={chat_url}; /v1/chat/completions returned HTTP {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            data: dict = json.loads(body)
+            choices: list = data.get("choices", [])
+            used_model: str = data.get("model", "unknown")
+            usage: dict = data.get("usage", {})
+            run_logger.debug(
+                "%s /v1/chat/completions responded — requested model=%s, http status=%d, returned model=%s, choices=%d, usage=%s",
                 component_name_friendly,
                 model_name,
                 status_code,
+                used_model,
+                len(choices),
+                usage,
             )
-            run_results.add_warned(
-                function_name,
-                f"endpoint={chat_url}; /v1/chat/completions returned HTTP {status_code}",
-                response_time_ms,
-                test_case=test_case,
-            )
-            return
 
-        data: dict = json.loads(body)
-        choices: list = data.get("choices", [])
-        used_model: str = data.get("model", "unknown")
-        usage: dict = data.get("usage", {})
-        run_logger.debug(
-            "%s /v1/chat/completions responded — requested model=%s, http status=%d, returned model=%s, choices=%d, usage=%s",
-            component_name_friendly,
-            model_name,
-            status_code,
-            used_model,
-            len(choices),
-            usage,
-        )
+            if not choices:
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={chat_url}; response contained no choices",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
 
-        if not choices:
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_results.add_failed(
+            run_results.add_passed(
                 function_name,
-                f"endpoint={chat_url}; response contained no choices",
+                f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}",
                 response_time_ms,
                 test_case=test_case,
             )
             return
 
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_results.add_passed(
-            function_name,
-            f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}",
-            response_time_ms,
-            test_case=test_case,
-        )
+        except HTTPError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            response_body = e.read().decode("utf-8") if e.fp else "No response body"
+            concise_http_error = _format_http_error_summary(e, response_body)
+            run_logger.warning(
+                "--> %s chat completions check for model '%s' returned HTTPError; recording as warning: %s",
+                component_name_friendly,
+                model_name,
+                concise_http_error,
+            )
+            masked_body = mask_sensitive_data(response_body)
+            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_warned(function_name, f"endpoint={chat_url}; {concise_http_error}", response_time_ms, test_case=test_case)
+            return
 
-    except HTTPError as e:
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        response_body = e.read().decode("utf-8") if e.fp else "No response body"
-        concise_http_error = _format_http_error_summary(e, response_body)
-        run_logger.warning(
-            "--> %s chat completions check for model '%s' returned HTTPError; recording as warning: %s",
-            component_name_friendly,
-            model_name,
-            concise_http_error,
-        )
-        masked_body = mask_sensitive_data(response_body)
-        run_logger.debug("Response details: %s", masked_body)
-        run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_warned(function_name, f"endpoint={chat_url}; {concise_http_error}", response_time_ms, test_case=test_case)
+        except URLError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            if isinstance(e.reason, socket.timeout) and attempt < LITELLM_MODEL_CHECK_MAX_RETRIES:
+                run_logger.warning(
+                    "--> %s chat completions check for model '%s' timed out (attempt %d/%d); retrying...",
+                    component_name_friendly, model_name, attempt, LITELLM_MODEL_CHECK_MAX_RETRIES,
+                )
+                continue
+            run_logger.error("--> %s chat completions check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(function_name, f"endpoint={chat_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
+            return
 
-    except URLError as e:
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_logger.error("--> %s chat completions check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
-        run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(function_name, f"endpoint={chat_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
-
-    except (OSError, ValueError, json.JSONDecodeError) as e:
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_logger.error("--> %s chat completions check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
-        run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(function_name, f"endpoint={chat_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.error("--> %s chat completions check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(function_name, f"endpoint={chat_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
+            return
 
 
 def _check_embedding_completion(
@@ -600,7 +753,6 @@ def _check_embedding_completion(
     """Helper function: Send a minimal /v1/embeddings request for one embedding model."""
     function_name: str = f"{component_name_friendly} [Embeddings '{model_name}']"
     embeddings_url: str = f"{litellm_endpoint}/v1/embeddings"
-    request_started_at: float = perf_counter()
 
     request_payload = {
         "model": model_name,
@@ -610,103 +762,307 @@ def _check_embedding_completion(
 
     run_logger.info("===> Checking %s embeddings at %s (model=%s) <===", component_name_friendly, embeddings_url, model_name)
 
-    try:
-        headers: dict[str, str] = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {litellm_api_key}",
-        }
-        req = Request(embeddings_url, data=payload, headers=headers, method="POST")
-        with urlopen(req, timeout=timeout_seconds) as response:
-            status_code: int = response.status
-            body: str = response.read().decode("utf-8")
+    for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
+        request_started_at: float = perf_counter()
+        try:
+            headers: dict[str, str] = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {litellm_api_key}",
+            }
+            req = Request(embeddings_url, data=payload, headers=headers, method="POST")
+            with urlopen(req, timeout=timeout_seconds) as response:
+                status_code: int = response.status
+                body: str = response.read().decode("utf-8")
 
-        if status_code != 200:
+            if status_code != 200:
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_logger.warning(
+                    "--> %s embeddings check for model '%s' returned HTTP %d; recording as warning",
+                    component_name_friendly,
+                    model_name,
+                    status_code,
+                )
+                run_results.add_warned(
+                    function_name,
+                    f"endpoint={embeddings_url}; /v1/embeddings returned HTTP {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            data: dict = json.loads(body)
+            items: list = data.get("data", [])
+            if not items:
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={embeddings_url}; response contained no embedding items",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            embedding = items[0].get("embedding") if isinstance(items[0], dict) else None
+            embedding_size = len(embedding) if isinstance(embedding, list) else 0
+            if embedding_size == 0:
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={embeddings_url}; first embedding vector missing or empty",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_passed(
+                function_name,
+                f"endpoint={embeddings_url}; /v1/embeddings returned {len(items)} item(s); embedding_size={embedding_size}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        except HTTPError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            response_body = e.read().decode("utf-8") if e.fp else "No response body"
+            concise_http_error = _format_http_error_summary(e, response_body)
             run_logger.warning(
-                "--> %s embeddings check for model '%s' returned HTTP %d; recording as warning",
+                "--> %s embeddings check for model '%s' returned HTTPError; recording as warning: %s",
                 component_name_friendly,
                 model_name,
-                status_code,
+                concise_http_error,
             )
-            run_results.add_warned(
-                function_name,
-                f"endpoint={embeddings_url}; /v1/embeddings returned HTTP {status_code}",
-                response_time_ms,
-                test_case=test_case,
-            )
+            masked_body = mask_sensitive_data(response_body)
+            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_warned(function_name, f"endpoint={embeddings_url}; {concise_http_error}", response_time_ms, test_case=test_case)
             return
 
-        data: dict = json.loads(body)
-        items: list = data.get("data", [])
-        if not items:
+        except URLError as e:
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_results.add_failed(
-                function_name,
-                f"endpoint={embeddings_url}; response contained no embedding items",
-                response_time_ms,
-                test_case=test_case,
-            )
+            if isinstance(e.reason, socket.timeout) and attempt < LITELLM_MODEL_CHECK_MAX_RETRIES:
+                run_logger.warning(
+                    "--> %s embeddings check for model '%s' timed out (attempt %d/%d); retrying...",
+                    component_name_friendly, model_name, attempt, LITELLM_MODEL_CHECK_MAX_RETRIES,
+                )
+                continue
+            run_logger.error("--> %s embeddings check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(function_name, f"endpoint={embeddings_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
             return
 
-        embedding = items[0].get("embedding") if isinstance(items[0], dict) else None
-        embedding_size = len(embedding) if isinstance(embedding, list) else 0
-        if embedding_size == 0:
+        except (OSError, ValueError, json.JSONDecodeError, TypeError) as e:
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-            run_results.add_failed(
-                function_name,
-                f"endpoint={embeddings_url}; first embedding vector missing or empty",
-                response_time_ms,
-                test_case=test_case,
-            )
+            run_logger.error("--> %s embeddings check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(function_name, f"endpoint={embeddings_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
             return
 
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_results.add_passed(
-            function_name,
-            f"endpoint={embeddings_url}; /v1/embeddings returned {len(items)} item(s); embedding_size={embedding_size}",
-            response_time_ms,
-            test_case=test_case,
-        )
 
-    except HTTPError as e:
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        response_body = e.read().decode("utf-8") if e.fp else "No response body"
-        concise_http_error = _format_http_error_summary(e, response_body)
-        run_logger.warning(
-            "--> %s embeddings check for model '%s' returned HTTPError; recording as warning: %s",
-            component_name_friendly,
-            model_name,
-            concise_http_error,
-        )
-        masked_body = mask_sensitive_data(response_body)
-        run_logger.debug("Response details: %s", masked_body)
-        run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_warned(function_name, f"endpoint={embeddings_url}; {concise_http_error}", response_time_ms, test_case=test_case)
+def _check_imaging_completion(
+    model_name: str,
+    litellm_endpoint: str,
+    litellm_api_key: str,
+    timeout_seconds: int,
+    component_name_friendly: str,
+    run_logger: logging.Logger,
+    run_results: TestResult,
+    test_case: str,
+) -> None:
+    """Helper function: Send a /v1/images/generations request for one imaging model.
 
-    except URLError as e:
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_logger.error("--> %s embeddings check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
-        run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(function_name, f"endpoint={embeddings_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
+    A prompt is selected at random from a pool of pixel-art themed prompts and ``n=1``
+    is used to minimise token consumption.  The requested size varies by model:
+    ``1024x1024`` for ``gpt-image-*`` models (which enforce a 1024 minimum), and
+    ``256x256`` for all others as a lowest-common-denominator hint; providers that
+    only support larger resolutions will honour their own minimum silently.
+    Success is recorded when the response contains at least one item with either
+    a ``url`` or ``b64_json`` field, confirming the model can produce an image.
+    """
+    function_name: str = f"{component_name_friendly} [Image Generation '{model_name}']"
+    images_url: str = f"{litellm_endpoint}/v1/images/generations"
 
-    except (OSError, ValueError, json.JSONDecodeError, TypeError) as e:
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_logger.error("--> %s embeddings check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
-        run_logger.debug("Traceback details:", exc_info=True)
-        run_results.add_failed(function_name, f"endpoint={embeddings_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
-
-
-def _is_embedding_model_name(model_name: str) -> bool:
-    """Helper: Return True when a model name is clearly an embeddings model."""
-    normalized = model_name.lower()
-
-    embedding_markers = (
-        "text-embedding",
-        ".embed-",
-        "cohere.embed-",
-        "embeddings",
+    _TEST_PROMPTS: Final[tuple[str, ...]] = (
+        "pixel art robot waving hello, 8-bit style, chunky pixels",
+        "pixel art sailing boat on the sea, 8-bit style, chunky pixels",
+        "pixel art space cat floating in zero gravity, 8-bit style, chunky pixels",
+        "pixel art spaceship in zero gravity, 8-bit style, chunky pixels",
+        "pixel art unicorn with rainbow mane, 8-bit style, chunky pixels",
+        "pixel art dragon with a fiery mane, 8-bit style, chunky pixels",
+        "pixel art wizard casting a spell, 8-bit style, chunky pixels",
+        "pixel art elf drawing a bow, 8-bit style, chunky pixels",
+        "pixel art tiefling warlock with glowing eldritch sigils, 8-bit style, chunky pixels",
+        "pixel art dwarven cleric with a radiant hammer and holy aura, 8-bit style, chunky pixels",
+        "pixel art half-elf ranger with wolf companion in an enchanted forest, 8-bit style, chunky pixels",
+        "pixel art dragonborn paladin in shining armor before a ruined keep, 8-bit style, chunky pixels",
+        "pixel art mimic treasure chest in a torchlit dungeon corridor, 8-bit style, chunky pixels",
+        "pixel art beholder floating above ancient stone runes, 8-bit style, chunky pixels",
+        "pixel art gelatinous cube in a dungeon hallway with scattered loot, 8-bit style, chunky pixels",
+        "pixel art wizard tower on a cliff during a magical storm, 8-bit style, chunky pixels",
+        "pixel art airship over a floating island with waterfalls, 8-bit style, chunky pixels",
+        "pixel art adventuring party around a campfire at night, 8-bit style, chunky pixels",
+        "pixel art halfling rogue sneaking past a sleeping owlbear, 8-bit style, chunky pixels",
+        "pixel art gnome artificer with a clockwork dragon familiar, 8-bit style, chunky pixels",
+        "pixel art necromancer raising skeletons in a moonlit graveyard, 8-bit style, chunky pixels",
+        "pixel art bard playing a lute in a crowded tavern, 8-bit style, chunky pixels",
+        "pixel art druid in bear form guarding an ancient stone circle, 8-bit style, chunky pixels",
+        "pixel art illithid mind flayer in a crystal-lit underdark cavern, 8-bit style, chunky pixels",
+        "pixel art red dragon perched on a mountain of gold, 8-bit style, chunky pixels",
+        "pixel art lich king on a frozen throne with blue arcane flames, 8-bit style, chunky pixels",
+        "pixel art party crossing a trapped bridge in a ruined dungeon, 8-bit style, chunky pixels",
+        "pixel art portal to the Feywild opening in a glowing mushroom grove, 8-bit style, chunky pixels"
     )
-    return any(marker in normalized for marker in embedding_markers)
+
+    # A simple default prompt that should be safe and low-cost in all environments, used as a fallback
+    # in production to avoid potential content policy issues and minimise token usage.
+    _DEFAULT_TEST_PROMPT: Final[str] = "generate a single pixel of a random color"
+
+    # Use a random pixel-art prompt for dev/test environments to better exercise the model's capabilities,
+    # but fall back to a simple default prompt in production to minimise token usage and avoid potential
+    # content policy issues with more complex prompts.
+    test_prompt = (
+        random.choice(_TEST_PROMPTS)
+        if _base.ENVIRONMENT_NAME == "devops18"
+        else _DEFAULT_TEST_PROMPT
+    )
+
+    request_payload = {
+        "model": model_name,
+        "prompt": test_prompt,
+        "n": 1,
+        # gpt-image-* models require a minimum of 1024x1024; other providers (e.g. DALL-E 2) accept 256x256.
+        "size": "1024x1024" if model_name.lower().startswith("gpt-image") else "256x256",
+    }
+    payload: bytes = json.dumps(request_payload).encode("utf-8")
+
+    run_logger.info("===> Checking %s image generation at %s (model=%s) <===", component_name_friendly, images_url, model_name)
+
+    for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
+        request_started_at: float = perf_counter()
+        try:
+            headers: dict[str, str] = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {litellm_api_key}",
+            }
+            req = Request(images_url, data=payload, headers=headers, method="POST")
+            with urlopen(req, timeout=timeout_seconds) as response:
+                status_code: int = response.status
+                body: str = response.read().decode("utf-8")
+
+            if status_code != 200:
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_logger.warning(
+                    "--> %s image generation check for model '%s' returned HTTP %d; recording as warning",
+                    component_name_friendly,
+                    model_name,
+                    status_code,
+                )
+                run_results.add_warned(
+                    function_name,
+                    f"endpoint={images_url}; /v1/images/generations returned HTTP {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            data: dict = json.loads(body)
+            items: list = data.get("data", [])
+            if not items:
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={images_url}; response contained no image items",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            first_item = items[0] if isinstance(items[0], dict) else {}
+            has_image = bool(first_item.get("url") or first_item.get("b64_json"))
+            if not has_image:
+                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={images_url}; first image item missing both url and b64_json",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            # Save the test image to the logs folder so it is included in the workflow artifact.
+            try:
+                logs_dir = Path(__file__).resolve().parent.parent / "__logs__"
+                logs_dir.mkdir(parents=True, exist_ok=True)
+                env_slug = re.sub(r"[^A-Za-z0-9_-]", "_", _base.ENVIRONMENT_NAME)
+                model_slug = re.sub(r"[^A-Za-z0-9_-]", "_", model_name)
+                if first_item.get("b64_json"):
+                    image_bytes = base64.b64decode(first_item["b64_json"], validate=True)
+                    image_filename = f"{env_slug}_{model_slug}_test_image.png"
+                    (logs_dir / image_filename).write_bytes(image_bytes)
+                    run_logger.debug("Test image (b64_json) saved to %s (%d bytes)", logs_dir / image_filename, len(image_bytes))
+                elif first_item.get("url"):
+                    image_url = first_item["url"]
+                    parsed_image_url = urlparse(image_url)
+                    if parsed_image_url.scheme not in ("http", "https"):
+                        raise ValueError(f"Image URL has disallowed scheme '{parsed_image_url.scheme}'")
+                    raw_ext = Path(parsed_image_url.path).suffix.lstrip(".").lower()
+                    url_ext = raw_ext if raw_ext in {"png", "jpg", "jpeg", "gif", "webp"} else "png"
+                    image_filename = f"{env_slug}_{model_slug}_test_image.{url_ext}"
+                    image_path = logs_dir / image_filename
+                    with urlopen(image_url, timeout=timeout_seconds) as img_response:  # noqa: S310
+                        image_bytes = img_response.read(_MAX_IMAGE_DOWNLOAD_BYTES + 1)
+                    if len(image_bytes) > _MAX_IMAGE_DOWNLOAD_BYTES:
+                        raise ValueError(f"Image download exceeded {_MAX_IMAGE_DOWNLOAD_BYTES} byte limit")
+                    image_path.write_bytes(image_bytes)
+                    run_logger.debug("Test image (url) saved to %s (%d bytes)", image_path, len(image_bytes))
+            except Exception as img_exc:  # pylint: disable=broad-except
+                run_logger.warning("Failed to save test image for model '%s': %s", model_name, img_exc)
+
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_passed(
+                function_name,
+                f"endpoint={images_url}; /v1/images/generations returned {len(items)} item(s)",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        except HTTPError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            response_body = e.read().decode("utf-8") if e.fp else "No response body"
+            concise_http_error = _format_http_error_summary(e, response_body)
+            run_logger.warning(
+                "--> %s image generation check for model '%s' returned HTTPError; recording as warning: %s",
+                component_name_friendly,
+                model_name,
+                concise_http_error,
+            )
+            masked_body = mask_sensitive_data(response_body)
+            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_warned(function_name, f"endpoint={images_url}; {concise_http_error}", response_time_ms, test_case=test_case)
+            return
+
+        except URLError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            if isinstance(e.reason, socket.timeout) and attempt < LITELLM_MODEL_CHECK_MAX_RETRIES:
+                run_logger.warning(
+                    "--> %s image generation check for model '%s' timed out (attempt %d/%d); retrying...",
+                    component_name_friendly, model_name, attempt, LITELLM_MODEL_CHECK_MAX_RETRIES,
+                )
+                continue
+            run_logger.error("--> %s image generation check failed for model '%s': %s", component_name_friendly, model_name, e.reason)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(function_name, f"endpoint={images_url}; URLError: {e.reason}", response_time_ms, test_case=test_case)
+            return
+
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.error("--> %s image generation check failed for model '%s' with %s: %s", component_name_friendly, model_name, type(e).__name__, e)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(function_name, f"endpoint={images_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
+            return
 
 
 def check_model_accessibility(
@@ -721,9 +1077,10 @@ def check_model_accessibility(
 ) -> None:
     """Validate model accessibility using model-type specific endpoints.
 
-    Routes each discovered model to either a chat-completion check
-    (/v1/chat/completions) or an embeddings check (/v1/embeddings)
-    based on the model name.
+    Routes each discovered model to the correct check based on its inferred type:
+    - CHAT    -> /v1/chat/completions
+    - EMBEDDING -> /v1/embeddings
+    - IMAGING -> /v1/images/generations
     """
     base_function_name: Final[str] = f"{component_name_friendly} [Model Accessibility]"
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
@@ -739,10 +1096,22 @@ def check_model_accessibility(
         return
 
     for model_name in models_to_check:
-        is_embedding_model = _is_embedding_model_name(model_name)
+        model_type = _classify_model(model_name)
+        run_logger.debug("Model '%s' classified as %s", model_name, model_type.value)
 
-        if is_embedding_model:
+        if model_type == ModelType.EMBEDDING:
             _check_embedding_completion(
+                model_name=model_name,
+                litellm_endpoint=litellm_endpoint,
+                litellm_api_key=litellm_api_key,
+                timeout_seconds=timeout_seconds,
+                component_name_friendly=component_name_friendly,
+                run_logger=run_logger,
+                run_results=run_results,
+                test_case=test_case,
+            )
+        elif model_type == ModelType.IMAGING:
+            _check_imaging_completion(
                 model_name=model_name,
                 litellm_endpoint=litellm_endpoint,
                 litellm_api_key=litellm_api_key,

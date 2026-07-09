@@ -297,7 +297,7 @@ resource "aws_lb_listener_rule" "minio_api_subdomain" {
 
   condition {
     host_header {
-      values = ["${var.environment_name}-minio.${var.domain_name}"]
+      values = ["${local.subdomain_name}-minio.${var.domain_name}"]
     }
   }
 

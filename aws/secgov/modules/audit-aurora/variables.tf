@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Environment name (e.g., devops03, prod01)"
+  description = "Environment name (e.g., devops18, prod01)"
   type        = string
 }
 
