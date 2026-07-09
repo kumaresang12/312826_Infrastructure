@@ -134,15 +134,17 @@ resource "keycloak_openid_audience_protocol_mapper" "ump_backend_enterprise_memo
 }
 
 # Integration Hub Backend <-> UMP Backend Integration
-# Adds an audience mapper to UMP Backend so access tokens include
-# integration-hub-backend-core in aud.
-resource "keycloak_openid_audience_protocol_mapper" "ump_backend_integration_hub_backend_audience" {
-  count                    = var.enable_ump && var.enable_integration_hub ? 1 : 0
-  realm_id                 = local.keycloak_realm_name
-  client_id                = module.ump[0].keycloak_backend_client_uuid
-  name                     = "integration-hub-backend-core-audience"
+# Adds UMP Backend client roles to Integration Hub Backend client scope.
+resource "keycloak_generic_role_mapper" "integration_hub_backend_ump_backend_manager" {
+  count     = var.enable_integration_hub && var.enable_ump && startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.ump[0].ump_backend_manager_role_id
+}
 
-  included_client_audience = module.integration_hub[0].keycloak_backend_client_id
-  add_to_access_token      = true
-  add_to_id_token          = false
+resource "keycloak_generic_role_mapper" "integration_hub_backend_ump_backend_viewer" {
+  count     = var.enable_integration_hub && var.enable_ump && startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.ump[0].ump_backend_viewer_role_id
 }
