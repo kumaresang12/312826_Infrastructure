@@ -63,12 +63,16 @@ resource "null_resource" "neptune_private_graph_endpoint" {
   }
 
   provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    environment = {
+      GRAPH_ID   = self.triggers.graph_id
+      VPC_ID     = self.triggers.vpc_id
+      SG_ID      = self.triggers.security_group
+      REGION     = self.triggers.aws_region
+      SUBNET_IDS = self.triggers.subnet_ids
+    }
     command = <<-EOF
-      GRAPH_ID="${self.triggers.graph_id}"
-      VPC_ID="${self.triggers.vpc_id}"
-      SG_ID="${self.triggers.security_group}"
-      REGION="${self.triggers.aws_region}"
-      SUBNET_IDS_SPACED=$(echo "${self.triggers.subnet_ids}" | tr ',' ' ')
+      SUBNET_IDS_SPACED=$(echo "$SUBNET_IDS" | tr ',' ' ')
 
       echo "=== Neptune Private Graph Endpoint ==="
       echo "Graph ID:    $GRAPH_ID"
@@ -76,8 +80,8 @@ resource "null_resource" "neptune_private_graph_endpoint" {
       echo "Region:      $REGION"
       echo "Subnet IDs:  $SUBNET_IDS_SPACED"
 
-      # List ALL existing endpoints for this graph (full diagnostics)
-      echo "--- Listing all existing endpoints for graph ---"
+      # List ALL existing endpoints for this graph
+      echo "--- Listing all existing endpoints ---"
       aws neptune-graph list-private-graph-endpoints \
         --graph-identifier "$GRAPH_ID" \
         --region "$REGION" \
@@ -97,8 +101,8 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         exit 0
       fi
 
-      # Wait for any DELETING/CREATING endpoint to finish (max 5 min)
-      if [[ -n "$EXISTING_STATUS" && "$EXISTING_STATUS" != "None" ]]; then
+      # Wait for any in-progress endpoint to finish (max 5 min)
+      if [[ -n "$EXISTING_STATUS" && "$EXISTING_STATUS" != "None" && "$EXISTING_STATUS" != "" ]]; then
         echo "Endpoint exists in state '$EXISTING_STATUS', waiting for it to clear..."
         for i in $(seq 1 10); do
           sleep 30
@@ -109,7 +113,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
             --output text 2>/dev/null || echo "")
           echo "  [$i/10] Status: '$EXISTING_STATUS'"
           if [[ -z "$EXISTING_STATUS" || "$EXISTING_STATUS" == "None" ]]; then
-            echo "Previous endpoint gone, proceeding with creation."
+            echo "Previous endpoint gone, proceeding."
             break
           fi
           if [[ "$EXISTING_STATUS" == "AVAILABLE" ]]; then
@@ -119,47 +123,44 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         done
       fi
 
-      # Create the endpoint - capture full output
-      # NOTE: default SG of the VPC is also required (discovered via Console testing)
+      # Find default SG of the VPC (required alongside custom SG)
       DEFAULT_SG=$(aws ec2 describe-security-groups \
         --filters "Name=vpc-id,Values=$VPC_ID" "Name=group-name,Values=default" \
         --region "$REGION" \
         --query "SecurityGroups[0].GroupId" \
         --output text 2>/dev/null || echo "")
-      echo "Default SG: $DEFAULT_SG"
+      echo "Default SG: '$DEFAULT_SG'"
+
       SG_IDS="$SG_ID"
-      if [[ -n "$DEFAULT_SG" && "$DEFAULT_SG" != "None" ]]; then
+      if [[ -n "$DEFAULT_SG" && "$DEFAULT_SG" != "None" && "$DEFAULT_SG" != "None" ]]; then
         SG_IDS="$SG_ID $DEFAULT_SG"
       fi
       echo "Using SGs: $SG_IDS"
 
       echo "Creating private graph endpoint..."
-      CREATE_OUTPUT=$(aws neptune-graph create-private-graph-endpoint \
+      aws neptune-graph create-private-graph-endpoint \
         --graph-identifier "$GRAPH_ID" \
         --vpc-id "$VPC_ID" \
         --subnet-ids $SUBNET_IDS_SPACED \
         --vpc-security-group-ids $SG_IDS \
-        --region "$REGION" \
-        --output json 2>&1)
+        --region "$REGION"
       CREATE_EXIT=$?
       echo "Create exit code: $CREATE_EXIT"
-      echo "Create output: $CREATE_OUTPUT"
 
       if [ $CREATE_EXIT -ne 0 ]; then
         echo "ERROR: create-private-graph-endpoint failed!"
         exit 1
       fi
 
-      # Poll using list (shows all states including CREATING/FAILED)
+      # Poll for AVAILABLE status
       echo "Waiting for endpoint to become AVAILABLE..."
-      for i in $(seq 1 30); do
+      for i in $(seq 1 20); do
         sleep 30
         LIST_OUTPUT=$(aws neptune-graph list-private-graph-endpoints \
           --graph-identifier "$GRAPH_ID" \
           --region "$REGION" \
           --output json 2>&1)
-        echo "  [$i/30] List: $LIST_OUTPUT"
-
+        echo "  [$i/20] $LIST_OUTPUT"
         if echo "$LIST_OUTPUT" | grep -q '"AVAILABLE"'; then
           echo "Endpoint is AVAILABLE!"
           exit 0
@@ -169,22 +170,21 @@ resource "null_resource" "neptune_private_graph_endpoint" {
           exit 1
         fi
       done
-      echo "ERROR: Timeout waiting for endpoint after 15 minutes"
+      echo "ERROR: Timeout after 10 minutes"
       exit 1
     EOF
-    interpreter = ["bash", "-c"]
   }
 
   provisioner "local-exec" {
     when       = destroy
     on_failure = continue
-    command    = <<-EOF
-      aws neptune-graph delete-private-graph-endpoint \
-        --graph-identifier "${self.triggers.graph_id}" \
-        --vpc-id "${self.triggers.vpc_id}" \
-        --region "${self.triggers.aws_region}" || true
-    EOF
     interpreter = ["bash", "-c"]
+    environment = {
+      GRAPH_ID = self.triggers.graph_id
+      VPC_ID   = self.triggers.vpc_id
+      REGION   = self.triggers.aws_region
+    }
+    command = "aws neptune-graph delete-private-graph-endpoint --graph-identifier \"$GRAPH_ID\" --vpc-id \"$VPC_ID\" --region \"$REGION\" || true"
   }
 }
 
