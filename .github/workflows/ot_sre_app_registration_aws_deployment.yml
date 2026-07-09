@@ -215,6 +215,18 @@ jobs:
           tail -40 apply-output.txt >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
+      - name: Write dashboard GitHub token to SSM
+        # This is the more secure way to provide the dashboard with a GitHub token for cross-repo access.  The token is stored in SSM and injected into the container at runtime. 
+        if: inputs.app_name == 'dashboard'
+        run: |
+          aws ssm put-parameter \
+            --name "/sre-apps/riai-sre/apps/dashboard/secrets/github-token" \
+            --value "${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}" \
+            --type SecureString \
+            --overwrite \
+            --region us-east-1
+          echo "🔒 GitHub token written to SSM at /sre-apps/riai-sre/apps/dashboard/secrets/github-token" >> $GITHUB_STEP_SUMMARY
+
       - name: Show outputs
         working-directory: aws/sre_apps/apps/${{ inputs.app_name }}
         run: |

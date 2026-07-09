@@ -411,6 +411,37 @@ resource "aws_iam_role_policy" "task_execution_kms" {
   })
 }
 
+# Allow the execution role to fetch SSM SecureString app secrets at container
+# start (ECS secrets injection).  Scoped to /sre-apps/*/apps/*/secrets/*.
+# The kms:Decrypt statement covers the default aws/ssm managed key.
+resource "aws_iam_role_policy" "task_execution_ssm_secrets" {
+  name = "ssm-app-secrets"
+  role = aws_iam_role.task_execution.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "SSMGetAppSecrets"
+        Effect = "Allow"
+        Action = ["ssm:GetParameters"]
+        Resource = "arn:aws:ssm:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:parameter/sre-apps/*/apps/*/secrets/*"
+      },
+      {
+        Sid    = "KMSDecryptViaSSM"
+        Effect = "Allow"
+        Action = ["kms:Decrypt"]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "ssm.${data.aws_region.current.name}.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+}
+
 # =============================================================================
 # GitHub Actions — ECS Deploy Role
 # =============================================================================
