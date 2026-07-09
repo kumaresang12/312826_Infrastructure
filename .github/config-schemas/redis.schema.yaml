@@ -70,6 +70,7 @@ settings:
     severity: critical
     compare_mode: policy
     policy:
+      uniqueness: unique_required
       min_length: 24
       required_classes: [upper, lower, digit]
     source_refs:

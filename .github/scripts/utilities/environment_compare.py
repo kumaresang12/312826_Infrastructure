@@ -72,6 +72,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import hmac
 import io
 import json
 import os
@@ -210,6 +211,26 @@ SENSITIVE_KEY_PATTERNS: Final[list[str]] = [
     "CREDENTIAL", "CLIENT_SECRET", "ACCESS_KEY", "APIKEY", "PASSPHRASE",
     "AUTH_KEY",
 ]
+
+SECRET_FINGERPRINT_KEY_ENV: Final[str] = "ENV_COMPARE_SECRET_FINGERPRINT_KEY"
+SECRET_FINGERPRINT_KEY_ID_ENV: Final[str] = "ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID"
+SECRET_FINGERPRINT_ALGORITHM: Final[str] = "hmac-sha256"
+SECRET_UNIQUENESS_UNIQUE: Final[set[str]] = {
+    "unique_required",
+    "expected_different",
+    "unique_per_environment",
+}
+SECRET_UNIQUENESS_SAME: Final[set[str]] = {
+    "same_required",
+    "expected_same",
+}
+SECRET_UNIQUENESS_ALLOWED: Final[set[str]] = {
+    "",
+    "same_allowed",
+    "not_checked",
+}
+SECRET_UNIQUENESS_ENFORCED: Final[set[str]] = SECRET_UNIQUENESS_UNIQUE | SECRET_UNIQUENESS_SAME
+LITELLM_RUNTIME_NAME_RE: Final[re.Pattern[str]] = re.compile(r"^litellm(?:-v\d+)?$", re.IGNORECASE)
 
 # Direction-to-difference_type mapping
 _DIRECTION_TO_DIFF_TYPE: Final[dict[str, str]] = {
@@ -447,6 +468,77 @@ _is_sensitive_key_inline = _is_sensitive_key
 # Secret Fingerprinting
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# HMAC Key Model:
+#
+# DEFAULT MODE (ephemeral):
+#   - A fresh os.urandom(32) key is generated at process start.
+#   - Digests are only comparable within the same process.
+#   - Saved digests are NOT intended to be comparable across runs/reports.
+#   - key_id = "ephemeral-process"
+#
+# RUN-SCOPED MODE (recommended for CI):
+#   - Set ENV_COMPARE_SECRET_FINGERPRINT_KEY to a one-time key generated
+#     at the start of the workflow run (e.g. via os.urandom(32).hex()).
+#   - Pass the same key to all jobs in the run.
+#   - Digests are comparable across jobs within that single run.
+#   - Key must NOT be persisted, logged, or reused across runs.
+#   - key_id = ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID (e.g. "run-<run_id>")
+#
+# STABLE KEY MODE (opt-in, advanced):
+#   - If the same key is reused across runs, digests become comparable
+#     across saved reports. This is NOT the default and NOT recommended
+#     unless explicitly needed for historical comparison.
+#   - key_id should clearly identify the key version.
+#
+# The uniqueness check in compare_policy skips comparison when key_ids
+# differ between source and target, preventing false positives from
+# incomparable digests.
+# ---------------------------------------------------------------------------
+_EPHEMERAL_KEY: Final[bytes] = os.urandom(32)
+
+
+def _secret_fingerprint_key() -> bytes:
+    """Return the HMAC key for fingerprint digests.
+
+    If ENV_COMPARE_SECRET_FINGERPRINT_KEY is set, uses it (cross-job safe).
+    Otherwise falls back to a process-local ephemeral key.
+    """
+    configured = os.environ.get(SECRET_FINGERPRINT_KEY_ENV)
+    if configured:
+        return configured.encode("utf-8")
+    return _EPHEMERAL_KEY
+
+
+def _fingerprint_key_is_ephemeral() -> bool:
+    """True when using ephemeral key (digests NOT comparable across jobs)."""
+    return not os.environ.get(SECRET_FINGERPRINT_KEY_ENV)
+
+
+def _secret_fingerprint_key_id() -> str:
+    """Return a human-readable key identifier for the digest metadata.
+
+    - Configured key: returns ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID or 'configured'.
+    - Ephemeral key: returns 'ephemeral-process' (not comparable across jobs).
+    """
+    configured_key = os.environ.get(SECRET_FINGERPRINT_KEY_ENV)
+    if configured_key:
+        return os.environ.get(SECRET_FINGERPRINT_KEY_ID_ENV, "configured")
+    return "ephemeral-process"
+
+
+def _secret_value_digest(value: str) -> dict[str, str]:
+    digest = hmac.new(
+        _secret_fingerprint_key(),
+        value.encode("utf-8", errors="replace"),
+        hashlib.sha256,
+    ).hexdigest()
+    return {
+        "algorithm": SECRET_FINGERPRINT_ALGORITHM,
+        "key_id": _secret_fingerprint_key_id(),
+        "value": digest,
+    }
+
 
 def fingerprint_secret(value: str) -> dict[str, Any]:
     """Compute a security-safe fingerprint of a secret value.
@@ -463,6 +555,7 @@ def fingerprint_secret(value: str) -> dict[str, Any]:
             "digit": any(c.isdigit() for c in value),
             "special": any(not c.isalnum() for c in value),
         },
+        "digest": _secret_value_digest(value),
     }
 
 
@@ -668,6 +761,14 @@ def _find_named_container(containers: list[dict[str, Any]], name: str) -> dict[s
     return None
 
 
+def _find_litellm_container(containers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Find the LiteLLM container by name, supporting V2 ('litellm') and V3 ('litellm-v3') patterns."""
+    for container in containers or []:
+        if _is_litellm_runtime_name(container.get("name")):
+            return container
+    return None
+
+
 def _container_port_map(container: dict[str, Any] | None) -> dict[str, int]:
     port_map: dict[str, int] = {}
     if not container:
@@ -697,6 +798,36 @@ def _container_has_port(
         if expected_name and port_name == expected_name and port_num == expected_port:
             return True
     return False
+
+
+def _is_litellm_runtime_name(name: Any) -> bool:
+    return LITELLM_RUNTIME_NAME_RE.fullmatch(str(name or "")) is not None
+
+
+def _litellm_label_value(value: Any) -> bool:
+    return _is_litellm_runtime_name(value) or str(value or "").lower() == "litellm"
+
+
+def _litellm_resource_names(names: set[str]) -> set[str]:
+    return {name for name in names if _is_litellm_runtime_name(name)}
+
+
+def _litellm_labels_match(labels: dict[str, Any]) -> bool:
+    return any(_litellm_label_value(labels.get(key)) for key in ("app.kubernetes.io/name", "app", "app.kubernetes.io/instance"))
+
+
+def _find_litellm_named_resource(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    exact = next((item for item in items if str(item.get("name", "")).lower() == "litellm"), None)
+    if exact:
+        return exact
+    return next((item for item in items if _is_litellm_runtime_name(item.get("name"))), None)
+
+
+def _find_litellm_labeled_resource(items: list[dict[str, Any]]) -> dict[str, Any] | None:
+    named = _find_litellm_named_resource(items)
+    if named:
+        return named
+    return next((item for item in items if _litellm_labels_match(item.get("labels", {}) or {})), None)
 
 
 def _litellm_allowed_image(image: str) -> bool:
@@ -756,7 +887,7 @@ def _litellm_ingress_backend_ok(ingress: dict[str, Any] | None) -> bool | None:
     if "backends" not in ingress:
         return None
     for backend in ingress.get("backends", []) or []:
-        if backend.get("service_name") != "litellm":
+        if not _is_litellm_runtime_name(backend.get("service_name")):
             continue
         service_port = backend.get("service_port")
         if _to_int_port(service_port) == 4000 or str(service_port) == "http":
@@ -1926,6 +2057,48 @@ def compare_policy(
             target_failures = env_failures
         all_failures.extend(env_failures)
 
+    # --- Uniqueness policy check ---
+    uniqueness = policy.get("uniqueness", "")
+    uniqueness_failure: str | None = None
+
+    if uniqueness and uniqueness not in SECRET_UNIQUENESS_ALLOWED:
+        # Extract digests and key_ids from both fingerprints
+        src_digest = ""
+        tgt_digest = ""
+        src_key_id = ""
+        tgt_key_id = ""
+        if isinstance(source_val, dict) and source_val.get("_type") == "secret_fingerprint":
+            src_digest = (source_val.get("digest") or {}).get("value", "")
+            src_key_id = (source_val.get("digest") or {}).get("key_id", "")
+        if isinstance(target_val, dict) and target_val.get("_type") == "secret_fingerprint":
+            tgt_digest = (target_val.get("digest") or {}).get("value", "")
+            tgt_key_id = (target_val.get("digest") or {}).get("key_id", "")
+
+        # Digests are only comparable if produced with the same key.
+        # If key_ids differ, skip uniqueness (different HMAC keys = incomparable).
+        digests_comparable = (
+            src_digest and tgt_digest and src_key_id == tgt_key_id
+        )
+
+        if digests_comparable:
+            digests_match = hmac.compare_digest(src_digest, tgt_digest)
+
+            if uniqueness in SECRET_UNIQUENESS_UNIQUE and digests_match:
+                uniqueness_failure = (
+                    f"Key '{key}': policy requires unique values per environment "
+                    f"(uniqueness={uniqueness}) but source '{src_env}' and "
+                    f"target '{tgt_env}' share the same secret digest"
+                )
+            elif uniqueness in SECRET_UNIQUENESS_SAME and not digests_match:
+                uniqueness_failure = (
+                    f"Key '{key}': policy requires same value across environments "
+                    f"(uniqueness={uniqueness}) but source '{src_env}' and "
+                    f"target '{tgt_env}' have different secret digests"
+                )
+
+    if uniqueness_failure:
+        all_failures.append(uniqueness_failure)
+
     if not all_failures:
         return {"difference_type": "pass"}
 
@@ -1938,6 +2111,8 @@ def compare_policy(
         failing_envs.append(f"source '{src_env}'")
     if target_failures:
         failing_envs.append(f"target '{tgt_env}'")
+    if uniqueness_failure:
+        failing_envs.append("uniqueness")
 
     return {
         "difference_type": "policy_mismatch",
@@ -1945,6 +2120,7 @@ def compare_policy(
         "policy_failures": all_failures,
         "source_policy_status": src_status,
         "target_policy_status": tgt_status,
+        "uniqueness_status": "fail" if uniqueness_failure else "pass",
         "value_redacted": True,
         "redaction_reason": "policy validation uses fingerprint only",
     }
@@ -2091,8 +2267,8 @@ def _compare_litellm_deployment_contract(
             **ctx,
         ))
 
-    src_container = _find_named_container(src.get("container_specs", []) or [], "litellm")
-    tgt_container = _find_named_container(tgt.get("container_specs", []) or [], "litellm")
+    src_container = _find_litellm_container(src.get("container_specs", []) or [])
+    tgt_container = _find_litellm_container(tgt.get("container_specs", []) or [])
     if src.get("container_specs") or tgt.get("container_specs"):
         if not src_container or not tgt_container:
             diffs.append(_litellm_contract_finding(
@@ -2170,20 +2346,20 @@ def _compare_litellm_cross_resource_contracts(
     diffs: list[dict[str, Any]] = []
     ctx = dict(component=component, namespace=namespace, resource_name="litellm",
                source_environment=src_env, target_environment=tgt_env)
-    src_deploy = next((d for d in src_k8s.get("deployments", []) if d.get("name") == "litellm"), None)
-    tgt_deploy = next((d for d in tgt_k8s.get("deployments", []) if d.get("name") == "litellm"), None)
+    src_deploy = _find_litellm_named_resource(src_k8s.get("deployments", []))
+    tgt_deploy = _find_litellm_named_resource(tgt_k8s.get("deployments", []))
     if src_deploy and tgt_deploy:
         diffs.extend(_compare_litellm_deployment_contract(
             src_deploy, tgt_deploy, src_env=src_env, tgt_env=tgt_env,
             component=component, namespace=namespace,
         ))
 
-    src_container = _find_named_container((src_deploy or {}).get("container_specs", []) or [], "litellm")
-    tgt_container = _find_named_container((tgt_deploy or {}).get("container_specs", []) or [], "litellm")
+    src_container = _find_litellm_container((src_deploy or {}).get("container_specs", []) or [])
+    tgt_container = _find_litellm_container((tgt_deploy or {}).get("container_specs", []) or [])
     src_ports = _container_port_map(src_container)
     tgt_ports = _container_port_map(tgt_container)
-    src_service = next((s for s in src_k8s.get("services", []) if s.get("name") == "litellm"), None)
-    tgt_service = next((s for s in tgt_k8s.get("services", []) if s.get("name") == "litellm"), None)
+    src_service = _find_litellm_named_resource(src_k8s.get("services", []))
+    tgt_service = _find_litellm_named_resource(tgt_k8s.get("services", []))
     if src_service and tgt_service:
         src_type_ok = str(src_service.get("type", "")).upper() in {"CLUSTERIP", "NODEPORT"}
         tgt_type_ok = str(tgt_service.get("type", "")).upper() in {"CLUSTERIP", "NODEPORT"}
@@ -2208,8 +2384,8 @@ def _compare_litellm_cross_resource_contracts(
                 **ctx,
             ))
         selector_keys = ("app.kubernetes.io/name", "app", "app.kubernetes.io/instance")
-        src_selector_ok = any(str(src_service.get("selector", {}).get(k, "")).lower() == "litellm" for k in selector_keys)
-        tgt_selector_ok = any(str(tgt_service.get("selector", {}).get(k, "")).lower() == "litellm" for k in selector_keys)
+        src_selector_ok = any(_litellm_label_value(src_service.get("selector", {}).get(k)) for k in selector_keys)
+        tgt_selector_ok = any(_litellm_label_value(tgt_service.get("selector", {}).get(k)) for k in selector_keys)
         if not src_selector_ok or not tgt_selector_ok:
             diffs.append(_litellm_contract_finding(
                 SEVERITY_WARNING, "Service",
@@ -2220,8 +2396,8 @@ def _compare_litellm_cross_resource_contracts(
                 **ctx,
             ))
 
-    src_endpoint = next((e for e in src_k8s.get("endpoints", []) if e.get("name") == "litellm"), None)
-    tgt_endpoint = next((e for e in tgt_k8s.get("endpoints", []) if e.get("name") == "litellm"), None)
+    src_endpoint = _find_litellm_named_resource(src_k8s.get("endpoints", []))
+    tgt_endpoint = _find_litellm_named_resource(tgt_k8s.get("endpoints", []))
     if src_endpoint and tgt_endpoint:
         src_ready_ok = (src_endpoint.get("ready_addresses_count", 0) or 0) >= 1
         tgt_ready_ok = (tgt_endpoint.get("ready_addresses_count", 0) or 0) >= 1
@@ -2238,8 +2414,8 @@ def _compare_litellm_cross_resource_contracts(
                 **ctx,
             ))
 
-    src_ingress = next((i for i in src_k8s.get("ingresses", []) if i.get("name") == "litellm"), None)
-    tgt_ingress = next((i for i in tgt_k8s.get("ingresses", []) if i.get("name") == "litellm"), None)
+    src_ingress = _find_litellm_named_resource(src_k8s.get("ingresses", []))
+    tgt_ingress = _find_litellm_named_resource(tgt_k8s.get("ingresses", []))
     if src_ingress and tgt_ingress:
         src_class_ok = src_ingress.get("ingress_class") == "alb"
         tgt_class_ok = tgt_ingress.get("ingress_class") == "alb"
@@ -2276,7 +2452,7 @@ def _compare_litellm_cross_resource_contracts(
             ))
 
     for side, env_name, hpa_list in (("source", src_env, src_k8s.get("hpa", [])), ("target", tgt_env, tgt_k8s.get("hpa", []))):
-        hpa = next((h for h in hpa_list if h.get("name") == "litellm"), None)
+        hpa = _find_litellm_named_resource(hpa_list)
         if hpa:
             diffs.extend(_compare_litellm_hpa_contract(
                 hpa, side=side, env_name=env_name, src_env=src_env, tgt_env=tgt_env, namespace=namespace,
@@ -2297,8 +2473,8 @@ def _is_litellm_app_pod(pod: dict[str, Any]) -> bool:
     if pod.get("phase") == "Succeeded":
         return False
     return (
-        labels.get("app.kubernetes.io/name") == "litellm"
-        or labels.get("app") == "litellm"
+        _litellm_label_value(labels.get("app.kubernetes.io/name"))
+        or _litellm_label_value(labels.get("app"))
     )
 
 
@@ -2309,7 +2485,7 @@ def _litellm_pod_health_issues(pods: list[dict[str, Any]]) -> list[str]:
     unhealthy_waiting = {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError", "Error"}
     for pod in active_app_pods:
         for container in pod.get("containers", []) or []:
-            if container.get("name") != "litellm":
+            if not _is_litellm_runtime_name(container.get("name")):
                 continue
             if container.get("ready"):
                 ready_app_containers += 1
@@ -2402,10 +2578,10 @@ def _compare_resource_lists(
     ctx = dict(component=component, namespace=namespace, source_environment=src_env, target_environment=tgt_env)
 
     if component == "litellm" and resource_type == "HPA":
-        source_only_litellm_hpa = "litellm" in (source_names - target_names)
-        target_only_litellm_hpa = "litellm" in (target_names - source_names)
+        source_only_litellm_hpa = bool(_litellm_resource_names(source_names - target_names))
+        target_only_litellm_hpa = bool(_litellm_resource_names(target_names - source_names))
         for name in sorted(source_names - target_names):
-            if name != "litellm":
+            if not _is_litellm_runtime_name(name):
                 continue
             diffs.append(_diff_entry(
                 SEVERITY_INFO, resource_type,
@@ -2417,7 +2593,7 @@ def _compare_resource_lists(
                 **ctx,
             ))
         for name in sorted(target_names - source_names):
-            if name != "litellm":
+            if not _is_litellm_runtime_name(name):
                 continue
             diffs.append(_diff_entry(
                 SEVERITY_INFO, resource_type,
@@ -2429,9 +2605,9 @@ def _compare_resource_lists(
                 **ctx,
             ))
         if source_only_litellm_hpa:
-            source_names.remove("litellm")
+            source_names -= _litellm_resource_names(source_names)
         if target_only_litellm_hpa:
-            target_names.remove("litellm")
+            target_names -= _litellm_resource_names(target_names)
 
     if component == "litellm":
         required_litellm_resources = {
@@ -2443,8 +2619,8 @@ def _compare_resource_lists(
         contract = required_litellm_resources.get(resource_type)
         if contract:
             key_path, sev, reason = contract
-            source_only_required = "litellm" in (source_names - target_names)
-            target_only_required = "litellm" in (target_names - source_names)
+            source_only_required = bool(_litellm_resource_names(source_names - target_names))
+            target_only_required = bool(_litellm_resource_names(target_names - source_names))
             if source_only_required:
                 diffs.append(_diff_entry(
                     sev, resource_type,
@@ -2456,7 +2632,7 @@ def _compare_resource_lists(
                     classification_reason=reason,
                     **ctx,
                 ))
-                source_names.remove("litellm")
+                source_names -= _litellm_resource_names(source_names)
             if target_only_required:
                 diffs.append(_diff_entry(
                     SEVERITY_WARNING, resource_type,
@@ -2468,7 +2644,7 @@ def _compare_resource_lists(
                     classification_reason=reason,
                     **ctx,
                 ))
-                target_names.remove("litellm")
+                target_names -= _litellm_resource_names(target_names)
 
     # Resources in source but not target
     for name in sorted(source_names - target_names):
@@ -5981,4 +6157,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

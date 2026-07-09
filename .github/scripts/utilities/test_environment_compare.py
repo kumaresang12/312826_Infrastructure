@@ -15,6 +15,7 @@ import unittest.mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pytest
+import hmac
 import environment_compare as ec
 
 from environment_compare import (
@@ -2126,6 +2127,480 @@ class TestConfigMapValueDiffs:
         assert "other456" not in str(value_diffs[0])
         assert "REDACTED" in str(value_diffs[0]["source_value"])
         assert "REDACTED" in str(value_diffs[0]["target_value"])
+
+
+
+class TestSecretFingerprintDigest:
+    """Tests for HMAC-SHA256 digest in fingerprint_secret."""
+
+    def test_digest_present_in_fingerprint(self):
+        """fingerprint_secret includes digest metadata."""
+        fp = ec.fingerprint_secret("TestPassword123!")
+        assert "digest" in fp
+        assert fp["digest"]["algorithm"] == "hmac-sha256"
+        assert fp["digest"]["key_id"] == "ephemeral-process"
+        assert isinstance(fp["digest"]["value"], str)
+        assert len(fp["digest"]["value"]) == 64  # SHA-256 hex digest
+
+    def test_digest_deterministic_same_process(self):
+        """Same value produces same digest within a single process."""
+        fp1 = ec.fingerprint_secret("MySecret")
+        fp2 = ec.fingerprint_secret("MySecret")
+        assert fp1["digest"]["value"] == fp2["digest"]["value"]
+
+    def test_digest_different_for_different_values(self):
+        """Different values produce different digests."""
+        fp1 = ec.fingerprint_secret("Secret1")
+        fp2 = ec.fingerprint_secret("Secret2")
+        assert fp1["digest"]["value"] != fp2["digest"]["value"]
+
+    def test_digest_raw_value_not_leaked(self):
+        """The raw secret value must not appear in the digest output."""
+        secret = "SuperSecretValue12345!"
+        fp = ec.fingerprint_secret(secret)
+        fp_str = str(fp)
+        assert secret not in fp_str
+
+    def test_digest_with_configured_key(self, monkeypatch):
+        """When ENV_COMPARE_SECRET_FINGERPRINT_KEY is set, uses configured key."""
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "my-test-key")
+        fp = ec.fingerprint_secret("TestValue")
+        assert fp["digest"]["algorithm"] == "hmac-sha256"
+        assert len(fp["digest"]["value"]) == 64
+
+    def test_digest_with_configured_key_id(self, monkeypatch):
+        """When both KEY and KEY_ID are set, uses KEY_ID as key_id."""
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "test-hmac-key")
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID", "my-key-v1")
+        fp = ec.fingerprint_secret("TestValue")
+        assert fp["digest"]["key_id"] == "my-key-v1"
+
+    def test_digest_configured_key_default_id(self, monkeypatch):
+        """When KEY is set but KEY_ID is not, key_id defaults to 'configured'."""
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "test-hmac-key")
+        monkeypatch.delenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID", raising=False)
+        fp = ec.fingerprint_secret("TestValue")
+        assert fp["digest"]["key_id"] == "configured"
+
+    def test_digest_preserves_existing_metadata(self):
+        """Digest addition does not break existing fingerprint fields."""
+        fp = ec.fingerprint_secret("AbC123!@#")
+        assert fp["_type"] == "secret_fingerprint"
+        assert fp["length"] == 9
+        assert fp["classes"]["upper"] is True
+        assert fp["classes"]["lower"] is True
+        assert fp["classes"]["digit"] is True
+        assert fp["classes"]["special"] is True
+        assert "digest" in fp
+
+    def test_run_scoped_key_consistent_within_process(self):
+        """Ephemeral key produces consistent digests within one process (run-scoped)."""
+        fp1 = ec.fingerprint_secret("SameSecret")
+        fp2 = ec.fingerprint_secret("SameSecret")
+        # Same value, same process → same digest
+        assert fp1["digest"]["value"] == fp2["digest"]["value"]
+        # Both use ephemeral key_id
+        assert fp1["digest"]["key_id"] == "ephemeral-process"
+        assert fp2["digest"]["key_id"] == "ephemeral-process"
+
+    def test_run_scoped_key_different_values_differ(self):
+        """Ephemeral key still differentiates distinct values within same process."""
+        fp1 = ec.fingerprint_secret("ValueA")
+        fp2 = ec.fingerprint_secret("ValueB")
+        assert fp1["digest"]["value"] != fp2["digest"]["value"]
+        # Both share key_id (same run)
+        assert fp1["digest"]["key_id"] == fp2["digest"]["key_id"]
+
+    def test_ephemeral_key_flag(self):
+        """_fingerprint_key_is_ephemeral returns True when no key is configured."""
+        assert ec._fingerprint_key_is_ephemeral() is True
+
+    def test_configured_key_flag(self, monkeypatch):
+        """_fingerprint_key_is_ephemeral returns False when key is configured."""
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "my-key")
+        assert ec._fingerprint_key_is_ephemeral() is False
+
+    def test_configured_key_cross_job_deterministic(self, monkeypatch):
+        """With a configured key, same input always produces same digest (cross-job safe)."""
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "shared-ci-key")
+        fp1 = ec.fingerprint_secret("MyPassword!")
+        fp2 = ec.fingerprint_secret("MyPassword!")
+        assert fp1["digest"]["value"] == fp2["digest"]["value"]
+        assert fp1["digest"]["key_id"] == "configured"
+
+
+class TestHmacKeyIsolation:
+    """Tests proving HMAC key isolation and security guarantees (task 8)."""
+
+    def test_same_secret_different_key_different_fingerprint(self, monkeypatch):
+        """Same secret + different run key => different fingerprint."""
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "key-alpha")
+        fp1 = ec.fingerprint_secret("IdenticalSecret!")
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "key-beta")
+        fp2 = ec.fingerprint_secret("IdenticalSecret!")
+        # Same secret, different keys → digests must differ
+        assert fp1["digest"]["value"] != fp2["digest"]["value"]
+
+    def test_hmac_compare_digest_used(self, monkeypatch):
+        """hmac.compare_digest is used for comparison (via uniqueness check)."""
+        import unittest.mock
+        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "test-key-123")
+        fp = ec.fingerprint_secret("Secret123!")
+        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
+        with unittest.mock.patch("hmac.compare_digest", wraps=hmac.compare_digest) as mock_cd:
+            ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
+            assert mock_cd.called, "hmac.compare_digest must be called for uniqueness comparison"
+
+    def test_hmac_key_not_in_fingerprint_output(self):
+        """HMAC key must not appear anywhere in fingerprint output."""
+        # The ephemeral key is os.urandom(32) — we can't check its exact value,
+        # but we can verify that with a configured key it doesn't leak.
+        import os
+        configured_key = "my-super-secret-hmac-key-value-12345"
+        os.environ["ENV_COMPARE_SECRET_FINGERPRINT_KEY"] = configured_key
+        try:
+            fp = ec.fingerprint_secret("TestPassword!")
+            fp_str = str(fp)
+            assert configured_key not in fp_str, "HMAC key must not appear in fingerprint"
+            assert configured_key.encode().hex() not in fp_str, "HMAC key hex must not appear"
+        finally:
+            del os.environ["ENV_COMPARE_SECRET_FINGERPRINT_KEY"]
+
+    def test_cross_job_incomparable_digests_skipped(self):
+        """When key_ids differ (different processes), uniqueness check is skipped."""
+        # Simulate two fingerprints from different runs
+        fp_src = {
+            "_type": "secret_fingerprint", "length": 10,
+            "classes": {"upper": True, "lower": True, "digit": True, "special": True},
+            "digest": {"algorithm": "hmac-sha256", "key_id": "run-A", "value": "aaa"},
+        }
+        fp_tgt = {
+            "_type": "secret_fingerprint", "length": 10,
+            "classes": {"upper": True, "lower": True, "digit": True, "special": True},
+            "digest": {"algorithm": "hmac-sha256", "key_id": "run-B", "value": "aaa"},
+        }
+        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
+        # Even though digest values are the same string, key_ids differ → skip comparison
+        result = ec.compare_policy(fp_src, fp_tgt, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "pass"
+
+
+class TestLitellmV2V3NameMatching:
+    """Tests for V2/V3 LiteLLM resource name matching (task 2)."""
+
+    def test_is_litellm_runtime_name_v1(self):
+        """Plain 'litellm' matches."""
+        assert ec._is_litellm_runtime_name("litellm") is True
+
+    def test_is_litellm_runtime_name_v2(self):
+        """'litellm-v2' matches."""
+        assert ec._is_litellm_runtime_name("litellm-v2") is True
+
+    def test_is_litellm_runtime_name_v3(self):
+        """'litellm-v3' matches."""
+        assert ec._is_litellm_runtime_name("litellm-v3") is True
+
+    def test_is_litellm_runtime_name_case_insensitive(self):
+        """Case-insensitive matching."""
+        assert ec._is_litellm_runtime_name("LiteLLM") is True
+        assert ec._is_litellm_runtime_name("LITELLM-V3") is True
+
+    def test_is_litellm_runtime_name_rejects_unrelated(self):
+        """Unrelated names are rejected."""
+        assert ec._is_litellm_runtime_name("litellm-proxy") is False
+        assert ec._is_litellm_runtime_name("litellm-db") is False
+        assert ec._is_litellm_runtime_name("litellm-worker") is False
+        assert ec._is_litellm_runtime_name("redis") is False
+        assert ec._is_litellm_runtime_name("") is False
+        assert ec._is_litellm_runtime_name(None) is False
+
+    def test_litellm_label_value_matches_v2v3(self):
+        """_litellm_label_value recognizes V2/V3 label values."""
+        assert ec._litellm_label_value("litellm") is True
+        assert ec._litellm_label_value("litellm-v2") is True
+        assert ec._litellm_label_value("litellm-v3") is True
+        assert ec._litellm_label_value("redis") is False
+
+    def test_find_litellm_named_resource_prefers_exact(self):
+        """_find_litellm_named_resource prefers exact 'litellm' over v2/v3."""
+        items = [
+            {"name": "litellm-v2", "replicas": 1},
+            {"name": "litellm", "replicas": 2},
+        ]
+        result = ec._find_litellm_named_resource(items)
+        assert result["name"] == "litellm"
+
+    def test_find_litellm_named_resource_falls_back_to_v3(self):
+        """_find_litellm_named_resource falls back to v3 pattern."""
+        items = [
+            {"name": "redis", "replicas": 1},
+            {"name": "litellm-v3", "replicas": 3},
+        ]
+        result = ec._find_litellm_named_resource(items)
+        assert result["name"] == "litellm-v3"
+
+    def test_find_litellm_named_resource_none_when_absent(self):
+        """Returns None when no LiteLLM resource exists."""
+        items = [{"name": "redis"}, {"name": "kafka"}]
+        assert ec._find_litellm_named_resource(items) is None
+
+    def test_find_litellm_container_v3(self):
+        """_find_litellm_container finds v3-named containers."""
+        containers = [
+            {"name": "sidecar", "image": "envoy:latest"},
+            {"name": "litellm-v3", "image": "litellm:v3.0"},
+        ]
+        result = ec._find_litellm_container(containers)
+        assert result["name"] == "litellm-v3"
+
+    def test_litellm_resource_names_filters_set(self):
+        """_litellm_resource_names filters a set to only matching names."""
+        names = {"redis", "litellm", "litellm-v3", "kafka"}
+        result = ec._litellm_resource_names(names)
+        assert result == {"litellm", "litellm-v3"}
+
+    def test_is_litellm_app_pod_v3_labels(self):
+        """_is_litellm_app_pod matches pods with v3-style label values."""
+        pod = {
+            "name": "litellm-v3-abc123",
+            "phase": "Running",
+            "labels": {"app.kubernetes.io/name": "litellm-v3"},
+            "containers": [{"name": "litellm-v3", "ready": True}],
+        }
+        assert ec._is_litellm_app_pod(pod) is True
+
+    def test_is_litellm_app_pod_ignores_job_pods(self):
+        """Job pods are not considered app pods."""
+        pod = {
+            "name": "litellm-provision-xyz",
+            "phase": "Running",
+            "labels": {"app.kubernetes.io/name": "litellm", "job-name": "litellm-provision"},
+            "containers": [{"name": "litellm", "ready": True}],
+        }
+        assert ec._is_litellm_app_pod(pod) is False
+
+    def test_is_litellm_app_pod_ignores_succeeded(self):
+        """Succeeded pods are ignored."""
+        pod = {
+            "name": "litellm-old",
+            "phase": "Succeeded",
+            "labels": {"app.kubernetes.io/name": "litellm"},
+            "containers": [{"name": "litellm", "ready": False}],
+        }
+        assert ec._is_litellm_app_pod(pod) is False
+
+
+class TestLitellmPodHealth:
+    """Tests for LiteLLM pod health detection (task 1)."""
+
+    def test_crashloopbackoff_detected(self):
+        """CrashLoopBackOff is detected as a health issue."""
+        pods = [{
+            "name": "litellm-abc",
+            "phase": "Running",
+            "labels": {"app.kubernetes.io/name": "litellm"},
+            "containers": [{"name": "litellm", "ready": False, "waiting_reason": "CrashLoopBackOff"}],
+        }]
+        issues = ec._litellm_pod_health_issues(pods)
+        assert any("CrashLoopBackOff" in i for i in issues)
+
+    def test_non_completed_termination_detected(self):
+        """Non-Completed terminated reason is detected."""
+        pods = [{
+            "name": "litellm-def",
+            "phase": "Running",
+            "labels": {"app": "litellm"},
+            "containers": [{"name": "litellm", "ready": False, "terminated_reason": "Error"}],
+        }]
+        issues = ec._litellm_pod_health_issues(pods)
+        assert any("Error" in i for i in issues)
+
+    def test_no_ready_container_detected(self):
+        """No ready app container is detected."""
+        pods = [{
+            "name": "litellm-ghi",
+            "phase": "Running",
+            "labels": {"app.kubernetes.io/name": "litellm"},
+            "containers": [{"name": "litellm", "ready": False}],
+        }]
+        issues = ec._litellm_pod_health_issues(pods)
+        assert any("no ready" in i for i in issues)
+
+    def test_healthy_pod_no_issues(self):
+        """Healthy running pod produces no issues."""
+        pods = [{
+            "name": "litellm-ok",
+            "phase": "Running",
+            "labels": {"app.kubernetes.io/name": "litellm"},
+            "containers": [{"name": "litellm", "ready": True}],
+        }]
+        issues = ec._litellm_pod_health_issues(pods)
+        assert issues == []
+
+    def test_job_pods_ignored(self):
+        """Job pods are ignored even if unhealthy."""
+        pods = [{
+            "name": "litellm-provision-1",
+            "phase": "Running",
+            "labels": {"app.kubernetes.io/name": "litellm", "job-name": "litellm-provision"},
+            "containers": [{"name": "litellm", "ready": False, "waiting_reason": "CrashLoopBackOff"}],
+        }]
+        issues = ec._litellm_pod_health_issues(pods)
+        assert issues == []
+
+    def test_succeeded_pods_ignored(self):
+        """Succeeded/Completed pods are ignored."""
+        pods = [{
+            "name": "litellm-old",
+            "phase": "Succeeded",
+            "labels": {"app.kubernetes.io/name": "litellm"},
+            "containers": [{"name": "litellm", "ready": False}],
+        }]
+        issues = ec._litellm_pod_health_issues(pods)
+        assert issues == []
+
+    def test_v3_container_name_detected(self):
+        """V3-named container health issues are detected."""
+        pods = [{
+            "name": "litellm-v3-abc",
+            "phase": "Running",
+            "labels": {"app.kubernetes.io/name": "litellm-v3"},
+            "containers": [{"name": "litellm-v3", "ready": False, "waiting_reason": "ImagePullBackOff"}],
+        }]
+        issues = ec._litellm_pod_health_issues(pods)
+        assert any("ImagePullBackOff" in i for i in issues)
+
+
+class TestSecretUniquenessPolicy:
+    """Tests for uniqueness policy enforcement in compare_policy."""
+
+    def _make_fp(self, value):
+        return ec.fingerprint_secret(value)
+
+    def test_unique_required_same_digest_fails(self):
+        """unique_required: same digest across environments is a policy failure."""
+        fp = self._make_fp("SamePassword123!")
+        entry = {"policy": {"min_length": 8, "uniqueness": "unique_required"}}
+        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="DB_PASS")
+        assert result["difference_type"] == "policy_mismatch"
+        assert "uniqueness" in result["message"]
+        assert result["uniqueness_status"] == "fail"
+
+    def test_unique_required_different_digest_passes(self):
+        """unique_required: different digests is a pass."""
+        fp1 = self._make_fp("PasswordDev123!")
+        fp2 = self._make_fp("PasswordProd456!")
+        entry = {"policy": {"min_length": 8, "uniqueness": "unique_required"}}
+        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="DB_PASS")
+        assert result["difference_type"] == "pass"
+
+    def test_expected_different_same_digest_fails(self):
+        """expected_different: same digest is a failure."""
+        fp = self._make_fp("SharedSecret!")
+        entry = {"policy": {"min_length": 8, "uniqueness": "expected_different"}}
+        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="API_KEY")
+        assert result["difference_type"] == "policy_mismatch"
+        assert "unique values per environment" in result["message"]
+
+    def test_unique_per_environment_same_digest_fails(self):
+        """unique_per_environment: same digest is a failure."""
+        fp = self._make_fp("SharedSecret!")
+        entry = {"policy": {"min_length": 8, "uniqueness": "unique_per_environment"}}
+        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="SECRET")
+        assert result["difference_type"] == "policy_mismatch"
+
+    def test_same_required_same_digest_passes(self):
+        """same_required: same digest passes."""
+        fp = self._make_fp("SharedConfig123!")
+        entry = {"policy": {"min_length": 8, "uniqueness": "same_required"}}
+        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="SHARED")
+        assert result["difference_type"] == "pass"
+
+    def test_same_required_different_digest_fails(self):
+        """same_required: different digests is a failure."""
+        fp1 = self._make_fp("Value1!")
+        fp2 = self._make_fp("Value2!")
+        entry = {"policy": {"min_length": 1, "uniqueness": "same_required"}}
+        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="SHARED")
+        assert result["difference_type"] == "policy_mismatch"
+        assert "same value across environments" in result["message"]
+        assert result["uniqueness_status"] == "fail"
+
+    def test_expected_same_different_digest_fails(self):
+        """expected_same: different digest is a failure."""
+        fp1 = self._make_fp("Val1!")
+        fp2 = self._make_fp("Val2!")
+        entry = {"policy": {"min_length": 1, "uniqueness": "expected_same"}}
+        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "policy_mismatch"
+
+    def test_same_allowed_no_check(self):
+        """same_allowed: no uniqueness checking, same digest is fine."""
+        fp = self._make_fp("SameValue!")
+        entry = {"policy": {"min_length": 1, "uniqueness": "same_allowed"}}
+        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "pass"
+
+    def test_not_checked_no_check(self):
+        """not_checked: no uniqueness checking."""
+        fp = self._make_fp("SameValue!")
+        entry = {"policy": {"min_length": 1, "uniqueness": "not_checked"}}
+        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "pass"
+
+    def test_no_uniqueness_field_no_check(self):
+        """Missing uniqueness field means no uniqueness checking (default)."""
+        fp = self._make_fp("SameValue!")
+        entry = {"policy": {"min_length": 1}}
+        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "pass"
+
+    def test_uniqueness_combined_with_other_failures(self):
+        """Uniqueness failure combines with other policy failures."""
+        fp = self._make_fp("short")  # length 5, no upper, no digit, no special
+        entry = {"policy": {"min_length": 16, "required_classes": ["upper"], "uniqueness": "unique_required"}}
+        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "policy_mismatch"
+        # Should have length failure + class failure + uniqueness failure
+        assert len(result["policy_failures"]) >= 3
+        assert result["source_policy_status"] == "fail"
+        assert result["uniqueness_status"] == "fail"
+
+    def test_uniqueness_with_one_missing_digest(self):
+        """If one side has no digest, uniqueness check is skipped."""
+        fp_with_digest = self._make_fp("Value!")
+        fp_no_digest = {"_type": "secret_fingerprint", "length": 6, "classes": {"upper": True, "lower": True, "digit": False, "special": True}}
+        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
+        result = ec.compare_policy(fp_with_digest, fp_no_digest, entry, src_env="dev", tgt_env="prod", key="K")
+        # No uniqueness failure since target has no digest
+        assert result["difference_type"] == "pass"
+
+
+
+class TestDev01NVAdobeComparison:
+    """Placeholder: Dev01NV -> Adobe cross-environment comparison evidence.
+
+    STATUS: NOT DONE
+    This test class documents that Dev01NV -> Adobe comparison has not been
+    validated with real snapshot artifacts. Requires:
+    - kubectl access to dev01nv and adobe clusters
+    - ENV_COMPARE_SECRET_FINGERPRINT_KEY configured for cross-env digest comparison
+    - Actual snapshot collection and comparison run
+    """
+
+    @pytest.mark.skip(reason="Dev01NV -> Adobe comparison not yet executed; requires cluster access and artifact collection")
+    def test_dev01nv_vs_adobe_litellm_comparison(self):
+        """Evidence: LiteLLM comparison between dev01nv and adobe environments."""
+        # TODO: Run actual comparison and store/validate artifact
+        # python environment_compare.py snapshot --environment dev01nv --component litellm --output dev01nv_snapshot.json
+        # python environment_compare.py snapshot --environment adobe --component litellm --output adobe_snapshot.json
+        # python environment_compare.py compare --source dev01nv_snapshot.json --target adobe_snapshot.json ...
+        assert False, "Not implemented - requires real cluster snapshots"
+
+    @pytest.mark.skip(reason="Dev01NV -> Adobe comparison not yet executed; requires cluster access and artifact collection")
+    def test_dev01nv_vs_adobe_keycloak_comparison(self):
+        """Evidence: Keycloak comparison between dev01nv and adobe environments."""
+        assert False, "Not implemented - requires real cluster snapshots"
 
 
 # ===========================================================================

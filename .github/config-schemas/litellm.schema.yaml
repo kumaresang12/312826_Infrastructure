@@ -135,6 +135,7 @@ settings:
     compare_mode: policy
     review_needed: false
     policy:
+      uniqueness: unique_required
       min_length: 12
       required_classes:
         - lower

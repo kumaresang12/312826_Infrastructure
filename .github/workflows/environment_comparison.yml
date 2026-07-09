@@ -32,6 +32,8 @@ jobs:
   validate:
     name: Validate Inputs
     runs-on: ubuntu-latest
+    outputs:
+      fingerprint_key: ${{ steps.gen-key.outputs.key }}
     steps:
       - name: Validate environments are different
         run: |
@@ -41,6 +43,17 @@ jobs:
           fi
           echo "✅ Comparing ${{ inputs.source_environment }} (source) vs ${{ inputs.target_environment }} (target)"
           echo "   Component: ${{ inputs.component }}"
+
+      - name: Generate run-scoped fingerprint key
+        id: gen-key
+        run: |
+          # Generate ephemeral HMAC key for this workflow run only.
+          # This key is used for secret fingerprint digests and is never
+          # persisted beyond this run. It enables uniqueness comparison
+          # across the source/target snapshot jobs within a single run.
+          KEY=$(python3 -c "import os; print(os.urandom(32).hex())")
+          echo "::add-mask::${KEY}"
+          echo "key=${KEY}" >> $GITHUB_OUTPUT
 
       - name: Checkout Repository
         uses: actions/checkout@v6
@@ -128,6 +141,9 @@ jobs:
 
       - name: Collect source snapshot
         id: collect
+        env:
+          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
+          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
         run: |
           # Determine output file: 'all' or multi-component uses aggregate format
           COMPONENT_INPUT="${{ inputs.component }}"
@@ -216,6 +232,9 @@ jobs:
 
       - name: Collect target snapshot
         id: collect
+        env:
+          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
+          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
         run: |
           # Determine output file: 'all' or multi-component uses aggregate format
           COMPONENT_INPUT="${{ inputs.component }}"
@@ -278,6 +297,9 @@ jobs:
 
       - name: Run comparison
         id: comparison
+        env:
+          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
+          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
         run: |
           # Determine file names based on mode
           # 'all' or multi-component (comma-separated) uses aggregate format

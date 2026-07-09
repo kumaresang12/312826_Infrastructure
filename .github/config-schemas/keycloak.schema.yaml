@@ -111,6 +111,7 @@ settings:
     severity: critical
     compare_mode: policy
     policy:
+      uniqueness: unique_required
       min_length: 16
       required_classes: [upper, lower, digit, special]
     source_refs:
@@ -135,6 +136,7 @@ settings:
     severity: critical
     compare_mode: policy
     policy:
+      uniqueness: unique_required
       min_length: 16
       required_classes: [upper, lower, digit, special]
     source_refs:
@@ -381,6 +383,7 @@ settings:
     severity: critical
     compare_mode: policy
     policy:
+      uniqueness: unique_required
       min_length: 12
       required_classes: [upper, lower, digit, special]
     review_needed: false
@@ -406,6 +409,7 @@ settings:
     severity: critical
     compare_mode: policy
     policy:
+      uniqueness: unique_required
       min_length: 12
       required_classes: [upper, lower, digit, special]
     review_needed: false
@@ -431,6 +435,7 @@ settings:
     severity: critical
     compare_mode: policy
     policy:
+      uniqueness: unique_required
       min_length: 12
       required_classes: [upper, lower, digit, special]
     review_needed: false
@@ -498,6 +503,7 @@ settings:
     severity: critical
     compare_mode: policy
     policy:
+      uniqueness: unique_required
       min_length: 16
       required_classes: [upper, lower, digit]
     notes: "Admin secret key; validate strength via fingerprint"
@@ -506,6 +512,7 @@ settings:
     severity: critical
     compare_mode: policy
     policy:
+      uniqueness: unique_required
       min_length: 32
     notes: "TLS private key must meet minimum length"
 
