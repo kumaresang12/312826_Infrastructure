@@ -175,17 +175,6 @@ resource "null_resource" "neptune_private_graph_endpoint" {
     EOF
   }
 
-  provisioner "local-exec" {
-    when       = destroy
-    on_failure = continue
-    interpreter = ["bash", "-c"]
-    environment = {
-      GRAPH_ID = self.triggers.graph_id
-      VPC_ID   = self.triggers.vpc_id
-      REGION   = self.triggers.aws_region
-    }
-    command = "aws neptune-graph delete-private-graph-endpoint --graph-identifier \"$GRAPH_ID\" --vpc-id \"$VPC_ID\" --region \"$REGION\" || true"
-  }
 }
 
 # -----------------------------------------------------------------------------
