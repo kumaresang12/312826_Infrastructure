@@ -60,6 +60,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
     security_group   = aws_security_group.neptune_vpc_endpoint.id
     subnet_ids       = join(",", slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids))))
     aws_region       = var.aws_region
+    environment_name = var.environment_name
   }
 
   provisioner "local-exec" {
@@ -70,6 +71,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
       SG_ID      = self.triggers.security_group
       REGION     = self.triggers.aws_region
       SUBNET_IDS = self.triggers.subnet_ids
+      ENV_NAME   = self.triggers.environment_name
     }
     command = <<-EOF
       SUBNET_IDS_SPACED=$(echo "$SUBNET_IDS" | tr ',' ' ')
@@ -153,6 +155,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
       fi
 
       LAST_VPCE_ID=""
+      TAGGED_VPCE_ID=""
 
       # Poll for AVAILABLE status
       echo "Waiting for endpoint to become AVAILABLE..."
@@ -167,6 +170,20 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         CURRENT_VPCE_ID=$(echo "$LIST_OUTPUT" | grep -o 'vpce-[0-9a-f]\{17\}' | head -n 1 || true)
         if [[ -n "$CURRENT_VPCE_ID" ]]; then
           LAST_VPCE_ID="$CURRENT_VPCE_ID"
+
+          if [[ "$TAGGED_VPCE_ID" != "$CURRENT_VPCE_ID" ]]; then
+            echo "Tagging VPC endpoint $CURRENT_VPCE_ID (best effort)..."
+            aws ec2 create-tags \
+              --resources "$CURRENT_VPCE_ID" \
+              --tags \
+                Key=Name,Value="${ENV_NAME}-riai-neptune-private-graph-endpoint" \
+                Key=Environment,Value="$ENV_NAME" \
+                Key=ManagedBy,Value="IAC" \
+                Key=Service,Value="NeptuneGraph" \
+              --region "$REGION" \
+              --output json 2>&1 || true
+            TAGGED_VPCE_ID="$CURRENT_VPCE_ID"
+          fi
         fi
 
         if echo "$LIST_OUTPUT" | grep -q '"AVAILABLE"'; then

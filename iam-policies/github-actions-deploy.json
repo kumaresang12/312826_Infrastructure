@@ -327,6 +327,19 @@
       "Resource": "*"
     },
     {
+      "Sid": "NeptuneVpcEndpointDiagnostics",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeVpcEndpoints",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSubnets",
+        "ec2:CreateTags",
+        "cloudtrail:LookupEvents"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "CloudFormationManagement",
       "Effect": "Allow",
       "Action": [
