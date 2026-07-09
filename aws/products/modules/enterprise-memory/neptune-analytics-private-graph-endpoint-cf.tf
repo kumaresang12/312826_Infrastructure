@@ -152,6 +152,8 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         exit 1
       fi
 
+      LAST_VPCE_ID=""
+
       # Poll for AVAILABLE status
       echo "Waiting for endpoint to become AVAILABLE..."
       for i in $(seq 1 10); do
@@ -161,12 +163,34 @@ resource "null_resource" "neptune_private_graph_endpoint" {
           --region "$REGION" \
           --output json 2>&1)
         echo "  [$i/10] $LIST_OUTPUT"
+
+        CURRENT_VPCE_ID=$(echo "$LIST_OUTPUT" | grep -o 'vpce-[0-9a-f]\{17\}' | head -n 1 || true)
+        if [[ -n "$CURRENT_VPCE_ID" ]]; then
+          LAST_VPCE_ID="$CURRENT_VPCE_ID"
+        fi
+
         if echo "$LIST_OUTPUT" | grep -q '"AVAILABLE"'; then
           echo "Endpoint is AVAILABLE!"
           exit 0
         fi
         if echo "$LIST_OUTPUT" | grep -q '"FAILED"'; then
           echo "ERROR: Endpoint entered FAILED state"
+          exit 1
+        fi
+
+        if [[ -n "$LAST_VPCE_ID" ]] && echo "$LIST_OUTPUT" | grep -q '"privateGraphEndpoints": \[\]'; then
+          echo "ERROR: Endpoint disappeared after creation. Last VPCE ID: $LAST_VPCE_ID"
+          echo "--- EC2 VPC endpoint diagnostics ---"
+          aws ec2 describe-vpc-endpoints \
+            --vpc-endpoint-ids "$LAST_VPCE_ID" \
+            --region "$REGION" \
+            --output json 2>&1 || true
+          echo "--- CloudTrail lookup (best effort) ---"
+          aws cloudtrail lookup-events \
+            --lookup-attributes AttributeKey=ResourceName,AttributeValue="$LAST_VPCE_ID" \
+            --max-results 20 \
+            --region "$REGION" \
+            --output json 2>&1 || true
           exit 1
         fi
       done
