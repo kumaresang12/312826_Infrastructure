@@ -47,24 +47,30 @@ resource "kubernetes_manifest" "litellm_model_secrets_provider" {
       parameters = {
         # JSON array of secret descriptors for the AWS provider
         # Each object maps a Secrets Manager secret to a file/alias
-        objects = yamlencode([
-          for env_var, config in var.litellm_model_secrets : (
-            # When using jmesPath, objectAlias goes ONLY inside the jmesPath array
-            # When NOT using jmesPath, objectAlias goes at the top level
-            config.secret_key != "" ? {
+        # Use concat of two homogeneous lists to avoid OpenTofu type mismatch
+        objects = yamlencode(concat(
+          # Secrets WITH jmesPath extraction (JSON secrets)
+          [
+            for env_var, config in var.litellm_model_secrets : {
               objectName = config.secret_name
               objectType = "secretsmanager"
               jmesPath = [{
                 path        = config.secret_key
                 objectAlias = env_var
               }]
-            } : {
+            }
+            if config.secret_key != ""
+          ],
+          # Secrets WITHOUT jmesPath (whole secret value)
+          [
+            for env_var, config in var.litellm_model_secrets : {
               objectName  = config.secret_name
               objectType  = "secretsmanager"
               objectAlias = env_var
             }
-          )
-        ])
+            if config.secret_key == ""
+          ]
+        ))
       }
       # Sync mounted secrets to a Kubernetes Secret for env var injection
       secretObjects = [{
@@ -109,24 +115,30 @@ resource "kubernetes_manifest" "litellm_mcp_secrets_provider" {
     spec = {
       provider = "aws"
       parameters = {
-        objects = yamlencode([
-          for env_var, config in var.litellm_mcp_secrets : (
-            # When using jmesPath, objectAlias goes ONLY inside the jmesPath array
-            # When NOT using jmesPath, objectAlias goes at the top level
-            config.secret_key != "" ? {
+        # Use concat of two homogeneous lists to avoid OpenTofu type mismatch
+        objects = yamlencode(concat(
+          # Secrets WITH jmesPath extraction (JSON secrets)
+          [
+            for env_var, config in var.litellm_mcp_secrets : {
               objectName = config.secret_name
               objectType = "secretsmanager"
               jmesPath = [{
                 path        = config.secret_key
                 objectAlias = env_var
               }]
-            } : {
+            }
+            if config.secret_key != ""
+          ],
+          # Secrets WITHOUT jmesPath (whole secret value)
+          [
+            for env_var, config in var.litellm_mcp_secrets : {
               objectName  = config.secret_name
               objectType  = "secretsmanager"
               objectAlias = env_var
             }
-          )
-        ])
+            if config.secret_key == ""
+          ]
+        ))
       }
       secretObjects = [{
         secretName = "litellm-mcp-secrets"
