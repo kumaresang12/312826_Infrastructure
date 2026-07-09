@@ -662,6 +662,12 @@ variable "indexnode_memory_limit" {
 # Dedicated Node Group Configuration
 # =============================================================================
 
+variable "enable_auto_mode" {
+  description = "Enable EKS Auto Mode. When enabled, the dedicated Milvus node group is not created — Auto Mode provisions nodes based on pod resource requests."
+  type        = bool
+  default     = false
+}
+
 variable "node_group_instance_types" {
   description = "Instance types for the Milvus dedicated node group"
   type        = list(string)

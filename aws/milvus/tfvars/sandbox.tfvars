@@ -110,7 +110,8 @@ querynode_memory_limit   = "8Gi"
 querynode_mmap_enabled   = true
 querynode_disk_size      = "100Gi"
 
-# Dedicated Node Group
+# Dedicated Node Group (disabled when enable_auto_mode = true)
+enable_auto_mode          = true
 node_group_instance_types = ["r6i.2xlarge"]
 node_group_disk_size      = 500
 node_group_desired_size   = 2

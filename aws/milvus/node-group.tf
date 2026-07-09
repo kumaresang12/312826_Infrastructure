@@ -6,6 +6,8 @@
 # =============================================================================
 
 resource "aws_eks_node_group" "milvus" {
+  count = var.enable_auto_mode ? 0 : 1
+
   cluster_name    = local.eks_cluster_name
   node_group_name = "${var.environment_name}-${var.client_id}-milvus"
   node_role_arn   = local.eks_node_role_arn

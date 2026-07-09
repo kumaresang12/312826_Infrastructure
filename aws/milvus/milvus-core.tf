@@ -713,41 +713,63 @@ resource "helm_release" "milvus" {
   # Dedicated Node Group Scheduling
   # =============================================================================
 
-  set {
-    name  = "nodeSelector.nodeclass"
-    value = "milvus"
+  # Node scheduling - only pin to dedicated nodes when Auto Mode is disabled
+  dynamic "set" {
+    for_each = var.enable_auto_mode ? [] : [1]
+    content {
+      name  = "nodeSelector.nodeclass"
+      value = "milvus"
+    }
   }
 
   # etcd scheduling
-  set {
-    name  = "etcd.nodeSelector.nodeclass"
-    value = "milvus"
+  dynamic "set" {
+    for_each = var.enable_auto_mode ? [] : [1]
+    content {
+      name  = "etcd.nodeSelector.nodeclass"
+      value = "milvus"
+    }
   }
 
   # Pulsar scheduling
-  set {
-    name  = "pulsar.bookkeeper.nodeSelector.nodeclass"
-    value = "milvus"
+  dynamic "set" {
+    for_each = var.enable_auto_mode ? [] : [1]
+    content {
+      name  = "pulsar.bookkeeper.nodeSelector.nodeclass"
+      value = "milvus"
+    }
   }
 
-  set {
-    name  = "pulsar.broker.nodeSelector.nodeclass"
-    value = "milvus"
+  dynamic "set" {
+    for_each = var.enable_auto_mode ? [] : [1]
+    content {
+      name  = "pulsar.broker.nodeSelector.nodeclass"
+      value = "milvus"
+    }
   }
 
-  set {
-    name  = "pulsar.proxy.nodeSelector.nodeclass"
-    value = "milvus"
+  dynamic "set" {
+    for_each = var.enable_auto_mode ? [] : [1]
+    content {
+      name  = "pulsar.proxy.nodeSelector.nodeclass"
+      value = "milvus"
+    }
   }
 
-  set {
-    name  = "pulsar.zookeeper.nodeSelector.nodeclass"
-    value = "milvus"
+  dynamic "set" {
+    for_each = var.enable_auto_mode ? [] : [1]
+    content {
+      name  = "pulsar.zookeeper.nodeSelector.nodeclass"
+      value = "milvus"
+    }
   }
 
-  set {
-    name  = "pulsar.autorecovery.nodeSelector.nodeclass"
-    value = "milvus"
+  dynamic "set" {
+    for_each = var.enable_auto_mode ? [] : [1]
+    content {
+      name  = "pulsar.autorecovery.nodeSelector.nodeclass"
+      value = "milvus"
+    }
   }
 
   depends_on = [
