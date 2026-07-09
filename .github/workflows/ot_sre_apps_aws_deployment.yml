@@ -149,6 +149,7 @@ jobs:
         id: plan
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
+          set -o pipefail
           DESTROY_FLAG=""
           [ "${{ inputs.stage }}" = "destroy" ] && DESTROY_FLAG="-destroy"
 
@@ -221,6 +222,7 @@ jobs:
       - name: OpenTofu Apply
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
+          set -o pipefail
           tofu apply -auto-approve tfplan 2>&1 | tee apply-output.txt
 
           echo "### OpenTofu Apply — SUCCESS ✅" >> $GITHUB_STEP_SUMMARY

@@ -136,6 +136,7 @@ jobs:
         id: plan
         working-directory: aws/sre_apps/apps/${{ inputs.app_name }}
         run: |
+          set -o pipefail
           DESTROY_FLAG=""
           [ "${{ inputs.stage }}" = "destroy" ] && DESTROY_FLAG="-destroy"
 
@@ -208,6 +209,7 @@ jobs:
       - name: OpenTofu Apply
         working-directory: aws/sre_apps/apps/${{ inputs.app_name }}
         run: |
+          set -o pipefail
           tofu apply -auto-approve tfplan 2>&1 | tee apply-output.txt
 
           echo "### OpenTofu Apply — SUCCESS ✅" >> $GITHUB_STEP_SUMMARY
@@ -281,6 +283,7 @@ jobs:
       - name: OpenTofu Destroy
         working-directory: aws/sre_apps/apps/${{ inputs.app_name }}
         run: |
+          set -o pipefail
           tofu apply -auto-approve tfplan 2>&1 | tee destroy-output.txt
 
           echo "### OpenTofu Destroy — COMPLETE ✅" >> $GITHUB_STEP_SUMMARY
