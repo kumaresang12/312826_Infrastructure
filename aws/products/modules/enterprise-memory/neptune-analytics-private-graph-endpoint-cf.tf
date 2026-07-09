@@ -51,6 +51,34 @@ resource "aws_vpc_security_group_ingress_rule" "neptune_vpce_graph_from_eks" {
   })
 }
 
+# Outbound rule: Allow HTTPS (443) - required for AWS service communication
+resource "aws_vpc_security_group_egress_rule" "neptune_vpce_https_outbound" {
+  security_group_id = aws_security_group.neptune_vpc_endpoint.id
+  description       = "Allow HTTPS outbound for AWS service communication"
+  from_port         = 443
+  to_port           = 443
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-riai-neptune-vpce-https-out"
+  })
+}
+
+# Outbound rule: Allow Neptune Analytics port (8182) - required for Neptune to validate endpoint
+resource "aws_vpc_security_group_egress_rule" "neptune_vpce_graph_outbound" {
+  security_group_id = aws_security_group.neptune_vpc_endpoint.id
+  description       = "Allow Neptune Analytics Graph port outbound"
+  from_port         = 8182
+  to_port           = 8182
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-riai-neptune-vpce-graph-out"
+  })
+}
+
 resource "null_resource" "neptune_private_graph_endpoint" {
   depends_on = [aws_neptunegraph_graph.enterprise_memory]
 
