@@ -32,8 +32,6 @@ jobs:
   validate:
     name: Validate Inputs
     runs-on: ubuntu-latest
-    outputs:
-      fingerprint_key: ${{ steps.gen-key.outputs.key }}
     steps:
       - name: Validate environments are different
         run: |
@@ -43,17 +41,6 @@ jobs:
           fi
           echo "✅ Comparing ${{ inputs.source_environment }} (source) vs ${{ inputs.target_environment }} (target)"
           echo "   Component: ${{ inputs.component }}"
-
-      - name: Generate run-scoped fingerprint key
-        id: gen-key
-        run: |
-          # Generate ephemeral HMAC key for this workflow run only.
-          # This key is used for secret fingerprint digests and is never
-          # persisted beyond this run. It enables uniqueness comparison
-          # across the source/target snapshot jobs within a single run.
-          KEY=$(python3 -c "import os; print(os.urandom(32).hex())")
-          echo "::add-mask::${KEY}"
-          echo "key=${KEY}" >> $GITHUB_OUTPUT
 
       - name: Checkout Repository
         uses: actions/checkout@v6
@@ -142,9 +129,22 @@ jobs:
       - name: Collect source snapshot
         id: collect
         env:
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
+          _FINGERPRINT_BASE_KEY: ${{ secrets.ENV_COMPARE_SECRET_FINGERPRINT_KEY }}
         run: |
+          # Derive per-run fingerprint key from base secret + run_id/run_attempt.
+          # Each job derives the same key independently (no cross-job output passing).
+          # Key changes per run — fingerprints are NOT comparable across runs.
+          if [ -n "$_FINGERPRINT_BASE_KEY" ]; then
+            export ENV_COMPARE_SECRET_FINGERPRINT_KEY=$(python3 -c "
+          import hmac, hashlib, os
+          base = os.environ['_FINGERPRINT_BASE_KEY']
+          msg = '${{ github.run_id }}/${{ github.run_attempt }}'.encode()
+          print(hmac.new(base.encode(), msg, hashlib.sha256).hexdigest())
+          ")
+            export ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID="run-${{ github.run_id }}"
+          fi
+          unset _FINGERPRINT_BASE_KEY
+
           # Determine output file: 'all' or multi-component uses aggregate format
           COMPONENT_INPUT="${{ inputs.component }}"
           OUTPUT_FILE="source_snapshot.json"
@@ -233,9 +233,22 @@ jobs:
       - name: Collect target snapshot
         id: collect
         env:
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
+          _FINGERPRINT_BASE_KEY: ${{ secrets.ENV_COMPARE_SECRET_FINGERPRINT_KEY }}
         run: |
+          # Derive per-run fingerprint key from base secret + run_id/run_attempt.
+          # Each job derives the same key independently (no cross-job output passing).
+          # Key changes per run — fingerprints are NOT comparable across runs.
+          if [ -n "$_FINGERPRINT_BASE_KEY" ]; then
+            export ENV_COMPARE_SECRET_FINGERPRINT_KEY=$(python3 -c "
+          import hmac, hashlib, os
+          base = os.environ['_FINGERPRINT_BASE_KEY']
+          msg = '${{ github.run_id }}/${{ github.run_attempt }}'.encode()
+          print(hmac.new(base.encode(), msg, hashlib.sha256).hexdigest())
+          ")
+            export ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID="run-${{ github.run_id }}"
+          fi
+          unset _FINGERPRINT_BASE_KEY
+
           # Determine output file: 'all' or multi-component uses aggregate format
           COMPONENT_INPUT="${{ inputs.component }}"
           OUTPUT_FILE="target_snapshot.json"
@@ -272,7 +285,7 @@ jobs:
   compare:
     name: Compare Environments
     runs-on: ubuntu-latest
-    needs: [snapshot-source, snapshot-target]
+    needs: [validate, snapshot-source, snapshot-target]
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
@@ -298,9 +311,21 @@ jobs:
       - name: Run comparison
         id: comparison
         env:
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
+          _FINGERPRINT_BASE_KEY: ${{ secrets.ENV_COMPARE_SECRET_FINGERPRINT_KEY }}
         run: |
+          # Derive per-run fingerprint key from base secret + run_id/run_attempt.
+          # Same derivation as snapshot jobs — ensures digests are comparable.
+          if [ -n "$_FINGERPRINT_BASE_KEY" ]; then
+            export ENV_COMPARE_SECRET_FINGERPRINT_KEY=$(python3 -c "
+          import hmac, hashlib, os
+          base = os.environ['_FINGERPRINT_BASE_KEY']
+          msg = '${{ github.run_id }}/${{ github.run_attempt }}'.encode()
+          print(hmac.new(base.encode(), msg, hashlib.sha256).hexdigest())
+          ")
+            export ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID="run-${{ github.run_id }}"
+          fi
+          unset _FINGERPRINT_BASE_KEY
+
           # Determine file names based on mode
           # 'all' or multi-component (comma-separated) uses aggregate format
           COMPONENT_INPUT="${{ inputs.component }}"
@@ -340,6 +365,67 @@ jobs:
             --component "$COMPONENT_INPUT" \
             --snapshots "${SOURCE_FILE}" "${TARGET_FILE}" \
             --output "schema_bootstrap.json"
+
+      - name: Verify fingerprint key_id consistency
+        if: always()
+        run: |
+          python3 << 'EOF'
+          import json, sys
+
+          def extract_key_ids(path):
+              try:
+                  with open(path) as f:
+                      data = json.load(f)
+              except FileNotFoundError:
+                  return set()
+              key_ids = set()
+              def walk(obj):
+                  if isinstance(obj, dict):
+                      if obj.get("_type") == "secret_fingerprint" and "digest" in obj:
+                          kid = obj["digest"].get("key_id", "")
+                          if kid:
+                              key_ids.add(kid)
+                      for v in obj.values():
+                          walk(v)
+                  elif isinstance(obj, list):
+                      for v in obj:
+                          walk(v)
+              walk(data)
+              return key_ids
+
+          print("=== Fingerprint key_id verification ===")
+          src_ids = set()
+          tgt_ids = set()
+          for path in ["source_snapshot.json", "source_snapshot_all.json"]:
+              ids = extract_key_ids(path)
+              if ids:
+                  print(f"  source ({path}): key_ids = {sorted(ids)}")
+                  src_ids.update(ids)
+          for path in ["target_snapshot.json", "target_snapshot_all.json"]:
+              ids = extract_key_ids(path)
+              if ids:
+                  print(f"  target ({path}): key_ids = {sorted(ids)}")
+                  tgt_ids.update(ids)
+
+          all_ids = src_ids | tgt_ids
+          if not all_ids:
+              print("INFO: No fingerprint key_ids found (no secrets with digests)")
+              sys.exit(0)
+
+          if "ephemeral-process" in all_ids:
+              print("FAIL: key_id=ephemeral-process detected")
+              print("  Shared key propagation is NOT working.")
+              print("  Uniqueness/same_required checks are being SKIPPED.")
+              sys.exit(1)
+
+          if src_ids != tgt_ids:
+              print(f"FAIL: source key_ids {sorted(src_ids)} != target {sorted(tgt_ids)}")
+              print("  Digests are NOT comparable across environments.")
+              sys.exit(1)
+
+          print(f"PASS: Consistent key_id across source and target: {sorted(all_ids)}")
+          print("  Uniqueness/same_required checks are functional.")
+          EOF
 
       - name: Upload comparison artifacts
         if: always()
