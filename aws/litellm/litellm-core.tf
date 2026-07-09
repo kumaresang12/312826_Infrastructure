@@ -161,12 +161,22 @@ resource "helm_release" "litellm" {
   ]
 
   # Disable the Helm chart's embedded PostgreSQL subchart (we always use Aurora)
-  set {
-  # Disable the Helm chart's embedded PostgreSQL subchart (we always use Aurora)
   # db.deployStandalone controls whether the Bitnami PostgreSQL subchart is deployed
   set {
     name  = "db.deployStandalone"
     value = "false"
+  }
+
+  # Configure external database connection via db.* settings
+  # The chart uses these to construct DATABASE_URL and set DATABASE_HOST
+  set {
+    name  = "db.endpoint"
+    value = data.aws_ssm_parameter.aurora_endpoint.value
+  }
+
+  set {
+    name  = "db.database"
+    value = var.litellm_database_name
   }
 
   # ==========================================================================
