@@ -713,71 +713,14 @@ resource "helm_release" "milvus" {
   # Dedicated Node Group Scheduling
   # =============================================================================
 
-  # Node scheduling - only pin to dedicated nodes when Auto Mode is disabled
-  dynamic "set" {
-    for_each = var.enable_auto_mode ? [] : [1]
-    content {
-      name  = "nodeSelector.nodeclass"
-      value = "milvus"
-    }
-  }
-
-  # etcd scheduling
-  dynamic "set" {
-    for_each = var.enable_auto_mode ? [] : [1]
-    content {
-      name  = "etcd.nodeSelector.nodeclass"
-      value = "milvus"
-    }
-  }
-
-  # Pulsar scheduling
-  dynamic "set" {
-    for_each = var.enable_auto_mode ? [] : [1]
-    content {
-      name  = "pulsar.bookkeeper.nodeSelector.nodeclass"
-      value = "milvus"
-    }
-  }
-
-  dynamic "set" {
-    for_each = var.enable_auto_mode ? [] : [1]
-    content {
-      name  = "pulsar.broker.nodeSelector.nodeclass"
-      value = "milvus"
-    }
-  }
-
-  dynamic "set" {
-    for_each = var.enable_auto_mode ? [] : [1]
-    content {
-      name  = "pulsar.proxy.nodeSelector.nodeclass"
-      value = "milvus"
-    }
-  }
-
-  dynamic "set" {
-    for_each = var.enable_auto_mode ? [] : [1]
-    content {
-      name  = "pulsar.zookeeper.nodeSelector.nodeclass"
-      value = "milvus"
-    }
-  }
-
-  dynamic "set" {
-    for_each = var.enable_auto_mode ? [] : [1]
-    content {
-      name  = "pulsar.autorecovery.nodeSelector.nodeclass"
-      value = "milvus"
-    }
-  }
+  # Node scheduling: No nodeSelector needed — EKS Auto Mode provisions nodes
+  # automatically based on pod resource requests.
 
   depends_on = [
     kubernetes_namespace.milvus,
     kubernetes_service_account.milvus,
     kubernetes_storage_class.ebs_gp3,
     aws_s3_bucket.milvus,
-    aws_eks_node_group.milvus,
   ]
 }
 

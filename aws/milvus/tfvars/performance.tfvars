@@ -114,8 +114,4 @@ querynode_disk_size      = "250Gi"
 enable_alb_integration = true
 
 # Dedicated Node Group - Sizing: see docs/milvus-sizing.md
-node_group_instance_types = ["r6i.4xlarge"]
-node_group_disk_size      = 500
-node_group_desired_size   = 3
-node_group_max_size       = 3
-node_group_min_size       = 3
+# Dedicated Node Group: REMOVED — EKS Auto Mode handles compute provisioning
