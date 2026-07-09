@@ -163,6 +163,41 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-amazon-titan-embed-text-v2"
+    litellm_params = {
+      model           = "bedrock/amazon.titan-embed-text-v2:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-amazon-nova-2-multimodal-embeddings-v1"
+    litellm_params = {
+      model           = "bedrock/amazon.nova-2-multimodal-embeddings-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-5"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-5-20251101-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-7"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-7"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-8"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-8"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-haiku-4-5"
     litellm_params = {
       model           = "bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
@@ -177,6 +212,20 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-sonnet-4-6"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-5"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-5"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "qwen.qwen3-next-80b-a3b"
     litellm_params = {
       model           = "bedrock/qwen.qwen3-next-80b-a3b"
@@ -187,6 +236,13 @@ litellm_model_list = [
     model_name = "cohere.embed-multilingual-v3"
     litellm_params = {
       model           = "bedrock/cohere.embed-multilingual-v3"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "cohere.embed-v4"
+    litellm_params = {
+      model           = "bedrock/cohere.embed-v4:0"
       aws_region_name = "us-east-1"
     }
   },
