@@ -102,8 +102,8 @@ resource "aws_cloudformation_stack" "neptune_private_graph_endpoint" {
       PrivateGraphEndpoint = {
         Type = "AWS::NeptuneGraph::PrivateGraphEndpoint"
         Properties = {
-          # Use ARN instead of ID - CloudFormation may require the full ARN
-          GraphIdentifier  = aws_neptunegraph_graph.enterprise_memory.arn
+          # Use Graph ID (not ARN) - must match pattern: g-[a-z0-9]{10}
+          GraphIdentifier  = aws_neptunegraph_graph.enterprise_memory.id
           VpcId            = var.vpc_id
           SubnetIds        = slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids)))
           SecurityGroupIds = [aws_security_group.neptune_vpc_endpoint.id]
