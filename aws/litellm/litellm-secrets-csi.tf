@@ -48,20 +48,21 @@ resource "kubernetes_manifest" "litellm_model_secrets_provider" {
         # JSON array of secret descriptors for the AWS provider
         # Each object maps a Secrets Manager secret to a file/alias
         objects = yamlencode([
-          for env_var, config in var.litellm_model_secrets : merge(
-            {
+          for env_var, config in var.litellm_model_secrets : (
+            # When using jmesPath, objectAlias goes ONLY inside the jmesPath array
+            # When NOT using jmesPath, objectAlias goes at the top level
+            config.secret_key != "" ? {
               objectName = config.secret_name
               objectType = "secretsmanager"
-              # objectAlias becomes the filename and the key in secretObjects
-              objectAlias = env_var
-            },
-            # For JSON secrets, use jmesPath to extract specific keys
-            config.secret_key != "" ? {
               jmesPath = [{
                 path        = config.secret_key
                 objectAlias = env_var
               }]
-            } : {}
+            } : {
+              objectName  = config.secret_name
+              objectType  = "secretsmanager"
+              objectAlias = env_var
+            }
           )
         ])
       }
@@ -109,18 +110,21 @@ resource "kubernetes_manifest" "litellm_mcp_secrets_provider" {
       provider = "aws"
       parameters = {
         objects = yamlencode([
-          for env_var, config in var.litellm_mcp_secrets : merge(
-            {
-              objectName  = config.secret_name
-              objectType  = "secretsmanager"
-              objectAlias = env_var
-            },
+          for env_var, config in var.litellm_mcp_secrets : (
+            # When using jmesPath, objectAlias goes ONLY inside the jmesPath array
+            # When NOT using jmesPath, objectAlias goes at the top level
             config.secret_key != "" ? {
+              objectName = config.secret_name
+              objectType = "secretsmanager"
               jmesPath = [{
                 path        = config.secret_key
                 objectAlias = env_var
               }]
-            } : {}
+            } : {
+              objectName  = config.secret_name
+              objectType  = "secretsmanager"
+              objectAlias = env_var
+            }
           )
         ])
       }
