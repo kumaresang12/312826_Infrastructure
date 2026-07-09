@@ -1,19 +1,18 @@
 # =============================================================================
-# Neptune Analytics VPC Endpoint (Native Terraform)
+# Neptune Analytics VPC Endpoint (Native Terraform) - DISABLED
 # =============================================================================
-# Creates an Interface VPC Endpoint for Neptune Analytics service.
-# This allows private connectivity to Neptune Analytics from within the VPC.
+# This file is DISABLED because we use the Private Graph Endpoint approach instead.
+# The Private Graph Endpoint (in neptune-analytics-private-graph-endpoint-cf.tf) 
+# creates both the graph-specific endpoint AND the underlying VPC endpoint.
 #
-# Benefits over CloudFormation Private Graph Endpoint:
-# - Native Terraform resource (no CloudFormation workaround)
-# - Service-level endpoint (not graph-specific, no timing issues)
-# - Works with any Neptune Analytics Graph in the region
-# - Automatic private DNS resolution
+# DO NOT enable both files simultaneously - they conflict!
 #
-# Requirements:
-# - Requires private subnets in the VPC (at least 2 for HA)
-# - Security group controls access from EKS cluster
+# To re-enable this approach:
+# 1. Rename neptune-analytics-private-graph-endpoint-cf.tf to .tf.disabled
+# 2. Uncomment all resources below
 # =============================================================================
+
+/*
 
 # Security group for Neptune Analytics VPC Endpoint
 resource "aws_security_group" "neptune_vpc_endpoint" {
@@ -89,3 +88,4 @@ output "neptune_analytics_vpc_endpoint_state" {
   description = "State of Neptune Analytics VPC Endpoint"
   value       = aws_vpc_endpoint.neptune_analytics.state
 }
+*/

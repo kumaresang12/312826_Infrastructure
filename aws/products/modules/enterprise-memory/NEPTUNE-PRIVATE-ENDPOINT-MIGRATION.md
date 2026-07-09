@@ -139,6 +139,40 @@ Private Graph Endpoints verursachen VPC Endpoint Kosten (~$0.01/Stunde + Datenü
 
 ## Fehlerbehebung
 
+### Graph existiert nicht (Status Code 404)
+
+**Fehler:**
+```
+Private Graph Endpoint to Graph: g-xxxxx from VPC: vpc-xxxxx does not exist
+Status Code: 404, HandlerErrorCode: NotFound
+```
+
+**Ursache:** Der Neptune Analytics Graph existiert nicht oder wurde gelöscht.
+
+**Lösung:**
+```powershell
+# 1. Überprüfen, ob der Graph existiert
+aws neptune-graph list-graphs --region us-east-1
+
+# 2. Graph-Details abrufen
+aws neptune-graph get-graph `
+  --graph-identifier devops14-riai-enterprise-memory-graph `
+  --region us-east-1
+
+# 3. Wenn der Graph nicht existiert: Terraform State überprüfen
+cd c:\Users\frank.peters\GitHub\312826_Infrastructure\environments\devops14\outputs
+tofu state list | grep neptune
+
+# 4. Wenn Graph im State existiert aber nicht in AWS:
+# State bereinigen (VORSICHT: Nur wenn Graph wirklich nicht existiert!)
+tofu state rm 'module.enterprise_memory[0].aws_neptunegraph_graph.enterprise_memory'
+
+# 5. Erneut apply ausführen - erstellt den Graph neu
+tofu apply -var-file="terraform.tfvars"
+```
+
+**Präventivmaßnahme:** Die neue Konfiguration enthält eine Wartebedingung (`null_resource.wait_for_neptune_graph`), die sicherstellt, dass der Graph vollständig verfügbar ist, bevor der Private Graph Endpoint erstellt wird.
+
 ### CloudFormation Stack schlägt fehl
 ```powershell
 # Stack Events anzeigen
