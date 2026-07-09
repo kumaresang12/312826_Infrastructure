@@ -215,6 +215,70 @@ resource "kubernetes_manifest" "litellm_mcp_secrets_provider" {
 }
 
 # -----------------------------------------------------------------------------
+# Placeholder Secrets (required for pod scheduling)
+# -----------------------------------------------------------------------------
+# The CSI driver creates/updates secrets via secretObjects when the volume is
+# mounted. However, Kubernetes validates that referenced secrets exist BEFORE
+# scheduling the pod. These placeholder secrets allow the pod to schedule,
+# and the CSI driver will populate them with real values on mount.
+# -----------------------------------------------------------------------------
+resource "kubernetes_secret" "litellm_model_secrets_placeholder" {
+  count = var.enable_secrets_csi && length(var.litellm_model_secrets) > 0 ? 1 : 0
+
+  metadata {
+    name      = "litellm-model-secrets"
+    namespace = var.litellm_namespace
+    labels = {
+      "app.kubernetes.io/name"       = "litellm"
+      "app.kubernetes.io/component"  = "secrets"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+    annotations = {
+      "secrets-store.csi.x-k8s.io/managed" = "true"
+      "description"                        = "Placeholder - populated by CSI driver on mount"
+    }
+  }
+
+  # Empty data - CSI driver will populate on mount
+  data = {}
+
+  lifecycle {
+    # CSI driver will update this secret - ignore data changes
+    ignore_changes = [data]
+  }
+
+  depends_on = [kubernetes_namespace.litellm]
+}
+
+resource "kubernetes_secret" "litellm_mcp_secrets_placeholder" {
+  count = var.enable_secrets_csi && length(var.litellm_mcp_secrets) > 0 ? 1 : 0
+
+  metadata {
+    name      = "litellm-mcp-secrets"
+    namespace = var.litellm_namespace
+    labels = {
+      "app.kubernetes.io/name"       = "litellm"
+      "app.kubernetes.io/component"  = "mcp-secrets"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+    annotations = {
+      "secrets-store.csi.x-k8s.io/managed" = "true"
+      "description"                        = "Placeholder - populated by CSI driver on mount"
+    }
+  }
+
+  # Empty data - CSI driver will populate on mount
+  data = {}
+
+  lifecycle {
+    # CSI driver will update this secret - ignore data changes
+    ignore_changes = [data]
+  }
+
+  depends_on = [kubernetes_namespace.litellm]
+}
+
+# -----------------------------------------------------------------------------
 # Locals for CSI volume configuration
 # -----------------------------------------------------------------------------
 locals {

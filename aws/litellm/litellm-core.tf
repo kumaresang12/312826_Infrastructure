@@ -433,6 +433,9 @@ resource "helm_release" "litellm" {
     kubernetes_namespace.litellm,
     kubernetes_service_account.litellm,
     kubectl_manifest.litellm_db_init_job,
+    # Placeholder secrets must exist before pod scheduling
+    kubernetes_secret.litellm_model_secrets_placeholder,
+    kubernetes_secret.litellm_mcp_secrets_placeholder,
   ]
 }
 
