@@ -201,11 +201,19 @@ locals {
     }] : []
   )
 
+  # List of secret names for environmentSecrets (chart-native format)
+  csi_environment_secrets = concat(
+    var.enable_secrets_csi && length(var.litellm_model_secrets) > 0 ? ["litellm-model-secrets"] : [],
+    var.enable_secrets_csi && length(var.litellm_mcp_secrets) > 0 ? ["litellm-mcp-secrets"] : []
+  )
+
   # Helm values for CSI integration (merged unconditionally to avoid type issues)
-  # When CSI is disabled or no secrets defined, this produces an empty map
+  # The litellm-helm chart uses:
+  # - `volumes` / `volumeMounts` (not extraVolumes/extraVolumeMounts)
+  # - `environmentSecrets` (list of secret names, not envFrom)
   csi_helm_values = merge(
-    length(local.csi_volumes) > 0 ? { extraVolumes = local.csi_volumes } : {},
-    length(local.csi_volume_mounts) > 0 ? { extraVolumeMounts = local.csi_volume_mounts } : {},
-    length(local.csi_env_from) > 0 ? { envFrom = local.csi_env_from } : {}
+    length(local.csi_volumes) > 0 ? { volumes = local.csi_volumes } : {},
+    length(local.csi_volume_mounts) > 0 ? { volumeMounts = local.csi_volume_mounts } : {},
+    length(local.csi_environment_secrets) > 0 ? { environmentSecrets = local.csi_environment_secrets } : {}
   )
 }
