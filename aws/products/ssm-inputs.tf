@@ -80,25 +80,6 @@ data "aws_ssm_parameter" "eks_subnet_ids" {
   name  = "${local.ssm_prefix}/network/eks_subnet_ids"
 }
 
-data "aws_subnets" "enterprise_memory_private_subnets" {
-  count = var.enable_enterprise_memory ? 1 : 0
-
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_ssm_parameter.vpc_id[0].value]
-  }
-
-  filter {
-    name   = "tag:kubernetes.io/role/internal-elb"
-    values = ["1"]
-  }
-}
-
-data "aws_subnet" "enterprise_memory_private_subnet_details" {
-  for_each = var.enable_enterprise_memory ? toset(data.aws_subnets.enterprise_memory_private_subnets[0].ids) : []
-  id       = each.value
-}
-
 data "aws_ssm_parameter" "eks_cluster_security_group_id" {
   count = var.enable_enterprise_memory ? 1 : 0
   name  = "${local.ssm_prefix}/eks/cluster_security_group_id"
@@ -111,19 +92,10 @@ data "aws_ssm_parameter" "eks_cluster_security_group_id" {
 locals {
   # EKS Configuration
   eks_cluster_name = data.aws_ssm_parameter.eks_cluster_name.value
-
-  enterprise_memory_discovered_private_subnet_ids = var.enable_enterprise_memory ? sort([
-    for subnet in data.aws_subnet.enterprise_memory_private_subnet_details : subnet.id
-    if can(regex("PrivateSubnet0[34]$", lookup(subnet.tags, "Name", "")))
-  ]) : []
   
   # Network Configuration (for Enterprise Memory Neptune Analytics)
   vpc_id                        = var.enable_enterprise_memory ? data.aws_ssm_parameter.vpc_id[0].value : ""
-  private_subnet_ids            = var.enable_enterprise_memory ? (
-    length(local.enterprise_memory_discovered_private_subnet_ids) > 0
-    ? local.enterprise_memory_discovered_private_subnet_ids
-    : split(",", data.aws_ssm_parameter.eks_subnet_ids[0].value)
-  ) : []
+  private_subnet_ids            = var.enable_enterprise_memory ? split(",", data.aws_ssm_parameter.eks_subnet_ids[0].value) : []
   eks_cluster_security_group_id = var.enable_enterprise_memory ? data.aws_ssm_parameter.eks_cluster_security_group_id[0].value : ""
 
   # Keycloak Configuration
