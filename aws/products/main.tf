@@ -14,6 +14,10 @@ provider "aws" {
   }
 }
 
+provider "awscc" {
+  region = var.aws_region
+}
+
 # Configure Keycloak provider for client management
 # Uses the admin credentials from SSM (stored by Keycloak pipeline)
 provider "keycloak" {

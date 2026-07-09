@@ -17,6 +17,10 @@ terraform {
       source  = "hashicorp/null"
       version = "~> 3.0"
     }
+    awscc = {
+      source  = "hashicorp/awscc"
+      version = "~> 1.92"
+    }
     kubernetes = {
       source  = "hashicorp/kubernetes"
       version = "~> 2.0"
