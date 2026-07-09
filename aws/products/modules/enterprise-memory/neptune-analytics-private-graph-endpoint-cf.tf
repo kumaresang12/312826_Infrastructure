@@ -95,7 +95,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
       aws neptune-graph create-private-graph-endpoint \
         --graph-identifier "$GRAPH_ID" \
         --vpc-id "$VPC_ID" \
-        --security-group-ids "$SG_ID" \
+        --vpc-security-group-ids "$SG_ID" \
         --region "$REGION"
 
       # Poll until AVAILABLE or FAILED
