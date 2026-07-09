@@ -1021,6 +1021,78 @@ resource "aws_iam_role_policy" "kms_access" {
   role   = aws_iam_role.github_actions.name
   policy = data.aws_iam_policy_document.kms_access[0].json
 }
+# =============================================================================
+# Neptune Graph Access Policy
+# =============================================================================
+# Required for Neptune Analytics Graph management
+# Created as Managed Policy (not inline) to avoid inline policy size limits
+
+data "aws_iam_policy_document" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  statement {
+    sid    = "NeptuneGraphManagement"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:CreateGraph",
+      "neptune-graph:DeleteGraph",
+      "neptune-graph:UpdateGraph",
+      "neptune-graph:GetGraph",
+      "neptune-graph:ListGraphs",
+      "neptune-graph:TagResource",
+      "neptune-graph:UntagResource",
+      "neptune-graph:ListTagsForResource",
+      "neptune-graph:CreateGraphSnapshot",
+      "neptune-graph:DeleteGraphSnapshot",
+      "neptune-graph:GetGraphSnapshot",
+      "neptune-graph:ListGraphSnapshots",
+      "neptune-graph:RestoreGraphFromSnapshot",
+      "neptune-graph:CreateGraphUsingImportTask",
+      "neptune-graph:GetGraphSummary",
+      "neptune-graph:GetImportTask",
+      "neptune-graph:ListImportTasks",
+      "neptune-graph:CancelImportTask",
+      "neptune-graph:CreatePrivateGraphEndpoint",
+      "neptune-graph:DeletePrivateGraphEndpoint",
+      "neptune-graph:GetPrivateGraphEndpoint",
+      "neptune-graph:ListPrivateGraphEndpoints"
+    ]
+    resources = ["*"]
+  }
+
+  # EC2 VPC Endpoint permissions for Neptune Analytics private connectivity
+  statement {
+    sid    = "VpcEndpointForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateVpcEndpoint",
+      "ec2:DeleteVpcEndpoints",
+      "ec2:DescribeVpcEndpoints",
+      "ec2:ModifyVpcEndpoint",
+      "ec2:DescribeVpcEndpointServices"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  name        = "${var.role_name}-neptune-graph-access"
+  description = "Neptune Analytics Graph management permissions"
+  policy      = data.aws_iam_policy_document.neptune_graph_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-neptune-graph-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.neptune_graph_access[0].arn
+}
 
 # =============================================================================
 # CloudWatch Logs Access Policy
