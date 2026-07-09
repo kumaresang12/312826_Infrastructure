@@ -162,12 +162,10 @@ resource "helm_release" "litellm" {
 
   # Disable the Helm chart's embedded PostgreSQL subchart (we always use Aurora)
   set {
-    name  = "postgresql.enabled"
-    value = "false"
-  }
-
+  # Disable the Helm chart's embedded PostgreSQL subchart (we always use Aurora)
+  # db.deployStandalone controls whether the Bitnami PostgreSQL subchart is deployed
   set {
-    name  = "postgresql.install"
+    name  = "db.deployStandalone"
     value = "false"
   }
 
