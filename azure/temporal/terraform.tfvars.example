@@ -1,0 +1,51 @@
+# =============================================================================
+# Temporal Module (Azure) - Example tfvars
+# =============================================================================
+# Copy to terraform.tfvars and adjust for a local/manual run. In CI these values
+# come from the GitHub workflow (-var, additional-vars, TF_VAR_* secrets) and
+# the tfvars/ profiles.
+
+# --- Identity / handover -----------------------------------------------------
+subscription_id               = "00000000-0000-0000-0000-000000000000"
+location                      = "eastus"
+environment_name              = "devops03"
+environment_type              = "sandbox"
+client_id                     = "riai"
+product                       = "common"
+owner                         = "SRE"
+managed_by                    = "SRE IAC DevOps"
+
+key_vault_name                = "riai-sandbox-kv"
+key_vault_resource_group_name = "riai-sandbox-rg"
+
+# --- AKS access --------------------------------------------------------------
+read_aks_from_key_vault = true
+aks_use_admin_config    = true
+# aks_cluster_name_override   = "riai-devops03-aks"   # only if read_aks_from_key_vault = false
+# aks_resource_group_override = "riai-devops03-rg"
+
+# --- PostgreSQL (handover) ---------------------------------------------------
+use_postgres_kv        = true
+postgresql_user        = "admincoe"
+postgresql_password    = "REPLACE_ME"           # sensitive — prefer TF_VAR_postgresql_password
+postgresql_ssl_enabled = true
+
+# --- Keycloak (handover) -----------------------------------------------------
+use_keycloak_kv         = true
+keycloak_client_id      = "temporal"
+keycloak_admin_password = "REPLACE_ME"          # sensitive — prefer TF_VAR_keycloak_admin_password
+# keycloak_external_url = "https://devops03.app-coe.com/keycloak"  # only if use_keycloak_kv = false
+# keycloak_admin_user   = "admin"
+# keycloak_realm_name   = "riai-sec"
+
+# --- Temporal ----------------------------------------------------------------
+temporal_namespace    = "temporal"
+temporal_release_name = "temporal"
+
+# --- URL construction --------------------------------------------------------
+domain_name  = "app-coe.com"                    # https://devops03.app-coe.com/temporal
+enable_https = true
+
+# --- AGIC ingress ------------------------------------------------------------
+enable_ingress      = true
+appgw_ssl_cert_name = ""                        # name of the cert on the App Gateway; empty = HTTP only

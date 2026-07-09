@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -45,7 +45,7 @@ variable "milvus_release_name" {
 variable "milvus_chart_version" {
   description = "Milvus Helm chart version"
   type        = string
-  default     = ""  # Empty string uses latest version
+  default     = "" # Empty string uses latest version
 }
 
 # =============================================================================
@@ -250,6 +250,12 @@ variable "etcd_replicas" {
   description = "Number of etcd replicas"
   type        = number
   default     = 3
+}
+
+variable "etcd_image_tag" {
+  description = "Milvus etcd container image tag (override chart default to patch CVEs)"
+  type        = string
+  default     = "3.5.30-r1"
 }
 
 variable "etcd_storage_size" {
@@ -596,6 +602,16 @@ variable "querynode_mmap_enabled" {
   default     = false
 }
 
+variable "milvus_log_level" {
+  description = "Milvus global log level (debug, info, warn, error, panic, fatal)"
+  type        = string
+  default     = "warn"
+  validation {
+    condition     = contains(["debug", "info", "warn", "error", "panic", "fatal"], var.milvus_log_level)
+    error_message = "milvus_log_level must be one of: debug, info, warn, error, panic, fatal"
+  }
+}
+
 # =============================================================================
 # Worker Node Replicas
 # =============================================================================
@@ -715,7 +731,7 @@ variable "alb_listener_rule_priority" {
 # =============================================================================
 
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -748,7 +764,7 @@ variable "tags" {
 # =============================================================================
 # These variables enable dynamic URL construction for Milvus.
 # URLs are derived using the pattern: https://{environment_name}.{domain_name}/milvus
-# Example: https://devops03.app-coe.com/milvus
+# Example: https://devops18.app-coe.com/milvus
 # =============================================================================
 
 variable "domain_name" {

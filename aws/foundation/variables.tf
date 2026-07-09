@@ -10,7 +10,7 @@ variable "aws_region" {
 # =============================================================================
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths and resource naming (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths and resource naming (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -22,7 +22,7 @@ variable "environment_type" {
 
 # Client Configuration
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -48,6 +48,24 @@ variable "airid" {
   description = "Accenture AIR ID for cost allocation tagging"
   type        = string
   default     = "312826"
+}
+
+variable "subdomain_name" {
+  description = <<-EOT
+    Subdomain for external URLs (optional).
+    If empty, uses environment_name.
+    
+    Use this to decouple the external URL from the internal environment name:
+    - environment_name = "devops20"     (for SSM paths, AWS resources, tags)
+    - subdomain_name   = "devops20-bg"  (for external URLs only)
+    
+    Example: With subdomain_name="devops20-bg" and domain_name="reinventionai.accenture.com",
+    all external URLs become: https://devops20-bg.reinventionai.accenture.com
+    
+    This is typically set via GitHub Environment Variable: SUBDOMAIN_NAME
+  EOT
+  type        = string
+  default     = ""
 }
 
 # =============================================================================
@@ -459,7 +477,7 @@ variable "metrics_server_chart_version" {
 # =============================================================================
 # These variables enable dynamic URL construction using the pattern:
 #   https://{environment_name}.{domain_name}/{service}
-# Example: https://devops03.riai.accenture.com/keycloak
+# Example: https://devops18.riai.accenture.com/keycloak
 # =============================================================================
 
 variable "domain_name" {

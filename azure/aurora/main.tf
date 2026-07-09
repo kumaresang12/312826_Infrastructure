@@ -150,6 +150,22 @@ resource "azurerm_postgresql_flexible_server_configuration" "require_secure_tran
 }
 
 # -----------------------------------------------------------------------------
+# Allow-listed extensions — parallels shared_preload_libraries / RDS extensions
+# -----------------------------------------------------------------------------
+# Azure Flexible Server rejects CREATE EXTENSION for any extension that is not
+# named in the azure.extensions server parameter. Temporal's advanced-visibility
+# schema (v1.2/advanced_visibility.sql) runs `CREATE EXTENSION btree_gin`, so it
+# must be allow-listed here (pg_trgm is included for visibility text search).
+# This is a dynamic parameter (no server restart required).
+resource "azurerm_postgresql_flexible_server_configuration" "azure_extensions" {
+  count = length(var.azure_extensions) > 0 ? 1 : 0
+
+  name      = "azure.extensions"
+  server_id = azurerm_postgresql_flexible_server.main.id
+  value     = join(",", var.azure_extensions)
+}
+
+# -----------------------------------------------------------------------------
 # Databases — parallels Aurora database_name (+ optional extras)
 # -----------------------------------------------------------------------------
 # Azure Flexible Server auto-creates a built-in "postgres" maintenance database

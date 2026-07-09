@@ -33,12 +33,14 @@ variable "account_type" {
     - adgp:        ADGP-specific account
     - sap:         SAP-specific account, deploys to the 'sap' environment
     - oracle:      Oracle-specific account, deploys to the 'oracle' environment
+    - pega:        Pega-specific account, deploys to the 'pega' environment
+    - myisp:       MyISP-specific account, deploys to the 'myisp' environment
   EOT
   type        = string
 
   validation {
-    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe", "adgp", "sap", "oracle"], var.account_type)
-    error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe, adgp, sap, oracle."
+    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe", "adgp", "sap", "oracle", "pega", "myisp"], var.account_type)
+    error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe, adgp, sap, oracle, pega, myisp."
   }
 }
 
@@ -178,7 +180,7 @@ variable "enable_ssm_access" {
 }
 
 variable "ssm_parameter_prefixes" {
-  description = "List of SSM parameter path prefixes to allow access (e.g., ['/devops01/riai', '/devops03/riai', '/prod01/riai'])"
+  description = "List of SSM parameter path prefixes to allow access (e.g., ['/devops01/riai', '/devops18/riai', '/prod01/riai'])"
   type        = list(string)
   default     = []
 }

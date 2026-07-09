@@ -253,6 +253,10 @@ resource "aws_ssm_parameter" "connectors_backend_client_id" {
   description = "Keycloak client ID for connectors backend (confidential client)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "connectors_backend_client_secret" {
@@ -263,4 +267,8 @@ resource "aws_ssm_parameter" "connectors_backend_client_secret" {
   description = "Keycloak client secret for connectors backend (confidential client)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }

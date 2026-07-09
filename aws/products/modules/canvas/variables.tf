@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -97,7 +97,7 @@ variable "canvas_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }
@@ -124,6 +124,71 @@ variable "canvas_service_account_name" {
   default     = "canvas-backend"
 }
 
+# =============================================================================
+# Canvas Module Aurora Database Configuration
+# =============================================================================
+
+variable "canvas_databases" {
+  description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.canvas_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "canvas_databases db_password values must not contain single quotes."
+  }
+}
+
+variable "aurora_endpoint" {
+  description = "Aurora PostgreSQL endpoint"
+  type        = string
+}
+
+variable "postgresql_admin_user" {
+  description = "PostgreSQL admin user for creating databases and users"
+  type        = string
+  default     = "admincoe"
+}
+
+variable "postgresql_admin_password" {
+  description = "PostgreSQL admin password"
+  type        = string
+  sensitive   = true
+}
+
+variable "postgresql_port" {
+  description = "PostgreSQL port"
+  type        = number
+  default     = 5432
+}
+
+variable "postgresql_ssl_mode" {
+  description = "PostgreSQL SSL mode (disable, require, verify-ca, verify-full)"
+  type        = string
+  default     = "require"
+}
+
+# =============================================================================
+# Database Init Job Configuration
+# =============================================================================
+
+variable "db_init_image" {
+  description = "Docker image for database initialization (psql client for DB/user setup)"
+  type        = string
+  default     = "postgres:15-alpine"
+}
+
+variable "db_init_job_ttl_seconds" {
+  description = "Time to live for completed jobs (in seconds)"
+  type        = number
+  default     = 300
+}
+
 # -----------------------------------------------------------------------------
 # Codegen-Apps Configuration (ECS Fargate substrate for user-provided apps)
 # See canvas-codegen.tf.
@@ -136,7 +201,7 @@ variable "enable_codegen_apps" {
 }
 
 variable "codegen_apps_base_domain" {
-  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, defaults to '$${environment_name}.apps.$${domain_name}'."
+  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. Passed from parent products module, which constructs it with subdomain_name (e.g., 'dev-codegen-apps.rockwellautomation.com')."
   type        = string
   default     = ""
 }

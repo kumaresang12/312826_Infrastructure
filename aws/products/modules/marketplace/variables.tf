@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -90,7 +90,7 @@ variable "marketplace_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }
@@ -125,4 +125,20 @@ variable "tags" {
   description = "Tags to apply to all resources"
   type        = map(string)
   default     = {}
+}
+
+# -----------------------------------------------------------------------------
+# IRSA Configuration
+# -----------------------------------------------------------------------------
+
+variable "marketplace_namespace" {
+  description = "Kubernetes namespace where marketplace pods run"
+  type        = string
+  default     = "marketplace"
+}
+
+variable "marketplace_service_account_name" {
+  description = "Kubernetes service account name for marketplace IRSA"
+  type        = string
+  default     = "secretstoremcp-sa"
 }

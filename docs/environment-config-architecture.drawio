@@ -13,10 +13,10 @@
         <mxCell id="tier1-title" value="TIER 1: Git Repository&#xa;(Source of Truth)" style="text;html=1;strokeColor=none;fillColor=#4A90D9;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=1;fontSize=14;fontStyle=1;fontColor=#ffffff;" parent="1" vertex="1">
           <mxGeometry x="60" y="90" width="310" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="env-yaml" value="settings/environments&lt;br&gt;├── devops03&lt;br&gt;├── prod&lt;br&gt;└── staging" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;" parent="1" vertex="1">
+        <mxCell id="env-yaml" value="settings/environments&lt;br&gt;├── devops18&lt;br&gt;├── prod&lt;br&gt;└── staging" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;" parent="1" vertex="1">
           <mxGeometry x="60" y="150" width="150" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="env-yaml-content" value="&lt;div&gt;name: devops03&lt;/div&gt;&lt;div&gt;type: sandbox&lt;/div&gt;region: us-east-1&lt;br&gt;client_id: devops03&lt;br&gt;vpc_cidr: 10.103.0.0/21&lt;br&gt;keycloak: true&lt;br&gt;  milvus: true" style="text;html=1;strokeColor=#D6B656;fillColor=#FFF2CC;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
+        <mxCell id="env-yaml-content" value="&lt;div&gt;name: devops18&lt;/div&gt;&lt;div&gt;type: sandbox&lt;/div&gt;region: us-east-1&lt;br&gt;client_id: devops18&lt;br&gt;vpc_cidr: 10.103.0.0/21&lt;br&gt;keycloak: true&lt;br&gt;  milvus: true" style="text;html=1;strokeColor=#D6B656;fillColor=#FFF2CC;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
           <mxGeometry x="228" y="145" width="150" height="95" as="geometry" />
         </mxCell>
         <mxCell id="tfvars" value="environments/ (Tech. Only)&lt;br&gt;├── base.tfvars&lt;br&gt;├── sandbox.tfvars&lt;br&gt;└── production.tfvars" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;align=left;spacingLeft=10;" parent="1" vertex="1">
@@ -25,7 +25,7 @@
         <mxCell id="tfvars-content" value="# Only tuning params&#xa;kubernetes_version=1.34&#xa;eks_instance_types=[r6i.2xlarge]&#xa;eks_desired_size=2&#xa;milvus_replicas=3" style="text;html=1;strokeColor=#9673a6;fillColor=#e1d5e7;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
           <mxGeometry x="228" y="250" width="150" height="90" as="geometry" />
         </mxCell>
-        <mxCell id="git-outputs" value="outputs/ (Generated)&lt;br&gt;├── devops03.yaml&lt;br&gt;│   ├── eks&lt;br&gt;│   ├── keycloak&lt;br&gt;│   └── milvus" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;align=left;spacingLeft=10;" parent="1" vertex="1">
+        <mxCell id="git-outputs" value="outputs/ (Generated)&lt;br&gt;├── devops18.yaml&lt;br&gt;│   ├── eks&lt;br&gt;│   ├── keycloak&lt;br&gt;│   └── milvus" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;align=left;spacingLeft=10;" parent="1" vertex="1">
           <mxGeometry x="60" y="350" width="150" height="100" as="geometry" />
         </mxCell>
         <mxCell id="tier2-container" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff3e0;strokeColor=#FF9800;strokeWidth=2;dashed=1;" parent="1" vertex="1">
@@ -37,13 +37,13 @@
         <mxCell id="ssm-store" value="AWS SSM Parameter Store" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="470" y="150" width="110" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="ssm-params" value="/riai/devops03/&#xa;├── vpc/id&#xa;├── vpc/cidr&#xa;├── eks/cluster_name&#xa;├── eks/cluster_endpoint&#xa;├── eks/oidc_provider_arn&#xa;├── alb/https_listener_arn&#xa;├── aurora/endpoint&#xa;├── autoscaling/group_name&#xa;├── keycloak/realm_url&#xa;└── milvus/endpoint" style="text;html=1;strokeColor=#d79b00;fillColor=#fff2cc;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
+        <mxCell id="ssm-params" value="/riai/devops18/&#xa;├── vpc/id&#xa;├── vpc/cidr&#xa;├── eks/cluster_name&#xa;├── eks/cluster_endpoint&#xa;├── eks/oidc_provider_arn&#xa;├── alb/https_listener_arn&#xa;├── aurora/endpoint&#xa;├── autoscaling/group_name&#xa;├── keycloak/realm_url&#xa;└── milvus/endpoint" style="text;html=1;strokeColor=#d79b00;fillColor=#fff2cc;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
           <mxGeometry x="440" y="230" width="160" height="170" as="geometry" />
         </mxCell>
         <mxCell id="secrets-manager" value="AWS Secrets Manager" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;fontStyle=1;" parent="1" vertex="1">
           <mxGeometry x="620" y="150" width="160" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="secrets-list" value="/riai/devops03/&#xa;├── aurora/master_password&#xa;├── keycloak/admin_password&#xa;├── temporal/db_password&#xa;└── milvus/s3_credentials" style="text;html=1;strokeColor=#b85450;fillColor=#f8cecc;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
+        <mxCell id="secrets-list" value="/riai/devops18/&#xa;├── aurora/master_password&#xa;├── keycloak/admin_password&#xa;├── temporal/db_password&#xa;└── milvus/s3_credentials" style="text;html=1;strokeColor=#b85450;fillColor=#f8cecc;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
           <mxGeometry x="620" y="230" width="160" height="70" as="geometry" />
         </mxCell>
         <mxCell id="naming-module" value="🏷️ Naming Conventions&lt;br&gt;&lt;br&gt;eks_cluster = eks-{client}-{env}-01&lt;br&gt;aurora = sql-{client}-{env_code}-01&lt;br&gt;alb = {client}-{env}-alb" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e6ffcc;strokeColor=#82b366;fontSize=10;align=left;spacingLeft=10;" parent="1" vertex="1">
@@ -61,7 +61,7 @@
         <mxCell id="configmap-env" value="ConfigMap: riai-environment&#xa;namespace: riai-config" style="shape=note;whiteSpace=wrap;html=1;size=14;fillColor=#c8e6c9;strokeColor=#388e3c;fontSize=11;fontStyle=1;align=center;" parent="1" vertex="1">
           <mxGeometry x="850" y="209" width="170" height="50" as="geometry" />
         </mxCell>
-        <mxCell id="configmap-content" value="ENVIRONMENT: devops03&#xa;ENVIRONMENT_TYPE: sandbox&#xa;AWS_REGION: us-east-1&#xa;AURORA_ENDPOINT: sql-...&#xa;KEYCLOAK_URL: https://...&#xa;MILVUS_ENDPOINT: milvus:19530&#xa;TEMPORAL_ENDPOINT: temporal:7233" style="text;html=1;strokeColor=#388e3c;fillColor=#c8e6c9;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
+        <mxCell id="configmap-content" value="ENVIRONMENT: devops18&#xa;ENVIRONMENT_TYPE: sandbox&#xa;AWS_REGION: us-east-1&#xa;AURORA_ENDPOINT: sql-...&#xa;KEYCLOAK_URL: https://...&#xa;MILVUS_ENDPOINT: milvus:19530&#xa;TEMPORAL_ENDPOINT: temporal:7233" style="text;html=1;strokeColor=#388e3c;fillColor=#c8e6c9;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
           <mxGeometry x="850" y="273" width="180" height="90" as="geometry" />
         </mxCell>
         <mxCell id="eso" value="External Secrets&lt;br&gt;Operator (OpenBao/AWS Secrets Manager/...)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffcccc;strokeColor=#b85450;fontSize=10;fontStyle=1;" parent="1" vertex="1">
@@ -268,7 +268,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="7u3vBbHnPRTjmlyrhCha-10" value="# Full info&lt;div&gt;name: devops03&lt;/div&gt;&lt;div&gt;network:&lt;br&gt;&amp;nbsp; vpc_id: ...&lt;/div&gt;&lt;div&gt;&amp;nbsp; alb_&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;url: ...&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;aurora:&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp; endpoint: ...&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;" style="text;html=1;strokeColor=#9673a6;fillColor=#DAE8FC;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
+        <mxCell id="7u3vBbHnPRTjmlyrhCha-10" value="# Full info&lt;div&gt;name: devops18&lt;/div&gt;&lt;div&gt;network:&lt;br&gt;&amp;nbsp; vpc_id: ...&lt;/div&gt;&lt;div&gt;&amp;nbsp; alb_&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;url: ...&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;aurora:&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;span style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;&amp;nbsp; endpoint: ...&lt;/span&gt;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;" style="text;html=1;strokeColor=#9673a6;fillColor=#DAE8FC;align=left;verticalAlign=top;whiteSpace=wrap;rounded=1;fontSize=9;fontFamily=Courier New;spacingLeft=5;spacingTop=5;" parent="1" vertex="1">
           <mxGeometry x="228" y="355" width="150" height="105" as="geometry" />
         </mxCell>
         <mxCell id="07CQTd9r8D0iQa-zfwC2-1" value="2️⃣ Aurora Postgres Pipeline&lt;br&gt;&lt;br&gt;• Read from SSM:&lt;br&gt;  - vpc_id&lt;br&gt;• Apply OpenTofu&lt;br&gt;• Write aurora_endpoint → SSM" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f57c00;strokeColor=#e65100;fontColor=#ffffff;fontSize=10;align=left;spacingLeft=10;" vertex="1" parent="1">

@@ -8,7 +8,7 @@
 # Create Kubernetes namespace for Milvus
 resource "kubernetes_namespace" "milvus" {
   metadata {
-    name = "${var.milvus_namespace}"
+    name = var.milvus_namespace
     labels = {
       name             = var.milvus_namespace
       environment      = var.environment_name
@@ -316,6 +316,11 @@ resource "helm_release" "milvus" {
   set {
     name  = "etcd.replicaCount"
     value = var.etcd_replicas
+  }
+
+  set {
+    name  = "etcd.image.tag"
+    value = var.etcd_image_tag
   }
 
   set {
@@ -681,8 +686,11 @@ resource "helm_release" "milvus" {
   dynamic "set" {
     for_each = var.querynode_mmap_enabled ? [1] : []
     content {
-      name  = "extraConfigFiles.user\\.yaml"
+      name = "extraConfigFiles.user\\.yaml"
       value = yamlencode({
+        log = {
+          level = var.milvus_log_level
+        }
         queryNode = {
           mmap = {
             mmapEnabled = true

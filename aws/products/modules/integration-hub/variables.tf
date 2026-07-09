@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -90,7 +90,7 @@ variable "integration_hub_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }
@@ -122,7 +122,7 @@ variable "enable_ih_agents" {
 }
 
 variable "ih_agents_base_domain" {
-  description = "Base domain for ih-agent host names. If empty, defaults to '$${environment_name}.agents.$${domain_name}'."
+  description = "Base domain for ih-agent host names. Passed from parent products module, which constructs it with subdomain_name (e.g., 'dev-ih-agents.rockwellautomation.com')."
   type        = string
   default     = ""
 }
@@ -230,6 +230,71 @@ variable "server_header_enabled" {
   description = "Whether to include the Server header in responses. Set to false to suppress server identity."
   type        = bool
   default     = false
+}
+
+# =============================================================================
+# Integration Hub Module Aurora Database Configuration
+# =============================================================================
+
+variable "integrationhub_databases" {
+  description = "Integration Hub databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  type = map(object({
+    database_name = string
+    db_user       = string
+    db_schema     = string
+    db_password   = optional(string, "")
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.integrationhub_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "integrationhub_databases db_password values must not contain single quotes."
+  }
+}
+
+variable "aurora_endpoint" {
+  description = "Aurora PostgreSQL endpoint"
+  type        = string
+}
+
+variable "postgresql_admin_user" {
+  description = "PostgreSQL admin user for creating databases and users"
+  type        = string
+  default     = "admincoe"
+}
+
+variable "postgresql_admin_password" {
+  description = "PostgreSQL admin password"
+  type        = string
+  sensitive   = true
+}
+
+variable "postgresql_port" {
+  description = "PostgreSQL port"
+  type        = number
+  default     = 5432
+}
+
+variable "postgresql_ssl_mode" {
+  description = "PostgreSQL SSL mode (disable, require, verify-ca, verify-full)"
+  type        = string
+  default     = "require"
+}
+
+# =============================================================================
+# Database Init Job Configuration
+# =============================================================================
+
+variable "db_init_image" {
+  description = "Docker image for database initialization (psql client for DB/user setup)"
+  type        = string
+  default     = "postgres:15-alpine"
+}
+
+variable "db_init_job_ttl_seconds" {
+  description = "Time to live for completed jobs (in seconds)"
+  type        = number
+  default     = 300
 }
 
 # -----------------------------------------------------------------------------

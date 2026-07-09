@@ -45,7 +45,7 @@ locals {
     production  = ["azprod01"]
     staging     = ["azuat01", "azdemo01", "azdemo02"]
     engineering = ["azdev01", "aztest01"]
-    sandbox     = ["azdevops01", "azdevops02", "azdevops03"]
+    sandbox     = ["azdevops01", "azdevops02", "azdevops18"]
   }
 
   base_environments    = local.environment_patterns[var.account_type]
@@ -218,7 +218,8 @@ resource "azurerm_role_assignment" "tf_state_blob_contributor" {
 locals {
   aks_roles = (var.use_simplified_owner_mode || !var.enable_aks_access) ? [] : [
     "Azure Kubernetes Service Contributor Role",   # cluster management
-    "Azure Kubernetes Service RBAC Cluster Admin", # in-cluster admin via AAD
+    "Azure Kubernetes Service RBAC Cluster Admin", # in-cluster admin via AAD (Azure RBAC clusters)
+    "Azure Kubernetes Service Cluster Admin Role", # listClusterAdminCredential — admin kubeconfig on local-accounts clusters
   ]
 }
 

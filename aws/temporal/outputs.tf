@@ -90,7 +90,7 @@ output "domain_name" {
 }
 
 output "temporal_external_url" {
-  description = "External URL for Temporal access (e.g., https://devops03.app-coe.com/temporal)"
+  description = "External URL for Temporal access (e.g., https://devops18.app-coe.com/temporal)"
   value       = local.temporal_external_url
   sensitive   = true
 }

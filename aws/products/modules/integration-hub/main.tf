@@ -5,19 +5,6 @@
 # for the Integration Hub application.
 # =============================================================================
 
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-    keycloak = {
-      source  = "keycloak/keycloak"
-      version = "~> 5.0"
-    }
-  }
-}
-
 # =============================================================================
 # Data Sources - Broker Client
 # =============================================================================

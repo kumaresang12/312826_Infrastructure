@@ -13,7 +13,7 @@
 
 subscription_id  = "" # empty = use the provider's current subscription
 location         = "westeurope"
-environment_name = "devops03"
+environment_name = "devops18"
 environment_type = "sandbox"
 client_id        = "riai"
 
