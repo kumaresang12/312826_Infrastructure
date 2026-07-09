@@ -19,7 +19,7 @@ Each pipeline reads configuration from SSM parameters written by upstream pipeli
 - **Amazon EKS**: Managed Kubernetes cluster with:
   - Private control plane endpoints
   - Managed node groups with auto-scaling
-  - Essential add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI, EFS CSI)
+  - Essential add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI, EFS CSI, ASCP)
   - Helm addons (AWS Load Balancer Controller, External DNS, cert-manager, Cluster Autoscaler)
   - Custom security groups and access controls
 
@@ -249,9 +249,22 @@ Configure these in the iam-bootstrap module per AWS account:
 ### EKS Configuration
 The EKS cluster is configured with:
 - Managed node groups with configurable sizing
-- AWS add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI, EFS CSI)
+- AWS add-ons (CoreDNS, kube-proxy, VPC CNI, EBS CSI, EFS CSI, ASCP)
 - Helm addons for additional functionality
 - Private endpoint access with optional public CIDR restrictions
+
+### AWS Secrets Store CSI Driver (ASCP)
+The ASCP add-on enables mounting secrets from AWS Secrets Manager directly into pods:
+- **No secrets in Terraform state** — only references are stored
+- **Automatic rotation** — secrets can be refreshed without pod restarts
+- **Fine-grained access** — individual pods use IRSA for Secrets Manager access
+
+To use ASCP in your workloads:
+1. Create a `SecretProviderClass` resource referencing your secrets
+2. Mount the CSI volume in your pod spec
+3. Optionally sync to Kubernetes Secrets for env var consumption
+
+Docs: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_ascp_irsa.html
 
 ## Accessing the EKS Cluster
 

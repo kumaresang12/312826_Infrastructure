@@ -67,11 +67,12 @@ eks_enable_efs_csi_driver = true
 # Python auto-injection with:
 # instrumentation.opentelemetry.io/inject-python: "false"
 eks_addons_versions = {
-  "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
-  "coredns"                         = "v1.12.3-eksbuild.1"
-  "kube-proxy"                      = "v1.34.0-eksbuild.2"
-  "vpc-cni"                         = "v1.20.4-eksbuild.2"
-  "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
+  "amazon-cloudwatch-observability"        = "v4.10.3-eksbuild.1"
+  "coredns"                                = "v1.12.3-eksbuild.1"
+  "kube-proxy"                             = "v1.34.0-eksbuild.2"
+  "vpc-cni"                                = "v1.20.4-eksbuild.2"
+  "aws-ebs-csi-driver"                     = "v1.56.0-eksbuild.1"
+  "aws-secrets-store-csi-driver-provider"  = "v3.1.1-eksbuild.1"
 }
 
 # =============================================================================
