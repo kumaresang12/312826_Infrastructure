@@ -1092,7 +1092,9 @@ data "aws_iam_policy_document" "neptune_graph_access" {
       "cloudformation:CreateResource",
       "cloudformation:UpdateResource",
       "cloudformation:DeleteResource",
-      "cloudformation:ListResources"
+      "cloudformation:ListResources",
+      "cloudformation:GetResourceRequestStatus",
+      "cloudformation:ListResourceRequests"
     ]
     resources = ["*"]
   }
