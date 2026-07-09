@@ -494,6 +494,15 @@ resource "aws_eks_addon" "secrets_store_csi_driver" {
   resolve_conflicts_on_create = "OVERWRITE"
   resolve_conflicts_on_update = "OVERWRITE"
 
+  # Enable secretObjects sync to Kubernetes Secrets
+  # This creates the ClusterRole/ClusterRoleBinding needed to create/update K8s Secrets
+  # Ref: https://secrets-store-csi-driver.sigs.k8s.io/topics/sync-as-kubernetes-secret
+  configuration_values = jsonencode({
+    syncSecret = {
+      enabled = true
+    }
+  })
+
   # No IRSA role needed for the addon itself - it uses node IAM role for basic ops.
   # Individual pods use their own IRSA roles for fine-grained Secrets Manager access.
 
