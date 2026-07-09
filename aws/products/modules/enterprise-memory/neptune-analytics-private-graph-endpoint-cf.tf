@@ -64,60 +64,95 @@ resource "null_resource" "neptune_private_graph_endpoint" {
 
   provisioner "local-exec" {
     command = <<-EOF
-      set -e
       GRAPH_ID="${self.triggers.graph_id}"
       VPC_ID="${self.triggers.vpc_id}"
       SG_ID="${self.triggers.security_group}"
       REGION="${self.triggers.aws_region}"
+      SUBNET_IDS_SPACED=$(echo "${self.triggers.subnet_ids}" | tr ',' ' ')
 
       echo "=== Neptune Private Graph Endpoint ==="
-      echo "Graph ID:  $GRAPH_ID"
-      echo "VPC ID:    $VPC_ID"
-      echo "Region:    $REGION"
+      echo "Graph ID:    $GRAPH_ID"
+      echo "VPC ID:      $VPC_ID"
+      echo "Region:      $REGION"
+      echo "Subnet IDs:  $SUBNET_IDS_SPACED"
 
-      # Check if endpoint already exists
-      EXISTING=$(aws neptune-graph get-private-graph-endpoint \
+      # List ALL existing endpoints for this graph (full diagnostics)
+      echo "--- Listing all existing endpoints for graph ---"
+      aws neptune-graph list-private-graph-endpoints \
         --graph-identifier "$GRAPH_ID" \
-        --vpc-id "$VPC_ID" \
         --region "$REGION" \
-        --query 'status' \
-        --output text 2>&1 || echo "NOT_FOUND")
+        --output json
+      echo "--- End list ---"
 
-      echo "Current endpoint status: $EXISTING"
+      # Check if endpoint already AVAILABLE
+      EXISTING_STATUS=$(aws neptune-graph list-private-graph-endpoints \
+        --graph-identifier "$GRAPH_ID" \
+        --region "$REGION" \
+        --query "privateGraphEndpoints[?vpcId=='$VPC_ID'].status" \
+        --output text 2>/dev/null || echo "")
+      echo "Existing status for this VPC: '$EXISTING_STATUS'"
 
-      if [[ "$EXISTING" == "AVAILABLE" ]]; then
+      if [[ "$EXISTING_STATUS" == "AVAILABLE" ]]; then
         echo "Endpoint already AVAILABLE - nothing to do."
         exit 0
       fi
 
-      # Create the endpoint
+      # Wait for any DELETING/CREATING endpoint to finish (max 5 min)
+      if [[ -n "$EXISTING_STATUS" && "$EXISTING_STATUS" != "None" ]]; then
+        echo "Endpoint exists in state '$EXISTING_STATUS', waiting for it to clear..."
+        for i in $(seq 1 10); do
+          sleep 30
+          EXISTING_STATUS=$(aws neptune-graph list-private-graph-endpoints \
+            --graph-identifier "$GRAPH_ID" \
+            --region "$REGION" \
+            --query "privateGraphEndpoints[?vpcId=='$VPC_ID'].status" \
+            --output text 2>/dev/null || echo "")
+          echo "  [$i/10] Status: '$EXISTING_STATUS'"
+          if [[ -z "$EXISTING_STATUS" || "$EXISTING_STATUS" == "None" ]]; then
+            echo "Previous endpoint gone, proceeding with creation."
+            break
+          fi
+          if [[ "$EXISTING_STATUS" == "AVAILABLE" ]]; then
+            echo "Endpoint became AVAILABLE!"
+            exit 0
+          fi
+        done
+      fi
+
+      # Create the endpoint - capture full output
       echo "Creating private graph endpoint..."
-      # Convert comma-separated subnet IDs to space-separated for AWS CLI
-      SUBNET_IDS_SPACED=$(echo "${self.triggers.subnet_ids}" | tr ',' ' ')
-      echo "Subnet IDs: $SUBNET_IDS_SPACED"
-      aws neptune-graph create-private-graph-endpoint \
+      CREATE_OUTPUT=$(aws neptune-graph create-private-graph-endpoint \
         --graph-identifier "$GRAPH_ID" \
         --vpc-id "$VPC_ID" \
         --subnet-ids $SUBNET_IDS_SPACED \
         --vpc-security-group-ids "$SG_ID" \
-        --region "$REGION"
+        --region "$REGION" \
+        --output json 2>&1)
+      CREATE_EXIT=$?
+      echo "Create exit code: $CREATE_EXIT"
+      echo "Create output: $CREATE_OUTPUT"
 
-      # Poll until AVAILABLE or FAILED
+      if [ $CREATE_EXIT -ne 0 ]; then
+        echo "ERROR: create-private-graph-endpoint failed!"
+        exit 1
+      fi
+
+      # Poll using list (shows all states including CREATING/FAILED)
       echo "Waiting for endpoint to become AVAILABLE..."
       for i in $(seq 1 30); do
         sleep 30
-        STATUS=$(aws neptune-graph get-private-graph-endpoint \
+        LIST_OUTPUT=$(aws neptune-graph list-private-graph-endpoints \
           --graph-identifier "$GRAPH_ID" \
-          --vpc-id "$VPC_ID" \
           --region "$REGION" \
-          --query 'status' \
-          --output text 2>&1 || echo "NOT_FOUND")
-        echo "  [$i/30] Status: $STATUS"
-        if [[ "$STATUS" == "AVAILABLE" ]]; then
+          --output json 2>&1)
+        echo "  [$i/30] List: $LIST_OUTPUT"
+
+        if echo "$LIST_OUTPUT" | grep -q '"AVAILABLE"'; then
           echo "Endpoint is AVAILABLE!"
           exit 0
-        elif [[ "$STATUS" == "FAILED" || "$STATUS" == "NOT_FOUND" ]]; then
-          echo "ERROR: Endpoint creation failed with status: $STATUS"
+        fi
+        if echo "$LIST_OUTPUT" | grep -q '"FAILED"'; then
+          echo "ERROR: Endpoint entered FAILED state"
           exit 1
         fi
       done
