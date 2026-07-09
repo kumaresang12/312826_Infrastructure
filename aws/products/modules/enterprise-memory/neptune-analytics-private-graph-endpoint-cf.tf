@@ -143,12 +143,4 @@ output "neptune_private_graph_endpoint_vpc_endpoint_id" {
   value       = awscc_neptunegraph_private_graph_endpoint.enterprise_memory.vpc_endpoint_id
 }
 
-# -----------------------------------------------------------------------------
-# Import existing endpoint (created manually via AWS Console)
-# Import ID format: {graph_id}_{vpc_id}
-# Remove this block after the first successful "tofu apply" that imports it.
-# -----------------------------------------------------------------------------
-import {
-  to = awscc_neptunegraph_private_graph_endpoint.enterprise_memory
-  id = "g-nqt9tfk8g7_vpc-077a877aa9a941e5f"
-}
+

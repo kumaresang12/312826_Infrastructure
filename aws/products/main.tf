@@ -219,6 +219,14 @@ module "control_tower" {
 # Enterprise Memory Module
 # =============================================================================
 
+# Import existing Neptune Private Graph Endpoint (created manually via AWS Console)
+# Import ID format: {graph_id}_{vpc_id}
+# Remove this block after the first successful "tofu apply" that imports it.
+import {
+  to = module.enterprise_memory[0].awscc_neptunegraph_private_graph_endpoint.enterprise_memory
+  id = "g-nqt9tfk8g7_vpc-077a877aa9a941e5f"
+}
+
 module "enterprise_memory" {
   source = "./modules/enterprise-memory"
   count  = var.enable_enterprise_memory ? 1 : 0
