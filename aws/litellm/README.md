@@ -95,24 +95,53 @@ tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/sandbox.tfvars" -var
 
 ## Model Management
 
-Models are configured declaratively in the environment tfvars files. API keys and endpoints are stored in AWS Secrets Manager and injected into the pods at deploy time.
+Models are configured declaratively in the environment tfvars files. API keys and endpoints are stored in AWS Secrets Manager.
 
-### How It Works
+### Secrets Handling (ASCP - Default)
+
+By default (`enable_secrets_csi = true`), secrets are mounted directly into pods via the AWS Secrets Store CSI Driver (ASCP):
+
+```
+AWS Secrets Manager          SecretProviderClass          LiteLLM Pod
+┌─────────────────┐    ┌─────────────────────────┐    ┌──────────────────────┐
+│ riai/dev/        │    │ litellm-model-secrets   │    │ CSI Volume Mount     │
+│   azure-openai   │◀───│   objectName: riai/...  │───▶│   /mnt/secrets/...   │
+│ { api_key: ...,  │    │   objectAlias: AZURE_*  │    │                      │
+│   endpoint: ...} │    │                         │    │ K8s Secret (synced)  │
+│                  │    │ secretObjects:          │───▶│   envFrom:           │
+│ riai/dev/        │◀───│   litellm-model-secrets │    │   - secretRef: ...   │
+│   anthropic-key  │    │                         │    │                      │
+└─────────────────┘    └─────────────────────────┘    └──────────────────────┘
+```
+
+**Benefits of ASCP:**
+- ✅ Secrets **never** appear in Terraform state
+- ✅ Secrets **never** appear in Helm release history
+- ✅ Automatic rotation without pod restarts
+- ✅ Fine-grained access via IRSA
+
+### Legacy Mode (Terraform Inject)
+
+Set `enable_secrets_csi = false` to use the legacy approach where secrets are read at `tofu apply` time:
 
 ```
 AWS Secrets Manager          Terraform                    LiteLLM Pod
 ┌─────────────────┐    ┌─────────────────┐    ┌──────────────────────┐
 │ riai/dev/        │───▶│ litellm_model   │───▶│ ENV: AZURE_OPENAI_   │
 │   azure-openai   │    │   _secrets      │    │   API_KEY=sk-...     │
-│ { api_key: ...,  │    │                 │    │   ENDPOINT=https://  │
-│   endpoint: ...} │    │ litellm_model   │───▶│                      │
-│                  │    │   _list         │    │ config.yaml:         │
-│ riai/dev/        │───▶│                 │    │   model: azure/gpt-4o│
-│   anthropic-key  │    │                 │    │   api_key: os.environ│
+│ { api_key: ...,  │    │                 │    │                      │
+│   endpoint: ...} │    │                 │    │ config.yaml:         │
+│ riai/dev/        │───▶│                 │    │   api_key: os.environ│
+│   anthropic-key  │    │                 │    │                      │
 └─────────────────┘    └─────────────────┘    └──────────────────────┘
 ```
 
-- **Azure OpenAI** and **Anthropic** models need API keys → stored in Secrets Manager, pulled at `tofu apply`
+⚠️ **Legacy mode caveats:**
+- Secrets appear in Terraform state (encrypted)
+- Requires redeploy when secrets change
+
+### AWS Bedrock (No API Keys)
+
 - **AWS Bedrock** models need **no API keys** → the pod authenticates via IRSA (IAM role on the service account)
 
 ### Adding a New Model (Step by Step)

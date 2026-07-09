@@ -131,7 +131,8 @@ resource "helm_release" "litellm" {
             REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
           } : {},
           # MCP server API keys (resolved from AWS Secrets Manager)
-          local.resolved_mcp_secrets
+          # Only include when NOT using CSI (legacy mode) - CSI uses envFrom instead
+          !var.enable_secrets_csi ? local.resolved_mcp_secrets : {}
         )
       },
       # Model and MCP configuration - must be inside proxy_config for Helm chart
@@ -148,6 +149,17 @@ resource "helm_release" "litellm" {
           length(var.litellm_mcp_servers) > 0 ? { mcp_servers = local.mcp_servers_config } : {},
           length(var.litellm_mcp_servers) > 0 ? { mcp_aliases = local.mcp_aliases_config } : {}
         )
+      } : {},
+      # ==========================================================================
+      # Secrets Store CSI Driver Integration (ASCP)
+      # When enabled, secrets are mounted via CSI and synced to K8s Secrets
+      # ==========================================================================
+      var.enable_secrets_csi && length(local.csi_volumes) > 0 ? {
+        extraVolumes      = local.csi_volumes
+        extraVolumeMounts = local.csi_volume_mounts
+      } : {},
+      var.enable_secrets_csi && length(local.csi_env_from) > 0 ? {
+        envFrom = local.csi_env_from
       } : {}
     ))),
     var.litellm_config_yaml != "" ? var.litellm_config_yaml : ""
@@ -223,10 +235,10 @@ resource "helm_release" "litellm" {
   }
 
   # Model API keys from AWS Secrets Manager
-  # Secrets are read at Terraform apply time and injected as env vars.
-  # Models in config reference them via os.environ/VAR_NAME.
+  # Legacy mode: Secrets are read at Terraform apply time and injected as env vars.
+  # Only used when enable_secrets_csi = false. When CSI is enabled, secrets come via envFrom.
   dynamic "set_sensitive" {
-    for_each = local.resolved_model_secrets
+    for_each = var.enable_secrets_csi ? {} : local.resolved_model_secrets
     content {
       name  = "envVars.${set_sensitive.key}"
       value = set_sensitive.value

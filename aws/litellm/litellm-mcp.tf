@@ -18,18 +18,20 @@
 # - Only use this approach if your Terraform backend is strongly protected.
 # =============================================================================
 
-# Read MCP secrets from AWS Secrets Manager
+# Read MCP secrets from AWS Secrets Manager (legacy mode only)
+# When enable_secrets_csi = true, secrets are mounted via CSI driver instead
 data "aws_secretsmanager_secret_version" "mcp_secrets" {
-  for_each  = var.litellm_mcp_secrets
+  for_each  = var.enable_secrets_csi ? {} : var.litellm_mcp_secrets
   secret_id = each.value.secret_name
 }
 
 locals {
-  # Resolve MCP secret values
+  # Resolve MCP secret values (legacy mode only)
+  # When CSI is enabled, this map is empty - secrets come via envFrom instead
   # - Plain text secrets: use the secret string directly
   # - JSON secrets: extract the specified key from the JSON
   resolved_mcp_secrets = {
-    for env_var, config in var.litellm_mcp_secrets :
+    for env_var, config in (var.enable_secrets_csi ? {} : var.litellm_mcp_secrets) :
     env_var => (
       config.secret_key != ""
       ? jsondecode(data.aws_secretsmanager_secret_version.mcp_secrets[env_var].secret_string)[config.secret_key]

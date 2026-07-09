@@ -276,6 +276,35 @@ variable "litellm_service_account_name" {
 # IRSA and Model Secrets Configuration
 # =============================================================================
 
+variable "enable_secrets_csi" {
+  description = <<-EOT
+    Use AWS Secrets Store CSI Driver (ASCP) to mount secrets from Secrets Manager.
+    
+    When enabled:
+    - Secrets are mounted directly into pods via CSI driver
+    - Secrets are synced to Kubernetes Secrets for env var consumption
+    - Secrets never appear in Terraform state or Helm release history
+    - Automatic rotation when secrets change in Secrets Manager
+    
+    When disabled (legacy mode):
+    - Secrets are read at Terraform apply time
+    - Secrets are injected via Helm set_sensitive
+    - Secrets appear in Terraform state (encrypted)
+    - Requires redeploy when secrets change
+    
+    Prerequisites:
+    - ASCP EKS add-on must be installed (Foundation pipeline)
+    - enable_irsa must be true (pod needs IAM role to read secrets at runtime)
+  EOT
+  type        = bool
+  default     = true
+
+  validation {
+    condition     = !var.enable_secrets_csi || var.enable_irsa
+    error_message = "enable_secrets_csi = true requires enable_irsa = true so pods can authenticate to Secrets Manager at runtime."
+  }
+}
+
 variable "enable_irsa" {
   description = <<-EOT
     Enable IRSA (IAM Roles for Service Accounts) for LiteLLM pods.
