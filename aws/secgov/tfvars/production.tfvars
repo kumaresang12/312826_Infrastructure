@@ -17,8 +17,9 @@ kafka_topic_min_insync_replicas = 2
 # Audit - Clean up quickly in production
 db_init_job_ttl_seconds = 120
 
-# SSL Mode - Use verify-full in production for enhanced security
-postgresql_ssl_mode = "verify-full"
+# SSL Mode - Use require for SSL encryption without certificate verification
+# (verify-full requires RDS CA certificate to be mounted in pods)
+postgresql_ssl_mode = "require"
 
 # =============================================================================
 # Shared Application Configuration — Production Overrides

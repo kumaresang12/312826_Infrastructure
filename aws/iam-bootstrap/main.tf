@@ -46,11 +46,13 @@ locals {
     production  = ["prod01"]
     staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo", "uat02", "perf02", "demo04"]
     engineering = ["dev01", "dev02", "test01", "umpdev*", "test02"]    
-    sandbox     = ["devops*", "umpsbx*", "sbeng*"]
+    sandbox     = ["devops*", "umpsbx*", "sbeng*", "taksbx01", "tltsbx01"]
     adobe       = ["adobe"]
     adgp        = ["adgp"]
     sap         = ["sap"]
     oracle      = ["oracle"]
+    pega        = ["pega"]
+    myisp       = ["myisp"]
   }
 
   # Get environment patterns for the current account type
@@ -313,7 +315,11 @@ data "aws_iam_policy_document" "eks_access" {
       "eks:UpdateAccessEntry",
       "eks:AssociateAccessPolicy",
       "eks:DisassociateAccessPolicy",
-      "eks:ListAssociatedAccessPolicies"
+      "eks:ListAssociatedAccessPolicies",
+      "eks:CreateFargateProfile",
+      "eks:DeleteFargateProfile",
+      "eks:DescribeFargateProfile",
+      "eks:ListFargateProfiles"
     ]
     resources = ["*"]
   }
@@ -712,6 +718,7 @@ data "aws_iam_policy_document" "iam_access" {
         "autoscaling.amazonaws.com",
         "eks.amazonaws.com",
         "eks-nodegroup.amazonaws.com",
+        "eks-fargate.amazonaws.com",
         "elasticfilesystem.amazonaws.com",
         "wafv2.amazonaws.com",
       ]
@@ -1539,6 +1546,8 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 # =============================================================================
 # Serverless Services Access Policy (SQS, EventBridge, Lambda)
 # =============================================================================
+# Serverless + CDN Access Policy (Managed)
+# =============================================================================
 # Combined into a single managed policy to stay within the PoliciesPerRole
 # quota (default 10 managed policies per role).
 #
@@ -1546,6 +1555,7 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 # - SQS: Dynatrace S3 log forwarder DLQ
 # - EventBridge: S3 event routing rules
 # - Lambda: Dynatrace S3 log forwarder function
+# - CloudFront: Marketplace CDN distribution
 #
 # STATE MIGRATION: If upgrading from the previous per-service inline policies
 # (sqs_access, eventbridge_access, lambda_access), run:
@@ -1610,11 +1620,56 @@ data "aws_iam_policy_document" "serverless_access" {
     ]
     resources = ["*"]
   }
+
+  statement {
+    sid    = "CloudFrontCDNManagement"
+    effect = "Allow"
+    actions = [
+      "cloudfront:CreatePublicKey",
+      "cloudfront:GetPublicKey",
+      "cloudfront:GetPublicKeyConfig",
+      "cloudfront:DeletePublicKey",
+      "cloudfront:UpdatePublicKey",
+      "cloudfront:ListPublicKeys",
+      "cloudfront:CreateKeyGroup",
+      "cloudfront:GetKeyGroup",
+      "cloudfront:GetKeyGroupConfig",
+      "cloudfront:DeleteKeyGroup",
+      "cloudfront:UpdateKeyGroup",
+      "cloudfront:ListKeyGroups",
+      "cloudfront:CreateOriginAccessControl",
+      "cloudfront:GetOriginAccessControl",
+      "cloudfront:GetOriginAccessControlConfig",
+      "cloudfront:DeleteOriginAccessControl",
+      "cloudfront:UpdateOriginAccessControl",
+      "cloudfront:ListOriginAccessControls",
+      "cloudfront:CreateOriginRequestPolicy",
+      "cloudfront:GetOriginRequestPolicy",
+      "cloudfront:GetOriginRequestPolicyConfig",
+      "cloudfront:DeleteOriginRequestPolicy",
+      "cloudfront:UpdateOriginRequestPolicy",
+      "cloudfront:CreateResponseHeadersPolicy",
+      "cloudfront:GetResponseHeadersPolicy",
+      "cloudfront:GetResponseHeadersPolicyConfig",
+      "cloudfront:DeleteResponseHeadersPolicy",
+      "cloudfront:UpdateResponseHeadersPolicy",
+      "cloudfront:CreateDistribution",
+      "cloudfront:GetDistribution",
+      "cloudfront:GetDistributionConfig",
+      "cloudfront:UpdateDistribution",
+      "cloudfront:DeleteDistribution",
+      "cloudfront:ListDistributions",
+      "cloudfront:TagResource",
+      "cloudfront:UntagResource",
+      "cloudfront:ListTagsForResource"
+    ]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_policy" "serverless_access" {
   name        = "${var.role_name}-serverless-access"
-  description = "SQS, EventBridge, and Lambda management permissions"
+  description = "SQS, EventBridge, Lambda, and CloudFront CDN management permissions"
   policy      = data.aws_iam_policy_document.serverless_access.json
 
   tags = merge(local.common_tags, {
@@ -1628,9 +1683,9 @@ resource "aws_iam_role_policy_attachment" "serverless_access" {
 }
 
 # =============================================================================
-# CodeArtifact Access Policy (npm Registry)
+# CodeArtifact Access Policy (npm and PyPI Registries)
 # =============================================================================
-# Read access: authenticate and install npm packages from CodeArtifact.
+# Read access: authenticate and install npm and Python (PyPI) packages from CodeArtifact.
 # Publish access: additionally allows publishing new package versions.
 #
 # sts:GetServiceBearerToken is required to exchange the AWS token for a
@@ -1638,14 +1693,19 @@ resource "aws_iam_role_policy_attachment" "serverless_access" {
 # to prevent misuse of the bearer-token action for other services.
 
 locals {
-  codeartifact_domain_owner = coalesce(var.codeartifact_domain_owner, local.aws_account_id)
-  codeartifact_domain_arn   = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:domain/${var.codeartifact_domain_name}"
-  codeartifact_repo_arn     = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}"
-  # Two ARN patterns cover both scoped (@scope/pkg → namespace=scope) and
-  # unscoped (pkg → namespace is empty) npm packages in the repository.
+  codeartifact_domain_owner   = coalesce(var.codeartifact_domain_owner, local.aws_account_id)
+  codeartifact_domain_arn     = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:domain/${var.codeartifact_domain_name}"
+  codeartifact_npm_repo_arn   = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}"
+  codeartifact_pypi_repo_arn  = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}"
+  # ARN patterns for both npm and PyPI packages. Two entries per format cover
+  # scoped (@scope/pkg) and unscoped package wildcards.
   codeartifact_pkg_arns = [
+    # npm packages (scoped and unscoped)
     "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm/*/*",
-    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm//*"
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm//*",
+    # PyPI packages
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}/pypi/*/*",
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}/pypi//*"
   ]
 }
 
@@ -1686,7 +1746,7 @@ data "aws_iam_policy_document" "codeartifact_read_access" {
       "codeartifact:DescribePackageVersion",
       "codeartifact:DescribeRepository"
     ]
-    resources = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
+    resources = concat([local.codeartifact_npm_repo_arn, local.codeartifact_pypi_repo_arn], local.codeartifact_pkg_arns)
   }
 }
 
@@ -1710,7 +1770,7 @@ data "aws_iam_policy_document" "codeartifact_publish_access" {
       "codeartifact:PutPackageOriginConfiguration",
       "codeartifact:UpdatePackageVersionsStatus"
     ]
-    resources = concat([local.codeartifact_repo_arn], local.codeartifact_pkg_arns)
+    resources = concat([local.codeartifact_npm_repo_arn, local.codeartifact_pypi_repo_arn], local.codeartifact_pkg_arns)
   }
 }
 

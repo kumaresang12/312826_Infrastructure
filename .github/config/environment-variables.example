@@ -15,7 +15,7 @@
 # Typical products: Individual products for focused testing
 # -----------------------------------------------------------------------------
 
-# Example: devops03 (Tools testing)
+# Example: devops18 (Tools testing)
 PRODUCTS_INSTALLED=tools
 
 # Example: devops11 (Connectors testing)
@@ -137,7 +137,7 @@ PRODUCTS_INSTALLED=full_platform
 #
 # 1. Navigate to Repository Settings
 # 2. Click "Environments" in the left sidebar
-# 3. Select or create an environment (e.g., "devops03")
+# 3. Select or create an environment (e.g., "devops18")
 # 4. Scroll to "Environment variables"
 # 5. Click "Add variable"
 # 6. Enter:

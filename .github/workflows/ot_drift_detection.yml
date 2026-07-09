@@ -35,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        description: 'Target Environment (e.g., devops01, devops18, prod01)'
         required: true
         type: string
         default: ''
@@ -155,7 +155,6 @@ jobs:
           [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           [ -n "${{ vars.AIRID }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
-          [ -n "${{ vars.DYNATRACE_API_URL }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
           
           # EKS public access CIDRs
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then

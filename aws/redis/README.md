@@ -4,7 +4,7 @@ This module deploys Redis to AWS EKS using Kubernetes manifests (like Keycloak p
 
 ## Overview
 
-Redis is an in-memory data structure store, used as a database, cache, message broker, and queue. This module deploys Redis to EKS using **Kubernetes manifests** with the official **redis:7-alpine** image (lightweight Alpine-based).
+Redis is an in-memory data structure store, used as a database, cache, message broker, and queue. This module deploys Redis to EKS using **Kubernetes manifests** with the official **redis:8-alpine** image (lightweight Alpine-based).
 
 ## Features
 
@@ -56,12 +56,12 @@ tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/development.tfvars"
 ```bash
 # Plan
 gh workflow run "OT Redis AWS Deployment" \
-  -f environment=devops03 \
+  -f environment=devops18 \
   -f stage=plan
 
 # Apply
 gh workflow run "OT Redis AWS Deployment" \
-  -f environment=devops03 \
+  -f environment=devops18 \
   -f stage=apply
 ```
 
@@ -71,12 +71,12 @@ gh workflow run "OT Redis AWS Deployment" \
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `redis_image_tag` | Redis Docker image tag | `7-alpine` |
+| `redis_image_tag` | Redis Docker image tag | `8-alpine` |
 | `redis_namespace` | Kubernetes namespace | `redis` |
 | `redis_persistence_enabled` | Enable persistent storage | `true` |
 | `redis_persistence_size` | PVC size | `5Gi` |
 
-**Note**: This module uses a custom Helm chart with the official `redis:7-alpine` image. Replication mode is not supported; use standalone only.
+**Note**: This module uses a custom Helm chart with the official `redis:8-alpine` image. Replication mode is not supported; use standalone only.
 
 ### Redis Configuration (from project configmap.yaml)
 
@@ -142,7 +142,7 @@ When `store_credentials_in_ssm = true`, the following parameters are created:
 
 ```bash
 # Using redis-cli
-kubectl run redis-client --rm -it --image=redis:7-alpine -- \
+kubectl run redis-client --rm -it --image=redis:8-alpine -- \
   redis-cli -h redis-master.redis.svc.cluster.local -a <password>
 
 # Using environment variables from SSM

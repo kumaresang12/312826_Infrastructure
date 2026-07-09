@@ -567,7 +567,7 @@ def check_models_endpoint(
 
 
 def _extract_http_error_reason(response_body: str) -> str:
-    """Helper: Extract a concise reason from an HTTP error response body."""
+    """Extract a masked, single-line HTTP error reason truncated to 100 chars."""
     if not response_body:
         return ""
 
@@ -584,28 +584,14 @@ def _extract_http_error_reason(response_body: str) -> str:
     if not isinstance(raw_message, str) or not raw_message.strip():
         return ""
 
-    # Prefer explicit code-style reasons when available (e.g. "403: some error text").
-    coded_match = re.search(r"\b\d{3,}:\s[^\"\n\r]+", raw_message)
-    if coded_match:
-        return coded_match.group(0).strip()
+    # Keep full upstream message details where available; flatten newlines for table output.
+    detailed_message = mask_sensitive_data(raw_message.strip())
+    detailed_message = detailed_message.replace("\r\n", "\n").replace("\r", "\n")
+    detailed_message = re.sub(r"\n+", " / ", detailed_message)
+    detailed_message = re.sub(r"\s{2,}", " ", detailed_message).strip()
 
-    # Extract nested JSON-style message from provider exceptions.
-    nested_message_match = re.search(r'\"message\"\s*:\s*\"([^\"]+)\"', raw_message)
-    if nested_message_match:
-        return nested_message_match.group(1).strip()
-
-    # Fallback: Clean LiteLLM-wrapped messages:
-    #   Input example: "litellm.APIError: AzureException APIError - Access denied due to ...\nAvailable Model Group Fallbacks=None"
-    #   Expected output: "Access denied due to ..."
-    cleaned = raw_message.split("\n")[0].strip()
-    # Strip "litellm.SomeError: " wrapper prefix
-    cleaned = re.sub(r"^litellm\.\w+:\s*", "", cleaned)
-    # Strip leading exception-class chain "SomeException SomeError - "
-    cleaned = re.sub(r"^[A-Z]\w*(?:\s+[A-Z]\w*)*\s+-\s+", "", cleaned)
-    # Strip trailing LiteLLM routing context ". Received Model Group=..."
-    cleaned = re.sub(r"\.\s*Received Model Group=.*$", ".", cleaned).rstrip()
-
-    return cleaned[:200] if cleaned else ""
+    # Truncate to 100 characters for table display; the (masked) full response body is logged in debug mode.
+    return detailed_message[:100]
 
 
 def _format_http_error_summary(e: HTTPError, response_body: str) -> str:
