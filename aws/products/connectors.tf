@@ -29,7 +29,6 @@ resource "keycloak_group_roles" "connector_admin" {
   role_ids = [
     keycloak_role.connector_admin[0].id,
     keycloak_role.connectors_backend_manager[0].id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 
@@ -77,7 +76,6 @@ resource "keycloak_group_roles" "connector_executor" {
   role_ids = [
     keycloak_role.connector_executor[0].id,
     keycloak_role.connectors_backend_viewer[0].id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 

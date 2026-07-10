@@ -56,7 +56,6 @@ resource "keycloak_group_roles" "control_tower_admin" {
     keycloak_role.control_tower_admin.id,
     keycloak_role.control_tower_manager.id,
     keycloak_role.control_tower_backend_manager.id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 
@@ -78,7 +77,6 @@ resource "keycloak_group_roles" "control_tower_executor" {
     keycloak_role.control_tower_executor.id,
     keycloak_role.control_tower_viewer.id,
     keycloak_role.control_tower_backend_viewer.id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 

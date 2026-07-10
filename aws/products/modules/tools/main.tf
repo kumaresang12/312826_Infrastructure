@@ -44,7 +44,6 @@ resource "keycloak_group_roles" "tools_admin" {
   role_ids = [
     keycloak_role.tools_admin.id,
     keycloak_role.tools_backend_manager.id,
-    data.keycloak_role.authorized_idp.id
   ]
 }
 
@@ -87,7 +86,6 @@ resource "keycloak_group_roles" "tools_executor" {
   role_ids = [
     keycloak_role.tools_executor.id,
     keycloak_role.tools_backend_viewer.id,
-    data.keycloak_role.authorized_idp.id
   ]
 }
 

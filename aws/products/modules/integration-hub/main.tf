@@ -90,7 +90,6 @@ resource "keycloak_group_roles" "integration_hub_admin" {
     keycloak_role.integration_hub_manager.id,
     keycloak_role.integration_hub_backend_manager.id,
     data.keycloak_role.broker_read_token.id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 
@@ -113,7 +112,6 @@ resource "keycloak_group_roles" "integration_hub_executor" {
     keycloak_role.integration_hub_viewer.id,
     keycloak_role.integration_hub_backend_viewer.id,
     data.keycloak_role.broker_read_token.id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 

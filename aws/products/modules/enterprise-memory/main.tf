@@ -53,7 +53,6 @@ resource "keycloak_group_roles" "enterprise_memory_admin" {
     keycloak_role.enterprise_memory_admin.id,
     keycloak_role.enterprise_memory_manager.id,
     keycloak_role.enterprise_memory_backend_manager.id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 
@@ -75,7 +74,6 @@ resource "keycloak_group_roles" "enterprise_memory_executor" {
     keycloak_role.enterprise_memory_executor.id,
     keycloak_role.enterprise_memory_viewer.id,
     keycloak_role.enterprise_memory_backend_viewer.id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 

@@ -61,7 +61,6 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
-    data.keycloak_role.authorized_idp.id,
   ]
 }
 
