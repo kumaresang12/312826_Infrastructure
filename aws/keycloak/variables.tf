@@ -340,3 +340,13 @@ variable "oidc_identity_provider_scopes" {
   default     = "access_as_user"
 }
 
+# =============================================================================
+# IAM Groups Configuration (RIAI-8278)
+# =============================================================================
+
+variable "oidc_access_claim_value" {
+  description = "The Entra ID role claim value that grants environment access (e.g. 'riai-access'). Both riai-access-group-mapper and riai-default-group-mapper match against this claim."
+  type        = string
+  default     = "riai-access"
+}
+

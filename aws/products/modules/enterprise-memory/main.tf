@@ -29,13 +29,6 @@ locals {
   enterprise_memory_executor_role  = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
   enterprise_memory_executor_group = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
 
-  # New groups: <clientname>-<groupname> (no env suffix)
-  # Entra Roles claim value: <clientname>-<groupname>-<environment_name>
-  enterprise_memory_admin_new_group          = "enterprise_memory-em_admin"
-  enterprise_memory_admin_new_entra_claim    = "enterprise_memory-em_admin-${var.environment_name}"
-  enterprise_memory_executor_new_group       = "enterprise_memory-em_executor"
-  enterprise_memory_executor_new_entra_claim = "enterprise_memory-em_executor-${var.environment_name}"
-
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "enterprise-memory"
@@ -132,76 +125,6 @@ resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor"
   depends_on = [
     keycloak_group.enterprise_memory_executor
   ]
-}
-
-# =============================================================================
-# New Groups for Granular Environment Access
-# Format: <clientname>-<groupname>-<environment_name>
-# Old groups are preserved. The same-name realm role is NOT assigned to new groups.
-# =============================================================================
-
-resource "keycloak_group" "enterprise_memory_admin_new" {
-  realm_id = var.keycloak_realm_name
-  name     = local.enterprise_memory_admin_new_group
-}
-
-resource "keycloak_group_roles" "enterprise_memory_admin_new" {
-  realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.enterprise_memory_admin_new.id
-  role_ids = [
-    keycloak_role.enterprise_memory_manager.id,
-    keycloak_role.enterprise_memory_backend_manager.id,
-    data.keycloak_role.authorized_accenture_eso.id,
-  ]
-}
-
-resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_admin_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.enterprise_memory_admin_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.enterprise_memory_admin_new_group}"
-    claims = jsonencode([{ key = "roles", value = local.enterprise_memory_admin_new_entra_claim }])
-  }
-
-  depends_on = [keycloak_group.enterprise_memory_admin_new]
-}
-
-resource "keycloak_group" "enterprise_memory_executor_new" {
-  realm_id = var.keycloak_realm_name
-  name     = local.enterprise_memory_executor_new_group
-}
-
-resource "keycloak_group_roles" "enterprise_memory_executor_new" {
-  realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.enterprise_memory_executor_new.id
-  role_ids = [
-    keycloak_role.enterprise_memory_viewer.id,
-    keycloak_role.enterprise_memory_backend_viewer.id,
-    data.keycloak_role.authorized_accenture_eso.id,
-  ]
-}
-
-resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.enterprise_memory_executor_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.enterprise_memory_executor_new_group}"
-    claims = jsonencode([{ key = "roles", value = local.enterprise_memory_executor_new_entra_claim }])
-  }
-
-  depends_on = [keycloak_group.enterprise_memory_executor_new]
 }
 
 # =============================================================================

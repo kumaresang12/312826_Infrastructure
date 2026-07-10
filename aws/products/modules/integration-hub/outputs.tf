@@ -203,3 +203,18 @@ output "integrationhub_database_urls" {
   }
   sensitive = true
 }
+
+output "integration_hub_manager_role_id" {
+  description = "Keycloak role ID for integration-hub-web-core manager"
+  value       = keycloak_role.integration_hub_manager.id
+}
+
+output "integration_hub_viewer_role_id" {
+  description = "Keycloak role ID for integration-hub-web-core viewer"
+  value       = keycloak_role.integration_hub_viewer.id
+}
+
+output "broker_read_token_role_id" {
+  description = "Keycloak role ID for the broker client read-token role (required for integration hub token exchange)"
+  value       = data.keycloak_role.broker_read_token.id
+}

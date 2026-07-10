@@ -118,3 +118,23 @@ output "enterprisememory_database_urls" {
   }
   sensitive = true
 }
+
+output "enterprise_memory_manager_role_id" {
+  description = "Keycloak role ID for enterprise-memory-web-core manager"
+  value       = keycloak_role.enterprise_memory_manager.id
+}
+
+output "enterprise_memory_viewer_role_id" {
+  description = "Keycloak role ID for enterprise-memory-web-core viewer"
+  value       = keycloak_role.enterprise_memory_viewer.id
+}
+
+output "enterprise_memory_backend_manager_role_id" {
+  description = "Keycloak role ID for enterprise-memory-backend-core manager"
+  value       = keycloak_role.enterprise_memory_backend_manager.id
+}
+
+output "enterprise_memory_backend_viewer_role_id" {
+  description = "Keycloak role ID for enterprise-memory-backend-core viewer"
+  value       = keycloak_role.enterprise_memory_backend_viewer.id
+}

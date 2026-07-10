@@ -118,3 +118,23 @@ output "controltower_database_urls" {
   }
   sensitive = true
 }
+
+output "control_tower_manager_role_id" {
+  description = "Keycloak role ID for control-tower-web-core manager"
+  value       = keycloak_role.control_tower_manager.id
+}
+
+output "control_tower_viewer_role_id" {
+  description = "Keycloak role ID for control-tower-web-core viewer"
+  value       = keycloak_role.control_tower_viewer.id
+}
+
+output "control_tower_backend_manager_role_id" {
+  description = "Keycloak role ID for control-tower-backend-core manager"
+  value       = keycloak_role.control_tower_backend_manager.id
+}
+
+output "control_tower_backend_viewer_role_id" {
+  description = "Keycloak role ID for control-tower-backend-core viewer"
+  value       = keycloak_role.control_tower_backend_viewer.id
+}
