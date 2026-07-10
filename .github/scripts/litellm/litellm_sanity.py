@@ -46,7 +46,7 @@ from utilities.test_result import TestResult         # noqa: E402  # pylint: dis
 
 # LiteLLM HTTP proxy (port 4000)
 LITELLM_ENDPOINT: Final[str] = os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4000")
-LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "sk-6j?epP9S#tm*hW+V4X{xUwnh[ss+4&oy")
+LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "")
 LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "30"))
 # Maximum number of retry attempts for model checks when a timeout error occurs.
 LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK_MAX_RETRIES", "3"))
@@ -577,11 +577,21 @@ def check_runtime_complexity_config_discovery(
     run_results: TestResult = results,
     test_case: str = "TC-AUTH-LITELLM-005",
 ) -> dict[str, dict[str, str]]:
-    """Discover runtime complexity config and log extracted tier model names.
+    """Discover runtime complexity config and extract tier model names and IDs.
 
     This check calls /v1/model/info, parses the response payload,
     and extracts SIMPLE/MEDIUM/COMPLEX tier model names from the "auto" model's
-    litellm_params.complexity_router_config.tiers block.
+    litellm_params.complexity_router_config.tiers block. For each tier model name,
+    it also resolves model_info.id from the same /v1/model/info payload.
+
+    Returns:
+        A dict keyed by tier name (SIMPLE/MEDIUM/COMPLEX). Each value contains:
+            - model_name: Routed model name configured for the tier.
+            - model_id: Resolved model_info.id for that model when available,
+              or an empty string if not present in the payload.
+
+        Returns {} when API access is unavailable, parsing fails, or required tiers
+        are missing.
     """
     function_name: Final[str] = f"{component_name_friendly} [Runtime Complexity Config Discovery]"
 
@@ -604,8 +614,7 @@ def check_runtime_complexity_config_discovery(
     )
 
     endpoint_succeeded = False
-    payload_markers: list[str] = []
-    attempted_summaries: list[str] = []
+    endpoint_attempt_summary = ""
     extracted_tiers: dict[str, dict[str, str]] = {}
     url = f"{litellm_endpoint.rstrip('/')}/{path.lstrip('/')}"
     request_started_at: float = perf_counter()
@@ -621,7 +630,7 @@ def check_runtime_complexity_config_discovery(
             body: str = response.read().decode("utf-8")
 
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        attempted_summaries.append(f"{path}:HTTP {status_code}")
+        endpoint_attempt_summary = f"{path}:HTTP {status_code}"
 
         if status_code != 200:
             run_logger.debug("Runtime config endpoint %s returned HTTP %d", url, status_code)
@@ -630,12 +639,8 @@ def check_runtime_complexity_config_discovery(
 
             try:
                 parsed_payload = json.loads(body)
-                payload_for_log = json.dumps(parsed_payload, indent=2, ensure_ascii=True)
             except (ValueError, json.JSONDecodeError):
                 parsed_payload = None
-                payload_for_log = body
-
-            payload_for_log_masked = mask_sensitive_data(payload_for_log)
 
             run_logger.debug(
                 "Runtime config endpoint succeeded: endpoint=%s, response_time_ms=%d",
@@ -716,17 +721,9 @@ def check_runtime_complexity_config_discovery(
                         complex_model,
                     )
 
-            marker_source = payload_for_log_masked.lower()
-            if "complexity_router_config" in marker_source:
-                payload_markers.append(f"{path}:complexity_router_config")
-            if "\"tiers\"" in marker_source:
-                payload_markers.append(f"{path}:tiers")
-            if "simple" in marker_source and "medium" in marker_source and "complex" in marker_source:
-                payload_markers.append(f"{path}:simple/medium/complex")
-
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        attempted_summaries.append(f"{path}:HTTPError {getattr(e, 'code', 'unknown')}")
+        endpoint_attempt_summary = f"{path}:HTTPError {getattr(e, 'code', 'unknown')}"
         response_body = e.read().decode("utf-8") if e.fp else "No response body"
         run_logger.debug(
             "Runtime config endpoint failed with HTTPError: endpoint=%s, response_time_ms=%d, error=%s, body=%s",
@@ -737,11 +734,11 @@ def check_runtime_complexity_config_discovery(
         )
 
     except URLError as e:
-        attempted_summaries.append(f"{path}:URLError")
+        endpoint_attempt_summary = f"{path}:URLError"
         run_logger.debug("Runtime config endpoint failed with URLError: endpoint=%s, reason=%s", url, e.reason)
 
     except (OSError, ValueError) as e:
-        attempted_summaries.append(f"{path}:{type(e).__name__}")
+        endpoint_attempt_summary = f"{path}:{type(e).__name__}"
         run_logger.debug("Runtime config endpoint failed: endpoint=%s, error=%s: %s", url, type(e).__name__, e)
 
     if endpoint_succeeded:
@@ -754,12 +751,9 @@ def check_runtime_complexity_config_discovery(
             f"successful_endpoint={path}; "
             f"tiers={tiers_model_name_only if tiers_model_name_only else 'none'}"
         )
-        run_logger.debug(
-            "Runtime complexity discovery diagnostics: markers=%s; attempts=%s",
-            payload_markers if payload_markers else "none",
-            attempted_summaries,
-        )
+        run_logger.debug("Runtime complexity discovery attempt summary: %s", endpoint_attempt_summary)
         required_tiers = {"SIMPLE", "MEDIUM", "COMPLEX"}
+        
         if required_tiers.issubset(extracted_tiers.keys()):
             run_results.add_passed(function_name, details, None, test_case=test_case)
             return extracted_tiers
@@ -774,7 +768,7 @@ def check_runtime_complexity_config_discovery(
 
     run_results.add_warned(
         function_name,
-        f"No runtime config endpoint candidate returned HTTP 200; attempts={attempted_summaries}",
+        f"Runtime config endpoint did not return HTTP 200; attempt={endpoint_attempt_summary or 'unknown'}",
         None,
         test_case=test_case,
     )
@@ -791,7 +785,24 @@ def check_auto_routing_complexity_prompts(
     run_results: TestResult = results,
     test_case_prefix: str = "TC-AUTH-LITELLM-006",
 ) -> None:
-    """Validate strict auto-router tier mapping with one prompt per complexity tier."""
+    """Validate strict auto-router tier mapping with one prompt per complexity tier.
+
+    For each tier prompt, the function calls /v1/chat/completions with model=auto,
+    extracts the effective routed model and routed model_id, and compares the actual
+    route against the expected tier mapping discovered from /v1/model/info.
+
+    Matching rules:
+        - Pass if model name matches expected tier model name, or
+        - Pass if model_id matches expected tier model_id.
+
+    Fallback handling:
+        - If model_id is missing, resolution falls back to model-name extraction.
+        - If model_id is present but cannot be resolved to one of the discovered
+          tier models, model-name extraction is used and diagnostics are logged.
+
+    Result details include model_id_match and model_id_resolved to make routing
+    diagnostics explicit in summary rows.
+    """
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
 
     if not litellm_api_key:
@@ -812,6 +823,9 @@ def check_auto_routing_complexity_prompts(
         )
         return
 
+    ############################################################################
+    # Define one prompt per complexity tier for testing auto-routing behavior. #
+    ############################################################################
     tier_prompts: list[tuple[str, str, str]] = [
         (
             "SIMPLE",
@@ -838,6 +852,7 @@ def check_auto_routing_complexity_prompts(
         and isinstance(tier_data.get("model_name"), str)
     }
 
+    # Run one prompt per tier and validate the routed model against the expected tier mapping.
     for tier, prompt, test_case in tier_prompts:
         function_name = f"{component_name_friendly} [Auto Routing Complexity '{tier}']"
         expected_tier = expected_tiers.get(tier, {})
@@ -871,6 +886,7 @@ def check_auto_routing_complexity_prompts(
         payload = json.dumps(request_payload).encode("utf-8")
 
         request_started_at: float = perf_counter()
+
         try:
             headers: dict[str, str] = {
                 "Content-Type": "application/json",
@@ -905,15 +921,20 @@ def check_auto_routing_complexity_prompts(
 
             data: dict = json.loads(body)
             choices: list = data.get("choices", [])
+
+            # Extract the routed model name from the response payload.
             used_model, used_model_source = _extract_used_model_from_chat_response(
                 data,
                 response_headers,
             )
+
+            # Extract the routed model_id from the response payload and headers.
             used_model_id, used_model_id_source = _extract_used_model_id_from_chat_response(
                 data,
                 response_headers,
             )
 
+            # Validate that the response contains at least one choice
             if not choices:
                 run_logger.debug(
                     "Auto routing request failed for tier=%s: response contained no choices", tier
@@ -931,6 +952,7 @@ def check_auto_routing_complexity_prompts(
                 )
                 continue
 
+            # Validate that the response contains a model field
             if not used_model:
                 run_logger.debug(
                     "Auto routing request failed for tier=%s: response missing model field", tier
@@ -957,10 +979,29 @@ def check_auto_routing_complexity_prompts(
                 used_model_id_source,
             )
 
+            resolved_model_from_id = model_name_by_id.get(used_model_id) if used_model_id else ""
+            model_id_resolved = "yes" if used_model_id and resolved_model_from_id else "no"
+            if not used_model_id:
+                run_logger.warning(
+                    "Auto routing returned no model_id for tier=%s; falling back to model name extraction only.",
+                    tier,
+                )
+            elif not resolved_model_from_id:
+                run_logger.warning(
+                    "Auto routing model_id could not be resolved for tier=%s: model_id=%s is not among discovered tier model IDs.",
+                    tier,
+                    used_model_id,
+                )
+
             matched_by_name = used_model == expected_model
             matched_by_id = bool(expected_model_id and used_model_id and used_model_id == expected_model_id)
             model_id_match = "yes" if matched_by_id else "no"
-            actual_model_via_id = model_name_by_id.get(used_model_id, used_model if used_model else "unknown")
+            actual_model_via_id = resolved_model_from_id or (used_model if used_model else "unknown")
+            resolution_note = "used_model_id=resolved"
+            if not used_model_id:
+                resolution_note = "used_model_id=missing"
+            elif not resolved_model_from_id:
+                resolution_note = "used_model_id=unresolved"
 
             run_logger.debug(
                 "expected_model_id=%s -> expected_model=%s",
@@ -999,7 +1040,8 @@ def check_auto_routing_complexity_prompts(
                     function_name,
                     (
                         f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
-                        f"used_model={actual_model_via_id}; model_id_match={model_id_match}"
+                        f"used_model={actual_model_via_id}; model_id_match={model_id_match}; "
+                        f"model_id_resolved={model_id_resolved}; {resolution_note}"
                     ),
                     response_time_ms,
                     test_case=test_case,
@@ -1016,7 +1058,8 @@ def check_auto_routing_complexity_prompts(
                 function_name,
                 (
                     f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
-                    f"used_model={actual_model_via_id}; model_id_match={model_id_match}"
+                    f"used_model={actual_model_via_id}; model_id_match={model_id_match}; "
+                    f"model_id_resolved={model_id_resolved}; {resolution_note}"
                 ),
                 response_time_ms,
                 test_case=test_case,
@@ -1063,7 +1106,11 @@ def check_auto_routing_complexity_prompts(
 
 
 def _extract_used_model_from_chat_response(payload: dict, response_headers: dict[str, str]) -> tuple[str, str]:
-    """Extract used model from LiteLLM chat response body/headers and return value with source."""
+    """Extract used model from LiteLLM chat response body/headers and return value with soure.
+    Returns:
+        Tuple of (used_model, source) where source indicates the origin of the model name.
+    """
+
     def _is_opaque_model_id(value: str) -> bool:
         # Ignore hash-like IDs (e.g. x-litellm-model-id) when a model name is required.
         return bool(re.fullmatch(r"[0-9a-f]{32,}", value.strip().lower()))
@@ -1074,6 +1121,8 @@ def _extract_used_model_from_chat_response(payload: dict, response_headers: dict
         "x-model-id",
         "x-actual-model",
     )
+
+    # Check LiteLLM response headers first for a routed model name.
     for header_name in header_candidates:
         header_value = response_headers.get(header_name)
         if isinstance(header_value, str) and header_value.strip():
@@ -1081,6 +1130,7 @@ def _extract_used_model_from_chat_response(payload: dict, response_headers: dict
             if not _is_opaque_model_id(value):
                 return value, f"header:{header_name}"
 
+    # Check LiteLLM response body for a routed model name in known fields.
     candidate_values: list[tuple[str, object]] = [
         ("body:model", payload.get("model")),
         ("body:model_name", payload.get("model_name")),
@@ -1088,6 +1138,7 @@ def _extract_used_model_from_chat_response(payload: dict, response_headers: dict
         ("body:provider_model", payload.get("provider_model")),
     ]
 
+    # Check the first choice's model and provider_specific_fields for a routed model name.
     choices = payload.get("choices")
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         candidate_values.append(("body:choices[0].model", choices[0].get("model")))
@@ -1101,6 +1152,7 @@ def _extract_used_model_from_chat_response(payload: dict, response_headers: dict
                     ("body:provider_specific_fields.routed_model", provider_specific.get("routed_model")),
                 ])
 
+    #  Return the first non-empty, non-opaque model name found in headers or body.
     for source, value in candidate_values:
         if isinstance(value, str) and value.strip():
             normalized_value = value.strip()
@@ -1111,7 +1163,10 @@ def _extract_used_model_from_chat_response(payload: dict, response_headers: dict
 
 
 def _extract_used_model_id_from_chat_response(payload: dict, response_headers: dict[str, str]) -> tuple[str, str]:
-    """Extract routed model_id from LiteLLM chat response headers/body and return value with source."""
+    """Extract routed model_id from LiteLLM chat response headers/body and return value with source.
+    Returns:
+        Tuple of (used_model_id, source) where source indicates the origin of the model_id
+    """
     header_candidates = (
         "x-litellm-model-id",
         "x-model-id",
@@ -1125,6 +1180,7 @@ def _extract_used_model_id_from_chat_response(payload: dict, response_headers: d
         ("body:model_id", payload.get("model_id")),
     ]
 
+    # Check the first choice's provider_specific_fields for a routed model_id.
     choices = payload.get("choices")
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         message = choices[0].get("message")
@@ -1988,9 +2044,10 @@ def litellm_sanity_main() -> None:
         1. Public model hub info check — public model metadata lookup           (no credentials)
         2. Health check                — /health/liveliness + /health/readiness (no credentials)
         3. Models list                 — /v1/models (OpenAI-compatible)         (API key if provided)
-        4. Runtime complexity config discovery                                   (API key if provided)
-        5. Strict auto-routing complexity prompt validation                      (API key required)
-        6. Model accessibility test    — /v1/chat/completions or /v1/embeddings (requires models from step 3)
+        4. Model accessibility test    — /v1/chat/completions, /v1/embeddings,
+                                         or /v1/images/generations (requires models from step 3)
+        5. Runtime complexity config discovery                                  (API key if provided)
+        6. Strict auto-routing complexity prompt validation                     (API key required)
         7. DB TCP exposure policy check                                         (no credentials)
         8. DB PostgreSQL exposure probe                                         (no credentials)
         9. DB connection and query check                                        (only when internal DB is expected reachable)
