@@ -2287,6 +2287,42 @@ class TestHmacKeyIsolation:
         assert result["uniqueness_skip_reason"] == "different_key_id"
 
 
+class TestWorkflowHmacKeyPropagation:
+    """Tests for CI run-scoped HMAC key propagation in the comparison workflow."""
+
+    def _workflow_text(self):
+        workflow_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "..",
+            "..",
+            "workflows",
+            "environment_comparison.yml",
+        )
+        with open(workflow_path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_workflow_generates_one_run_scoped_key_output(self):
+        text = self._workflow_text()
+        assert "Generate run-scoped fingerprint key" in text
+        assert "secrets.token_hex(32)" in text
+        assert "fingerprint_key: ${{ steps.generate-fingerprint-key.outputs.fingerprint_key }}" in text
+        assert "fingerprint_key=${KEY}" in text
+
+    def test_snapshot_and_compare_jobs_receive_same_generated_key(self):
+        text = self._workflow_text()
+        expected = "ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}"
+        assert text.count(expected) == 3
+        assert text.count("ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}") == 3
+        assert "secrets.ENV_COMPARE_SECRET_FINGERPRINT_KEY" not in text
+        assert "_FINGERPRINT_BASE_KEY" not in text
+
+    def test_workflow_masks_generated_key_only_in_consumer_jobs(self):
+        text = self._workflow_text()
+        assert text.count('echo "::add-mask::${ENV_COMPARE_SECRET_FINGERPRINT_KEY}"') == 3
+        generator_block = text.split("Generate run-scoped fingerprint key", 1)[1].split("snapshot-source:", 1)[0]
+        assert "::add-mask::${KEY}" not in generator_block
+
+
 class TestLitellmV2V3NameMatching:
     """Tests for V2/V3 LiteLLM resource name matching (task 2)."""
 
