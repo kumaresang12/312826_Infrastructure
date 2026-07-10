@@ -2060,8 +2060,13 @@ def compare_policy(
     # --- Uniqueness policy check ---
     uniqueness = policy.get("uniqueness", "")
     uniqueness_failure: str | None = None
+    uniqueness_status = "not_checked"
+    uniqueness_skip_reason = ""
+    uniqueness_message = ""
 
-    if uniqueness and uniqueness not in SECRET_UNIQUENESS_ALLOWED:
+    if uniqueness and uniqueness in SECRET_UNIQUENESS_ALLOWED:
+        uniqueness_status = "not_checked"
+    elif uniqueness:
         # Extract digests and key_ids from both fingerprints
         src_digest = ""
         tgt_digest = ""
@@ -2075,12 +2080,18 @@ def compare_policy(
             tgt_key_id = (target_val.get("digest") or {}).get("key_id", "")
 
         # Digests are only comparable if produced with the same key.
-        # If key_ids differ, skip uniqueness (different HMAC keys = incomparable).
+        # If key_ids differ or are process-local, skip only sameness/uniqueness.
         digests_comparable = (
-            src_digest and tgt_digest and src_key_id == tgt_key_id
+            src_digest
+            and tgt_digest
+            and src_key_id
+            and tgt_key_id
+            and src_key_id == tgt_key_id
+            and src_key_id != "ephemeral-process"
         )
 
         if digests_comparable:
+            uniqueness_status = "checked"
             digests_match = hmac.compare_digest(src_digest, tgt_digest)
 
             if uniqueness in SECRET_UNIQUENESS_UNIQUE and digests_match:
@@ -2095,11 +2106,38 @@ def compare_policy(
                     f"(uniqueness={uniqueness}) but source '{src_env}' and "
                     f"target '{tgt_env}' have different secret digests"
                 )
+        else:
+            uniqueness_status = "skipped"
+            if not src_key_id or not tgt_key_id:
+                uniqueness_skip_reason = "missing_key_id"
+            elif src_key_id == "ephemeral-process" or tgt_key_id == "ephemeral-process":
+                uniqueness_skip_reason = "process_local_key"
+            elif src_key_id != tgt_key_id:
+                uniqueness_skip_reason = "different_key_id"
+            else:
+                uniqueness_skip_reason = "missing_digest"
+            uniqueness_message = (
+                "Secret uniqueness comparison skipped: fingerprints are process-local "
+                "or not comparable across jobs."
+            )
 
     if uniqueness_failure:
         all_failures.append(uniqueness_failure)
 
     if not all_failures:
+        if uniqueness_status == "skipped":
+            return {
+                "difference_type": "policy_skipped",
+                "message": uniqueness_message,
+                "policy_failures": [],
+                "source_policy_status": "pass",
+                "target_policy_status": "pass",
+                "uniqueness_status": "skipped",
+                "uniqueness_skipped": True,
+                "uniqueness_skip_reason": uniqueness_skip_reason,
+                "value_redacted": True,
+                "redaction_reason": "policy validation uses fingerprint only",
+            }
         return {"difference_type": "pass"}
 
     src_status = "fail" if source_failures else "pass"
@@ -2120,7 +2158,9 @@ def compare_policy(
         "policy_failures": all_failures,
         "source_policy_status": src_status,
         "target_policy_status": tgt_status,
-        "uniqueness_status": "fail" if uniqueness_failure else "pass",
+        "uniqueness_status": "fail" if uniqueness_failure else uniqueness_status,
+        "uniqueness_skipped": uniqueness_status == "skipped",
+        "uniqueness_skip_reason": uniqueness_skip_reason,
         "value_redacted": True,
         "redaction_reason": "policy validation uses fingerprint only",
     }
@@ -3533,6 +3573,7 @@ def compare_snapshots(
 
     # Review needed count
     review_needed_count = sum(1 for d in diffs if d.get("review_needed"))
+    policy_skipped_count = sum(1 for d in diffs if d.get("uniqueness_skipped"))
 
     # Schema coverage tracking
     coverage = _empty_schema_coverage()
@@ -3564,6 +3605,7 @@ def compare_snapshots(
             "warning_count": len(warnings),
             "info_count": len(info),
             "pass_count": pass_count,
+            "policy_skipped_count": policy_skipped_count,
             "total_differences": len(diffs),
             "area_counts": area_counts,
             "review_needed_count": review_needed_count,
@@ -3694,11 +3736,16 @@ def _apply_schema_to_findings(
             f["difference_type"] = mode_result.get("difference_type", "pass")
             f["message"] = mode_result.get("message", f.get("message", ""))
             f["severity"] = schema_sev
+            if f["difference_type"] == "policy_skipped":
+                f["severity"] = SEVERITY_INFO
             if compare_mode == "policy":
                 default_status = "pass" if mode_result.get("difference_type") == "pass" else "fail"
                 f["source_policy_status"] = mode_result.get("source_policy_status", default_status)
                 f["target_policy_status"] = mode_result.get("target_policy_status", default_status)
                 f["policy_failures"] = mode_result.get("policy_failures", [])
+                for k in ("uniqueness_status", "uniqueness_skipped", "uniqueness_skip_reason"):
+                    if k in mode_result:
+                        f[k] = mode_result[k]
             elif compare_mode == "pattern":
                 default_status = "pass" if mode_result.get("difference_type") == "pass" else "fail"
                 f["source_pattern_status"] = mode_result.get("source_pattern_status", default_status)
@@ -3865,6 +3912,11 @@ def _to_user_finding(finding: dict[str, Any], status: str, src_env: str, tgt_env
         schema_check["rule_id"] = finding.get("schema_rule_id")
     if finding.get("terraform_references"):
         schema_check["terraform_references"] = finding.get("terraform_references", [])
+    if finding.get("uniqueness_status"):
+        schema_check["uniqueness_status"] = finding.get("uniqueness_status")
+    if finding.get("uniqueness_skipped"):
+        schema_check["uniqueness_skipped"] = True
+        schema_check["uniqueness_skip_reason"] = finding.get("uniqueness_skip_reason", "")
 
     key = finding.get("key") or finding.get("key_path")
     resource = {
@@ -4102,6 +4154,7 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
         "finding_id", "component", "severity", "difference_type", "compare_mode",
         "source_env", "target_env", "namespace", "resource_type",
         "resource_name", "key", "source_value", "target_value", "difference_types",
+        "uniqueness_status", "uniqueness_skipped", "uniqueness_skip_reason",
         "value_redacted", "redaction_reason", "message",
         "classification_reason", "schema_notes", "schema_rule_id", "terraform_references", "review_needed",
         "how_to_check_source", "how_to_check_target",
@@ -4132,6 +4185,9 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
             "difference_types": ",".join(f.get("difference_types", []))
             if isinstance(f.get("difference_types"), list)
             else str(f.get("difference_types", "")),
+            "uniqueness_status": f.get("uniqueness_status", ""),
+            "uniqueness_skipped": f.get("uniqueness_skipped", False),
+            "uniqueness_skip_reason": f.get("uniqueness_skip_reason", ""),
             "value_redacted": f.get("value_redacted", False),
             "redaction_reason": f.get("redaction_reason", ""),
             "message": f.get("message", ""),

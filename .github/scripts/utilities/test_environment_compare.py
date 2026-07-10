@@ -2282,7 +2282,9 @@ class TestHmacKeyIsolation:
         entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
         # Even though digest values are the same string, key_ids differ → skip comparison
         result = ec.compare_policy(fp_src, fp_tgt, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "pass"
+        assert result["difference_type"] == "policy_skipped"
+        assert result["uniqueness_status"] == "skipped"
+        assert result["uniqueness_skip_reason"] == "different_key_id"
 
 
 class TestLitellmV2V3NameMatching:
@@ -2475,7 +2477,14 @@ class TestSecretUniquenessPolicy:
     """Tests for uniqueness policy enforcement in compare_policy."""
 
     def _make_fp(self, value):
-        return ec.fingerprint_secret(value)
+        fp = ec.fingerprint_secret(value)
+        fp["digest"]["key_id"] = "run-test"
+        return fp
+
+    def _make_fp_with_key_id(self, value, key_id):
+        fp = ec.fingerprint_secret(value)
+        fp["digest"]["key_id"] = key_id
+        return fp
 
     def test_unique_required_same_digest_fails(self):
         """unique_required: same digest across environments is a policy failure."""
@@ -2572,8 +2581,76 @@ class TestSecretUniquenessPolicy:
         fp_no_digest = {"_type": "secret_fingerprint", "length": 6, "classes": {"upper": True, "lower": True, "digit": False, "special": True}}
         entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
         result = ec.compare_policy(fp_with_digest, fp_no_digest, entry, src_env="dev", tgt_env="prod", key="K")
-        # No uniqueness failure since target has no digest
-        assert result["difference_type"] == "pass"
+        assert result["difference_type"] == "policy_skipped"
+        assert result["uniqueness_status"] == "skipped"
+        assert result["uniqueness_skipped"] is True
+
+    def test_ephemeral_key_unique_required_is_skipped_not_pass(self):
+        fp1 = ec.fingerprint_secret("SameSecret!")
+        fp2 = ec.fingerprint_secret("SameSecret!")
+        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
+        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "policy_skipped"
+        assert result["uniqueness_status"] == "skipped"
+        assert result["uniqueness_skip_reason"] == "process_local_key"
+
+    def test_ephemeral_key_same_required_is_skipped_not_pass(self):
+        fp1 = ec.fingerprint_secret("Value1!")
+        fp2 = ec.fingerprint_secret("Value2!")
+        entry = {"policy": {"min_length": 1, "uniqueness": "same_required"}}
+        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "policy_skipped"
+        assert result["uniqueness_status"] == "skipped"
+        assert result["uniqueness_skip_reason"] == "process_local_key"
+
+    def test_different_key_ids_skip_uniqueness_and_sameness(self):
+        fp1 = self._make_fp_with_key_id("SameSecret!", "run-A")
+        fp2 = self._make_fp_with_key_id("SameSecret!", "run-B")
+        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
+        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "policy_skipped"
+        assert result["uniqueness_skip_reason"] == "different_key_id"
+
+        same_entry = {"policy": {"min_length": 1, "uniqueness": "same_required"}}
+        same_result = ec.compare_policy(fp1, fp2, same_entry, src_env="dev", tgt_env="prod", key="K")
+        assert same_result["difference_type"] == "policy_skipped"
+        assert same_result["uniqueness_skip_reason"] == "different_key_id"
+
+    def test_length_policy_still_warns_when_uniqueness_is_incomparable(self):
+        fp1 = ec.fingerprint_secret("short")
+        fp2 = ec.fingerprint_secret("tiny")
+        entry = {"policy": {"min_length": 12, "required_classes": ["upper", "digit"], "uniqueness": "unique_required"}}
+        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "policy_mismatch"
+        assert result["uniqueness_status"] == "skipped"
+        assert result["uniqueness_skipped"] is True
+        assert any("length" in failure for failure in result["policy_failures"])
+
+    def test_skipped_uniqueness_finding_is_info_not_warning_fallback_or_pass(self):
+        fp1 = ec.fingerprint_secret("SourceSecret123!")
+        fp2 = ec.fingerprint_secret("TargetSecret456!")
+        finding = {
+            "key": "masterkey",
+            "severity": SEVERITY_WARNING,
+            "difference_type": "fingerprint_mismatch",
+            "source_fingerprint": fp1,
+            "target_fingerprint": fp2,
+        }
+        schema = {"settings": {"masterkey": {
+            "severity": SEVERITY_CRITICAL,
+            "compare_mode": "policy",
+            "policy": {"min_length": 12, "required_classes": ["upper", "lower", "digit"], "uniqueness": "unique_required"},
+            "review_needed": False,
+        }}}
+
+        ec._apply_schema_to_findings([finding], schema, src_env="dev", tgt_env="prod")
+
+        assert finding["difference_type"] == "policy_skipped"
+        assert finding["severity"] == SEVERITY_INFO
+        assert finding["uniqueness_status"] == "skipped"
+        assert finding["uniqueness_skip_reason"] == "process_local_key"
+        assert finding["review_needed"] is False
+        assert "fallback" not in finding.get("schema_notes", "").lower()
 
 
 
@@ -6645,7 +6722,10 @@ class TestLiteLLMSchema:
         warnings = comparison["warnings"]
         assert not any(d.get("key") in {"PGHOST", "PGPASSWORD"} for d in warnings)
         assert not any("falling back to exact comparison" in d.get("schema_notes", "") for d in comparison["all_differences"])
-        assert any(d.get("key") == "PGPASSWORD" and d.get("difference_type") == "pass" for d in comparison["all_differences"])
+        pgpassword = next(d for d in comparison["all_differences"] if d.get("key") == "PGPASSWORD")
+        assert pgpassword["difference_type"] == "policy_skipped"
+        assert pgpassword["uniqueness_status"] == "skipped"
+        assert pgpassword["uniqueness_skip_reason"] == "missing_key_id"
 
     def test_litellm_runtime_contract_replaces_noisy_fallbacks_for_healthy_scaled_envs(self):
         schema = self._load_litellm_schema()
