@@ -391,13 +391,21 @@ locals {
     var.enable_secrets_csi && length(var.litellm_mcp_secrets) > 0 ? ["litellm-mcp-secrets"] : []
   )
 
+  # Reloader annotation to auto-restart pods when secrets change
+  # Watches the synced K8s Secrets (updated by CSI driver rotation)
+  reloader_annotation = var.enable_secrets_csi ? {
+    "secret.reloader.stakater.com/reload" = join(",", local.csi_environment_secrets)
+  } : {}
+
   # Helm values for CSI integration (merged unconditionally to avoid type issues)
   # The litellm-helm chart uses:
   # - `volumes` / `volumeMounts` (not extraVolumes/extraVolumeMounts)
   # - `environmentSecrets` (list of secret names, not envFrom)
+  # - `podAnnotations` (for Reloader integration)
   csi_helm_values = merge(
     length(local.csi_volumes) > 0 ? { volumes = local.csi_volumes } : {},
     length(local.csi_volume_mounts) > 0 ? { volumeMounts = local.csi_volume_mounts } : {},
-    length(local.csi_environment_secrets) > 0 ? { environmentSecrets = local.csi_environment_secrets } : {}
+    length(local.csi_environment_secrets) > 0 ? { environmentSecrets = local.csi_environment_secrets } : {},
+    length(local.reloader_annotation) > 0 ? { podAnnotations = local.reloader_annotation } : {}
   )
 }
