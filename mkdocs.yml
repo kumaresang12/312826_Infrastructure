@@ -8,7 +8,7 @@ theme:
     - toc.integrate
 
 nav:
-  - Home: index.md
+  - Home: ../README.md
   # - Architecture:
   #     - ALB Listener Priorities: ALB-LISTENER-PRIORITIES.md
   #     - Subdomain Migration Analysis: SUBDOMAIN_NAME_MIGRATION_ANALYSIS.md
