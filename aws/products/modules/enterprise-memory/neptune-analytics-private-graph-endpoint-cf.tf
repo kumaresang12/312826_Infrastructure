@@ -141,14 +141,119 @@ resource "null_resource" "neptune_private_graph_endpoint" {
       SUBNET_ARGS=$(echo "${self.triggers.subnet_ids}" | tr ',' '\n' | while read s; do printf '%s ' "$s"; done)
       SG_ID="${self.triggers.security_group_id}"
 
-      # Check if endpoint already exists (e.g. from a previous failed run)
+      # ==========================================================================
+      # DIAGNOSTIC: Snapshot state before create
+      # ==========================================================================
+      echo "=== DIAGNOSTIC: Graph status ==="
+      aws neptune-graph get-graph \
+        --graph-identifier "$GRAPH_ID" \
+        --region "$REGION" \
+        --output json 2>&1 || true
+
+      echo "=== DIAGNOSTIC: Existing endpoints for graph $GRAPH_ID ==="
+      LIST_OUTPUT=$(aws neptune-graph list-private-graph-endpoints \
+        --graph-identifier "$GRAPH_ID" \
+        --region "$REGION" \
+        --output json 2>&1) || true
+      echo "$LIST_OUTPUT"
+
+      # ==========================================================================
+      # DIAGNOSTIC: CloudTrail - who deleted the endpoint previously?
+      # Look for DeletePrivateGraphEndpoint events in the last 7 days.
+      # This reveals if a Lambda/Security function is deleting the endpoint.
+      # ==========================================================================
+      echo "=== DIAGNOSTIC: CloudTrail DeletePrivateGraphEndpoint events (last 7 days) ==="
+      aws cloudtrail lookup-events \
+        --lookup-attributes AttributeKey=EventName,AttributeValue=DeletePrivateGraphEndpoint \
+        --start-time "$(date -u -d '7 days ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-7d '+%Y-%m-%dT%H:%M:%SZ')" \
+        --region "$REGION" \
+        --output json 2>&1 | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+events = data.get('Events', [])
+print(f'Found {len(events)} DeletePrivateGraphEndpoint event(s):')
+for e in events:
+    ct_event = json.loads(e.get('CloudTrailEvent', '{}'))
+    print(json.dumps({
+        'EventTime': e.get('EventTime', ''),
+        'EventName': e.get('EventName', ''),
+        'Username':  e.get('Username', ''),
+        'SourceIPAddress': ct_event.get('sourceIPAddress', ''),
+        'UserAgent':       ct_event.get('userAgent', ''),
+        'UserIdentity':    ct_event.get('userIdentity', {}),
+        'RequestParameters': ct_event.get('requestParameters', {}),
+        'ErrorCode':    ct_event.get('errorCode', ''),
+        'ErrorMessage': ct_event.get('errorMessage', ''),
+    }, indent=2))
+" 2>/dev/null || true
+
+      echo "=== DIAGNOSTIC: CloudTrail CreatePrivateGraphEndpoint events (last 7 days) ==="
+      aws cloudtrail lookup-events \
+        --lookup-attributes AttributeKey=EventName,AttributeValue=CreatePrivateGraphEndpoint \
+        --start-time "$(date -u -d '7 days ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-7d '+%Y-%m-%dT%H:%M:%SZ')" \
+        --region "$REGION" \
+        --output json 2>&1 | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+events = data.get('Events', [])
+print(f'Found {len(events)} CreatePrivateGraphEndpoint event(s):')
+for e in events:
+    ct_event = json.loads(e.get('CloudTrailEvent', '{}'))
+    print(json.dumps({
+        'EventTime': e.get('EventTime', ''),
+        'Username':  e.get('Username', ''),
+        'SourceIPAddress': ct_event.get('sourceIPAddress', ''),
+        'UserAgent':       ct_event.get('userAgent', ''),
+        'UserIdentity':    ct_event.get('userIdentity', {}),
+        'RequestParameters': ct_event.get('requestParameters', {}),
+        'ErrorCode':    ct_event.get('errorCode', ''),
+        'ErrorMessage': ct_event.get('errorMessage', ''),
+    }, indent=2))
+" 2>/dev/null || true
+
+      # Wait for any DELETING endpoint to fully disappear before creating a new one.
+      # Neptune blocks new endpoint creation if an old one is still in DELETING state.
+      DELETING_VPC=$(echo "$LIST_OUTPUT" | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+for ep in data.get('privateGraphEndpoints', []):
+    if ep.get('status') == 'DELETING':
+        print(ep.get('vpcId', ''))
+" 2>/dev/null || true)
+
+      if [ -n "$DELETING_VPC" ]; then
+        echo "Found endpoint in DELETING state for VPC $DELETING_VPC — waiting for it to finish..."
+        for d in $(seq 1 30); do
+          DEL_STATUS=$(aws neptune-graph get-private-graph-endpoint \
+            --graph-identifier "$GRAPH_ID" \
+            --vpc-id "$DELETING_VPC" \
+            --region "$REGION" \
+            --query 'status' --output text 2>/dev/null || echo "NOT_FOUND")
+          echo "  Deleting wait $d/30: status=$DEL_STATUS"
+          if [ "$DEL_STATUS" = "NOT_FOUND" ]; then
+            echo "  Old DELETING endpoint is gone."
+            break
+          fi
+          sleep 30
+        done
+      fi
+
+      echo "=== DIAGNOSTIC: All Neptune VPC endpoints in VPC $VPC_ID ==="
+      aws ec2 describe-vpc-endpoints \
+        --filters "Name=service-name,Values=com.amazonaws.$REGION.neptune-graph-data" \
+                  "Name=vpc-id,Values=$VPC_ID" \
+        --query "VpcEndpoints[*].{ID:VpcEndpointId,State:State,Created:CreationTimestamp}" \
+        --region "$REGION" \
+        --output json 2>&1 || true
+
+      # Check if endpoint already exists for current graph
       EXISTING_STATUS=$(aws neptune-graph get-private-graph-endpoint \
         --graph-identifier "$GRAPH_ID" \
         --vpc-id "$VPC_ID" \
         --region "$REGION" \
         --query 'status' --output text 2>/dev/null || echo "NOT_FOUND")
 
-      echo "Pre-create status: $EXISTING_STATUS"
+      echo "Pre-create endpoint status: $EXISTING_STATUS"
 
       if [ "$EXISTING_STATUS" = "NOT_FOUND" ] || [ "$EXISTING_STATUS" = "FAILED" ]; then
         echo "Creating Neptune private graph endpoint for graph $GRAPH_ID in VPC $VPC_ID..."
@@ -163,17 +268,16 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         echo "Endpoint already exists with status $EXISTING_STATUS, skipping create."
       fi
 
-      echo "Waiting for Neptune private graph endpoint to become AVAILABLE (max 20 min)..."
+      echo "Waiting for Neptune private graph endpoint (max 5 min, polling every 10s)..."
       LAST_SEEN_STATUS=""
-      LAST_SEEN_TIME=""
-      for i in $(seq 1 40); do
+      for i in $(seq 1 30); do
         FULL_OUTPUT=$(aws neptune-graph get-private-graph-endpoint \
           --graph-identifier "$GRAPH_ID" \
           --vpc-id "$VPC_ID" \
           --region "$REGION" 2>&1) || true
         STATUS=$(echo "$FULL_OUTPUT" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('status','UNKNOWN'))" 2>/dev/null || echo "NOT_FOUND")
 
-        echo "  Attempt $i/40: status=$STATUS"
+        echo "  Attempt $i/30: status=$STATUS ($(date -u '+%H:%M:%S'))"
         if [ "$STATUS" != "NOT_FOUND" ]; then
           echo "  Full response: $FULL_OUTPUT"
         fi
@@ -183,26 +287,38 @@ resource "null_resource" "neptune_private_graph_endpoint" {
           exit 0
         fi
 
-        if [ "$STATUS" = "FAILED" ]; then
-          echo "WARNING: Neptune private graph endpoint status=FAILED — running CloudTrail lookup for deletion cause"
-          echo "  Full response: $FULL_OUTPUT"
+        # AVAILABLE → DELETING: endpoint was available but something deleted it
+        if [ "$STATUS" = "DELETING" ]; then
+          echo "  DIAGNOSTIC: Endpoint transitioned to DELETING — running CloudTrail lookup for who triggered deletion"
           aws cloudtrail lookup-events \
-            --lookup-attributes AttributeKey=ResourceName,AttributeValue="$GRAPH_ID" \
-            --start-time "$(date -u -d '30 minutes ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-30M '+%Y-%m-%dT%H:%M:%SZ')" \
+            --lookup-attributes AttributeKey=EventName,AttributeValue=DeletePrivateGraphEndpoint \
+            --start-time "$(date -u -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-15M '+%Y-%m-%dT%H:%M:%SZ')" \
             --region "$REGION" \
-            --output json 2>&1 || true
+            --output json 2>&1 | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+for e in data.get('Events', []):
+    ct = json.loads(e.get('CloudTrailEvent','{}'))
+    print(json.dumps({'time': e.get('EventTime',''), 'user': e.get('Username',''), 'sourceIP': ct.get('sourceIPAddress',''), 'userAgent': ct.get('userAgent',''), 'userIdentity': ct.get('userIdentity',{})}, indent=2))
+" 2>/dev/null || true
+          echo "  WARNING: Endpoint went DELETING — continuing apply without blocking"
           exit 0
         fi
 
-        # Detect transition from CREATING → NOT_FOUND (endpoint was rolled back by Neptune)
+        # CREATING → NOT_FOUND: Neptune rolled it back internally
         if [ "$STATUS" = "NOT_FOUND" ] && [ "$LAST_SEEN_STATUS" = "CREATING" ]; then
-          echo "  DIAGNOSTIC: Endpoint transitioned from CREATING to NOT_FOUND — Neptune rolled it back"
-          echo "  Running CloudTrail lookup (last 30 min) to find deletion cause..."
+          echo "  DIAGNOSTIC: Endpoint transitioned CREATING → NOT_FOUND — running CloudTrail lookup"
           aws cloudtrail lookup-events \
-            --lookup-attributes AttributeKey=ResourceName,AttributeValue="$GRAPH_ID" \
-            --start-time "$(date -u -d '30 minutes ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-30M '+%Y-%m-%dT%H:%M:%SZ')" \
+            --lookup-attributes AttributeKey=EventName,AttributeValue=DeletePrivateGraphEndpoint \
+            --start-time "$(date -u -d '15 minutes ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-15M '+%Y-%m-%dT%H:%M:%SZ')" \
             --region "$REGION" \
-            --output json 2>&1 || true
+            --output json 2>&1 | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+for e in data.get('Events', []):
+    ct = json.loads(e.get('CloudTrailEvent','{}'))
+    print(json.dumps({'time': e.get('EventTime',''), 'user': e.get('Username',''), 'sourceIP': ct.get('sourceIPAddress',''), 'userAgent': ct.get('userAgent',''), 'userIdentity': ct.get('userIdentity',{})}, indent=2))
+" 2>/dev/null || true
           echo "  WARNING: Endpoint was rolled back — continuing apply without blocking"
           exit 0
         fi
@@ -211,11 +327,10 @@ resource "null_resource" "neptune_private_graph_endpoint" {
           LAST_SEEN_STATUS="$STATUS"
         fi
 
-        sleep 30
+        sleep 10
       done
 
-      echo "WARNING: Timeout waiting for Neptune private graph endpoint — continuing apply without blocking"
-      echo "  Check Neptune console for endpoint status and CloudTrail for deletion events"
+      echo "WARNING: Timeout (5 min) — endpoint last status: $LAST_SEEN_STATUS — continuing apply without blocking"
     EOF
   }
 
