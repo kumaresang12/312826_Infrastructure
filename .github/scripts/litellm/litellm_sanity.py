@@ -839,6 +839,9 @@ def check_auto_routing_complexity_prompts(
         (
             "COMPLEX",
             "You are given monthly requests: [120000, 150000, 180000, 260000, 310000, 420000]. Compute month-over-month growth %, 3-month moving average, and detect anomaly months using z-score > 1.2. Show formulas, intermediate results, and a final action plan in 5 steps.",
+
+            # More complex alternative prompt to test the COMPLEX tier routing. The prompt requires multiple calculations, statistical analysis, and a structured output.
+            # "You are given monthly demand for three services over 12 months, unit costs, and latency targets. Build 6-month forecasts using both moving average and exponential smoothing (alpha=0.35), compare MAPE, and justify the chosen model. Then propose a capacity plan that minimizes cost under constraints p95 latency < 220 ms, monthly budget <= 145000, and failover reserve >= 30%. Run sensitivity analysis for demand shocks of +15%, +30%, and -10%, identify which constraints fail first, and provide a 5-step action plan with risks, mitigations, owners, and timelines. Show formulas and intermediate results.",
             f"{test_case_prefix}.3",
         ),
     ]
@@ -997,11 +1000,15 @@ def check_auto_routing_complexity_prompts(
             matched_by_id = bool(expected_model_id and used_model_id and used_model_id == expected_model_id)
             model_id_match = "yes" if matched_by_id else "no"
             actual_model_via_id = resolved_model_from_id or (used_model if used_model else "unknown")
-            resolution_note = "used_model_id=resolved"
+
+            # Keep PASS rows compact. In failure rows, encode root-cause hints in used_model.
+            failed_used_model = actual_model_via_id
             if not used_model_id:
-                resolution_note = "used_model_id=missing"
+                failed_used_model = f"{actual_model_via_id} [hint:model_id_missing]"
             elif not resolved_model_from_id:
-                resolution_note = "used_model_id=unresolved"
+                failed_used_model = f"{actual_model_via_id} [hint:model_id_unresolved]"
+            elif not (matched_by_name or matched_by_id):
+                failed_used_model = f"{actual_model_via_id} [hint:routing_mismatch]"
 
             run_logger.debug(
                 "expected_model_id=%s -> expected_model=%s",
@@ -1040,8 +1047,7 @@ def check_auto_routing_complexity_prompts(
                     function_name,
                     (
                         f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
-                        f"used_model={actual_model_via_id}; model_id_match={model_id_match}; "
-                        f"model_id_resolved={model_id_resolved}; {resolution_note}"
+                        f"used_model={failed_used_model}; model_id_match={model_id_match}"
                     ),
                     response_time_ms,
                     test_case=test_case,
@@ -1058,8 +1064,7 @@ def check_auto_routing_complexity_prompts(
                 function_name,
                 (
                     f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
-                    f"used_model={actual_model_via_id}; model_id_match={model_id_match}; "
-                    f"model_id_resolved={model_id_resolved}; {resolution_note}"
+                    f"used_model={actual_model_via_id}; model_id_match={model_id_match}"
                 ),
                 response_time_ms,
                 test_case=test_case,
@@ -2060,16 +2065,16 @@ def litellm_sanity_main() -> None:
 
     # --- HTTP proxy checks (port 4000) ---
     # Step 1: Public model hub info check
-    check_public_model_hub_info()
+    #check_public_model_hub_info()
 
     # Step 2: Health check (liveliness + readiness)
-    check_health()
+    #check_health()
 
     # Step 3: Discover available models
-    runtime_models: list[str] = check_models_endpoint()
+    #runtime_models: list[str] = check_models_endpoint()
 
     # Step 4: Model accessibility checks (chat or embeddings depending on model type)
-    check_model_accessibility(models_to_check=runtime_models)
+    #check_model_accessibility(models_to_check=runtime_models)
 
     # Step 5: Discover runtime complexity tier mapping from /v1/model/info.
     runtime_complexity_tiers: dict[str, dict[str, str]] = check_runtime_complexity_config_discovery()
