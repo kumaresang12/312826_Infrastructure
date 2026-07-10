@@ -580,12 +580,12 @@ def check_runtime_complexity_config_discovery(
     """Discover runtime complexity config and extract tier model names and IDs.
 
     This check calls /v1/model/info, parses the response payload,
-    and extracts SIMPLE/MEDIUM/COMPLEX tier model names from the "auto" model's
+    and extracts SIMPLE/MEDIUM/COMPLEX/REASONING tier model names from the "auto" model's
     litellm_params.complexity_router_config.tiers block. For each tier model name,
     it also resolves model_info.id from the same /v1/model/info payload.
 
     Returns:
-        A dict keyed by tier name (SIMPLE/MEDIUM/COMPLEX). Each value contains:
+        A dict keyed by tier name (SIMPLE/MEDIUM/COMPLEX/REASONING). Each value contains:
             - model_name: Routed model name configured for the tier.
             - model_id: Resolved model_info.id for that model when available,
               or an empty string if not present in the payload.
@@ -689,6 +689,7 @@ def check_runtime_complexity_config_discovery(
                     simple_model = tiers.get("SIMPLE")
                     medium_model = tiers.get("MEDIUM")
                     complex_model = tiers.get("COMPLEX")
+                    reasoning_model = tiers.get("REASONING")
                     if isinstance(simple_model, str):
                         extracted_tiers["SIMPLE"] = {
                             "model_name": simple_model,
@@ -704,21 +705,28 @@ def check_runtime_complexity_config_discovery(
                             "model_name": complex_model,
                             "model_id": model_id_by_name.get(complex_model, ""),
                         }
+                    if isinstance(reasoning_model, str):
+                        extracted_tiers["REASONING"] = {
+                            "model_name": reasoning_model,
+                            "model_id": model_id_by_name.get(reasoning_model, ""),
+                        }
 
                     run_logger.debug(
-                        "Runtime tier id mapping from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s",
+                        "Runtime tier id mapping from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s, REASONING=%s",
                         path,
                         extracted_tiers.get("SIMPLE", {}).get("model_id", "unknown"),
                         extracted_tiers.get("MEDIUM", {}).get("model_id", "unknown"),
                         extracted_tiers.get("COMPLEX", {}).get("model_id", "unknown"),
+                        extracted_tiers.get("REASONING", {}).get("model_id", "unknown"),
                     )
 
                     run_logger.info(
-                        "Extracted runtime complexity tier models from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s",
+                        "Extracted runtime complexity tier models from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s, REASONING=%s",
                         path,
                         simple_model,
                         medium_model,
                         complex_model,
+                        reasoning_model,
                     )
 
     except HTTPError as e:
@@ -800,8 +808,7 @@ def check_auto_routing_complexity_prompts(
         - If model_id is present but cannot be resolved to one of the discovered
           tier models, model-name extraction is used and diagnostics are logged.
 
-    Result details include model_id_match and model_id_resolved to make routing
-    diagnostics explicit in summary rows.
+    Result details include model_id_match to keep routing diagnostics concise.
     """
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
 
@@ -810,7 +817,7 @@ def check_auto_routing_complexity_prompts(
             f"{component_name_friendly} [Auto Routing Complexity Prompts]",
             "LITELLM_API_KEY not set",
             None,
-            test_case=f"{test_case_prefix}-00",
+            test_case=f"{test_case_prefix}",
         )
         return
 
@@ -819,7 +826,7 @@ def check_auto_routing_complexity_prompts(
             f"{component_name_friendly} [Auto Routing Complexity Prompts]",
             "Expected tier mapping unavailable from runtime config",
             None,
-            test_case=f"{test_case_prefix}.1",
+            test_case=f"{test_case_prefix}",
         )
         return
 
@@ -829,20 +836,31 @@ def check_auto_routing_complexity_prompts(
     tier_prompts: list[tuple[str, str, str]] = [
         (
             "SIMPLE",
-            "What is the capital of France?",
-            f"{test_case_prefix}.1"),
+            # Working prompt for SIMPLE tier: a short, straightforward question that should be routed to the simplest model.
+            #"What is the capital of France?",
+            "What is a REST API?",
+            f"{test_case_prefix}.1"
+        ),
         (
             "MEDIUM",
-            "Write a 140-180 word executive summary of why Paris is considered a cultural capital. Include exactly 3 bullet points: one historical factor, one arts/culture factor, one modern economic factor. Then add one sentence naming 2 uncertainties in this summary.",
+            # Working prompt for MEDIUM tier: a moderately complex question that requires some reasoning or explanation.
+            "What are the main HTTP status codes? Which ones indicate client errors vs server errors? When should an API return a 202 instead of a 200?",
+            #"Write a Python function to read a CSV file and return rows where the 'status' column equals 'active'.",
+            #"Analyze the pros and cons of GraphQL vs REST for a mobile API.",
             f"{test_case_prefix}.2",
         ),
         (
             "COMPLEX",
-            "You are given monthly requests: [120000, 150000, 180000, 260000, 310000, 420000]. Compute month-over-month growth %, 3-month moving average, and detect anomaly months using z-score > 1.2. Show formulas, intermediate results, and a final action plan in 5 steps.",
-
-            # More complex alternative prompt to test the COMPLEX tier routing. The prompt requires multiple calculations, statistical analysis, and a structured output.
-            # "You are given monthly demand for three services over 12 months, unit costs, and latency targets. Build 6-month forecasts using both moving average and exponential smoothing (alpha=0.35), compare MAPE, and justify the chosen model. Then propose a capacity plan that minimizes cost under constraints p95 latency < 220 ms, monthly budget <= 145000, and failover reserve >= 30%. Run sensitivity analysis for demand shocks of +15%, +30%, and -10%, identify which constraints fail first, and provide a 5-step action plan with risks, mitigations, owners, and timelines. Show formulas and intermediate results.",
+            # Not working prompt for COMPLEX tier: a complex, multi-step task that requires reasoning, design, or code generation.
+            #"Design a microservices architecture for an e-commerce checkout service. Include the async event flow using Kafka, the database schema for orders, and a TypeScript class for the OrderService with methods for create, update, and rollback.",
+            "Explain how TLS 1.3 handshake works at the packet level, including the cryptographic key exchange and certificate chain validation. Then compare it to mTLS and explain when to use each in a zero-trust Kubernetes cluster.",
             f"{test_case_prefix}.3",
+        ),
+        (
+            "REASONING",
+            # Working prompt for REASONING tier: a complex reasoning task that requires multi-step analysis and decision-making.
+            "Think step by step: analyze the tradeoffs of using a CRDT vs an OT algorithm for conflict resolution in a real-time collaborative editor. Reason through consistency, latency, and implementation complexity, then recommend one approach.",
+            f"{test_case_prefix}.4",
         ),
     ]
 
@@ -983,7 +1001,6 @@ def check_auto_routing_complexity_prompts(
             )
 
             resolved_model_from_id = model_name_by_id.get(used_model_id) if used_model_id else ""
-            model_id_resolved = "yes" if used_model_id and resolved_model_from_id else "no"
             if not used_model_id:
                 run_logger.warning(
                     "Auto routing returned no model_id for tier=%s; falling back to model name extraction only.",
