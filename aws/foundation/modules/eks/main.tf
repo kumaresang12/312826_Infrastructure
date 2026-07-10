@@ -473,7 +473,6 @@ resource "aws_eks_addon" "cloudwatch_observability" {
 #
 # Benefits:
 # - Secrets are never stored in Terraform state or Helm release history
-# - Automatic secret rotation without pod restarts (when sync is enabled)
 # - Fine-grained access control via IRSA on individual pods
 #
 # The addon bundles both:
@@ -484,6 +483,16 @@ resource "aws_eks_addon" "cloudwatch_observability" {
 # 1. Create SecretProviderClass resources referencing Secrets Manager secrets
 # 2. Mount the CSI volume in pods
 # 3. Optionally sync to Kubernetes Secrets for env var consumption
+#
+# Secret Rotation:
+# The EKS addon does NOT enable automatic secret rotation by default (it's an
+# alpha feature requiring --enable-secret-rotation flag). For env var updates
+# when secrets change, use Stakater Reloader (enable_reloader=true in helm_addons):
+# - Add annotation: secret.reloader.stakater.com/reload: "my-secret"
+# - Reloader watches the synced K8s Secret and triggers pod rolling restart
+#
+# For file-based secrets (read from /mnt/secrets/app/), rotation would work
+# automatically if enabled, and the app just needs to watch for file changes.
 #
 # Docs: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_ascp_irsa.html
 #

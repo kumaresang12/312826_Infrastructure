@@ -43,6 +43,11 @@ output "metrics_server_status" {
   value       = var.enable_metrics_server ? helm_release.metrics_server[0].status : "not_installed"
 }
 
+output "reloader_status" {
+  description = "Status of Stakater Reloader Helm release"
+  value       = var.enable_reloader ? helm_release.reloader[0].status : "not_installed"
+}
+
 output "default_storage_class" {
   description = "Name of the default encrypted storage class"
   value       = var.create_default_storage_class ? kubernetes_storage_class_v1.gp3_encrypted[0].metadata[0].name : "gp2"

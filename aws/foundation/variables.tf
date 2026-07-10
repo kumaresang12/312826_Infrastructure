@@ -472,6 +472,37 @@ variable "metrics_server_chart_version" {
   default     = "3.12.1"
 }
 
+# Stakater Reloader (for automatic pod restarts when secrets change)
+variable "enable_reloader" {
+  description = "Enable Stakater Reloader for automatic rolling updates when ConfigMaps/Secrets change. Works with ASCP to restart pods when synced secrets are updated."
+  type        = bool
+  default     = true
+}
+
+variable "reloader_chart_version" {
+  description = "Version of the Stakater Reloader Helm chart"
+  type        = string
+  default     = "1.0.72"
+}
+
+variable "reloader_namespace" {
+  description = "Namespace to deploy Reloader into"
+  type        = string
+  default     = "reloader"
+}
+
+variable "reloader_watch_globally" {
+  description = "Watch ConfigMaps/Secrets in all namespaces"
+  type        = bool
+  default     = true
+}
+
+variable "reloader_auto_reload_all" {
+  description = "Automatically reload all Deployments/StatefulSets/DaemonSets when their ConfigMaps/Secrets change. If false, only resources with reloader annotations are reloaded."
+  type        = bool
+  default     = false
+}
+
 # =============================================================================
 # Dynamic URL Configuration
 # =============================================================================

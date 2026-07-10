@@ -954,6 +954,79 @@ resource "helm_release" "metrics_server" {
 }
 
 ################################################################################
+# Stakater Reloader
+################################################################################
+# Reloader watches for changes in ConfigMaps and Secrets and performs rolling
+# upgrades on associated Deployments, StatefulSets, and DaemonSets.
+#
+# Use Case: When secrets are synced from AWS Secrets Manager via the CSI driver,
+# Reloader automatically restarts pods to pick up updated environment variables.
+#
+# Annotations to enable per-deployment:
+#   reloader.stakater.com/auto: "true"              # Watch all ConfigMaps/Secrets
+#   reloader.stakater.com/search: "true"            # Watch only annotated ConfigMaps/Secrets
+#   secret.reloader.stakater.com/reload: "secret1"  # Watch specific secret(s)
+#   configmap.reloader.stakater.com/reload: "cm1"   # Watch specific configmap(s)
+#
+# Docs: https://github.com/stakater/Reloader
+################################################################################
+
+resource "helm_release" "reloader" {
+  count = var.enable_reloader ? 1 : 0
+
+  name             = "reloader"
+  repository       = "https://stakater.github.io/stakater-charts"
+  chart            = "reloader"
+  version          = var.reloader_chart_version
+  namespace        = var.reloader_namespace
+  create_namespace = true
+  force_update     = true
+
+  wait            = true
+  wait_for_jobs   = true
+  timeout         = 600
+  atomic          = true
+  max_history     = 3
+  cleanup_on_fail = true
+
+  # Resource configuration
+  set {
+    name  = "reloader.deployment.resources.requests.cpu"
+    value = "10m"
+  }
+
+  set {
+    name  = "reloader.deployment.resources.requests.memory"
+    value = "64Mi"
+  }
+
+  set {
+    name  = "reloader.deployment.resources.limits.cpu"
+    value = "100m"
+  }
+
+  set {
+    name  = "reloader.deployment.resources.limits.memory"
+    value = "128Mi"
+  }
+
+  # Watch all namespaces by default
+  set {
+    name  = "reloader.watchGlobally"
+    value = var.reloader_watch_globally
+  }
+
+  # Only reload resources that have the annotation
+  # (safer than auto-reloading everything)
+  set {
+    name  = "reloader.autoReloadAll"
+    value = var.reloader_auto_reload_all
+  }
+
+  depends_on = [time_sleep.wait_for_cluster]
+}
+
+################################################################################
 # Default Encrypted Storage Classes
 ################################################################################
 

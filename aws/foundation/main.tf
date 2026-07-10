@@ -329,6 +329,13 @@ module "helm_addons" {
   enable_metrics_server        = var.enable_metrics_server
   metrics_server_chart_version = var.metrics_server_chart_version
 
+  # Stakater Reloader (automatic pod restarts when secrets change)
+  enable_reloader          = var.enable_reloader
+  reloader_chart_version   = var.reloader_chart_version
+  reloader_namespace       = var.reloader_namespace
+  reloader_watch_globally  = var.reloader_watch_globally
+  reloader_auto_reload_all = var.reloader_auto_reload_all
+
   tags = local.common_tags
 
   depends_on = [
