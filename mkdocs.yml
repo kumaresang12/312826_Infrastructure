@@ -30,6 +30,7 @@ theme:
 plugins:
   - search
   - include-markdown
+  - git-revision-date-localized
 
 markdown_extensions:
   - codehilite

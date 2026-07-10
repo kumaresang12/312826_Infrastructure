@@ -29,3 +29,8 @@ The only wrinkle is that the docs need to sit below a specific folder below root
 Since the workflow is (sensibly) blocked from deploying the site on non-dev branches simply run the local mkdocs server to preview your PR branch. This works really well - auto-updating as you type, etc.
 
 
+### Installing locally
+
+Pure python. See the Github workflow file for the authoritative package list you should install.
+
+
