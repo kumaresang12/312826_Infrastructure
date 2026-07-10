@@ -103,11 +103,11 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
 }
 
 # -----------------------------------------------------------------------------
-# authorized_accenture_eso role lookup (defined in keycloak module)
+# authorized_idp role lookup (defined in keycloak module)
 # Used by products module groups that reference the env-access gate role.
 # -----------------------------------------------------------------------------
 
-data "keycloak_role" "authorized_accenture_eso" {
+data "keycloak_role" "authorized_idp" {
   realm_id = local.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }

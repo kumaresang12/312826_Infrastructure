@@ -23,10 +23,10 @@ terraform {
 }
 
 # =============================================================================
-# authorized_accenture_eso role lookup (temporary)
+# authorized_idp role lookup (temporary)
 # =============================================================================
 
-data "keycloak_role" "authorized_accenture_eso" {
+data "keycloak_role" "authorized_idp" {
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -77,7 +77,7 @@ resource "keycloak_group_roles" "marketplace_admin" {
     keycloak_role.marketplace_admin.id,
     keycloak_role.marketplace_admin_client.id,
     keycloak_role.marketplace_backend_admin.id,
-    data.keycloak_role.authorized_accenture_eso.id,
+    data.keycloak_role.authorized_idp.id,
   ]
 }
 
@@ -99,7 +99,7 @@ resource "keycloak_group_roles" "marketplace_contributor" {
     keycloak_role.marketplace_contributor.id,
     keycloak_role.marketplace_contributor_client.id,
     keycloak_role.marketplace_backend_contributor.id,
-    data.keycloak_role.authorized_accenture_eso.id,
+    data.keycloak_role.authorized_idp.id,
   ]
 }
 
@@ -121,7 +121,7 @@ resource "keycloak_group_roles" "marketplace_reviewer" {
     keycloak_role.marketplace_reviewer.id,
     keycloak_role.marketplace_reviewer_client.id,
     keycloak_role.marketplace_backend_reviewer.id,
-    data.keycloak_role.authorized_accenture_eso.id,
+    data.keycloak_role.authorized_idp.id,
   ]
 }
 
@@ -143,7 +143,7 @@ resource "keycloak_group_roles" "marketplace_user" {
     keycloak_role.marketplace_user.id,
     keycloak_role.marketplace_user_client.id,
     keycloak_role.marketplace_backend_user.id,
-    data.keycloak_role.authorized_accenture_eso.id,
+    data.keycloak_role.authorized_idp.id,
   ]
 }
 

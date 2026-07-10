@@ -13,16 +13,16 @@
 #
 # Operational rule (implemented in products module):
 #   Every Entra group that should be allowed into the environment needs a
-#   corresponding Keycloak group that is assigned the `authorized_accenture_eso`
+#   corresponding Keycloak group that is assigned the `authorized_idp`
 #   role.  The pre-existing product groups are handled with a temporary
 #   assignment in the products module (cross-products.tf).
 # =============================================================================
 
 # -----------------------------------------------------------------------------
-# Realm Role: authorized_accenture_eso
+# Realm Role: authorized_idp
 # -----------------------------------------------------------------------------
 
-resource "keycloak_role" "authorized_accenture_eso" {
+resource "keycloak_role" "authorized_idp" {
   realm_id    = keycloak_realm.riai.id
   name        = local.authorized_idp_role_name
   description = "Grants access through the Accenture ESO IDP post-login flow. Users must have this role to log in via the Accenture OIDC identity provider."
@@ -39,7 +39,7 @@ resource "keycloak_role" "authorized_accenture_eso" {
 #     │     └── deny-access-authenticator  (REQUIRED)
 #     └── allow-access-authenticator       (REQUIRED)
 #
-# Semantics: if the user does NOT have `authorized_accenture_eso`, the condition
+# Semantics: if the user does NOT have `authorized_idp`, the condition
 # passes (negate=true), the subflow executes, and deny-access fires.
 # If the user DOES have the role, the condition fails, the subflow is skipped,
 # and allow-access at the top level completes the flow normally.
@@ -65,7 +65,7 @@ resource "keycloak_authentication_subflow" "check_env_access" {
   depends_on = [keycloak_authentication_flow.deny_if_no_env_access]
 }
 
-# Execution 1: Condition — user role (checks for absence of authorized_accenture_eso)
+# Execution 1: Condition — user role (checks for absence of authorized_idp)
 resource "keycloak_authentication_execution" "check_env_access_condition" {
   realm_id          = keycloak_realm.riai.id
   parent_flow_alias = keycloak_authentication_subflow.check_env_access.alias
@@ -81,7 +81,7 @@ resource "keycloak_authentication_execution_config" "check_env_access_condition"
   execution_id = keycloak_authentication_execution.check_env_access_condition.id
   alias        = "check env access condition config"
   config = {
-    condUserRole  = keycloak_role.authorized_accenture_eso.name
+    condUserRole  = keycloak_role.authorized_idp.name
     negate = "true"
   }
 }

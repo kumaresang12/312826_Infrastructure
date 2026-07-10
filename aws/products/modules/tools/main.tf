@@ -16,6 +16,15 @@ locals {
   tools_admin_group    = "${var.keycloak_name_prefix}-tools-${var.keycloak_name_env_code}-tools_admin"
   tools_executor_role  = "${var.keycloak_name_prefix}-tools-${var.keycloak_name_env_code}-tools_executor"
   tools_executor_group = "${var.keycloak_name_prefix}-tools-${var.keycloak_name_env_code}-tools_executor"
+
+  # Authorized IDP role name derived from the OIDC provider alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
+}
+
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
 }
 
 resource "keycloak_role" "tools_admin" {
@@ -35,7 +44,7 @@ resource "keycloak_group_roles" "tools_admin" {
   role_ids = [
     keycloak_role.tools_admin.id,
     keycloak_role.tools_backend_manager.id,
-    data.keycloak_role.authorized_accenture_eso.id
+    data.keycloak_role.authorized_idp.id
   ]
 }
 
@@ -78,7 +87,7 @@ resource "keycloak_group_roles" "tools_executor" {
   role_ids = [
     keycloak_role.tools_executor.id,
     keycloak_role.tools_backend_viewer.id,
-    data.keycloak_role.authorized_accenture_eso.id
+    data.keycloak_role.authorized_idp.id
   ]
 }
 

@@ -34,7 +34,7 @@ resource "keycloak_group" "riai_access_group" {
 resource "keycloak_group_roles" "riai_access_group" {
   realm_id = keycloak_realm.riai.id
   group_id = keycloak_group.riai_access_group.id
-  role_ids = [keycloak_role.authorized_accenture_eso.id]
+  role_ids = [keycloak_role.authorized_idp.id]
 }
 
 # Mapper: FORCE sync — re-evaluated on every login to always keep the gate role

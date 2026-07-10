@@ -11,8 +11,8 @@
 # Local Values
 # =============================================================================
 
-# authorized_accenture_eso role lookup (temporary)
-data "keycloak_role" "authorized_accenture_eso" {
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -61,7 +61,7 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
-    data.keycloak_role.authorized_accenture_eso.id,
+    data.keycloak_role.authorized_idp.id,
   ]
 }
 

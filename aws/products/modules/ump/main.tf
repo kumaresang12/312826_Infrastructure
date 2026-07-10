@@ -24,8 +24,8 @@ terraform {
 # via var.canvas_web_manager_role_id / canvas_web_viewer_role_id /
 # canvas_backend_manager_role_id / canvas_backend_viewer_role_id.
 
-# authorized_accenture_eso role lookup (temporary)
-data "keycloak_role" "authorized_accenture_eso" {
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -77,7 +77,7 @@ resource "keycloak_group_roles" "ump_admin" {
     keycloak_role.ump_backend_manager.id,
     var.canvas_web_manager_role_id,
     var.canvas_backend_manager_role_id,
-    data.keycloak_role.authorized_accenture_eso.id,
+    data.keycloak_role.authorized_idp.id,
   ])
 }
 
@@ -101,7 +101,7 @@ resource "keycloak_group_roles" "ump_executor" {
     keycloak_role.ump_backend_viewer.id,
     var.canvas_web_viewer_role_id,
     var.canvas_backend_viewer_role_id,
-    data.keycloak_role.authorized_accenture_eso.id,
+    data.keycloak_role.authorized_idp.id,
   ])
 }
 
