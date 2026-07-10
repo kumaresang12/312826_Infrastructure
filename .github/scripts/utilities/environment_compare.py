@@ -4151,7 +4151,7 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
     """Generate CSV content from structured findings."""
     output = io.StringIO()
     fieldnames = [
-        "finding_id", "component", "severity", "difference_type", "compare_mode",
+        "finding_id", "component", "status", "severity", "configured_severity", "difference_type", "compare_mode",
         "source_env", "target_env", "namespace", "resource_type",
         "resource_name", "key", "source_value", "target_value", "difference_types",
         "uniqueness_status", "uniqueness_skipped", "uniqueness_skip_reason",
@@ -4168,10 +4168,14 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
         else:
             source_value = str(f.get("source_value", ""))[:200]
             target_value = str(f.get("target_value", ""))[:200]
+        status = _finding_status_group(f)
+        configured_severity = f.get("schema_severity", f.get("severity", ""))
         row = {
             "finding_id": f.get("finding_id", ""),
             "component": f.get("component", ""),
-            "severity": f.get("severity", ""),
+            "status": status,
+            "severity": status,
+            "configured_severity": configured_severity,
             "difference_type": f.get("difference_type", ""),
             "compare_mode": f.get("compare_mode", "exact"),
             "source_env": f.get("source_environment", ""),
