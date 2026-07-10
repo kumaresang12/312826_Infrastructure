@@ -162,6 +162,12 @@ variable "use_ssm_domain" {
   default     = true
 }
 
+variable "use_ssm_subdomain" {
+  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name). Defaults to false for backward compatibility."
+  type        = bool
+  default     = false
+}
+
 # -----------------------------------------------------------------------------
 # Keycloak Configuration
 # -----------------------------------------------------------------------------
