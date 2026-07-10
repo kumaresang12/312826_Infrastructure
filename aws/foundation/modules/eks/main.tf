@@ -486,6 +486,10 @@ resource "aws_eks_addon" "cloudwatch_observability" {
 # 3. Optionally sync to Kubernetes Secrets for env var consumption
 #
 # Docs: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_ascp_irsa.html
+#
+# NOTE: The EKS addon doesn't support syncSecret configuration (that's a Helm value).
+# Consumers needing secretObjects sync must create their own ClusterRole/ClusterRoleBinding
+# to grant the CSI driver SA permission to manage secrets. See litellm module for example.
 # =============================================================================
 resource "aws_eks_addon" "secrets_store_csi_driver" {
   cluster_name                = aws_eks_cluster.main.name
@@ -493,15 +497,6 @@ resource "aws_eks_addon" "secrets_store_csi_driver" {
   addon_version               = lookup(var.addons_versions, "aws-secrets-store-csi-driver-provider", null)
   resolve_conflicts_on_create = "OVERWRITE"
   resolve_conflicts_on_update = "OVERWRITE"
-
-  # Enable secretObjects sync to Kubernetes Secrets
-  # This creates the ClusterRole/ClusterRoleBinding needed to create/update K8s Secrets
-  # Ref: https://secrets-store-csi-driver.sigs.k8s.io/topics/sync-as-kubernetes-secret
-  configuration_values = jsonencode({
-    syncSecret = {
-      enabled = true
-    }
-  })
 
   # No IRSA role needed for the addon itself - it uses node IAM role for basic ops.
   # Individual pods use their own IRSA roles for fine-grained Secrets Manager access.

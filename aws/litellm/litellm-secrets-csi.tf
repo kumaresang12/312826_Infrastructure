@@ -24,7 +24,55 @@
 # Docs: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_ascp_irsa.html
 # =============================================================================
 
-  depends_on = [kubernetes_namespace.litellm]
+# -----------------------------------------------------------------------------
+# RBAC for CSI Driver Secret Sync
+# -----------------------------------------------------------------------------
+# The EKS ASCP add-on doesn't include RBAC for secret syncing by default.
+# The CSI driver needs cluster-wide permissions to create/update K8s Secrets
+# when using secretObjects in SecretProviderClass.
+# -----------------------------------------------------------------------------
+resource "kubernetes_cluster_role" "csi_driver_secret_sync" {
+  count = var.enable_secrets_csi ? 1 : 0
+
+  metadata {
+    name = "secrets-store-csi-driver-secret-sync"
+    labels = {
+      "app.kubernetes.io/name"       = "secrets-store-csi-driver"
+      "app.kubernetes.io/component"  = "secret-sync"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+
+  rule {
+    api_groups = [""]
+    resources  = ["secrets"]
+    verbs      = ["get", "list", "watch", "create", "update", "patch", "delete"]
+  }
+}
+
+resource "kubernetes_cluster_role_binding" "csi_driver_secret_sync" {
+  count = var.enable_secrets_csi ? 1 : 0
+
+  metadata {
+    name = "secrets-store-csi-driver-secret-sync"
+    labels = {
+      "app.kubernetes.io/name"       = "secrets-store-csi-driver"
+      "app.kubernetes.io/component"  = "secret-sync"
+      "app.kubernetes.io/managed-by" = "terraform"
+    }
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "ClusterRole"
+    name      = kubernetes_cluster_role.csi_driver_secret_sync[0].metadata[0].name
+  }
+
+  subject {
+    kind      = "ServiceAccount"
+    name      = "secrets-store-csi-driver"
+    namespace = "aws-secrets-manager"
+  }
 }
 
 # -----------------------------------------------------------------------------
