@@ -3663,7 +3663,9 @@ class TestCSVGeneration:
         header = lines[0]
         assert "finding_id" in header
         assert "component" in header
+        assert "status" in header
         assert "severity" in header
+        assert "configured_severity" in header
         assert "difference_type" in header
         assert "classification_reason" in header
 
@@ -3714,6 +3716,25 @@ class TestCSVGeneration:
         csv_out = generate_findings_csv(findings)
         assert "supersecret" not in csv_out
         assert "verydifferent" not in csv_out
+
+    def test_csv_pass_finding_has_pass_status_and_preserves_configured_severity(self):
+        finding = _diff_entry(
+            SEVERITY_WARNING, "Secret", "unique policy passed",
+            component="litellm", namespace="litellm", resource_name="litellm-masterkey",
+            source_environment="dev01", target_environment="adobe",
+            key_path="masterkey", difference_type="pass",
+            compare_mode="policy", schema_severity=SEVERITY_WARNING,
+        )
+        finding["schema_severity"] = SEVERITY_WARNING
+        _assign_finding_ids([finding])
+
+        csv_out = generate_findings_csv([finding])
+        row = next(csv.DictReader(csv_out.splitlines()))
+
+        assert row["status"] == "pass"
+        assert row["severity"] == "pass"
+        assert row["configured_severity"] == "warning"
+        assert row["difference_type"] == "pass"
 
 
 # ===========================================================================
