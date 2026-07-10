@@ -164,6 +164,8 @@ resource "null_resource" "neptune_private_graph_endpoint" {
       fi
 
       echo "Waiting for Neptune private graph endpoint to become AVAILABLE (max 20 min)..."
+      LAST_SEEN_STATUS=""
+      LAST_SEEN_TIME=""
       for i in $(seq 1 40); do
         FULL_OUTPUT=$(aws neptune-graph get-private-graph-endpoint \
           --graph-identifier "$GRAPH_ID" \
@@ -182,9 +184,31 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         fi
 
         if [ "$STATUS" = "FAILED" ]; then
-          echo "WARNING: Neptune private graph endpoint status=FAILED — continuing apply without blocking"
+          echo "WARNING: Neptune private graph endpoint status=FAILED — running CloudTrail lookup for deletion cause"
           echo "  Full response: $FULL_OUTPUT"
+          aws cloudtrail lookup-events \
+            --lookup-attributes AttributeKey=ResourceName,AttributeValue="$GRAPH_ID" \
+            --start-time "$(date -u -d '30 minutes ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-30M '+%Y-%m-%dT%H:%M:%SZ')" \
+            --region "$REGION" \
+            --output json 2>&1 || true
           exit 0
+        fi
+
+        # Detect transition from CREATING → NOT_FOUND (endpoint was rolled back by Neptune)
+        if [ "$STATUS" = "NOT_FOUND" ] && [ "$LAST_SEEN_STATUS" = "CREATING" ]; then
+          echo "  DIAGNOSTIC: Endpoint transitioned from CREATING to NOT_FOUND — Neptune rolled it back"
+          echo "  Running CloudTrail lookup (last 30 min) to find deletion cause..."
+          aws cloudtrail lookup-events \
+            --lookup-attributes AttributeKey=ResourceName,AttributeValue="$GRAPH_ID" \
+            --start-time "$(date -u -d '30 minutes ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -v-30M '+%Y-%m-%dT%H:%M:%SZ')" \
+            --region "$REGION" \
+            --output json 2>&1 || true
+          echo "  WARNING: Endpoint was rolled back — continuing apply without blocking"
+          exit 0
+        fi
+
+        if [ "$STATUS" != "NOT_FOUND" ]; then
+          LAST_SEEN_STATUS="$STATUS"
         fi
 
         sleep 30
