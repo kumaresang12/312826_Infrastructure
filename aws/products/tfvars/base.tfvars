@@ -78,6 +78,20 @@ db_user = "notifications_user"
 db_schema = "notifications"
 db_password = ""
 }
+
+guardrails = {
+  database_name = "guardrails"
+  db_user       = "guardrails_user"
+  db_schema     = "guardrails"
+  db_password   = ""
+}
+
+agent_registry = {
+  database_name = "agent_registry"
+  db_user       = "agent_registry_user"
+  db_schema     = "agent_registry"
+  db_password   = ""
+}
 }
 
 # Database definition for Control Tower 
