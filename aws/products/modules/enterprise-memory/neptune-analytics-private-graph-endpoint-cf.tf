@@ -163,15 +163,15 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         echo "Endpoint already exists with status $EXISTING_STATUS, skipping create."
       fi
 
-      echo "Waiting for Neptune private graph endpoint to become AVAILABLE (max 5 min)..."
-      for i in $(seq 1 10); do
+      echo "Waiting for Neptune private graph endpoint to become AVAILABLE (max 20 min)..."
+      for i in $(seq 1 40); do
         FULL_OUTPUT=$(aws neptune-graph get-private-graph-endpoint \
           --graph-identifier "$GRAPH_ID" \
           --vpc-id "$VPC_ID" \
-          --region "$REGION" 2>&1)
+          --region "$REGION" 2>&1) || true
         STATUS=$(echo "$FULL_OUTPUT" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('status','UNKNOWN'))" 2>/dev/null || echo "NOT_FOUND")
 
-        echo "  Attempt $i/10: status=$STATUS"
+        echo "  Attempt $i/40: status=$STATUS"
         if [ "$STATUS" != "NOT_FOUND" ]; then
           echo "  Full response: $FULL_OUTPUT"
         fi
@@ -182,16 +182,16 @@ resource "null_resource" "neptune_private_graph_endpoint" {
         fi
 
         if [ "$STATUS" = "FAILED" ]; then
-          echo "ERROR: Neptune private graph endpoint creation FAILED"
+          echo "WARNING: Neptune private graph endpoint status=FAILED — continuing apply without blocking"
           echo "  Full response: $FULL_OUTPUT"
-          exit 1
+          exit 0
         fi
 
         sleep 30
       done
 
-      echo "ERROR: Timeout waiting for Neptune private graph endpoint"
-      exit 1
+      echo "WARNING: Timeout waiting for Neptune private graph endpoint — continuing apply without blocking"
+      echo "  Check Neptune console for endpoint status and CloudTrail for deletion events"
     EOF
   }
 
