@@ -71,7 +71,7 @@ resource "kubernetes_cluster_role_binding" "csi_driver_secret_sync" {
   subject {
     kind      = "ServiceAccount"
     name      = "secrets-store-csi-driver"
-    namespace = "aws-secrets-manager"
+    namespace = "kube-system"
   }
 }
 
