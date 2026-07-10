@@ -128,6 +128,8 @@ resource "null_resource" "neptune_private_graph_endpoint" {
     subnet_ids        = join(",", slice(var.private_subnet_ids, 0, min(2, length(var.private_subnet_ids))))
     security_group_id = aws_security_group.neptune_vpc_endpoint.id
     aws_region        = var.aws_region
+    # Bump this value to force endpoint recreation (format: YYYY-MM-DD)
+    recreate_date     = var.neptune_endpoint_recreate_date
   }
 
   # Create via Neptune native API

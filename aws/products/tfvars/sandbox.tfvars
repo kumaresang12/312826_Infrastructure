@@ -5,6 +5,9 @@
 # Prioritizes cost savings over high availability.
 # =============================================================================
 
+# Neptune Analytics - bump this value to force private graph endpoint recreation
+neptune_endpoint_recreate_date = "2026-07-10-v2"
+
 # =============================================================================
 # Marketplace Configuration
 # =============================================================================

@@ -198,3 +198,9 @@ variable "eks_cluster_security_group_id" {
   type        = string
   default     = ""
 }
+
+variable "neptune_endpoint_recreate_date" {
+  description = "Bump this date (YYYY-MM-DD) to force Neptune private graph endpoint recreation"
+  type        = string
+  default     = "2026-07-10"
+}
