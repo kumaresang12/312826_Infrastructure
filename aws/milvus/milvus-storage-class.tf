@@ -15,7 +15,7 @@ resource "kubernetes_storage_class" "ebs_gp3" {
     } : {}
   }
 
-  storage_provisioner    = "ebs.csi.aws.com"
+  storage_provisioner    = "ebs.csi.eks.amazonaws.com"
   volume_binding_mode    = "WaitForFirstConsumer"
   allow_volume_expansion = true
   reclaim_policy         = "Delete"

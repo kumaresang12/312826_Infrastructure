@@ -968,7 +968,7 @@ resource "kubernetes_storage_class_v1" "gp3_encrypted" {
     }
   }
 
-  storage_provisioner    = "ebs.csi.aws.com"
+  storage_provisioner    = "ebs.csi.eks.amazonaws.com"
   reclaim_policy         = "Delete"
   volume_binding_mode    = "WaitForFirstConsumer"
   allow_volume_expansion = true
@@ -990,7 +990,7 @@ resource "kubernetes_storage_class_v1" "gp2_encrypted" {
     name = "gp2-encrypted"
   }
 
-  storage_provisioner    = "ebs.csi.aws.com"
+  storage_provisioner    = "ebs.csi.eks.amazonaws.com"
   reclaim_policy         = "Delete"
   volume_binding_mode    = "WaitForFirstConsumer"
   allow_volume_expansion = true
