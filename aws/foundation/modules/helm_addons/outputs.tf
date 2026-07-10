@@ -48,6 +48,16 @@ output "reloader_status" {
   value       = var.enable_reloader ? helm_release.reloader[0].status : "not_installed"
 }
 
+output "secrets_store_csi_driver_status" {
+  description = "Status of Secrets Store CSI Driver Helm release"
+  value       = helm_release.secrets_store_csi_driver.status
+}
+
+output "secrets_store_csi_provider_aws_status" {
+  description = "Status of Secrets Store CSI Driver Provider AWS Helm release"
+  value       = helm_release.secrets_store_csi_driver_provider_aws.status
+}
+
 output "default_storage_class" {
   description = "Name of the default encrypted storage class"
   value       = var.create_default_storage_class ? kubernetes_storage_class_v1.gp3_encrypted[0].metadata[0].name : "gp2"

@@ -465,56 +465,6 @@ resource "aws_eks_addon" "cloudwatch_observability" {
   tags = var.tags
 }
 
-# =============================================================================
-# AWS Secrets Store CSI Driver Provider (ASCP)
-# =============================================================================
-# Enables mounting secrets from AWS Secrets Manager and SSM Parameter Store
-# directly into pods as files via the Secrets Store CSI Driver.
-#
-# Benefits:
-# - Secrets are never stored in Terraform state or Helm release history
-# - Fine-grained access control via IRSA on individual pods
-#
-# The addon bundles both:
-# - secrets-store-csi-driver (Kubernetes SIG project)
-# - secrets-store-csi-driver-provider-aws (AWS-specific provider)
-#
-# Usage:
-# 1. Create SecretProviderClass resources referencing Secrets Manager secrets
-# 2. Mount the CSI volume in pods
-# 3. Optionally sync to Kubernetes Secrets for env var consumption
-#
-# Secret Rotation:
-# The EKS addon does NOT enable automatic secret rotation by default (it's an
-# alpha feature requiring --enable-secret-rotation flag). For env var updates
-# when secrets change, use Stakater Reloader (enable_reloader=true in helm_addons):
-# - Add annotation: secret.reloader.stakater.com/reload: "my-secret"
-# - Reloader watches the synced K8s Secret and triggers pod rolling restart
-#
-# For file-based secrets (read from /mnt/secrets/app/), rotation would work
-# automatically if enabled, and the app just needs to watch for file changes.
-#
-# Docs: https://docs.aws.amazon.com/secretsmanager/latest/userguide/integrating_ascp_irsa.html
-#
-# NOTE: The EKS addon doesn't support syncSecret configuration (that's a Helm value).
-# Consumers needing secretObjects sync must create their own ClusterRole/ClusterRoleBinding
-# to grant the CSI driver SA permission to manage secrets. See litellm module for example.
-# =============================================================================
-resource "aws_eks_addon" "secrets_store_csi_driver" {
-  cluster_name                = aws_eks_cluster.main.name
-  addon_name                  = "aws-secrets-store-csi-driver-provider"
-  addon_version               = lookup(var.addons_versions, "aws-secrets-store-csi-driver-provider", null)
-  resolve_conflicts_on_create = "OVERWRITE"
-  resolve_conflicts_on_update = "OVERWRITE"
-
-  # No IRSA role needed for the addon itself - it uses node IAM role for basic ops.
-  # Individual pods use their own IRSA roles for fine-grained Secrets Manager access.
-
-  depends_on = [aws_eks_node_group.main]
-
-  tags = var.tags
-}
-
 # IAM Role for CloudWatch Observability
 resource "aws_iam_role" "cloudwatch_observability" {
   count = var.enable_cloudwatch_observability ? 1 : 0

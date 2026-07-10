@@ -1027,6 +1027,89 @@ resource "helm_release" "reloader" {
 }
 
 ################################################################################
+# AWS Secrets Store CSI Driver (Helm Installation)
+################################################################################
+# Alternative to the EKS managed addon, providing full configuration control
+# including secret rotation support.
+#
+# Components installed:
+# 1. secrets-store-csi-driver - The core Kubernetes SIG CSI driver
+# 2. secrets-store-csi-driver-provider-aws - AWS provider for Secrets Manager/SSM
+#
+# Secret Rotation:
+# When enabled, the driver periodically re-fetches secrets and updates:
+# - Mounted files in /mnt/secrets/app/
+# - Synced Kubernetes Secrets (secretObjects)
+#
+# For env vars, pods need to restart to pick up changes. Use Reloader
+# (enable_reloader=true) with annotation:
+#   secret.reloader.stakater.com/reload: "my-secret"
+#
+# Docs: https://secrets-store-csi-driver.sigs.k8s.io/
+################################################################################
+
+# Kubernetes SIG Secrets Store CSI Driver
+resource "helm_release" "secrets_store_csi_driver" {
+  name             = "secrets-store-csi-driver"
+  repository       = "https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts"
+  chart            = "secrets-store-csi-driver"
+  version          = var.secrets_store_csi_driver_chart_version
+  namespace        = var.secrets_store_csi_namespace
+  create_namespace = true
+  force_update     = true
+
+  wait            = true
+  wait_for_jobs   = true
+  timeout         = 600
+  atomic          = true
+  max_history     = 3
+  cleanup_on_fail = true
+
+  # Enable secret rotation (alpha feature)
+  set {
+    name  = "enableSecretRotation"
+    value = var.secrets_store_csi_enable_rotation
+  }
+
+  # Rotation poll interval (how often to check for secret updates)
+  set {
+    name  = "rotationPollInterval"
+    value = var.secrets_store_csi_rotation_poll_interval
+  }
+
+  # Enable syncing secrets to Kubernetes Secrets
+  set {
+    name  = "syncSecret.enabled"
+    value = "true"
+  }
+
+  depends_on = [time_sleep.wait_for_cluster]
+}
+
+# AWS Secrets Manager and SSM Parameter Store Provider
+resource "helm_release" "secrets_store_csi_driver_provider_aws" {
+  name             = "secrets-store-csi-driver-provider-aws"
+  repository       = "https://aws.github.io/secrets-store-csi-driver-provider-aws"
+  chart            = "secrets-store-csi-driver-provider-aws"
+  version          = var.secrets_store_csi_provider_aws_chart_version
+  namespace        = var.secrets_store_csi_namespace
+  create_namespace = false # Created by the driver chart
+  force_update     = true
+
+  wait            = true
+  wait_for_jobs   = true
+  timeout         = 600
+  atomic          = true
+  max_history     = 3
+  cleanup_on_fail = true
+
+  depends_on = [
+    time_sleep.wait_for_cluster,
+    helm_release.secrets_store_csi_driver
+  ]
+}
+
+################################################################################
 # Default Encrypted Storage Classes
 ################################################################################
 

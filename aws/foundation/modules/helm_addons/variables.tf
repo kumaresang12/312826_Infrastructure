@@ -171,3 +171,34 @@ variable "reloader_auto_reload_all" {
   type        = bool
   default     = false
 }
+
+# AWS Secrets Store CSI Driver (Helm Installation)
+variable "secrets_store_csi_driver_chart_version" {
+  description = "Version of the secrets-store-csi-driver Helm chart"
+  type        = string
+  default     = "1.4.4"
+}
+
+variable "secrets_store_csi_provider_aws_chart_version" {
+  description = "Version of the secrets-store-csi-driver-provider-aws Helm chart"
+  type        = string
+  default     = "0.3.9"
+}
+
+variable "secrets_store_csi_namespace" {
+  description = "Namespace to deploy the Secrets Store CSI Driver into"
+  type        = string
+  default     = "kube-system"
+}
+
+variable "secrets_store_csi_enable_rotation" {
+  description = "Enable automatic secret rotation. When enabled, the driver periodically re-fetches secrets and updates mounted files and synced K8s Secrets."
+  type        = bool
+  default     = true
+}
+
+variable "secrets_store_csi_rotation_poll_interval" {
+  description = "How often to poll for secret updates (e.g., '2m', '5m'). Only applies when rotation is enabled."
+  type        = string
+  default     = "2m"
+}

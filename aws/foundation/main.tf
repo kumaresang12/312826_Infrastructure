@@ -336,6 +336,13 @@ module "helm_addons" {
   reloader_watch_globally  = var.reloader_watch_globally
   reloader_auto_reload_all = var.reloader_auto_reload_all
 
+  # AWS Secrets Store CSI Driver (Helm installation with rotation support)
+  secrets_store_csi_driver_chart_version       = var.secrets_store_csi_driver_chart_version
+  secrets_store_csi_provider_aws_chart_version = var.secrets_store_csi_provider_aws_chart_version
+  secrets_store_csi_namespace                  = var.secrets_store_csi_namespace
+  secrets_store_csi_enable_rotation            = var.secrets_store_csi_enable_rotation
+  secrets_store_csi_rotation_poll_interval     = var.secrets_store_csi_rotation_poll_interval
+
   tags = local.common_tags
 
   depends_on = [
