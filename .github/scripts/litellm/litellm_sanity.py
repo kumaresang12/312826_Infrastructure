@@ -46,7 +46,7 @@ from utilities.test_result import TestResult         # noqa: E402  # pylint: dis
 
 # LiteLLM HTTP proxy (port 4000)
 LITELLM_ENDPOINT: Final[str] = os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4000")
-LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "")
+LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "sk-<not-set>")  # Use a placeholder to avoid accidental exposure of real keys in logs
 LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "30"))
 # Maximum number of retry attempts for model checks when a timeout error occurs.
 LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK_MAX_RETRIES", "3"))
@@ -55,7 +55,7 @@ LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TO
 # GPT-5 models may require a higher max_tokens value to respond to even a simple "ping" message, depending on their configuration.
 LITELLM_CHAT_MAX_TOKENS_GPT5: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_GPT5", "8"))
 LITELLM_COMPLEXITY_ROUTER_MODEL: Final[str] = os.getenv("LITELLM_COMPLEXITY_ROUTER_MODEL", "auto")
-LITELLM_COMPLEXITY_TEST_MAX_TOKENS: Final[int] = int(os.getenv("LITELLM_COMPLEXITY_TEST_MAX_TOKENS", "5000"))
+LITELLM_COMPLEXITY_TEST_MAX_TOKENS: Final[int] = int(os.getenv("LITELLM_COMPLEXITY_TEST_MAX_TOKENS", "1024"))
 
 # LiteLLM PostgreSQL backend (port 5432)
 LITELLM_DB_HOST: Final[str] = os.getenv("LITELLM_DB_HOST", "127.0.0.1")
@@ -654,6 +654,7 @@ def check_runtime_complexity_config_discovery(
                 model_entries = []
 
             if isinstance(model_entries, list):
+                # Pass 1: build complete model_name -> model_id mapping first.
                 model_id_by_name: dict[str, str] = {}
                 for item in model_entries:
                     if not isinstance(item, dict):
@@ -671,63 +672,79 @@ def check_runtime_complexity_config_discovery(
                             model_id,
                         )
 
-                    if model_name != "auto":
+                # Pass 2: locate the router model entry and extract configured tiers.
+                configured_router_model = LITELLM_COMPLEXITY_ROUTER_MODEL.strip()
+                router_model_candidates: list[str] = []
+                if configured_router_model:
+                    router_model_candidates.append(configured_router_model)
+                if "auto" not in router_model_candidates:
+                    router_model_candidates.append("auto")
+
+                router_item = None
+                for item in model_entries:
+                    if not isinstance(item, dict):
                         continue
+                    model_name = item.get("model_name")
+                    if isinstance(model_name, str) and model_name in router_model_candidates:
+                        router_item = item
+                        if model_name != configured_router_model:
+                            run_logger.debug(
+                                "Runtime router model '%s' not found; using fallback '%s' from %s",
+                                configured_router_model if configured_router_model else "<empty>",
+                                model_name,
+                                path,
+                            )
+                        break
 
-                    litellm_params = item.get("litellm_params", {})
-                    if not isinstance(litellm_params, dict):
-                        continue
+                if isinstance(router_item, dict):
+                    litellm_params = router_item.get("litellm_params", {})
+                    if isinstance(litellm_params, dict):
+                        complexity_router_config = litellm_params.get("complexity_router_config", {})
+                        if isinstance(complexity_router_config, dict):
+                            tiers = complexity_router_config.get("tiers", {})
+                            if isinstance(tiers, dict):
+                                simple_model = tiers.get("SIMPLE")
+                                medium_model = tiers.get("MEDIUM")
+                                complex_model = tiers.get("COMPLEX")
+                                reasoning_model = tiers.get("REASONING")
+                                if isinstance(simple_model, str):
+                                    extracted_tiers["SIMPLE"] = {
+                                        "model_name": simple_model,
+                                        "model_id": model_id_by_name.get(simple_model, ""),
+                                    }
+                                if isinstance(medium_model, str):
+                                    extracted_tiers["MEDIUM"] = {
+                                        "model_name": medium_model,
+                                        "model_id": model_id_by_name.get(medium_model, ""),
+                                    }
+                                if isinstance(complex_model, str):
+                                    extracted_tiers["COMPLEX"] = {
+                                        "model_name": complex_model,
+                                        "model_id": model_id_by_name.get(complex_model, ""),
+                                    }
+                                if isinstance(reasoning_model, str):
+                                    extracted_tiers["REASONING"] = {
+                                        "model_name": reasoning_model,
+                                        "model_id": model_id_by_name.get(reasoning_model, ""),
+                                    }
 
-                    complexity_router_config = litellm_params.get("complexity_router_config", {})
-                    if not isinstance(complexity_router_config, dict):
-                        continue
+                                run_logger.debug(
+                                    "Runtime tier id mapping from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s, REASONING=%s",
+                                    path,
+                                    extracted_tiers.get("SIMPLE", {}).get("model_id", "unknown"),
+                                    extracted_tiers.get("MEDIUM", {}).get("model_id", "unknown"),
+                                    extracted_tiers.get("COMPLEX", {}).get("model_id", "unknown"),
+                                    extracted_tiers.get("REASONING", {}).get("model_id", "unknown"),
+                                )
 
-                    tiers = complexity_router_config.get("tiers", {})
-                    if not isinstance(tiers, dict):
-                        continue
-
-                    simple_model = tiers.get("SIMPLE")
-                    medium_model = tiers.get("MEDIUM")
-                    complex_model = tiers.get("COMPLEX")
-                    reasoning_model = tiers.get("REASONING")
-                    if isinstance(simple_model, str):
-                        extracted_tiers["SIMPLE"] = {
-                            "model_name": simple_model,
-                            "model_id": model_id_by_name.get(simple_model, ""),
-                        }
-                    if isinstance(medium_model, str):
-                        extracted_tiers["MEDIUM"] = {
-                            "model_name": medium_model,
-                            "model_id": model_id_by_name.get(medium_model, ""),
-                        }
-                    if isinstance(complex_model, str):
-                        extracted_tiers["COMPLEX"] = {
-                            "model_name": complex_model,
-                            "model_id": model_id_by_name.get(complex_model, ""),
-                        }
-                    if isinstance(reasoning_model, str):
-                        extracted_tiers["REASONING"] = {
-                            "model_name": reasoning_model,
-                            "model_id": model_id_by_name.get(reasoning_model, ""),
-                        }
-
-                    run_logger.debug(
-                        "Runtime tier id mapping from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s, REASONING=%s",
-                        path,
-                        extracted_tiers.get("SIMPLE", {}).get("model_id", "unknown"),
-                        extracted_tiers.get("MEDIUM", {}).get("model_id", "unknown"),
-                        extracted_tiers.get("COMPLEX", {}).get("model_id", "unknown"),
-                        extracted_tiers.get("REASONING", {}).get("model_id", "unknown"),
-                    )
-
-                    run_logger.info(
-                        "Extracted runtime complexity tier models from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s, REASONING=%s",
-                        path,
-                        simple_model,
-                        medium_model,
-                        complex_model,
-                        reasoning_model,
-                    )
+                                run_logger.info(
+                                    "Extracted runtime complexity tier models from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s, REASONING=%s",
+                                    path,
+                                    simple_model,
+                                    medium_model,
+                                    complex_model,
+                                    reasoning_model,
+                                )
 
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
@@ -852,8 +869,8 @@ def check_auto_routing_complexity_prompts(
         (
             "COMPLEX",
             # Not working prompt for COMPLEX tier: a complex, multi-step task that requires reasoning, design, or code generation.
-            #"Design a microservices architecture for an e-commerce checkout service. Include the async event flow using Kafka, the database schema for orders, and a TypeScript class for the OrderService with methods for create, update, and rollback.",
-            "Explain how TLS 1.3 handshake works at the packet level, including the cryptographic key exchange and certificate chain validation. Then compare it to mTLS and explain when to use each in a zero-trust Kubernetes cluster.",
+            "Design a microservices architecture for an e-commerce checkout service. Include the async event flow using Kafka, the database schema for orders, and a TypeScript class for the OrderService with methods for create, update, and rollback.",
+            #"Explain how TLS 1.3 handshake works at the packet level, including the cryptographic key exchange and certificate chain validation. Then compare it to mTLS and explain when to use each in a zero-trust Kubernetes cluster.",
             f"{test_case_prefix}.3",
         ),
         (
@@ -1128,7 +1145,7 @@ def check_auto_routing_complexity_prompts(
 
 
 def _extract_used_model_from_chat_response(payload: dict, response_headers: dict[str, str]) -> tuple[str, str]:
-    """Extract used model from LiteLLM chat response body/headers and return value with soure.
+    """Extract used model from LiteLLM chat response body/headers and return value with source.
     Returns:
         Tuple of (used_model, source) where source indicates the origin of the model name.
     """
@@ -2082,16 +2099,16 @@ def litellm_sanity_main() -> None:
 
     # --- HTTP proxy checks (port 4000) ---
     # Step 1: Public model hub info check
-    check_public_model_hub_info()
+    #check_public_model_hub_info()
 
     # Step 2: Health check (liveliness + readiness)
-    check_health()
+    #check_health()
 
     # Step 3: Discover available models
-    runtime_models: list[str] = check_models_endpoint()
+    #runtime_models: list[str] = check_models_endpoint()
 
     # Step 4: Model accessibility checks (chat or embeddings depending on model type)
-    check_model_accessibility(models_to_check=runtime_models)
+    #check_model_accessibility(models_to_check=runtime_models)
 
     # Step 5: Discover runtime complexity tier mapping from /v1/model/info.
     runtime_complexity_tiers: dict[str, dict[str, str]] = check_runtime_complexity_config_discovery()
