@@ -93,10 +93,10 @@ Copy the full content of `aws/products/tools-db.tf` and apply:
     `{ for k, v in var.tools_databases : k => v if try(v.db_password, "") == "" }`.
   - `local.tools_databases_resolved` loses its `var.enable_tools ? … : {}`
     wrapper.
-  - `kubernetes_namespace.tools`, `kubectl_manifest.tools_db_admin_secret`,
+  - `kubernetes_db_namespace.tools`, `kubectl_manifest.tools_db_admin_secret`,
     `null_resource.wait_for_tools_db_init` all drop their `count`.
-  - All `kubernetes_namespace.tools[0].metadata[0].name` references become
-    `kubernetes_namespace.tools.metadata[0].name`.
+  - All `kubernetes_db_namespace.tools[0].metadata[0].name` references become
+    `kubernetes_db_namespace.tools.metadata[0].name`.
 - Replace `local.aurora_endpoint` with `var.aurora_endpoint` (already a
   declared variable in the scaffold).
 - Replace `local.ssm_prefix` with the module-local `local.ssm_prefix`
@@ -121,7 +121,7 @@ Already declared in the scaffold. Verify these match what `tools.tf` /
 `tools_path`, `environment_base_url`, `tools_databases`, `aurora_endpoint`,
 `postgresql_admin_user`, `postgresql_admin_password`, `postgresql_port`,
 `postgresql_ssl_mode`, `db_init_image`, `db_init_job_ttl_seconds`,
-`tools_namespace`, `tags`.
+`tools_db_namespace`, `tags`.
 
 \* `enable_tools` inside the module becomes redundant once the parent gates
 the module with `count`. You may drop it from `modules/tools/variables.tf`
@@ -134,9 +134,9 @@ Add outputs that mirror what `aws/products/outputs.tf` currently exposes
 for tools. Minimum surface (matching today’s parent outputs):
 
 ```hcl
-output "tools_namespace" {
-  description = "Kubernetes namespace where Tools is deployed"
-  value       = kubernetes_namespace.tools.metadata[0].name
+output "tools_db_namespace" {
+  description = "Kubernetes namespace where Tools DB is deployed"
+  value       = kubernetes_db_namespace.tools.metadata[0].name
 }
 
 output "ssm_tools_db_name_paths" {
@@ -215,7 +215,7 @@ module "tools" {
   tools_path           = var.tools_path           # add to root variables (see 4.2)
   environment_base_url = local.environment_base_url
 
-  tools_namespace = var.tools_namespace
+  tools_db_namespace = var.tools_db_namespace
   tools_databases = var.tools_databases
 
   aurora_endpoint           = local.aurora_endpoint
@@ -235,7 +235,7 @@ module "tools" {
 
 These tools-specific root-level variables already exist and **must remain**
 (the parent still receives them from tfvars and forwards them to the
-module): `enable_tools`, `tools_namespace`, `tools_databases`. Add
+module): `enable_tools`, `tools_db_namespace`, `tools_databases`. Add
 `tools_path` if you want a configurable URL path (mirrors
 `enterprise_memory_path`); otherwise drop the `tools_path` line from 4.1
 and let the module default apply.
@@ -258,14 +258,14 @@ Provider versions remain at the root.
 
 The block currently labelled `# Tools Aurora Database Outputs` (around
 line 352) directly references the in-root resources
-(`kubernetes_namespace.tools[0]`, `aws_ssm_parameter.tools_db_*`). After
+(`kubernetes_db_namespace.tools[0]`, `aws_ssm_parameter.tools_db_*`). After
 the resources move into the module, change each value to read from the
 module:
 
 ```hcl
-output "tools_namespace" {
-  description = "Kubernetes namespace where Tools is deployed"
-  value       = var.enable_tools ? module.tools[0].tools_namespace : null
+output "tools_db_namespace" {
+  description = "Kubernetes namespace where Tools DB is deployed"
+  value       = var.enable_tools ? module.tools[0].tools_db_namespace : null
 }
 
 output "tools_database_names" {
@@ -355,7 +355,7 @@ moved { from = aws_ssm_parameter.tools_backend_client_id[0]                    t
 moved { from = aws_ssm_parameter.tools_backend_client_secret[0]                to = module.tools[0].aws_ssm_parameter.tools_backend_client_secret }
 
 # DB plumbing
-moved { from = kubernetes_namespace.tools[0]                                   to = module.tools[0].kubernetes_namespace.tools }
+moved { from = kubernetes_db_namespace.tools[0]                                   to = module.tools[0].kubernetes_db_namespace.tools }
 moved { from = kubectl_manifest.tools_db_admin_secret[0]                       to = module.tools[0].kubectl_manifest.tools_db_admin_secret }
 
 # for_each-based resources keep their keys; only the address prefix changes

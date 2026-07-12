@@ -64,6 +64,11 @@ output "controltower_namespace" {
   value       = kubernetes_namespace.controltower.metadata[0].name
 }
 
+output "controltower_db_namespace" {
+  description = "Kubernetes namespace where Control Tower DB is deployed"
+  value       = kubernetes_db_namespace.controltower.metadata[0].name
+}
+
 output "ssm_controltower_db_user_paths" {
   description = "SSM parameter paths for Control Tower database usernames (by logical key)"
   value       = { for k, v in aws_ssm_parameter.controltower_db_user : k => v.name }

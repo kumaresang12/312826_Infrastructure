@@ -34,12 +34,12 @@ locals {
   }
 }
 
-resource "kubernetes_namespace" "tools" {
+resource "kubernetes_db_namespace" "tools" {
   metadata {
-    name = var.tools_namespace
+    name = var.tools_db_namespace
 
     labels = {
-      name        = var.tools_namespace
+      name        = var.tools_db_namespace
       environment = var.environment_name
       managed-by  = "terraform"
     }
@@ -50,7 +50,7 @@ resource "kubectl_manifest" "tools_db_init_script" {
   for_each = local.tools_databases_resolved
 
   yaml_body = templatefile("${path.module}/tools-config/tools-db-init-script.yaml", {
-    namespace         = kubernetes_namespace.tools.metadata[0].name
+    namespace         = kubernetes_db_namespace.tools.metadata[0].name
     resource_name     = each.value.resource_name
     database_name     = each.value.database_name
     tools_db_user     = each.value.db_user
@@ -58,26 +58,26 @@ resource "kubectl_manifest" "tools_db_init_script" {
     tools_db_schema   = each.value.db_schema
   })
 
-  depends_on = [kubernetes_namespace.tools]
+  depends_on = [kubernetes_db_namespace.tools]
 }
 
 resource "kubectl_manifest" "tools_db_admin_secret" {
   yaml_body = templatefile("${path.module}/tools-config/tools-db-admin-secret.yaml", {
-    namespace             = kubernetes_namespace.tools.metadata[0].name
+    namespace             = kubernetes_db_namespace.tools.metadata[0].name
     postgresql_admin_user = base64encode(var.postgresql_admin_user)
     postgresql_admin_pass = base64encode(var.postgresql_admin_password)
     aurora_endpoint       = base64encode(var.aurora_endpoint)
     postgresql_port       = base64encode(tostring(var.postgresql_port))
   })
 
-  depends_on = [kubernetes_namespace.tools]
+  depends_on = [kubernetes_db_namespace.tools]
 }
 
 resource "kubectl_manifest" "tools_db_init_job" {
   for_each = local.tools_databases_resolved
 
   yaml_body = templatefile("${path.module}/tools-config/tools-db-init-job.yaml", {
-    namespace           = kubernetes_namespace.tools.metadata[0].name
+    namespace           = kubernetes_db_namespace.tools.metadata[0].name
     resource_name       = each.value.resource_name
     job_name_suffix     = each.value.job_name_suffix
     database_name       = each.value.database_name
@@ -88,7 +88,7 @@ resource "kubectl_manifest" "tools_db_init_job" {
   })
 
   depends_on = [
-    kubernetes_namespace.tools,
+    kubernetes_db_namespace.tools,
     kubectl_manifest.tools_db_init_script,
     kubectl_manifest.tools_db_admin_secret
   ]
@@ -100,7 +100,7 @@ resource "null_resource" "wait_for_tools_db_init" {
   triggers = {
     job_id    = kubectl_manifest.tools_db_init_job[each.key].id
     job_name  = "tools-db-init-${each.value.resource_name}-${each.value.job_name_suffix}"
-    namespace = var.tools_namespace
+    namespace = var.tools_db_namespace
   }
 
   provisioner "local-exec" {

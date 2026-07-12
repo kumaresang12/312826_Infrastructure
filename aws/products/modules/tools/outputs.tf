@@ -7,6 +7,11 @@ output "tools_namespace" {
 	value       = kubernetes_namespace.tools.metadata[0].name
 }
 
+output "tools_db_namespace" {
+	description = "Kubernetes namespace where Tools is deployed"
+	value       = kubernetes_db_namespace.tools.metadata[0].name
+}
+
 output "ssm_tools_db_user_paths" {
 	description = "SSM parameter paths for Tools database usernames"
 	value       = { for k, v in aws_ssm_parameter.tools_db_user : k => v.name }

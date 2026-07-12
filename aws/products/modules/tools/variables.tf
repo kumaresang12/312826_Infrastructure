@@ -121,6 +121,12 @@ variable "environment_base_url" {
 # Tools Module Aurora Database Configuration
 # =============================================================================
 
+variable "tools_db_namespace" {
+  description = "Kubernetes namespace for Tools DB"
+  type        = string
+  default     = "tools"
+}
+
 variable "tools_databases" {
   description = "Tools databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
   type = map(object({

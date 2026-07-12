@@ -2,7 +2,7 @@
 # Control Tower Sub-Module — Aurora Database Infrastructure
 # =============================================================================
 # This sub-module creates the Control Tower database infrastructure:
-# - Kubernetes namespace for Control Tower
+# - Kubernetes namespace for Control Tower DB
 # - Database initialization job (creates database, user)
 # =============================================================================
 
@@ -42,14 +42,14 @@ locals {
 }
 
 # =============================================================================
-# Create the Control Tower Namespace
+# Create the Control Tower DB Namespace
 # =============================================================================
-resource "kubernetes_namespace" "controltower" {
+resource "kubernetes_db_namespace" "controltower" {
   metadata {
-    name = var.controltower_namespace
+    name = var.controltower_db_namespace
 
     labels = {
-      name        = var.controltower_namespace
+      name        = var.controltower_db_namespace
       environment = var.environment_name
       managed-by  = "terraform"
     }
@@ -63,7 +63,7 @@ resource "kubectl_manifest" "controltower_db_init_script" {
   for_each = local.controltower_databases_resolved
 
   yaml_body = templatefile("${path.module}/controltower-config/controltower-db-init-script.yaml", {
-    namespace          = kubernetes_namespace.controltower.metadata[0].name
+    namespace          = kubernetes_db_namespace.controltower.metadata[0].name
     resource_name      = each.value.resource_name
     database_name      = each.value.database_name
     controltower_db_user     = each.value.db_user
@@ -71,7 +71,7 @@ resource "kubectl_manifest" "controltower_db_init_script" {
     controltower_db_schema   = each.value.db_schema
   })
 
-  depends_on = [kubernetes_namespace.controltower]
+  depends_on = [kubernetes_db_namespace.controltower]
 }
 
 # =============================================================================
@@ -79,14 +79,14 @@ resource "kubectl_manifest" "controltower_db_init_script" {
 # =============================================================================
 resource "kubectl_manifest" "controltower_db_admin_secret" {
   yaml_body = templatefile("${path.module}/controltower-config/controltower-db-admin-secret.yaml", {
-    namespace              = kubernetes_namespace.controltower.metadata[0].name
+    namespace              = kubernetes_db_namespace.controltower.metadata[0].name
     postgresql_admin_user  = base64encode(var.postgresql_admin_user)
     postgresql_admin_pass  = base64encode(var.postgresql_admin_password)
     aurora_endpoint        = base64encode(var.aurora_endpoint)
     postgresql_port        = base64encode(tostring(var.postgresql_port))
   })
 
-  depends_on = [kubernetes_namespace.controltower]
+  depends_on = [kubernetes_db_namespace.controltower]
 }
 
 # =============================================================================
@@ -101,7 +101,7 @@ resource "kubectl_manifest" "controltower_db_init_job" {
   for_each = local.controltower_databases_resolved
 
   yaml_body = templatefile("${path.module}/controltower-config/controltower-db-init-job.yaml", {
-    namespace               = kubernetes_namespace.controltower.metadata[0].name
+    namespace               = kubernetes_db_namespace.controltower.metadata[0].name
     resource_name           = each.value.resource_name
     job_name_suffix         = each.value.job_name_suffix
     database_name           = each.value.database_name
@@ -112,7 +112,7 @@ resource "kubectl_manifest" "controltower_db_init_job" {
   })
 
   depends_on = [
-    kubernetes_namespace.controltower,
+    kubernetes_db_namespace.controltower,
     kubectl_manifest.controltower_db_init_script,
     kubectl_manifest.controltower_db_admin_secret
   ]
@@ -127,7 +127,7 @@ resource "null_resource" "wait_for_controltower_db_init" {
   triggers = {
     job_id    = kubectl_manifest.controltower_db_init_job[each.key].id
     job_name  = "controltower-db-init-${each.value.resource_name}-${each.value.job_name_suffix}"
-    namespace = var.controltower_namespace
+    namespace = var.controltower_db_namespace
   }
 
   provisioner "local-exec" {

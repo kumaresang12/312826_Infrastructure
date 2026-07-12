@@ -132,6 +132,7 @@ module "canvas" {
   codegen_apps_container_insights      = var.codegen_apps_container_insights
 
   # Canvas Module Aurora Database Configuration
+  canvas_db_namespace = var.canvas_db_namespace
   canvas_databases = var.canvas_databases
   
   # Canvas Module Aurora/PostgreSQL Configuration
@@ -196,8 +197,9 @@ module "control_tower" {
 
   # Kubernetes namespace
   controltower_namespace = var.controltower_namespace
-
+  
   # Control Tower Module Aurora Database Configuration
+  controltower_db_namespace = var.controltower_db_namespace
   controltower_databases = var.controltower_databases
   
   # Control Tower Module Aurora/PostgreSQL Configuration
@@ -244,8 +246,10 @@ module "enterprise_memory" {
 
   # Kubernetes namespace
   enterprisememory_namespace = var.enterprisememory_namespace
+  
 
   # Enterprise Memory Module Aurora Database Configuration
+  enterprisememory_db_namespace = var.enterprisememory_db_namespace
   enterprisememory_databases = var.enterprisememory_databases
   
   # Enterprise Memory Module Aurora/PostgreSQL Configuration
@@ -295,6 +299,7 @@ module "tools" {
   tools_namespace = var.tools_namespace
 
   # Tools Module Aurora Database Configuration
+  tools_db_namespace = var.tools_db_namespace
   tools_databases = var.tools_databases
 
   # Tools Module Aurora/PostgreSQL Configuration
@@ -351,6 +356,7 @@ module "integration_hub" {
   integration_hub_namespace = var.integration_hub_namespace
 
   # Integration Hub Module Aurora Database Configuration
+  integration_hub_db_namespace = var.integration_hub_db_namespace
   integrationhub_databases = var.integrationhub_databases
   
   # Integration Hub Module Aurora/PostgreSQL Configuration

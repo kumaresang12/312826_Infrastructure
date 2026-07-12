@@ -99,6 +99,12 @@ variable "environment_base_url" {
 # Control Tower Module Aurora Database Configuration
 # =============================================================================
 
+variable "controltower_db_namespace" {
+  description = "Kubernetes namespace for Control Tower DB"
+  type        = string
+  default     = "control-tower"
+}
+
 variable "controltower_databases" {
   description = "Control Tower databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
   type = map(object({
@@ -169,7 +175,6 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
-
 
 variable "controltower_namespace" {
   description = "Kubernetes namespace for Control Tower"

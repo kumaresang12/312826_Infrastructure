@@ -149,6 +149,11 @@ output "integrationhub_namespace" {
   value       = kubernetes_namespace.integrationhub.metadata[0].name
 }
 
+output "integration_hub_db_namespace" {
+  description = "Kubernetes namespace where Integration Hub DB is deployed"
+  value       = kubernetes_db_namespace.integrationhub.metadata[0].name
+}
+
 output "ssm_integrationhub_db_user_paths" {
   description = "SSM parameter paths for Integration Hub database usernames (by logical key)"
   value       = { for k, v in aws_ssm_parameter.integrationhub_db_user : k => v.name }
