@@ -2,14 +2,9 @@
 # Outputs for Canvas Submodule
 # =============================================================================
 
-output "canvas_namespace" {
-  description = "Kubernetes namespace where Canvas resources are deployed"
-  value       = kubernetes_namespace.canvas.metadata[0].name
-}
-
 output "canvas_db_namespace" {
   description = "Kubernetes namespace where Canvas DB resources are deployed"
-  value       = kubernetes_db_namespace.canvas.metadata[0].name
+  value       = kubernetes_namespace.canvas_db.metadata[0].name
 }
 
 output "canvas_url" {

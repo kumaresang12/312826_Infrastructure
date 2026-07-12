@@ -2,14 +2,9 @@
 # Outputs for Tools Submodule
 # =============================================================================
 
-output "tools_namespace" {
-	description = "Kubernetes namespace where Tools is deployed"
-	value       = kubernetes_namespace.tools.metadata[0].name
-}
-
 output "tools_db_namespace" {
 	description = "Kubernetes namespace where Tools is deployed"
-	value       = kubernetes_db_namespace.tools.metadata[0].name
+	value       = kubernetes_namespace.tools_db.metadata[0].name
 }
 
 output "ssm_tools_db_user_paths" {

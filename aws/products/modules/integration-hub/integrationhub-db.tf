@@ -44,7 +44,7 @@ locals {
 # =============================================================================
 # Create the Integration Hub DB Namespace
 # =============================================================================
-resource "kubernetes_db_namespace" "integrationhub" {
+resource "kubernetes_namespace" "integrationhub_db" {
   metadata {
     name = var.integration_hub_db_namespace
 
@@ -63,7 +63,7 @@ resource "kubectl_manifest" "integrationhub_db_init_script" {
   for_each = local.integrationhub_databases_resolved
 
   yaml_body = templatefile("${path.module}/integrationhub-config/integrationhub-db-init-script.yaml", {
-    namespace          = kubernetes_db_namespace.integrationhub.metadata[0].name
+    namespace          = kubernetes_namespace.integrationhub_db.metadata[0].name
     resource_name      = each.value.resource_name
     database_name      = each.value.database_name
     integrationhub_db_user     = each.value.db_user
@@ -71,7 +71,7 @@ resource "kubectl_manifest" "integrationhub_db_init_script" {
     integrationhub_db_schema   = each.value.db_schema
   })
 
-  depends_on = [kubernetes_db_namespace.integrationhub]
+  depends_on = [kubernetes_namespace.integrationhub]
 }
 
 # =============================================================================
@@ -79,14 +79,14 @@ resource "kubectl_manifest" "integrationhub_db_init_script" {
 # =============================================================================
 resource "kubectl_manifest" "integrationhub_db_admin_secret" {
   yaml_body = templatefile("${path.module}/integrationhub-config/integrationhub-db-admin-secret.yaml", {
-    namespace              = kubernetes_db_namespace.integrationhub.metadata[0].name
+    namespace              = kubernetes_namespace.integrationhub_db.metadata[0].name
     postgresql_admin_user  = base64encode(var.postgresql_admin_user)
     postgresql_admin_pass  = base64encode(var.postgresql_admin_password)
     aurora_endpoint        = base64encode(var.aurora_endpoint)
     postgresql_port        = base64encode(tostring(var.postgresql_port))
   })
 
-  depends_on = [kubernetes_db_namespace.integrationhub]
+  depends_on = [kubernetes_namespace.integrationhub]
 }
 
 # =============================================================================
@@ -101,7 +101,7 @@ resource "kubectl_manifest" "integrationhub_db_init_job" {
   for_each = local.integrationhub_databases_resolved
 
   yaml_body = templatefile("${path.module}/integrationhub-config/integrationhub-db-init-job.yaml", {
-    namespace               = kubernetes_db_namespace.integrationhub.metadata[0].name
+    namespace               = kubernetes_namespace.integrationhub_db.metadata[0].name
     resource_name           = each.value.resource_name
     job_name_suffix         = each.value.job_name_suffix
     database_name           = each.value.database_name
@@ -112,7 +112,7 @@ resource "kubectl_manifest" "integrationhub_db_init_job" {
   })
 
   depends_on = [
-    kubernetes_db_namespace.integrationhub,
+    kubernetes_namespace.integrationhub,
     kubectl_manifest.integrationhub_db_init_script,
     kubectl_manifest.integrationhub_db_admin_secret
   ]

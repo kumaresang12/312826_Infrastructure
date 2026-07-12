@@ -44,7 +44,7 @@ locals {
 # =============================================================================
 # Create the Control Tower DB Namespace
 # =============================================================================
-resource "kubernetes_db_namespace" "controltower" {
+resource "kubernetes_namespace" "controltower_db" {
   metadata {
     name = var.controltower_db_namespace
 
@@ -63,7 +63,7 @@ resource "kubectl_manifest" "controltower_db_init_script" {
   for_each = local.controltower_databases_resolved
 
   yaml_body = templatefile("${path.module}/controltower-config/controltower-db-init-script.yaml", {
-    namespace          = kubernetes_db_namespace.controltower.metadata[0].name
+    namespace          = kubernetes_namespace.controltower_db.metadata[0].name
     resource_name      = each.value.resource_name
     database_name      = each.value.database_name
     controltower_db_user     = each.value.db_user
@@ -71,7 +71,7 @@ resource "kubectl_manifest" "controltower_db_init_script" {
     controltower_db_schema   = each.value.db_schema
   })
 
-  depends_on = [kubernetes_db_namespace.controltower]
+  depends_on = [kubernetes_namespace.controltower_db]
 }
 
 # =============================================================================
@@ -79,14 +79,14 @@ resource "kubectl_manifest" "controltower_db_init_script" {
 # =============================================================================
 resource "kubectl_manifest" "controltower_db_admin_secret" {
   yaml_body = templatefile("${path.module}/controltower-config/controltower-db-admin-secret.yaml", {
-    namespace              = kubernetes_db_namespace.controltower.metadata[0].name
+    namespace              = kubernetes_namespace.controltower_db.metadata[0].name
     postgresql_admin_user  = base64encode(var.postgresql_admin_user)
     postgresql_admin_pass  = base64encode(var.postgresql_admin_password)
     aurora_endpoint        = base64encode(var.aurora_endpoint)
     postgresql_port        = base64encode(tostring(var.postgresql_port))
   })
 
-  depends_on = [kubernetes_db_namespace.controltower]
+  depends_on = [kubernetes_namespace.controltower_db]
 }
 
 # =============================================================================
@@ -101,7 +101,7 @@ resource "kubectl_manifest" "controltower_db_init_job" {
   for_each = local.controltower_databases_resolved
 
   yaml_body = templatefile("${path.module}/controltower-config/controltower-db-init-job.yaml", {
-    namespace               = kubernetes_db_namespace.controltower.metadata[0].name
+    namespace               = kubernetes_namespace.controltower_db.metadata[0].name
     resource_name           = each.value.resource_name
     job_name_suffix         = each.value.job_name_suffix
     database_name           = each.value.database_name
@@ -112,7 +112,7 @@ resource "kubectl_manifest" "controltower_db_init_job" {
   })
 
   depends_on = [
-    kubernetes_db_namespace.controltower,
+    kubernetes_namespace.controltower_db,
     kubectl_manifest.controltower_db_init_script,
     kubectl_manifest.controltower_db_admin_secret
   ]

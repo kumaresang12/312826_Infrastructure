@@ -59,14 +59,9 @@ output "ssm_keycloak_url_path" {
 # Control Tower Module Aurora Database Outputs
 # =============================================================================
 
-output "controltower_namespace" {
-  description = "Kubernetes namespace where Control Tower is deployed"
-  value       = kubernetes_namespace.controltower.metadata[0].name
-}
-
 output "controltower_db_namespace" {
   description = "Kubernetes namespace where Control Tower DB is deployed"
-  value       = kubernetes_db_namespace.controltower.metadata[0].name
+  value       = kubernetes_namespace.controltower_db.metadata[0].name
 }
 
 output "ssm_controltower_db_user_paths" {
