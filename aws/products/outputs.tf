@@ -317,11 +317,6 @@ output "enterprisememory_database_passwords" {
 # Integration Hub Aurora Database Outputs
 # =============================================================================
 
-output "integrationhub_namespace" {
-  description = "Kubernetes namespace where Integration Hub is deployed"
-  value       = var.enable_integration_hub ? module.integration_hub[0].integration_hub_namespace : null
-}
-
 output "integration_hub_db_namespace" {
   description = "Kubernetes namespace where Integration Hub DB is deployed"
   value       = var.enable_integration_hub ? module.integration_hub[0].integration_hub_db_namespace : null
