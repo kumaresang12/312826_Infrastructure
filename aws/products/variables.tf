@@ -391,31 +391,31 @@ variable "tags" {
 variable "canvas_db_namespace" {
   description = "Kubernetes namespace for canvasdb"
   type        = string
-  default     = "tools"
+  default     = "canvas-db"
 }
 
 variable "tools_db_namespace" {
   description = "Kubernetes namespace for toolsdb"
   type        = string
-  default     = "tools"
+  default     = "tools-db"
 }
 
 variable "controltower_db_namespace" {
   description = "Kubernetes namespace for controltowerdb"
   type        = string
-  default     = "control-tower"
+  default     = "controltower-db"
 }
 
 variable "enterprisememory_db_namespace" {
   description = "Kubernetes namespace for enterprisememorydb"
   type        = string
-  default     = "enterprise-memory"
+  default     = "enterprisememory-db"
 }
 
 variable "integration_hub_db_namespace" {
   description = "Kubernetes namespace for integrationhubdb"
   type        = string
-  default     = "integration-hub"
+  default     = "integrationhub-db"
 }
 
 variable "canvas_databases" {
