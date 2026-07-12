@@ -71,7 +71,7 @@ resource "kubectl_manifest" "enterprisememory_db_init_script" {
     enterprisememory_db_schema   = each.value.db_schema
   })
 
-  depends_on = [kubernetes_namespace.enterprisememory]
+  depends_on = [kubernetes_namespace.enterprisememory_db]
 }
 
 # =============================================================================
@@ -86,7 +86,7 @@ resource "kubectl_manifest" "enterprisememory_db_admin_secret" {
     postgresql_port        = base64encode(tostring(var.postgresql_port))
   })
 
-  depends_on = [kubernetes_namespace.enterprisememory]
+  depends_on = [kubernetes_namespace.enterprisememory_db]
 }
 
 # =============================================================================
@@ -112,7 +112,7 @@ resource "kubectl_manifest" "enterprisememory_db_init_job" {
   })
 
   depends_on = [
-    kubernetes_namespace.enterprisememory,
+    kubernetes_namespace.enterprisememory_db,
     kubectl_manifest.enterprisememory_db_init_script,
     kubectl_manifest.enterprisememory_db_admin_secret
   ]

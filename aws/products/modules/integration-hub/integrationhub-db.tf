@@ -71,7 +71,7 @@ resource "kubectl_manifest" "integrationhub_db_init_script" {
     integrationhub_db_schema   = each.value.db_schema
   })
 
-  depends_on = [kubernetes_namespace.integrationhub]
+  depends_on = [kubernetes_namespace.integrationhub_db]
 }
 
 # =============================================================================
@@ -86,7 +86,7 @@ resource "kubectl_manifest" "integrationhub_db_admin_secret" {
     postgresql_port        = base64encode(tostring(var.postgresql_port))
   })
 
-  depends_on = [kubernetes_namespace.integrationhub]
+  depends_on = [kubernetes_namespace.integrationhub_db]
 }
 
 # =============================================================================
@@ -112,7 +112,7 @@ resource "kubectl_manifest" "integrationhub_db_init_job" {
   })
 
   depends_on = [
-    kubernetes_namespace.integrationhub,
+    kubernetes_namespace.integrationhub_db,
     kubectl_manifest.integrationhub_db_init_script,
     kubectl_manifest.integrationhub_db_admin_secret
   ]
