@@ -96,6 +96,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
 
   # Create via Neptune native API
   provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
     command = <<-EOF
       set -e
 
@@ -300,7 +301,8 @@ for e in data.get('Events', []):
 
   # Delete via Neptune native API
   provisioner "local-exec" {
-    when = destroy
+    when        = destroy
+    interpreter = ["bash", "-c"]
     command = <<-EOF
       set -e
 
