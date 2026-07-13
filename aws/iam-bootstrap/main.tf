@@ -1019,8 +1019,9 @@ resource "aws_iam_role_policy" "kms_access" {
 # =============================================================================
 # Neptune Graph Access Policy
 # =============================================================================
-# Required for Neptune Analytics Graph management
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Required for Neptune Analytics Graph management.
+# Implemented as an inline policy (aws_iam_role_policy) to avoid hitting the
+# PoliciesPerRole quota of 10 managed policies per IAM role.
 
 data "aws_iam_policy_document" "neptune_graph_access" {
   count = var.enable_neptune_graph_access ? 1 : 0
