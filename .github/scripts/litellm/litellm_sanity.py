@@ -1282,6 +1282,35 @@ def _format_http_error_summary(e: HTTPError, response_body: str) -> str:
     return http_summary
 
 
+def _extract_image_generation_reason(payload: dict) -> str:
+    """Extract a concise reason from image-generation payloads without image items."""
+    if not isinstance(payload, dict):
+        return ""
+
+    error_obj = payload.get("error")
+    if isinstance(error_obj, dict):
+        error_message = error_obj.get("message")
+        if isinstance(error_message, str) and error_message.strip():
+            return mask_sensitive_data(error_message.strip())[:160]
+
+    for key in ("message", "detail", "reason"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return mask_sensitive_data(value.strip())[:160]
+
+    warnings = payload.get("warnings")
+    if isinstance(warnings, list) and warnings:
+        first_warning = warnings[0]
+        if isinstance(first_warning, str) and first_warning.strip():
+            return mask_sensitive_data(first_warning.strip())[:160]
+        if isinstance(first_warning, dict):
+            warning_message = first_warning.get("message")
+            if isinstance(warning_message, str) and warning_message.strip():
+                return mask_sensitive_data(warning_message.strip())[:160]
+
+    return ""
+
+
 def _check_chat_completion(
     model_name: str,
     litellm_endpoint: str,
@@ -1640,10 +1669,17 @@ def _check_imaging_completion(
             data: dict = json.loads(body)
             items: list = data.get("data", [])
             if not items:
+                masked_body = mask_sensitive_data(body)
+                response_reason = _extract_image_generation_reason(data)
                 response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_logger.debug("Image generation returned no image items for model '%s'", model_name)
+                run_logger.debug("Response details: %s", masked_body)
                 run_results.add_failed(
                     function_name,
-                    f"endpoint={images_url}; response contained no image items",
+                    (
+                        f"endpoint={images_url}; response contained no image items; "
+                        f"response_reason={response_reason if response_reason else 'details not provided'}"
+                    ),
                     response_time_ms,
                     test_case=test_case,
                 )
@@ -1652,10 +1688,20 @@ def _check_imaging_completion(
             first_item = items[0] if isinstance(items[0], dict) else {}
             has_image = bool(first_item.get("url") or first_item.get("b64_json"))
             if not has_image:
+                masked_body = mask_sensitive_data(body)
+                response_reason = _extract_image_generation_reason(data)
                 response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_logger.debug(
+                    "Image generation returned first item without url/b64_json for model '%s'",
+                    model_name,
+                )
+                run_logger.debug("Response details: %s", masked_body)
                 run_results.add_failed(
                     function_name,
-                    f"endpoint={images_url}; first image item missing both url and b64_json",
+                    (
+                        f"endpoint={images_url}; first image item missing both url and b64_json; "
+                        f"response_reason={response_reason if response_reason else 'details not provided'}"
+                    ),
                     response_time_ms,
                     test_case=test_case,
                 )
