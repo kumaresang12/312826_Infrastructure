@@ -1333,7 +1333,35 @@ def _extract_image_generation_reason(payload: dict) -> str:
             if isinstance(warning_message, str) and warning_message.strip():
                 return mask_sensitive_data(warning_message.strip())[:160]
 
-    return ""
+    # Fallback diagnostics for payloads that omit explicit error fields.
+    diagnostics: list[str] = []
+
+    usage = payload.get("usage")
+    if isinstance(usage, dict):
+        output_tokens = usage.get("output_tokens")
+        total_tokens = usage.get("total_tokens")
+        input_tokens = usage.get("input_tokens")
+        if isinstance(output_tokens, int):
+            diagnostics.append(f"usage.output_tokens={output_tokens}")
+        if isinstance(total_tokens, int):
+            diagnostics.append(f"usage.total_tokens={total_tokens}")
+        if isinstance(input_tokens, int):
+            diagnostics.append(f"usage.input_tokens={input_tokens}")
+
+    data_items = payload.get("data")
+    if isinstance(data_items, list):
+        diagnostics.append(f"data_items={len(data_items)}")
+        if not data_items and isinstance(usage, dict) and usage.get("output_tokens") == 0:
+            diagnostics.append("provider returned empty output")
+        if data_items and isinstance(data_items[0], dict):
+            first_item_keys = sorted(str(key) for key in data_items[0].keys())
+            if first_item_keys:
+                diagnostics.append(f"first_item_keys={first_item_keys[:5]}")
+
+    if diagnostics:
+        return mask_sensitive_data("; ".join(diagnostics))[:160]
+
+    return "payload contained no explicit error details"
 
 
 def _check_chat_completion(
@@ -1665,13 +1693,12 @@ def _check_imaging_completion(
         "pixel art portal to the Feywild opening in a glowing mushroom grove, 8-bit style, chunky pixels"
     )
 
-    # A simple default prompt that should be safe and low-cost in all environments, used as a fallback
-    # in production to avoid potential content policy issues and minimise token usage.
-    _DEFAULT_TEST_PROMPT: Final[str] = "generate a single pixel of a random color"
+    # A simple, deterministic default image generation prompt to reduce provider variability
+    # while staying policy-safe for broad image-model compatibility checks.
+    _DEFAULT_TEST_PROMPT: Final[str] = "A green triangle on a plain white background, flat icon style, no text."
 
-    # Use a random pixel-art prompt for dev/test environments to better exercise the model's capabilities,
-    # but fall back to a simple default prompt in production to minimise token usage and avoid potential
-    # content policy issues with more complex prompts.
+    # Use a random pixel-art prompt for dev/test environments to better exercise model behavior,
+    # but fall back to the deterministic default prompt in other environments to keep checks stable.
     test_prompt = (
         random.choice(_TEST_PROMPTS)
         if _base.ENVIRONMENT_NAME == "devops18"
