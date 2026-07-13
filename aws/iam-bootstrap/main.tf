@@ -1089,17 +1089,40 @@ data "aws_iam_policy_document" "neptune_graph_access" {
 
   # Cloud Control API permissions for AWSCC Terraform provider
   # Required by awscc_neptunegraph_private_graph_endpoint
+  #statement {
+  #  sid    = "CloudControlAPIAccess"
+  #  effect = "Allow"
+  #  actions = [
+  #    "cloudformation:GetResource",
+  #    "cloudformation:CreateResource",
+  #    "cloudformation:UpdateResource",
+  #    "cloudformation:DeleteResource",
+  #    "cloudformation:ListResources",
+  #    "cloudformation:GetResourceRequestStatus",
+  #    "cloudformation:ListResourceRequests"
+  #  ]
+  #  resources = ["*"]
+  #}
+
+
+# Route 53 permissions required by Neptune Analytics to create and associate
+  # the Private Hosted Zone during create-private-graph-endpoint.
+  # Neptune acts on behalf of our session (invokedBy: neptune-graph.amazonaws.com)
+  # and needs these permissions to complete Step 2 & 3 of endpoint creation.
   statement {
-    sid    = "CloudControlAPIAccess"
+    sid    = "Route53ForNeptunePrivateHostedZone"
     effect = "Allow"
     actions = [
-      "cloudformation:GetResource",
-      "cloudformation:CreateResource",
-      "cloudformation:UpdateResource",
-      "cloudformation:DeleteResource",
-      "cloudformation:ListResources",
-      "cloudformation:GetResourceRequestStatus",
-      "cloudformation:ListResourceRequests"
+      "route53:CreateHostedZone",
+      "route53:DeleteHostedZone",
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListHostedZonesByName",
+      "route53:ChangeResourceRecordSets",
+      "route53:ListResourceRecordSets",
+      "route53:AssociateVPCWithHostedZone",
+      "route53:DisassociateVPCFromHostedZone",
+      "route53:GetChange"
     ]
     resources = ["*"]
   }
