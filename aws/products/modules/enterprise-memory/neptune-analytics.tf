@@ -3,7 +3,7 @@
 # =============================================================================
 # Creates a Neptune Analytics Graph database for Enterprise Memory with:
 # - Empty graph with zero replicas and 32 m-NCU capacity
-# - Private VPC endpoint via aws_vpc_endpoint (see neptune-analytics-private-endpoint.tf)
+# - Private Graph Endpoint via Neptune API (see neptune-analytics-private-graph-endpoint-cf.tf)
 # - Deletion protection enabled
 # - No public connectivity
 #
