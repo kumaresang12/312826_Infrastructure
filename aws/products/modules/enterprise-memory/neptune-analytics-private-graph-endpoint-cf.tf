@@ -296,7 +296,8 @@ for e in data.get('Events', []):
 
   # Delete via Neptune native API
   provisioner "local-exec" {
-    when = destroy
+    when        = destroy
+    interpreter = ["bash", "-c"]
     command = <<-EOF
       set -e
 
