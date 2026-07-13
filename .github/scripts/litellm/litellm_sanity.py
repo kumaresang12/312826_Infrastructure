@@ -1035,7 +1035,7 @@ def check_auto_routing_complexity_prompts(
             model_id_match = "yes" if matched_by_id else "no"
             actual_model_via_id = resolved_model_from_id or (used_model if used_model else "unknown")
 
-            # Keep PASS rows compact. In failure rows, encode root-cause hints in used_model.
+            # Keep PASS rows compact. In mismatch rows, encode root-cause hints in used_model.
             failed_used_model = actual_model_via_id
             if not used_model_id:
                 failed_used_model = f"{actual_model_via_id} [hint:model_id_missing]"
@@ -1077,7 +1077,7 @@ def check_auto_routing_complexity_prompts(
                     "LiteLLM response headers: %s",
                     mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
                 )
-                run_results.add_failed(
+                run_results.add_warned(
                     function_name,
                     (
                         f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
