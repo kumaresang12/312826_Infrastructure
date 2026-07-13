@@ -7,7 +7,7 @@
 # -----------------------------------------------------------------------------
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -72,6 +72,12 @@ variable "enable_enterprise_memory" {
   description = "Enable Enterprise Memory product deployment"
   type        = bool
   default     = false
+}
+
+variable "neptune_endpoint_recreate_date" {
+  description = "Bump this date (YYYY-MM-DD) to force Neptune private graph endpoint recreation"
+  type        = string
+  default     = "2026-07-10"
 }
 
 variable "enable_integration_hub" {
@@ -237,7 +243,7 @@ variable "enable_codegen_apps" {
 }
 
 variable "codegen_apps_base_domain" {
-  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, defaults to '$${environment_name}.apps.$${domain_name}'."
+  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, automatically constructed as '$${subdomain_name}-codegen-apps.$${domain_name}' (uses subdomain_name from SSM or environment_name as fallback)."
   type        = string
   default     = ""
 }
@@ -300,6 +306,12 @@ variable "integration_hub_path" {
   description = "URL path for Integration Hub (e.g., /integration-hub)"
   type        = string
   default     = "/riai/integration-hub"
+}
+
+variable "ih_agents_base_domain" {
+  description = "Base domain for ih-agent host names. If empty, automatically constructed as '$${subdomain_name}-ih-agents.$${domain_name}' (uses subdomain_name from SSM or environment_name as fallback)."
+  type        = string
+  default     = ""
 }
 
 variable "ih_agents_acm_certificate_arn" {
@@ -379,8 +391,38 @@ variable "tags" {
 }
 
 # -----------------------------------------------------------------------------
-# Canvas Module Aurora Database Configuration
+# Module Aurora Database Configuration
 # -----------------------------------------------------------------------------
+
+variable "canvas_db_namespace" {
+  description = "Kubernetes namespace for canvasdb"
+  type        = string
+  default     = "canvas-db"
+}
+
+variable "tools_db_namespace" {
+  description = "Kubernetes namespace for toolsdb"
+  type        = string
+  default     = "tools-db"
+}
+
+variable "controltower_db_namespace" {
+  description = "Kubernetes namespace for controltowerdb"
+  type        = string
+  default     = "controltower-db"
+}
+
+variable "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace for enterprisememorydb"
+  type        = string
+  default     = "enterprisememory-db"
+}
+
+variable "integration_hub_db_namespace" {
+  description = "Kubernetes namespace for integrationhubdb"
+  type        = string
+  default     = "integrationhub-db"
+}
 
 variable "canvas_databases" {
   description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."

@@ -9,6 +9,10 @@ locals {
   # - resource_type: 2-3 char code matching AWS standards (eks, sql, efs, alb, tg, etc.)
   # =============================================================================
   
+  # Subdomain for external URLs (defaults to environment_name if not specified)
+  # This allows decoupling external URLs from internal identifiers for Blue-Green deployments
+  subdomain_name = var.subdomain_name != "" ? var.subdomain_name : var.environment_name
+  
   # Base naming prefix
   name_prefix = "${var.environment_name}-${lower(var.client_id)}"
   
@@ -27,7 +31,7 @@ locals {
   # =============================================================================
   # Dynamic URL Construction
   # Pattern: https://{environment_name}.{domain_name}
-  # Example: https://devops03.riai.accenture.com
+  # Example: https://devops18.riai.accenture.com
   # 
   # NOTE: Module-specific URLs (keycloak, temporal, milvus, opa) are managed
   # by their respective modules, not foundation. Foundation only provides
@@ -38,8 +42,9 @@ locals {
   url_protocol = var.enable_https ? "https" : "http"
   
   # Base URL for the environment (e.g., https://devops03.riai.accenture.com)
+  # Uses subdomain_name (defaults to environment_name) to support Blue-Green deployments
   # Returns empty string if domain_name is not configured
-  environment_base_url = var.domain_name != "" ? "${local.url_protocol}://${var.environment_name}.${var.domain_name}" : ""
+  environment_base_url = var.domain_name != "" ? "${local.url_protocol}://${local.subdomain_name}.${var.domain_name}" : ""
 
   # =============================================================================
   # Common tags for all resources

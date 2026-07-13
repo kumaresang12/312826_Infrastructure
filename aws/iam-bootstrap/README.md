@@ -242,6 +242,7 @@ tags = {
 | `enable_iam_access` | Enable IAM permissions | `bool` | `true` | no |
 | `enable_vpc_access` | Enable VPC permissions | `bool` | `true` | no |
 | `enable_rds_access` | Enable RDS/Aurora permissions | `bool` | `true` | no |
+| `enable_neptune_graph_access` | Enable Neptune Analytics Graph permissions | `bool` | `true` | no |
 | `enable_efs_access` | Enable EFS permissions | `bool` | `true` | no |
 | `enable_secrets_manager_access` | Enable Secrets Manager | `bool` | `true` | no |
 | `enable_kms_access` | Enable KMS permissions | `bool` | `true` | no |

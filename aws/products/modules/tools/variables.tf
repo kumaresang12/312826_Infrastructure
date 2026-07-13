@@ -12,7 +12,7 @@
 # -----------------------------------------------------------------------------
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -112,7 +112,7 @@ variable "tools_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }
@@ -120,6 +120,12 @@ variable "environment_base_url" {
 # =============================================================================
 # Tools Module Aurora Database Configuration
 # =============================================================================
+
+variable "tools_db_namespace" {
+  description = "Kubernetes namespace for Tools DB"
+  type        = string
+  default     = "tools-db"
+}
 
 variable "tools_databases" {
   description = "Tools databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."

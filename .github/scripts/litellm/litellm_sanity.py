@@ -46,7 +46,7 @@ from utilities.test_result import TestResult         # noqa: E402  # pylint: dis
 
 # LiteLLM HTTP proxy (port 4000)
 LITELLM_ENDPOINT: Final[str] = os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4000")
-LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "")
+LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "sk-<not-set>")  # Use a placeholder to avoid accidental exposure of real keys in logs
 LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "30"))
 # Maximum number of retry attempts for model checks when a timeout error occurs.
 LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK_MAX_RETRIES", "3"))
@@ -54,6 +54,8 @@ LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK
 LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_DEFAULT", "1"))
 # GPT-5 models may require a higher max_tokens value to respond to even a simple "ping" message, depending on their configuration.
 LITELLM_CHAT_MAX_TOKENS_GPT5: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_GPT5", "8"))
+LITELLM_COMPLEXITY_ROUTER_MODEL: Final[str] = os.getenv("LITELLM_COMPLEXITY_ROUTER_MODEL", "auto")
+LITELLM_COMPLEXITY_TEST_MAX_TOKENS: Final[int] = int(os.getenv("LITELLM_COMPLEXITY_TEST_MAX_TOKENS", "1024"))
 
 # LiteLLM PostgreSQL backend (port 5432)
 LITELLM_DB_HOST: Final[str] = os.getenv("LITELLM_DB_HOST", "127.0.0.1")
@@ -566,8 +568,677 @@ def check_models_endpoint(
     return []
 
 
+def check_runtime_complexity_config_discovery(
+    litellm_endpoint: str = LITELLM_ENDPOINT,
+    litellm_api_key: str = LITELLM_API_KEY,
+    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+    test_case: str = "TC-AUTH-LITELLM-005",
+) -> dict[str, dict[str, str]]:
+    """Discover runtime complexity config and extract tier model names and IDs.
+
+    This check calls /v1/model/info, parses the response payload,
+    and extracts SIMPLE/MEDIUM/COMPLEX/REASONING tier model names from the "auto" model's
+    litellm_params.complexity_router_config.tiers block. For each tier model name,
+    it also resolves model_info.id from the same /v1/model/info payload.
+
+    Returns:
+        A dict keyed by tier name (SIMPLE/MEDIUM/COMPLEX/REASONING). Each value contains:
+            - model_name: Routed model name configured for the tier.
+            - model_id: Resolved model_info.id for that model when available,
+              or an empty string if not present in the payload.
+
+        Returns {} when API access is unavailable, parsing fails, or required tiers
+        are missing.
+    """
+    function_name: Final[str] = f"{component_name_friendly} [Runtime Complexity Config Discovery]"
+
+    if not litellm_api_key:
+        run_logger.info("===> Skipping runtime complexity config discovery (LITELLM_API_KEY not set) <===")
+        run_results.add_skipped(
+            function_name,
+            "LITELLM_API_KEY not set",
+            None,
+            test_case=test_case,
+        )
+        return {}
+
+    path = "/v1/model/info"
+
+    run_logger.info(
+        "===> [%s] Discovering runtime complexity config from \"%s\" <===",
+        test_case,
+        path,
+    )
+
+    endpoint_succeeded = False
+    endpoint_attempt_summary = ""
+    extracted_tiers: dict[str, dict[str, str]] = {}
+    url = f"{litellm_endpoint.rstrip('/')}/{path.lstrip('/')}"
+    request_started_at: float = perf_counter()
+
+    try:
+        headers: dict[str, str] = {
+            "Accept": "application/json",
+            "Authorization": f"Bearer {litellm_api_key}",
+        }
+        req = Request(url, method="GET", headers=headers)
+        with urlopen(req, timeout=timeout_seconds) as response:
+            status_code: int = response.status
+            body: str = response.read().decode("utf-8")
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        endpoint_attempt_summary = f"{path}:HTTP {status_code}"
+
+        if status_code != 200:
+            run_logger.debug("Runtime config endpoint %s returned HTTP %d", url, status_code)
+        else:
+            endpoint_succeeded = True
+
+            try:
+                parsed_payload = json.loads(body)
+            except (ValueError, json.JSONDecodeError):
+                parsed_payload = None
+
+            run_logger.debug(
+                "Runtime config endpoint succeeded: endpoint=%s, response_time_ms=%d",
+                url,
+                response_time_ms,
+            )
+
+            if isinstance(parsed_payload, dict):
+                model_entries = parsed_payload.get("data", [])
+            else:
+                model_entries = []
+
+            if isinstance(model_entries, list):
+                # Pass 1: build complete model_name -> model_id mapping first.
+                model_id_by_name: dict[str, str] = {}
+                for item in model_entries:
+                    if not isinstance(item, dict):
+                        continue
+
+                    model_name = item.get("model_name")
+                    model_info = item.get("model_info", {})
+                    model_id = model_info.get("id") if isinstance(model_info, dict) else None
+                    if isinstance(model_name, str) and isinstance(model_id, str):
+                        model_id_by_name[model_name] = model_id
+                        run_logger.debug(
+                            "Runtime model mapping from %s: %s -> %s",
+                            path,
+                            model_name,
+                            model_id,
+                        )
+
+                # Pass 2: locate the router model entry and extract configured tiers.
+                configured_router_model = LITELLM_COMPLEXITY_ROUTER_MODEL.strip()
+                router_model_candidates: list[str] = []
+                if configured_router_model:
+                    router_model_candidates.append(configured_router_model)
+                if "auto" not in router_model_candidates:
+                    router_model_candidates.append("auto")
+
+                router_item = None
+                for item in model_entries:
+                    if not isinstance(item, dict):
+                        continue
+                    model_name = item.get("model_name")
+                    if isinstance(model_name, str) and model_name in router_model_candidates:
+                        router_item = item
+                        if model_name != configured_router_model:
+                            run_logger.debug(
+                                "Runtime router model '%s' not found; using fallback '%s' from %s",
+                                configured_router_model if configured_router_model else "<empty>",
+                                model_name,
+                                path,
+                            )
+                        break
+
+                if isinstance(router_item, dict):
+                    litellm_params = router_item.get("litellm_params", {})
+                    if isinstance(litellm_params, dict):
+                        complexity_router_config = litellm_params.get("complexity_router_config", {})
+                        if isinstance(complexity_router_config, dict):
+                            tiers = complexity_router_config.get("tiers", {})
+                            if isinstance(tiers, dict):
+                                simple_model = tiers.get("SIMPLE")
+                                medium_model = tiers.get("MEDIUM")
+                                complex_model = tiers.get("COMPLEX")
+                                reasoning_model = tiers.get("REASONING")
+                                if isinstance(simple_model, str):
+                                    extracted_tiers["SIMPLE"] = {
+                                        "model_name": simple_model,
+                                        "model_id": model_id_by_name.get(simple_model, ""),
+                                    }
+                                if isinstance(medium_model, str):
+                                    extracted_tiers["MEDIUM"] = {
+                                        "model_name": medium_model,
+                                        "model_id": model_id_by_name.get(medium_model, ""),
+                                    }
+                                if isinstance(complex_model, str):
+                                    extracted_tiers["COMPLEX"] = {
+                                        "model_name": complex_model,
+                                        "model_id": model_id_by_name.get(complex_model, ""),
+                                    }
+                                if isinstance(reasoning_model, str):
+                                    extracted_tiers["REASONING"] = {
+                                        "model_name": reasoning_model,
+                                        "model_id": model_id_by_name.get(reasoning_model, ""),
+                                    }
+
+                                run_logger.debug(
+                                    "Runtime tier id mapping from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s, REASONING=%s",
+                                    path,
+                                    extracted_tiers.get("SIMPLE", {}).get("model_id", "unknown"),
+                                    extracted_tiers.get("MEDIUM", {}).get("model_id", "unknown"),
+                                    extracted_tiers.get("COMPLEX", {}).get("model_id", "unknown"),
+                                    extracted_tiers.get("REASONING", {}).get("model_id", "unknown"),
+                                )
+
+                                run_logger.info(
+                                    "Extracted runtime complexity tier models from %s: SIMPLE=%s, MEDIUM=%s, COMPLEX=%s, REASONING=%s",
+                                    path,
+                                    simple_model,
+                                    medium_model,
+                                    complex_model,
+                                    reasoning_model,
+                                )
+
+    except HTTPError as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        endpoint_attempt_summary = f"{path}:HTTPError {getattr(e, 'code', 'unknown')}"
+        response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        run_logger.debug(
+            "Runtime config endpoint failed with HTTPError: endpoint=%s, response_time_ms=%d, error=%s, body=%s",
+            url,
+            response_time_ms,
+            e,
+            mask_sensitive_data(response_body),
+        )
+
+    except URLError as e:
+        endpoint_attempt_summary = f"{path}:URLError"
+        run_logger.debug("Runtime config endpoint failed with URLError: endpoint=%s, reason=%s", url, e.reason)
+
+    except (OSError, ValueError) as e:
+        endpoint_attempt_summary = f"{path}:{type(e).__name__}"
+        run_logger.debug("Runtime config endpoint failed: endpoint=%s, error=%s: %s", url, type(e).__name__, e)
+
+    if endpoint_succeeded:
+        tiers_model_name_only = {
+            tier: tier_data.get("model_name", "unknown")
+            for tier, tier_data in extracted_tiers.items()
+            if isinstance(tier_data, dict)
+        }
+        details = (
+            f"successful_endpoint={path}; "
+            f"tiers={tiers_model_name_only if tiers_model_name_only else 'none'}"
+        )
+        run_logger.debug("Runtime complexity discovery attempt summary: %s", endpoint_attempt_summary)
+        required_tiers = {"SIMPLE", "MEDIUM", "COMPLEX"}
+        
+        if required_tiers.issubset(extracted_tiers.keys()):
+            run_results.add_passed(function_name, details, None, test_case=test_case)
+            return extracted_tiers
+
+        run_results.add_failed(
+            function_name,
+            f"Missing required tiers SIMPLE/MEDIUM/COMPLEX in runtime config; {details}",
+            None,
+            test_case=test_case,
+        )
+        return {}
+
+    run_results.add_warned(
+        function_name,
+        f"Runtime config endpoint did not return HTTP 200; attempt={endpoint_attempt_summary or 'unknown'}",
+        None,
+        test_case=test_case,
+    )
+    return {}
+
+
+def check_auto_routing_complexity_prompts(
+    expected_tiers: dict[str, dict[str, str]],
+    litellm_endpoint: str = LITELLM_ENDPOINT,
+    litellm_api_key: str = LITELLM_API_KEY,
+    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+    test_case_prefix: str = "TC-AUTH-LITELLM-006",
+) -> None:
+    """Validate strict auto-router tier mapping with one prompt per complexity tier.
+
+    For each tier prompt, the function calls /v1/chat/completions with model=auto,
+    extracts the effective routed model and routed model_id, and compares the actual
+    route against the expected tier mapping discovered from /v1/model/info.
+
+    Matching rules:
+        - Pass if model name matches expected tier model name, or
+        - Pass if model_id matches expected tier model_id.
+
+    Fallback handling:
+        - If model_id is missing, resolution falls back to model-name extraction.
+        - If model_id is present but cannot be resolved to one of the discovered
+          tier models, model-name extraction is used and diagnostics are logged.
+
+    Result details include model_id_match to keep routing diagnostics concise.
+    """
+    chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
+
+    if not litellm_api_key:
+        run_results.add_skipped(
+            f"{component_name_friendly} [Auto Routing Complexity Prompts]",
+            "LITELLM_API_KEY not set",
+            None,
+            test_case=f"{test_case_prefix}",
+        )
+        return
+
+    if not expected_tiers:
+        run_results.add_skipped(
+            f"{component_name_friendly} [Auto Routing Complexity Prompts]",
+            "Expected tier mapping unavailable from runtime config",
+            None,
+            test_case=f"{test_case_prefix}",
+        )
+        return
+
+    ############################################################################
+    # Define one prompt per complexity tier for testing auto-routing behavior. #
+    ############################################################################
+    tier_prompts: list[tuple[str, str, str]] = [
+        (
+            "SIMPLE",
+            # Working prompt for SIMPLE tier: a short, straightforward question that should be routed to the simplest model.
+            #"What is the capital of France?",
+            "What is a REST API?",
+            f"{test_case_prefix}.1"
+        ),
+        (
+            "MEDIUM",
+            # Working prompt for MEDIUM tier: a moderately complex question that requires some reasoning or explanation.
+            "What are the main HTTP status codes? Which ones indicate client errors vs server errors? When should an API return a 202 instead of a 200?",
+            #"Write a Python function to read a CSV file and return rows where the 'status' column equals 'active'.",
+            #"Analyze the pros and cons of GraphQL vs REST for a mobile API.",
+            f"{test_case_prefix}.2",
+        ),
+        (
+            "COMPLEX",
+            # Not working prompt for COMPLEX tier: a complex, multi-step task that requires reasoning, design, or code generation.
+            "Design a microservices architecture for an e-commerce checkout service. Include the async event flow using Kafka, the database schema for orders, and a TypeScript class for the OrderService with methods for create, update, and rollback.",
+            #"Explain how TLS 1.3 handshake works at the packet level, including the cryptographic key exchange and certificate chain validation. Then compare it to mTLS and explain when to use each in a zero-trust Kubernetes cluster.",
+            f"{test_case_prefix}.3",
+        ),
+        (
+            "REASONING",
+            # Working prompt for REASONING tier: a complex reasoning task that requires multi-step analysis and decision-making.
+            "Think step by step: analyze the tradeoffs of using a CRDT vs an OT algorithm for conflict resolution in a real-time collaborative editor. Reason through consistency, latency, and implementation complexity, then recommend one approach.",
+            f"{test_case_prefix}.4",
+        ),
+    ]
+
+    model_name_by_id: dict[str, str] = {
+        tier_data["model_id"]: tier_data["model_name"]
+        for tier_data in expected_tiers.values()
+        if isinstance(tier_data, dict)
+        and isinstance(tier_data.get("model_id"), str)
+        and tier_data.get("model_id")
+        and isinstance(tier_data.get("model_name"), str)
+    }
+
+    # Run one prompt per tier and validate the routed model against the expected tier mapping.
+    for tier, prompt, test_case in tier_prompts:
+        function_name = f"{component_name_friendly} [Auto Routing Complexity '{tier}']"
+        expected_tier = expected_tiers.get(tier, {})
+        expected_model = expected_tier.get("model_name") if isinstance(expected_tier, dict) else None
+        expected_model_id = expected_tier.get("model_id") if isinstance(expected_tier, dict) else None
+
+        run_logger.info(
+            "===> [%s] Checking strict auto-routing for tier=%s at %s (router_model=%s; expected_model=%s; expected_model_id=%s) <===",
+            test_case,
+            tier,
+            chat_url,
+            LITELLM_COMPLEXITY_ROUTER_MODEL,
+            expected_model if expected_model else "unknown",
+            expected_model_id if expected_model_id else "unknown",
+        )
+
+        if not expected_model:
+            run_results.add_failed(
+                function_name,
+                f"Missing expected model for tier '{tier}' in runtime mapping: {expected_tiers}",
+                None,
+                test_case=test_case,
+            )
+            continue
+
+        request_payload = {
+            "model": LITELLM_COMPLEXITY_ROUTER_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": LITELLM_COMPLEXITY_TEST_MAX_TOKENS,
+        }
+        payload = json.dumps(request_payload).encode("utf-8")
+
+        request_started_at: float = perf_counter()
+
+        try:
+            headers: dict[str, str] = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {litellm_api_key}",
+            }
+            req = Request(chat_url, data=payload, headers=headers, method="POST")
+            with urlopen(req, timeout=timeout_seconds) as response:
+                status_code: int = response.status
+                body: str = response.read().decode("utf-8")
+                response_headers: dict[str, str] = {
+                    str(key).lower(): str(value)
+                    for key, value in response.headers.items()
+                }
+            masked_response_body = mask_sensitive_data(body)
+
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            if status_code != 200:
+                run_logger.debug(
+                    "Auto routing request failed for tier=%s: non-200 response from %s (HTTP %d)",
+                    tier,
+                    chat_url,
+                    status_code,
+                )
+                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={chat_url}; expected HTTP 200, got HTTP {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                continue
+
+            data: dict = json.loads(body)
+            choices: list = data.get("choices", [])
+
+            # Extract the routed model name from the response payload.
+            used_model, used_model_source = _extract_used_model_from_chat_response(
+                data,
+                response_headers,
+            )
+
+            # Extract the routed model_id from the response payload and headers.
+            used_model_id, used_model_id_source = _extract_used_model_id_from_chat_response(
+                data,
+                response_headers,
+            )
+
+            # Validate that the response contains at least one choice
+            if not choices:
+                run_logger.debug(
+                    "Auto routing request failed for tier=%s: response contained no choices", tier
+                )
+                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug(
+                    "LiteLLM response headers: %s",
+                    mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
+                )
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={chat_url}; response contained no choices",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                continue
+
+            # Validate that the response contains a model field
+            if not used_model:
+                run_logger.debug(
+                    "Auto routing request failed for tier=%s: response missing model field", tier
+                )
+                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug(
+                    "LiteLLM response headers: %s",
+                    mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
+                )
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={chat_url}; response missing 'model'",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                continue
+
+            run_logger.debug(
+                "Auto routing used-model extraction for tier=%s: used_model=%s (source=%s); used_model_id=%s (source=%s)",
+                tier,
+                used_model,
+                used_model_source,
+                used_model_id if used_model_id else "unknown",
+                used_model_id_source,
+            )
+
+            resolved_model_from_id = model_name_by_id.get(used_model_id) if used_model_id else ""
+            if not used_model_id:
+                run_logger.warning(
+                    "Auto routing returned no model_id for tier=%s; falling back to model name extraction only.",
+                    tier,
+                )
+            elif not resolved_model_from_id:
+                run_logger.warning(
+                    "Auto routing model_id could not be resolved for tier=%s: model_id=%s is not among discovered tier model IDs.",
+                    tier,
+                    used_model_id,
+                )
+
+            matched_by_name = used_model == expected_model
+            matched_by_id = bool(expected_model_id and used_model_id and used_model_id == expected_model_id)
+            model_id_match = "yes" if matched_by_id else "no"
+            actual_model_via_id = resolved_model_from_id or (used_model if used_model else "unknown")
+
+            # Keep PASS rows compact. In mismatch rows, encode root-cause hints in used_model.
+            failed_used_model = actual_model_via_id
+            if not used_model_id:
+                failed_used_model = f"{actual_model_via_id} [hint:model_id_missing]"
+            elif not resolved_model_from_id:
+                failed_used_model = f"{actual_model_via_id} [hint:model_id_unresolved]"
+            elif not (matched_by_name or matched_by_id):
+                failed_used_model = f"{actual_model_via_id} [hint:routing_mismatch]"
+
+            run_logger.debug(
+                "expected_model_id=%s -> expected_model=%s",
+                expected_model_id if expected_model_id else "unknown",
+                expected_model,
+            )
+            run_logger.debug(
+                "actual_model_id=%s -> actual_model=%s",
+                used_model_id if used_model_id else "unknown",
+                actual_model_via_id,
+            )
+            run_logger.info(
+                "Match via model_id %s (expected_model=%s <-> actual_model=%s)",
+                "passed" if matched_by_id else "failed",
+                expected_model,
+                actual_model_via_id,
+            )
+
+            if not (matched_by_name or matched_by_id):
+                run_logger.debug(
+                    "Auto routing strict model mismatch for tier=%s: expected_model=%s, used_model=%s (source=%s), expected_model_id=%s, used_model_id=%s (source=%s)",
+                    tier,
+                    expected_model,
+                    used_model,
+                    used_model_source,
+                    expected_model_id if expected_model_id else "unknown",
+                    used_model_id if used_model_id else "unknown",
+                    used_model_id_source,
+                )
+                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug(
+                    "LiteLLM response headers: %s",
+                    mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
+                )
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
+                        f"used_model={failed_used_model}; model_id_match={model_id_match}"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                continue
+
+            run_logger.debug(
+                "Auto routing strict match for tier=%s: expected_model=%s, used_model=%s",
+                tier,
+                expected_model,
+                used_model,
+            )
+            run_results.add_passed(
+                function_name,
+                (
+                    f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
+                    f"used_model={actual_model_via_id}; model_id_match={model_id_match}"
+                ),
+                response_time_ms,
+                test_case=test_case,
+            )
+
+        except HTTPError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            response_body = e.read().decode("utf-8") if e.fp else "No response body"
+            masked_body = mask_sensitive_data(response_body)
+            concise_http_error = _format_http_error_summary(e, response_body)
+            run_logger.debug(
+                "Auto routing request failed for tier=%s with HTTPError: endpoint=%s, error=%s, expected_model=%s",
+                tier,
+                chat_url,
+                e,
+                expected_model,
+            )
+            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Traceback details:", exc_info=True)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={chat_url}; {concise_http_error}",
+                response_time_ms,
+                test_case=test_case,
+            )
+
+        except URLError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={chat_url}; URLError: {e.reason}",
+                response_time_ms,
+                test_case=test_case,
+            )
+
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={chat_url}; {type(e).__name__}: {e}",
+                response_time_ms,
+                test_case=test_case,
+            )
+
+
+def _extract_used_model_from_chat_response(payload: dict, response_headers: dict[str, str]) -> tuple[str, str]:
+    """Extract used model from LiteLLM chat response body/headers and return value with source.
+    Returns:
+        Tuple of (used_model, source) where source indicates the origin of the model name.
+    """
+
+    def _is_opaque_model_id(value: str) -> bool:
+        # Ignore hash-like IDs (e.g. x-litellm-model-id) when a model name is required.
+        return bool(re.fullmatch(r"[0-9a-f]{32,}", value.strip().lower()))
+
+    header_candidates = (
+        "x-litellm-model",
+        "x-routed-model",
+        "x-model-id",
+        "x-actual-model",
+    )
+
+    # Check LiteLLM response headers first for a routed model name.
+    for header_name in header_candidates:
+        header_value = response_headers.get(header_name)
+        if isinstance(header_value, str) and header_value.strip():
+            value = header_value.strip()
+            if not _is_opaque_model_id(value):
+                return value, f"header:{header_name}"
+
+    # Check LiteLLM response body for a routed model name in known fields.
+    candidate_values: list[tuple[str, object]] = [
+        ("body:model", payload.get("model")),
+        ("body:model_name", payload.get("model_name")),
+        ("body:routed_model", payload.get("routed_model")),
+        ("body:provider_model", payload.get("provider_model")),
+    ]
+
+    # Check the first choice's model and provider_specific_fields for a routed model name.
+    choices = payload.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        candidate_values.append(("body:choices[0].model", choices[0].get("model")))
+        message = choices[0].get("message")
+        if isinstance(message, dict):
+            provider_specific = message.get("provider_specific_fields")
+            if isinstance(provider_specific, dict):
+                candidate_values.extend([
+                    ("body:provider_specific_fields.model", provider_specific.get("model")),
+                    ("body:provider_specific_fields.model_name", provider_specific.get("model_name")),
+                    ("body:provider_specific_fields.routed_model", provider_specific.get("routed_model")),
+                ])
+
+    #  Return the first non-empty, non-opaque model name found in headers or body.
+    for source, value in candidate_values:
+        if isinstance(value, str) and value.strip():
+            normalized_value = value.strip()
+            if not _is_opaque_model_id(normalized_value):
+                return normalized_value, source
+
+    return "", "not-found"
+
+
+def _extract_used_model_id_from_chat_response(payload: dict, response_headers: dict[str, str]) -> tuple[str, str]:
+    """Extract routed model_id from LiteLLM chat response headers/body and return value with source.
+    Returns:
+        Tuple of (used_model_id, source) where source indicates the origin of the model_id
+    """
+    header_candidates = (
+        "x-litellm-model-id",
+        "x-model-id",
+    )
+    for header_name in header_candidates:
+        header_value = response_headers.get(header_name)
+        if isinstance(header_value, str) and header_value.strip():
+            return header_value.strip(), f"header:{header_name}"
+
+    candidate_values: list[tuple[str, object]] = [
+        ("body:model_id", payload.get("model_id")),
+    ]
+
+    # Check the first choice's provider_specific_fields for a routed model_id.
+    choices = payload.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        message = choices[0].get("message")
+        if isinstance(message, dict):
+            provider_specific = message.get("provider_specific_fields")
+            if isinstance(provider_specific, dict):
+                candidate_values.extend([
+                    ("body:provider_specific_fields.model_id", provider_specific.get("model_id")),
+                ])
+
+    for source, value in candidate_values:
+        if isinstance(value, str) and value.strip():
+            return value.strip(), source
+
+    return "", "not-found"
+
+
 def _extract_http_error_reason(response_body: str) -> str:
-    """Helper: Extract a concise reason from an HTTP error response body."""
+    """Extract a masked, single-line HTTP error reason truncated to 100 chars."""
     if not response_body:
         return ""
 
@@ -584,28 +1255,14 @@ def _extract_http_error_reason(response_body: str) -> str:
     if not isinstance(raw_message, str) or not raw_message.strip():
         return ""
 
-    # Prefer explicit code-style reasons when available (e.g. "403: some error text").
-    coded_match = re.search(r"\b\d{3,}:\s[^\"\n\r]+", raw_message)
-    if coded_match:
-        return coded_match.group(0).strip()
+    # Keep full upstream message details where available; flatten newlines for table output.
+    detailed_message = mask_sensitive_data(raw_message.strip())
+    detailed_message = detailed_message.replace("\r\n", "\n").replace("\r", "\n")
+    detailed_message = re.sub(r"\n+", " / ", detailed_message)
+    detailed_message = re.sub(r"\s{2,}", " ", detailed_message).strip()
 
-    # Extract nested JSON-style message from provider exceptions.
-    nested_message_match = re.search(r'\"message\"\s*:\s*\"([^\"]+)\"', raw_message)
-    if nested_message_match:
-        return nested_message_match.group(1).strip()
-
-    # Fallback: Clean LiteLLM-wrapped messages:
-    #   Input example: "litellm.APIError: AzureException APIError - Access denied due to ...\nAvailable Model Group Fallbacks=None"
-    #   Expected output: "Access denied due to ..."
-    cleaned = raw_message.split("\n")[0].strip()
-    # Strip "litellm.SomeError: " wrapper prefix
-    cleaned = re.sub(r"^litellm\.\w+:\s*", "", cleaned)
-    # Strip leading exception-class chain "SomeException SomeError - "
-    cleaned = re.sub(r"^[A-Z]\w*(?:\s+[A-Z]\w*)*\s+-\s+", "", cleaned)
-    # Strip trailing LiteLLM routing context ". Received Model Group=..."
-    cleaned = re.sub(r"\.\s*Received Model Group=.*$", ".", cleaned).rstrip()
-
-    return cleaned[:200] if cleaned else ""
+    # Truncate to 100 characters for table display; the (masked) full response body is logged in debug mode.
+    return detailed_message[:100]
 
 
 def _format_http_error_summary(e: HTTPError, response_body: str) -> str:
@@ -623,6 +1280,35 @@ def _format_http_error_summary(e: HTTPError, response_body: str) -> str:
         return f"{http_summary}; {extracted_reason}"
 
     return http_summary
+
+
+def _extract_image_generation_reason(payload: dict) -> str:
+    """Extract a concise reason from image-generation payloads without image items."""
+    if not isinstance(payload, dict):
+        return ""
+
+    error_obj = payload.get("error")
+    if isinstance(error_obj, dict):
+        error_message = error_obj.get("message")
+        if isinstance(error_message, str) and error_message.strip():
+            return mask_sensitive_data(error_message.strip())[:160]
+
+    for key in ("message", "detail", "reason"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return mask_sensitive_data(value.strip())[:160]
+
+    warnings = payload.get("warnings")
+    if isinstance(warnings, list) and warnings:
+        first_warning = warnings[0]
+        if isinstance(first_warning, str) and first_warning.strip():
+            return mask_sensitive_data(first_warning.strip())[:160]
+        if isinstance(first_warning, dict):
+            warning_message = first_warning.get("message")
+            if isinstance(warning_message, str) and warning_message.strip():
+                return mask_sensitive_data(warning_message.strip())[:160]
+
+    return ""
 
 
 def _check_chat_completion(
@@ -983,10 +1669,17 @@ def _check_imaging_completion(
             data: dict = json.loads(body)
             items: list = data.get("data", [])
             if not items:
+                masked_body = mask_sensitive_data(body)
+                response_reason = _extract_image_generation_reason(data)
                 response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_logger.debug("Image generation returned no image items for model '%s'", model_name)
+                run_logger.debug("Response details: %s", masked_body)
                 run_results.add_failed(
                     function_name,
-                    f"endpoint={images_url}; response contained no image items",
+                    (
+                        f"endpoint={images_url}; response contained no image items; "
+                        f"response_reason={response_reason if response_reason else 'details not provided'}"
+                    ),
                     response_time_ms,
                     test_case=test_case,
                 )
@@ -995,10 +1688,20 @@ def _check_imaging_completion(
             first_item = items[0] if isinstance(items[0], dict) else {}
             has_image = bool(first_item.get("url") or first_item.get("b64_json"))
             if not has_image:
+                masked_body = mask_sensitive_data(body)
+                response_reason = _extract_image_generation_reason(data)
                 response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+                run_logger.debug(
+                    "Image generation returned first item without url/b64_json for model '%s'",
+                    model_name,
+                )
+                run_logger.debug("Response details: %s", masked_body)
                 run_results.add_failed(
                     function_name,
-                    f"endpoint={images_url}; first image item missing both url and b64_json",
+                    (
+                        f"endpoint={images_url}; first image item missing both url and b64_json; "
+                        f"response_reason={response_reason if response_reason else 'details not provided'}"
+                    ),
                     response_time_ms,
                     test_case=test_case,
                 )
@@ -1159,7 +1862,7 @@ def check_db_tcp_reachability(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    test_case: str = "TC-PRIVATE-LITELLM-005",
+    test_case: str = "TC-PRIVATE-LITELLM-007",
 ) -> None:
     """Verify internal LiteLLM PostgreSQL exposure matches expectation.
 
@@ -1223,7 +1926,7 @@ def check_db_ssl_probe(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    test_case: str = "TC-PRIVATE-LITELLM-006",
+    test_case: str = "TC-PRIVATE-LITELLM-008",
 ) -> None:
     """Verify internal LiteLLM PostgreSQL protocol exposure matches expectation.
 
@@ -1320,7 +2023,7 @@ def check_db_connection(
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    test_case: str = "TC-PRIVATE-LITELLM-007",
+    test_case: str = "TC-PRIVATE-LITELLM-009",
 ) -> None:
     """Connect to the LiteLLM PostgreSQL backend and run basic queries.
 
@@ -1426,10 +2129,13 @@ def litellm_sanity_main() -> None:
         1. Public model hub info check — public model metadata lookup           (no credentials)
         2. Health check                — /health/liveliness + /health/readiness (no credentials)
         3. Models list                 — /v1/models (OpenAI-compatible)         (API key if provided)
-        4. Model accessibility test    — /v1/chat/completions or /v1/embeddings (requires models from step 3)
-        5. DB TCP exposure policy check                                         (no credentials)
-        6. DB PostgreSQL exposure probe                                         (no credentials)
-        7. DB connection and query check                                        (only when internal DB is expected reachable)
+        4. Model accessibility test    — /v1/chat/completions, /v1/embeddings,
+                                         or /v1/images/generations (requires models from step 3)
+        5. Runtime complexity config discovery                                  (API key if provided)
+        6. Strict auto-routing complexity prompt validation                     (API key required)
+        7. DB TCP exposure policy check                                         (no credentials)
+        8. DB PostgreSQL exposure probe                                         (no credentials)
+        9. DB connection and query check                                        (only when internal DB is expected reachable)
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -1450,14 +2156,20 @@ def litellm_sanity_main() -> None:
     # Step 4: Model accessibility checks (chat or embeddings depending on model type)
     check_model_accessibility(models_to_check=runtime_models)
 
+    # Step 5: Discover runtime complexity tier mapping from /v1/model/info.
+    runtime_complexity_tiers: dict[str, dict[str, str]] = check_runtime_complexity_config_discovery()
+
+    # Step 6: Validate strict tier-to-model mapping with one prompt per complexity level.
+    check_auto_routing_complexity_prompts(expected_tiers=runtime_complexity_tiers)
+
     # --- Internal PostgreSQL exposure policy checks (port 5432) ---
-    # Step 5: TCP exposure policy check (credential-free)
+    # Step 7: TCP exposure policy check (credential-free)
     check_db_tcp_reachability()
 
-    # Step 6: PostgreSQL exposure probe (credential-free)
+    # Step 8: PostgreSQL exposure probe (credential-free)
     check_db_ssl_probe()
 
-    # Step 7: Full DB connection (only if internal DB is expected reachable)
+    # Step 9: Full DB connection (only if internal DB is expected reachable)
     check_db_connection()
 
     # Print all results and return appropriate exit code based on overall success

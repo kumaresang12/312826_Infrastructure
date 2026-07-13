@@ -59,9 +59,9 @@ output "keycloak_backend_client_id" {
 # Enterprise Memory Module Aurora Database Outputs
 # =============================================================================
 
-output "enterprisememory_namespace" {
-  description = "Kubernetes namespace where Enterprise Memory is deployed"
-  value       = kubernetes_namespace.enterprisememory.metadata[0].name
+output "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace where Enterprise Memory DB is deployed"
+  value       = kubernetes_namespace.enterprisememory_db.metadata[0].name
 }
 
 output "ssm_enterprisememory_db_user_paths" {
@@ -108,6 +108,16 @@ output "enterprisememory_database_passwords" {
   description = "Enterprise Memory database passwords by logical key"
   value       = { for k, v in local.enterprisememory_databases_resolved : k => v.db_password }
   sensitive   = true
+}
+
+output "enterprise_memory_backend_manager_role_id" {
+  description = "Keycloak role ID for Enterprise Memory Backend manager role"
+  value       = keycloak_role.enterprise_memory_backend_manager.id
+}
+
+output "enterprise_memory_backend_viewer_role_id" {
+  description = "Keycloak role ID for Enterprise Memory Backend viewer role"
+  value       = keycloak_role.enterprise_memory_backend_viewer.id
 }
 
 output "enterprisememory_database_urls" {

@@ -119,8 +119,12 @@ module "canvas" {
   canvas_service_account_name = var.canvas_service_account_name
 
   # Codegen-apps (ECS Fargate substrate for user-provided apps)
-  enable_codegen_apps                  = var.enable_codegen_apps
-  codegen_apps_base_domain             = var.codegen_apps_base_domain
+  enable_codegen_apps      = var.enable_codegen_apps
+  codegen_apps_base_domain = (
+    var.codegen_apps_base_domain != ""
+    ? var.codegen_apps_base_domain
+    : (local.resolved_domain_name != "" ? "${local.subdomain_name}-codegen-apps.${local.resolved_domain_name}" : "")
+  )
   codegen_apps_acm_certificate_arn     = var.codegen_apps_acm_certificate_arn
   codegen_apps_alb_ingress_cidr_blocks = var.codegen_apps_alb_ingress_cidr_blocks
   codegen_apps_log_retention_days      = var.codegen_apps_log_retention_days
@@ -128,6 +132,7 @@ module "canvas" {
   codegen_apps_container_insights      = var.codegen_apps_container_insights
 
   # Canvas Module Aurora Database Configuration
+  canvas_db_namespace = var.canvas_db_namespace
   canvas_databases = var.canvas_databases
   
   # Canvas Module Aurora/PostgreSQL Configuration
@@ -192,8 +197,9 @@ module "control_tower" {
 
   # Kubernetes namespace
   controltower_namespace = var.controltower_namespace
-
+  
   # Control Tower Module Aurora Database Configuration
+  controltower_db_namespace = var.controltower_db_namespace
   controltower_databases = var.controltower_databases
   
   # Control Tower Module Aurora/PostgreSQL Configuration
@@ -215,6 +221,7 @@ module "control_tower" {
 # Enterprise Memory Module
 # =============================================================================
 
+# Import existing Neptune Private Graph Endpoint (created manually via AWS Console)
 module "enterprise_memory" {
   source = "./modules/enterprise-memory"
   count  = var.enable_enterprise_memory ? 1 : 0
@@ -240,8 +247,10 @@ module "enterprise_memory" {
 
   # Kubernetes namespace
   enterprisememory_namespace = var.enterprisememory_namespace
+  
 
   # Enterprise Memory Module Aurora Database Configuration
+  enterprisememory_db_namespace = var.enterprisememory_db_namespace
   enterprisememory_databases = var.enterprisememory_databases
   
   # Enterprise Memory Module Aurora/PostgreSQL Configuration
@@ -254,6 +263,12 @@ module "enterprise_memory" {
   # Enterprise Memory Module Aurora Database Init Job Configuration
   db_init_image           = var.db_init_image
   db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
+  # VPC and EKS Configuration for Neptune Analytics
+  vpc_id                        = local.vpc_id
+  private_subnet_ids            = local.private_subnet_ids
+  eks_cluster_security_group_id = local.eks_cluster_security_group_id
+  neptune_endpoint_recreate_date = var.neptune_endpoint_recreate_date
 
   # Tags
   tags = local.common_tags
@@ -291,6 +306,7 @@ module "tools" {
   tools_namespace = var.tools_namespace
 
   # Tools Module Aurora Database Configuration
+  tools_db_namespace = var.tools_db_namespace
   tools_databases = var.tools_databases
 
   # Tools Module Aurora/PostgreSQL Configuration
@@ -335,12 +351,19 @@ module "integration_hub" {
   integration_hub_path = var.integration_hub_path
   environment_base_url = local.environment_base_url
 
-  ih_agents_acm_certificate_arn           = var.ih_agents_acm_certificate_arn
+  # IH-Agents (ECS Fargate substrate for Integration Hub agents)
+  ih_agents_base_domain = (
+    var.ih_agents_base_domain != ""
+    ? var.ih_agents_base_domain
+    : (local.resolved_domain_name != "" ? "${local.subdomain_name}-ih-agents.${local.resolved_domain_name}" : "")
+  )
+  ih_agents_acm_certificate_arn = var.ih_agents_acm_certificate_arn
 
   # Kubernetes namespace
   integration_hub_namespace = var.integration_hub_namespace
 
   # Integration Hub Module Aurora Database Configuration
+  integration_hub_db_namespace = var.integration_hub_db_namespace
   integrationhub_databases = var.integrationhub_databases
   
   # Integration Hub Module Aurora/PostgreSQL Configuration

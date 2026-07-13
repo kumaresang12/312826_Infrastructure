@@ -16,6 +16,9 @@ metadata:
     app.kubernetes.io/part-of: reinvention-ai
 data:
   redis.conf: |
+    # Modules
+    loadmodule /usr/local/lib/redis/modules/redisearch.so
+    
     # Memory management
     maxmemory ${maxmemory}
     maxmemory-policy ${maxmemory_policy}

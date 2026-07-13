@@ -46,11 +46,13 @@ locals {
     production  = ["prod01"]
     staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo", "uat02", "perf02", "demo04"]
     engineering = ["dev01", "dev02", "test01", "umpdev*", "test02"]    
-    sandbox     = ["devops*", "umpsbx*", "sbeng*"]
+    sandbox     = ["devops*", "umpsbx*", "sbeng*", "taksbx01", "tltsbx01"]
     adobe       = ["adobe"]
     adgp        = ["adgp"]
     sap         = ["sap"]
     oracle      = ["oracle"]
+    pega        = ["pega"]
+    myisp       = ["myisp"]
   }
 
   # Get environment patterns for the current account type
@@ -313,7 +315,11 @@ data "aws_iam_policy_document" "eks_access" {
       "eks:UpdateAccessEntry",
       "eks:AssociateAccessPolicy",
       "eks:DisassociateAccessPolicy",
-      "eks:ListAssociatedAccessPolicies"
+      "eks:ListAssociatedAccessPolicies",
+      "eks:CreateFargateProfile",
+      "eks:DeleteFargateProfile",
+      "eks:DescribeFargateProfile",
+      "eks:ListFargateProfiles"
     ]
     resources = ["*"]
   }
@@ -712,6 +718,7 @@ data "aws_iam_policy_document" "iam_access" {
         "autoscaling.amazonaws.com",
         "eks.amazonaws.com",
         "eks-nodegroup.amazonaws.com",
+        "eks-fargate.amazonaws.com",
         "elasticfilesystem.amazonaws.com",
         "wafv2.amazonaws.com",
       ]
@@ -783,6 +790,7 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:AuthorizeSecurityGroupEgress",
       "ec2:RevokeSecurityGroupIngress",
       "ec2:RevokeSecurityGroupEgress",
+      "ec2:ModifySecurityGroupRules",
       "ec2:CreateTags",
       "ec2:DeleteTags"
     ]
@@ -1014,6 +1022,149 @@ resource "aws_iam_role_policy" "kms_access" {
   name   = "kms-access"
   role   = aws_iam_role.github_actions.name
   policy = data.aws_iam_policy_document.kms_access[0].json
+}
+
+# =============================================================================
+# Neptune Graph Access Policy
+# =============================================================================
+# Required for Neptune Analytics Graph management.
+# Implemented as an inline policy (aws_iam_role_policy) to avoid hitting the
+# PoliciesPerRole quota of 10 managed policies per IAM role.
+
+data "aws_iam_policy_document" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  # Read-only Neptune Analytics actions - List/Get require wildcard (no resource-level filter in AWS IAM)
+  statement {
+    sid    = "NeptuneGraphReadOnly"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:GetGraph",
+      "neptune-graph:ListGraphs",
+      "neptune-graph:ListTagsForResource",
+      "neptune-graph:GetGraphSnapshot",
+      "neptune-graph:ListGraphSnapshots",
+      "neptune-graph:GetGraphSummary",
+      "neptune-graph:GetImportTask",
+      "neptune-graph:ListImportTasks",
+      "neptune-graph:GetPrivateGraphEndpoint",
+      "neptune-graph:ListPrivateGraphEndpoints"
+    ]
+    resources = ["*"]
+  }
+
+  # Write actions scoped to Neptune Analytics graph resources (not unrestricted *)
+  statement {
+    sid    = "NeptuneGraphWrite"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:CreateGraph",
+      "neptune-graph:DeleteGraph",
+      "neptune-graph:UpdateGraph",
+      "neptune-graph:TagResource",
+      "neptune-graph:UntagResource",
+      "neptune-graph:CreateGraphSnapshot",
+      "neptune-graph:DeleteGraphSnapshot",
+      "neptune-graph:RestoreGraphFromSnapshot",
+      "neptune-graph:CreateGraphUsingImportTask",
+      "neptune-graph:CancelImportTask",
+      "neptune-graph:CreatePrivateGraphEndpoint",
+      "neptune-graph:DeletePrivateGraphEndpoint"
+    ]
+    resources = ["arn:aws:neptune-graph:*:*:graph/*"]
+  }
+
+  # EC2 Describe actions - require wildcard (AWS IAM does not support resource-level for Describe*)
+  statement {
+    sid    = "VpcEndpointDescribeForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeVpcEndpoints",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
+      "ec2:DescribeVpcEndpointServices"
+    ]
+    resources = ["*"]
+  }
+
+  # EC2 write actions scoped to VPC endpoint resources
+  statement {
+    sid    = "VpcEndpointWriteForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateVpcEndpoint",
+      "ec2:DeleteVpcEndpoints",
+      "ec2:ModifyVpcEndpoint"
+    ]
+    resources = [
+      "arn:aws:ec2:*:*:vpc-endpoint/*",
+      "arn:aws:ec2:*:*:vpc/*",
+      "arn:aws:ec2:*:*:subnet/*",
+      "arn:aws:ec2:*:*:security-group/*"
+    ]
+  }
+
+  # EC2 CreateTags scoped to VPC endpoint resources only
+  statement {
+    sid     = "VpcEndpointTaggingForNeptune"
+    effect  = "Allow"
+    actions = ["ec2:CreateTags"]
+    resources = ["arn:aws:ec2:*:*:vpc-endpoint/*"]
+  }
+
+  # CloudTrail read - requires wildcard (no resource-level support for LookupEvents)
+  statement {
+    sid    = "CloudTrailLookupForNeptuneDiagnostics"
+    effect = "Allow"
+    actions = [
+      "cloudtrail:LookupEvents"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 read actions - List operations require wildcard
+  # Neptune acts on behalf of our session (invokedBy: neptune-graph.amazonaws.com)
+  # and needs these permissions to complete Step 2 & 3 of endpoint creation.
+  statement {
+    sid    = "Route53ReadForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListHostedZonesByName",
+      "route53:ListResourceRecordSets",
+      "route53:GetChange"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 write actions scoped to hosted zone and change resources
+  statement {
+    sid    = "Route53WriteForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:CreateHostedZone",
+      "route53:DeleteHostedZone",
+      "route53:ChangeResourceRecordSets",
+      "route53:AssociateVPCWithHostedZone",
+      "route53:DisassociateVPCFromHostedZone"
+    ]
+    resources = [
+      "arn:aws:route53:::hostedzone/*",
+      "arn:aws:route53:::change/*"
+    ]
+  }
+
+}
+
+# Inline policy to avoid hitting the 10-managed-policies-per-role limit (PoliciesPerRole quota)
+resource "aws_iam_role_policy" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  name   = "${var.role_name}-neptune-graph-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.neptune_graph_access[0].json
 }
 
 # =============================================================================
@@ -1540,6 +1691,8 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 # =============================================================================
 # Serverless Services Access Policy (SQS, EventBridge, Lambda)
 # =============================================================================
+# Serverless + CDN Access Policy (Managed)
+# =============================================================================
 # Combined into a single managed policy to stay within the PoliciesPerRole
 # quota (default 10 managed policies per role).
 #
@@ -1547,6 +1700,7 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 # - SQS: Dynatrace S3 log forwarder DLQ
 # - EventBridge: S3 event routing rules
 # - Lambda: Dynatrace S3 log forwarder function
+# - CloudFront: Marketplace CDN distribution
 #
 # STATE MIGRATION: If upgrading from the previous per-service inline policies
 # (sqs_access, eventbridge_access, lambda_access), run:
@@ -1611,11 +1765,56 @@ data "aws_iam_policy_document" "serverless_access" {
     ]
     resources = ["*"]
   }
+
+  statement {
+    sid    = "CloudFrontCDNManagement"
+    effect = "Allow"
+    actions = [
+      "cloudfront:CreatePublicKey",
+      "cloudfront:GetPublicKey",
+      "cloudfront:GetPublicKeyConfig",
+      "cloudfront:DeletePublicKey",
+      "cloudfront:UpdatePublicKey",
+      "cloudfront:ListPublicKeys",
+      "cloudfront:CreateKeyGroup",
+      "cloudfront:GetKeyGroup",
+      "cloudfront:GetKeyGroupConfig",
+      "cloudfront:DeleteKeyGroup",
+      "cloudfront:UpdateKeyGroup",
+      "cloudfront:ListKeyGroups",
+      "cloudfront:CreateOriginAccessControl",
+      "cloudfront:GetOriginAccessControl",
+      "cloudfront:GetOriginAccessControlConfig",
+      "cloudfront:DeleteOriginAccessControl",
+      "cloudfront:UpdateOriginAccessControl",
+      "cloudfront:ListOriginAccessControls",
+      "cloudfront:CreateOriginRequestPolicy",
+      "cloudfront:GetOriginRequestPolicy",
+      "cloudfront:GetOriginRequestPolicyConfig",
+      "cloudfront:DeleteOriginRequestPolicy",
+      "cloudfront:UpdateOriginRequestPolicy",
+      "cloudfront:CreateResponseHeadersPolicy",
+      "cloudfront:GetResponseHeadersPolicy",
+      "cloudfront:GetResponseHeadersPolicyConfig",
+      "cloudfront:DeleteResponseHeadersPolicy",
+      "cloudfront:UpdateResponseHeadersPolicy",
+      "cloudfront:CreateDistribution",
+      "cloudfront:GetDistribution",
+      "cloudfront:GetDistributionConfig",
+      "cloudfront:UpdateDistribution",
+      "cloudfront:DeleteDistribution",
+      "cloudfront:ListDistributions",
+      "cloudfront:TagResource",
+      "cloudfront:UntagResource",
+      "cloudfront:ListTagsForResource"
+    ]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_policy" "serverless_access" {
   name        = "${var.role_name}-serverless-access"
-  description = "SQS, EventBridge, and Lambda management permissions"
+  description = "SQS, EventBridge, Lambda, and CloudFront CDN management permissions"
   policy      = data.aws_iam_policy_document.serverless_access.json
 
   tags = merge(local.common_tags, {
@@ -1726,67 +1925,4 @@ resource "aws_iam_role_policy" "codeartifact_publish_access" {
   name   = "codeartifact-publish-access"
   role   = aws_iam_role.github_actions.name
   policy = data.aws_iam_policy_document.codeartifact_publish_access[0].json
-}
-
-# =============================================================================
-# CloudFront Access Policy
-# =============================================================================
-# Required for marketplace CDN deployment (S3 + CloudFront distribution)
-# Created as inline policy to stay within managed policy quotas
-
-data "aws_iam_policy_document" "cloudfront_access" {
-  count = var.enable_cloudfront_access ? 1 : 0
-
-  statement {
-    sid    = "CloudFrontFullAccess"
-    effect = "Allow"
-    actions = [
-      "cloudfront:CreatePublicKey",
-      "cloudfront:GetPublicKey",
-      "cloudfront:GetPublicKeyConfig",
-      "cloudfront:DeletePublicKey",
-      "cloudfront:UpdatePublicKey",
-      "cloudfront:ListPublicKeys",
-      "cloudfront:CreateKeyGroup",
-      "cloudfront:GetKeyGroup",
-      "cloudfront:GetKeyGroupConfig",
-      "cloudfront:DeleteKeyGroup",
-      "cloudfront:UpdateKeyGroup",
-      "cloudfront:ListKeyGroups",
-      "cloudfront:CreateOriginAccessControl",
-      "cloudfront:GetOriginAccessControl",
-      "cloudfront:GetOriginAccessControlConfig",
-      "cloudfront:DeleteOriginAccessControl",
-      "cloudfront:UpdateOriginAccessControl",
-      "cloudfront:ListOriginAccessControls",
-      "cloudfront:CreateOriginRequestPolicy",
-      "cloudfront:GetOriginRequestPolicy",
-      "cloudfront:GetOriginRequestPolicyConfig",
-      "cloudfront:DeleteOriginRequestPolicy",
-      "cloudfront:UpdateOriginRequestPolicy",
-      "cloudfront:CreateResponseHeadersPolicy",
-      "cloudfront:GetResponseHeadersPolicy",
-      "cloudfront:GetResponseHeadersPolicyConfig",
-      "cloudfront:DeleteResponseHeadersPolicy",
-      "cloudfront:UpdateResponseHeadersPolicy",
-      "cloudfront:CreateDistribution",
-      "cloudfront:GetDistribution",
-      "cloudfront:GetDistributionConfig",
-      "cloudfront:UpdateDistribution",
-      "cloudfront:DeleteDistribution",
-      "cloudfront:ListDistributions",
-      "cloudfront:TagResource",
-      "cloudfront:UntagResource",
-      "cloudfront:ListTagsForResource"
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_role_policy" "cloudfront_access" {
-  count = var.enable_cloudfront_access ? 1 : 0
-
-  name   = "cloudfront-access"
-  role   = aws_iam_role.github_actions.name
-  policy = data.aws_iam_policy_document.cloudfront_access[0].json
 }

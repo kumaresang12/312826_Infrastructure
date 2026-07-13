@@ -40,6 +40,8 @@ on:
           - ADGP
           - SAP
           - ORACLE
+          - PEGA
+          - MYISP
         # To add a new account:
         # 1. Add the account name here (UPPERCASE)
         # 2. Create repository secrets: AWS_<ACCOUNT>_ACCESS_KEY_ID and AWS_<ACCOUNT>_SECRET_ACCESS_KEY
@@ -217,9 +219,6 @@ jobs:
           enable_codeartifact_read_access    = true
           enable_codeartifact_publish_access = ${CODEARTIFACT_PUBLISH}
           codeartifact_domain_owner          = "${CODEARTIFACT_DOMAIN_OWNER}"
-
-          # CloudFront CDN (marketplace)
-          enable_cloudfront_access = true
 
           # Tags
           tags = {

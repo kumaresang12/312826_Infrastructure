@@ -47,6 +47,7 @@ output "marketplace_keycloak_client_id" {
 output "marketplace_url" {
   description = "Marketplace application URL"
   value       = var.enable_marketplace ? module.marketplace[0].marketplace_url : null
+  sensitive   = true
 }
 
 output "marketplace_keycloak_issuer_url" {
@@ -67,6 +68,7 @@ output "canvas_enabled" {
 output "canvas_url" {
   description = "Canvas application URL"
   value       = var.enable_canvas ? module.canvas[0].canvas_url : null
+  sensitive   = true
 }
 
 output "canvas_keycloak_issuer_url" {
@@ -106,6 +108,7 @@ output "control_tower_enabled" {
 output "control_tower_url" {
   description = "Control Tower application URL"
   value       = var.enable_control_tower ? module.control_tower[0].control_tower_url : null
+  sensitive   = true
 }
 
 output "control_tower_keycloak_issuer_url" {
@@ -126,6 +129,7 @@ output "enterprise_memory_enabled" {
 output "enterprise_memory_url" {
   description = "Enterprise Memory application URL"
   value       = var.enable_enterprise_memory ? module.enterprise_memory[0].enterprise_memory_url : null
+  sensitive   = true
 }
 
 output "enterprise_memory_keycloak_issuer_url" {
@@ -146,6 +150,7 @@ output "integration_hub_enabled" {
 output "integration_hub_url" {
   description = "Integration Hub application URL"
   value       = var.enable_integration_hub ? module.integration_hub[0].integration_hub_url : null
+  sensitive   = true
 }
 
 output "integration_hub_keycloak_issuer_url" {
@@ -166,6 +171,7 @@ output "ump_enabled" {
 output "ump_url" {
   description = "UMP application URL"
   value       = var.enable_ump ? module.ump[0].ump_url : null
+  sensitive   = true
 }
 
 output "ump_keycloak_issuer_url" {
@@ -194,9 +200,9 @@ output "keycloak_url" {
 # Canvas Module Aurora Database Outputs
 # =============================================================================
 
-output "canvas_namespace" {
-  description = "Kubernetes namespace where Canvas is deployed"
-  value       = var.enable_canvas ? module.canvas[0].canvas_namespace : null
+output "canvas_db_namespace" {
+  description = "Kubernetes namespace where Canvas DB is deployed"
+  value       = var.enable_canvas ? module.canvas[0].canvas_db_namespace : null
 }
 
 output "canvas_database_names" {
@@ -230,9 +236,9 @@ output "canvas_database_passwords" {
 # Control Tower Aurora Database Outputs
 # =============================================================================
 
-output "controltower_namespace" {
-  description = "Kubernetes namespace where Control Tower is deployed"
-  value       = var.enable_control_tower ? module.control_tower[0].controltower_namespace : null
+output "controltower_db_namespace" {
+  description = "Kubernetes namespace where Control Tower DB is deployed"
+  value       = var.enable_control_tower ? module.control_tower[0].controltower_db_namespace : null
 }
 
 output "controltower_database_names" {
@@ -275,9 +281,9 @@ output "controltower_database_passwords" {
 # Enterprise Memory Aurora Database Outputs
 # =============================================================================
 
-output "enterprisememory_namespace" {
-  description = "Kubernetes namespace where Enterprise Memory is deployed"
-  value       = var.enable_enterprise_memory ? module.enterprise_memory[0].enterprisememory_namespace : null
+output "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace where Enterprise Memory DB is deployed"
+  value       = var.enable_enterprise_memory ? module.enterprise_memory[0].enterprisememory_db_namespace : null
 }
 
 output "enterprisememory_database_names" {
@@ -311,11 +317,10 @@ output "enterprisememory_database_passwords" {
 # Integration Hub Aurora Database Outputs
 # =============================================================================
 
-output "integrationhub_namespace" {
-  description = "Kubernetes namespace where Integration Hub is deployed"
-  value       = var.enable_integration_hub ? module.integration_hub[0].integrationhub_namespace : null
+output "integration_hub_db_namespace" {
+  description = "Kubernetes namespace where Integration Hub DB is deployed"
+  value       = var.enable_integration_hub ? module.integration_hub[0].integration_hub_db_namespace : null
 }
-
 output "integrationhub_database_names" {
   description = "Integration Hub database names by logical key"
   value       = var.enable_integration_hub ? module.integration_hub[0].ssm_integrationhub_db_name_paths : null
@@ -347,9 +352,9 @@ output "integrationhub_database_passwords" {
 # Tools Aurora Database Outputs
 # =============================================================================
 
-output "tools_namespace" {
-  description = "Kubernetes namespace where Tools is deployed"
-  value       = var.enable_tools ? module.tools[0].tools_namespace : null
+output "tools_db_namespace" {
+  description = "Kubernetes namespace where Tools DB is deployed"
+  value       = var.enable_tools ? module.tools[0].tools_db_namespace : null
 }
 
 output "tools_database_names" {

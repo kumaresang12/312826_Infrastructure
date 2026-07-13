@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -90,7 +90,7 @@ variable "enterprise_memory_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }
@@ -98,6 +98,12 @@ variable "environment_base_url" {
 # =============================================================================
 # Enterprise Memory Module Aurora Database Configuration
 # =============================================================================
+
+variable "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace for Enterprise Memory DB"
+  type        = string
+  default     = "enterprisememory-db"
+}
 
 variable "enterprisememory_databases" {
   description = "Enterprise Memory databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
@@ -175,4 +181,32 @@ variable "enterprisememory_namespace" {
   description = "Kubernetes namespace for Enterprise Memory"
   type        = string
   default     = "enterprise-memory"
+}
+
+# =============================================================================
+# Neptune Analytics Configuration
+# =============================================================================
+
+variable "vpc_id" {
+  description = "VPC ID for Neptune Analytics Graph"
+  type        = string
+  default     = ""
+}
+
+variable "private_subnet_ids" {
+  description = "Private subnet IDs for Neptune Analytics Graph (requires 2 subnets)"
+  type        = list(string)
+  default     = []
+}
+
+variable "eks_cluster_security_group_id" {
+  description = "EKS cluster security group ID for Neptune Analytics ingress rules"
+  type        = string
+  default     = ""
+}
+
+variable "neptune_endpoint_recreate_date" {
+  description = "Bump this date (YYYY-MM-DD) to force Neptune private graph endpoint recreation"
+  type        = string
+  default     = "2026-07-10"
 }

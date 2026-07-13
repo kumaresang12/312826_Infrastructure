@@ -6,7 +6,7 @@
 
 # AWS Configuration
 aws_region       = "eu-central-1"
-environment_name = "devops03"
+environment_name = "devops18"
 environment_type = "development"
 
 # MinIO Configuration
@@ -43,7 +43,7 @@ store_credentials_in_ssm = true
 # Dedicated subdomain for MinIO S3 API (required for presigned URLs)
 # When enabled, creates <environment_name>-minio.<domain_name> with a host-based ALB rule.
 # DNS CNAME for <environment_name>-minio.<domain_name> must point to the ALB.
-# enable_minio_api_subdomain = true  # -> devops03-minio.riai-le.accenture.com
+# enable_minio_api_subdomain = true  # -> devops18-minio.riai-le.accenture.com
 
 # Tagging
 client_id  = "312826"

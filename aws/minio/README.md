@@ -30,13 +30,13 @@ tofu init \
   -backend-config="region=eu-central-1"
 
 # Plan
-tofu plan -var-file="tfvars/devops03.tfvars"
+tofu plan -var-file="tfvars/devops18.tfvars"
 
 # Apply
-tofu apply -var-file="tfvars/devops03.tfvars"
+tofu apply -var-file="tfvars/devops18.tfvars"
 
 # Destroy
-tofu destroy -var-file="tfvars/devops03.tfvars"
+tofu destroy -var-file="tfvars/devops18.tfvars"
 ```
 
 ## Configuration

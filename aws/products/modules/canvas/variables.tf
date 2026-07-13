@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -97,7 +97,7 @@ variable "canvas_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }
@@ -127,6 +127,12 @@ variable "canvas_service_account_name" {
 # =============================================================================
 # Canvas Module Aurora Database Configuration
 # =============================================================================
+
+variable "canvas_db_namespace" {
+  description = "Kubernetes namespace where the Canvas DB runs (used to scope the IRSA trust policy)"
+  type        = string
+  default     = "canvas-db"
+}
 
 variable "canvas_databases" {
   description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
@@ -201,7 +207,7 @@ variable "enable_codegen_apps" {
 }
 
 variable "codegen_apps_base_domain" {
-  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, defaults to '$${environment_name}.apps.$${domain_name}'."
+  description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. Passed from parent products module, which constructs it with subdomain_name (e.g., 'dev-codegen-apps.rockwellautomation.com')."
   type        = string
   default     = ""
 }
