@@ -36,13 +36,17 @@ jobs:
       fingerprint_key: ${{ steps.generate-fingerprint-key.outputs.fingerprint_key }}
     steps:
       - name: Validate environments are different
+        env:
+          SOURCE_ENVIRONMENT: ${{ inputs.source_environment }}
+          TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+          COMPONENT_INPUT: ${{ inputs.component }}
         run: |
-          if [ "${{ inputs.source_environment }}" = "${{ inputs.target_environment }}" ]; then
+          if [ "${SOURCE_ENVIRONMENT}" = "${TARGET_ENVIRONMENT}" ]; then
             echo "❌ Source and target environments must be different."
             exit 1
           fi
-          echo "✅ Comparing ${{ inputs.source_environment }} (source) vs ${{ inputs.target_environment }} (target)"
-          echo "   Component: ${{ inputs.component }}"
+          echo "✅ Comparing ${SOURCE_ENVIRONMENT} (source) vs ${TARGET_ENVIRONMENT} (target)"
+          echo "   Component: ${COMPONENT_INPUT}"
 
       - name: Checkout Repository
         uses: actions/checkout@v6
@@ -53,12 +57,17 @@ jobs:
           python-version: '3.12'
 
       - name: Validate component input
+        env:
+          COMPONENT_INPUT: ${{ inputs.component }}
         run: |
-          python -c "
+          python <<'PY'
+          import os
           import sys
+
           sys.path.insert(0, '.github/scripts/utilities')
           from environment_compare import parse_component_input, validate_selected_components
-          raw = '${{ inputs.component }}'
+
+          raw = os.environ.get('COMPONENT_INPUT', '')
           selected = parse_component_input(raw)
           if not selected:
               print('❌ No component specified.')
@@ -70,8 +79,8 @@ jobs:
           if not is_valid:
               print(f'❌ {err}')
               sys.exit(1)
-          print(f'✅ Scope: {\", \".join(selected)}')
-          "
+          print(f'✅ Scope: {", ".join(selected)}')
+          PY
 
       - name: Generate run-scoped fingerprint key
         id: generate-fingerprint-key
@@ -141,18 +150,19 @@ jobs:
         env:
           ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
           ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
+          COMPONENT_INPUT: ${{ inputs.component }}
+          SOURCE_ENVIRONMENT: ${{ inputs.source_environment }}
         run: |
           echo "::add-mask::${ENV_COMPARE_SECRET_FINGERPRINT_KEY}"
 
           # Determine output file: 'all' or multi-component uses aggregate format
-          COMPONENT_INPUT="${{ inputs.component }}"
           OUTPUT_FILE="source_snapshot.json"
           if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
             OUTPUT_FILE="source_snapshot_all.json"
           fi
 
           python .github/scripts/utilities/environment_compare.py snapshot \
-            --environment "${{ inputs.source_environment }}" \
+            --environment "$SOURCE_ENVIRONMENT" \
             --component "$COMPONENT_INPUT" \
             --output "${OUTPUT_FILE}" \
             --include-safe-value-metadata
@@ -234,19 +244,20 @@ jobs:
         env:
           ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
           ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
+          COMPONENT_INPUT: ${{ inputs.component }}
+          TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
         run: |
           echo "::add-mask::${ENV_COMPARE_SECRET_FINGERPRINT_KEY}"
 
           # Determine output file: 'all' or multi-component uses aggregate format
-          COMPONENT_INPUT="${{ inputs.component }}"
           OUTPUT_FILE="target_snapshot.json"
           if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
             OUTPUT_FILE="target_snapshot_all.json"
           fi
 
           python .github/scripts/utilities/environment_compare.py snapshot \
-            --environment "${{ inputs.target_environment }}" \
-            --component "${{ inputs.component }}" \
+            --environment "$TARGET_ENVIRONMENT" \
+            --component "$COMPONENT_INPUT" \
             --output "${OUTPUT_FILE}" \
             --include-safe-value-metadata
 
@@ -301,12 +312,12 @@ jobs:
         env:
           ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
           ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
+          COMPONENT_INPUT: ${{ inputs.component }}
         run: |
           echo "::add-mask::${ENV_COMPARE_SECRET_FINGERPRINT_KEY}"
 
           # Determine file names based on mode
           # 'all' or multi-component (comma-separated) uses aggregate format
-          COMPONENT_INPUT="${{ inputs.component }}"
           if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
             SOURCE_FILE="source_snapshot_all.json"
             TARGET_FILE="target_snapshot_all.json"
@@ -330,8 +341,9 @@ jobs:
 
       - name: Generate schema bootstrap
         if: false
+        env:
+          COMPONENT_INPUT: ${{ inputs.component }}
         run: |
-          COMPONENT_INPUT="${{ inputs.component }}"
           if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
             SOURCE_FILE="source_snapshot_all.json"
             TARGET_FILE="target_snapshot_all.json"

@@ -4842,14 +4842,14 @@ def generate_schema_bootstrap(
                         entry["value_truncated"] = len(str(val)) > 200
                 keys_data.append(entry)
 
-        for secret in k8s.get("secrets", []):
-            s_name = secret.get("name", "")
+        for secret_index, secret in enumerate(k8s.get("secrets", []), start=1):
             secret_fingerprints = secret.get("fingerprints", {})
             for key in secret.get("keys", []):
                 fp = secret_fingerprints.get(key, {"_type": "secret_fingerprint", "length": 0, "classes": {}})
                 keys_data.append({
                     "component": comp, "environment": env,
-                    "resource_type": "Secret", "resource_name": s_name,
+                    "resource_type": "Secret", "resource_name": f"Secret#{secret_index}",
+                    "resource_name_redacted": True,
                     "key": key, "value_type": "secret_fingerprint",
                     "fingerprint": fp,
                 })
@@ -4864,8 +4864,9 @@ def generate_schema_bootstrap(
             "Use this file as input for a GenAI agent to generate a schema file. "
             "The agent should classify each key with severity, compare_mode, and notes. "
             "Raw secret values are never included. ConfigMap values include safe metadata "
-            "(value, hash, truncation flag). Secret values include real fingerprints "
-            "(length, character classes) for policy validation. If Terraform context is enabled, "
+            "(value, hash, truncation flag). Secret resource names are redacted, and "
+            "Secret values include real fingerprints (length, character classes) for policy validation. "
+            "If Terraform context is enabled, "
             "derive schema rules from both Kubernetes snapshots and Terraform usage, and add "
             "metadata-only source_refs with Terraform file names, line numbers, and short reasons "
             "where the source line is clear."
