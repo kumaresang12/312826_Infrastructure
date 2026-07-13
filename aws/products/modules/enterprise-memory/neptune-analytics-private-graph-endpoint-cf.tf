@@ -92,6 +92,7 @@ resource "null_resource" "neptune_private_graph_endpoint" {
 
   # Create via Neptune native API
   provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
     command = <<-EOF
       set -e
 
