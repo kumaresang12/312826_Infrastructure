@@ -1157,18 +1157,24 @@ data "aws_iam_policy_document" "neptune_graph_access" {
   }
 
   # IAM: allow Neptune Analytics to create its Service Linked Role on first graph creation.
-  # Neptune automatically invokes iam:CreateServiceLinkedRole for neptunegraph.amazonaws.com
+  # Neptune automatically invokes iam:CreateServiceLinkedRole for neptune-graph.amazonaws.com
   # when no AWSServiceRoleForNeptuneGraph exists yet in the account.
-  # Scoped to the exact SLR path — no broader IAM write access granted.
+  # Scoped via condition on iam:AWSServiceName (AWS-recommended pattern for SLR permissions).
+  # Note: IAM action prefix is "neptune-graph:" (with hyphen), and the service principal is
+  # "neptune-graph.amazonaws.com" (with hyphen) — different from the resource ARN path used in
+  # earlier attempts which incorrectly used "neptunegraph.amazonaws.com" (no hyphen).
   statement {
     sid    = "NeptuneServiceLinkedRole"
     effect = "Allow"
     actions = [
       "iam:CreateServiceLinkedRole"
     ]
-    resources = [
-      "arn:aws:iam::*:role/aws-service-role/neptunegraph.amazonaws.com/AWSServiceRoleForNeptuneGraph"
-    ]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values   = ["neptune-graph.amazonaws.com"]
+    }
   }
 
 }
