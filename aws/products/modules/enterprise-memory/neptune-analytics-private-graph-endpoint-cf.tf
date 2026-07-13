@@ -353,11 +353,8 @@ for e in data.get('Events', []):
     aws_neptunegraph_graph.enterprise_memory,
     aws_security_group.neptune_vpc_endpoint,
     aws_vpc_security_group_egress_rule.neptune_vpce_https_outbound,
-    aws_vpc_security_group_egress_rule.neptune_vpce_graph_outbound,
     aws_vpc_security_group_egress_rule.neptune_vpce_http_outbound,
     aws_vpc_security_group_ingress_rule.neptune_vpce_https_from_eks,
-    aws_vpc_security_group_ingress_rule.neptune_vpce_graph_from_eks,
-    aws_vpc_security_group_ingress_rule.neptune_vpce_graph_from_vpc,
   ]
 }
 
