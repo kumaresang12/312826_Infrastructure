@@ -1026,8 +1026,9 @@ resource "aws_iam_role_policy" "kms_access" {
 # =============================================================================
 # Neptune Graph Access Policy
 # =============================================================================
-# Required for Neptune Analytics Graph management
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Required for Neptune Analytics Graph management.
+# Implemented as an inline policy (aws_iam_role_policy) to avoid hitting the
+# PoliciesPerRole quota of 10 managed policies per IAM role.
 
 data "aws_iam_policy_document" "neptune_graph_access" {
   count = var.enable_neptune_graph_access ? 1 : 0
@@ -1156,11 +1157,15 @@ data "aws_iam_policy_document" "neptune_graph_access" {
 
 }
 
+# Managed policy: the neptune_graph_access document is too large for the role's
+# 10,240-byte aggregate inline policy limit. Two simpler wildcard policies
+# (elb_access, autoscaling_access) were converted to inline to free managed
+# policy slots (PoliciesPerRole quota: 10), making room for this managed policy.
 resource "aws_iam_policy" "neptune_graph_access" {
   count = var.enable_neptune_graph_access ? 1 : 0
 
   name        = "${var.role_name}-neptune-graph-access"
-  description = "Neptune Analytics Graph management permissions"
+  description = "Neptune Analytics Graph management and private endpoint permissions"
   policy      = data.aws_iam_policy_document.neptune_graph_access[0].json
 
   tags = merge(local.common_tags, {
@@ -1365,7 +1370,8 @@ resource "aws_iam_role_policy" "acm_access" {
 # Elastic Load Balancing Access Policy
 # =============================================================================
 # Required for ALB/NLB management
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Inline policy: compact wildcard statement (~150 bytes) fits well within the
+# 10,240-byte aggregate inline policy limit for the role.
 
 data "aws_iam_policy_document" "elb_access" {
   count = var.enable_elb_access ? 1 : 0
@@ -1380,23 +1386,12 @@ data "aws_iam_policy_document" "elb_access" {
   }
 }
 
-resource "aws_iam_policy" "elb_access" {
+resource "aws_iam_role_policy" "elb_access" {
   count = var.enable_elb_access ? 1 : 0
 
-  name        = "${var.role_name}-elb-access"
-  description = "Elastic Load Balancing (ALB/NLB) management permissions"
-  policy      = data.aws_iam_policy_document.elb_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-elb-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "elb_access" {
-  count = var.enable_elb_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.elb_access[0].arn
+  name   = "${var.role_name}-elb-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.elb_access[0].json
 }
 
 # =============================================================================
@@ -1455,7 +1450,8 @@ resource "aws_iam_role_policy_attachment" "waf_access" {
 # Auto Scaling Access Policy
 # =============================================================================
 # Required for ASG and scaling policies
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Inline policy: compact wildcard statement (~150 bytes) fits well within the
+# 10,240-byte aggregate inline policy limit for the role.
 
 data "aws_iam_policy_document" "autoscaling_access" {
   count = var.enable_autoscaling_access ? 1 : 0
@@ -1470,23 +1466,12 @@ data "aws_iam_policy_document" "autoscaling_access" {
   }
 }
 
-resource "aws_iam_policy" "autoscaling_access" {
+resource "aws_iam_role_policy" "autoscaling_access" {
   count = var.enable_autoscaling_access ? 1 : 0
 
-  name        = "${var.role_name}-autoscaling-access"
-  description = "Auto Scaling and scaling policies management permissions"
-  policy      = data.aws_iam_policy_document.autoscaling_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-autoscaling-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "autoscaling_access" {
-  count = var.enable_autoscaling_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.autoscaling_access[0].arn
+  name   = "${var.role_name}-autoscaling-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.autoscaling_access[0].json
 }
 
 # =============================================================================
