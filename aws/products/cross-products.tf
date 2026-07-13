@@ -66,6 +66,34 @@ resource "keycloak_generic_role_mapper" "integration_hub_backend_marketplace_bac
   role_id   = module.marketplace[0].marketplace_backend_manager_role_id
 }
 
+resource "keycloak_generic_role_mapper" "integration_hub_backend_marketplace_backend_admin" {
+  count     = var.enable_integration_hub && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_admin_role_id
+}
+
+resource "keycloak_generic_role_mapper" "integration_hub_backend_marketplace_backend_contributor" {
+  count     = var.enable_integration_hub && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_contributor_role_id
+}
+
+resource "keycloak_generic_role_mapper" "integration_hub_backend_marketplace_backend_reviewer" {
+  count     = var.enable_integration_hub && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_reviewer_role_id
+}
+
+resource "keycloak_generic_role_mapper" "integration_hub_backend_marketplace_backend_user" {
+  count     = var.enable_integration_hub && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_user_role_id
+}
+
 resource "keycloak_generic_role_mapper" "integration_hub_backend_marketplace_backend_viewer" {
   count     = var.enable_integration_hub && var.enable_marketplace ? 1 : 0
   realm_id  = local.keycloak_realm_name

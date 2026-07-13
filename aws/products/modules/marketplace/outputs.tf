@@ -70,6 +70,26 @@ output "marketplace_backend_manager_role_id" {
   value       = keycloak_role.marketplace_backend_manager.id
 }
 
+output "marketplace_backend_admin_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend admin client role"
+  value       = keycloak_role.marketplace_backend_admin.id
+}
+
+output "marketplace_backend_contributor_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend contributor client role"
+  value       = keycloak_role.marketplace_backend_contributor.id
+}
+
+output "marketplace_backend_reviewer_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend reviewer client role"
+  value       = keycloak_role.marketplace_backend_reviewer.id
+}
+
+output "marketplace_backend_user_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend user client role"
+  value       = keycloak_role.marketplace_backend_user.id
+}
+
 output "marketplace_backend_viewer_role_id" {
   description = "Keycloak role ID for the Marketplace Backend viewer client role"
   value       = keycloak_role.marketplace_backend_viewer.id
