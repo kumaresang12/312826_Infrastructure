@@ -296,6 +296,84 @@
         "lambda:ListEventSourceMappings"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "NeptuneGraphManagement",
+      "Effect": "Allow",
+      "Action": [
+        "neptune-graph:CreateGraph",
+        "neptune-graph:DeleteGraph",
+        "neptune-graph:UpdateGraph",
+        "neptune-graph:GetGraph",
+        "neptune-graph:ListGraphs",
+        "neptune-graph:TagResource",
+        "neptune-graph:UntagResource",
+        "neptune-graph:ListTagsForResource",
+        "neptune-graph:CreateGraphSnapshot",
+        "neptune-graph:DeleteGraphSnapshot",
+        "neptune-graph:GetGraphSnapshot",
+        "neptune-graph:ListGraphSnapshots",
+        "neptune-graph:RestoreGraphFromSnapshot",
+        "neptune-graph:CreateGraphUsingImportTask",
+        "neptune-graph:GetGraphSummary",
+        "neptune-graph:GetImportTask",
+        "neptune-graph:ListImportTasks",
+        "neptune-graph:CancelImportTask",
+        "neptune-graph:CreatePrivateGraphEndpoint",
+        "neptune-graph:DeletePrivateGraphEndpoint",
+        "neptune-graph:GetPrivateGraphEndpoint",
+        "neptune-graph:ListPrivateGraphEndpoints"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NeptuneVpcEndpointDiagnostics",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeVpcEndpoints",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSubnets",
+        "ec2:ModifySecurityGroupRules",
+        "ec2:CreateTags",
+        "cloudtrail:LookupEvents"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CloudFormationManagement",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateStack",
+        "cloudformation:UpdateStack",
+        "cloudformation:DeleteStack",
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DescribeStackResource",
+        "cloudformation:DescribeStackResources",
+        "cloudformation:GetTemplate",
+        "cloudformation:ValidateTemplate",
+        "cloudformation:ListStacks",
+        "cloudformation:ListStackResources"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Route53ForNeptunePrivateHostedZone",
+      "Effect": "Allow",
+      "Action": [
+        "route53:CreateHostedZone",
+        "route53:DeleteHostedZone",
+        "route53:GetHostedZone",
+        "route53:ListHostedZones",
+        "route53:ListHostedZonesByName",
+        "route53:ChangeResourceRecordSets",
+        "route53:ListResourceRecordSets",
+        "route53:AssociateVPCWithHostedZone",
+        "route53:DisassociateVPCFromHostedZone",
+        "route53:GetChange"
+      ],
+      "Resource": "*"
     }
   ]
 }

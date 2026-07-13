@@ -74,6 +74,12 @@ variable "enable_enterprise_memory" {
   default     = false
 }
 
+variable "neptune_endpoint_recreate_date" {
+  description = "Bump this date (YYYY-MM-DD) to force Neptune private graph endpoint recreation"
+  type        = string
+  default     = "2026-07-10"
+}
+
 variable "enable_integration_hub" {
   description = "Enable Integration Hub product deployment"
   type        = bool

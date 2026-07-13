@@ -789,6 +789,7 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:AuthorizeSecurityGroupEgress",
       "ec2:RevokeSecurityGroupIngress",
       "ec2:RevokeSecurityGroupEgress",
+      "ec2:ModifySecurityGroupRules",
       "ec2:CreateTags",
       "ec2:DeleteTags"
     ]
@@ -1020,6 +1021,158 @@ resource "aws_iam_role_policy" "kms_access" {
   name   = "kms-access"
   role   = aws_iam_role.github_actions.name
   policy = data.aws_iam_policy_document.kms_access[0].json
+}
+
+# =============================================================================
+# Neptune Graph Access Policy
+# =============================================================================
+# Required for Neptune Analytics Graph management
+# Created as Managed Policy (not inline) to avoid inline policy size limits
+
+data "aws_iam_policy_document" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  # Read-only Neptune Analytics actions - List/Get require wildcard (no resource-level filter in AWS IAM)
+  statement {
+    sid    = "NeptuneGraphReadOnly"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:GetGraph",
+      "neptune-graph:ListGraphs",
+      "neptune-graph:ListTagsForResource",
+      "neptune-graph:GetGraphSnapshot",
+      "neptune-graph:ListGraphSnapshots",
+      "neptune-graph:GetGraphSummary",
+      "neptune-graph:GetImportTask",
+      "neptune-graph:ListImportTasks",
+      "neptune-graph:GetPrivateGraphEndpoint",
+      "neptune-graph:ListPrivateGraphEndpoints"
+    ]
+    resources = ["*"]
+  }
+
+  # Write actions scoped to Neptune Analytics graph resources (not unrestricted *)
+  statement {
+    sid    = "NeptuneGraphWrite"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:CreateGraph",
+      "neptune-graph:DeleteGraph",
+      "neptune-graph:UpdateGraph",
+      "neptune-graph:TagResource",
+      "neptune-graph:UntagResource",
+      "neptune-graph:CreateGraphSnapshot",
+      "neptune-graph:DeleteGraphSnapshot",
+      "neptune-graph:RestoreGraphFromSnapshot",
+      "neptune-graph:CreateGraphUsingImportTask",
+      "neptune-graph:CancelImportTask",
+      "neptune-graph:CreatePrivateGraphEndpoint",
+      "neptune-graph:DeletePrivateGraphEndpoint"
+    ]
+    resources = ["arn:aws:neptune-graph:*:*:graph/*"]
+  }
+
+  # EC2 Describe actions - require wildcard (AWS IAM does not support resource-level for Describe*)
+  statement {
+    sid    = "VpcEndpointDescribeForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeVpcEndpoints",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
+      "ec2:DescribeVpcEndpointServices"
+    ]
+    resources = ["*"]
+  }
+
+  # EC2 write actions scoped to VPC endpoint resources
+  statement {
+    sid    = "VpcEndpointWriteForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateVpcEndpoint",
+      "ec2:DeleteVpcEndpoints",
+      "ec2:ModifyVpcEndpoint"
+    ]
+    resources = [
+      "arn:aws:ec2:*:*:vpc-endpoint/*",
+      "arn:aws:ec2:*:*:vpc/*",
+      "arn:aws:ec2:*:*:subnet/*",
+      "arn:aws:ec2:*:*:security-group/*"
+    ]
+  }
+
+  # EC2 CreateTags scoped to VPC endpoint resources only
+  statement {
+    sid     = "VpcEndpointTaggingForNeptune"
+    effect  = "Allow"
+    actions = ["ec2:CreateTags"]
+    resources = ["arn:aws:ec2:*:*:vpc-endpoint/*"]
+  }
+
+  # CloudTrail read - requires wildcard (no resource-level support for LookupEvents)
+  statement {
+    sid    = "CloudTrailLookupForNeptuneDiagnostics"
+    effect = "Allow"
+    actions = [
+      "cloudtrail:LookupEvents"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 read actions - List operations require wildcard
+  # Neptune acts on behalf of our session (invokedBy: neptune-graph.amazonaws.com)
+  # and needs these permissions to complete Step 2 & 3 of endpoint creation.
+  statement {
+    sid    = "Route53ReadForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListHostedZonesByName",
+      "route53:ListResourceRecordSets",
+      "route53:GetChange"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 write actions scoped to hosted zone and change resources
+  statement {
+    sid    = "Route53WriteForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:CreateHostedZone",
+      "route53:DeleteHostedZone",
+      "route53:ChangeResourceRecordSets",
+      "route53:AssociateVPCWithHostedZone",
+      "route53:DisassociateVPCFromHostedZone"
+    ]
+    resources = [
+      "arn:aws:route53:::hostedzone/*",
+      "arn:aws:route53:::change/*"
+    ]
+  }
+
+}
+
+resource "aws_iam_policy" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  name        = "${var.role_name}-neptune-graph-access"
+  description = "Neptune Analytics Graph management permissions"
+  policy      = data.aws_iam_policy_document.neptune_graph_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-neptune-graph-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.neptune_graph_access[0].arn
 }
 
 # =============================================================================

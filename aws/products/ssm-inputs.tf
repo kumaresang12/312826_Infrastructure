@@ -67,12 +67,37 @@ data "aws_ssm_parameter" "subdomain_name" {
 }
 
 # -----------------------------------------------------------------------------
+# Network Configuration (from Network pipeline)
+# Required for Neptune Analytics Graph (Enterprise Memory)
+# -----------------------------------------------------------------------------
+
+data "aws_ssm_parameter" "vpc_id" {
+  count = var.enable_enterprise_memory ? 1 : 0
+  name  = "${local.ssm_prefix}/network/vpc_id"
+}
+
+data "aws_ssm_parameter" "eks_subnet_ids" {
+  count = var.enable_enterprise_memory ? 1 : 0
+  name  = "${local.ssm_prefix}/network/eks_subnet_ids"
+}
+
+data "aws_ssm_parameter" "eks_cluster_security_group_id" {
+  count = var.enable_enterprise_memory ? 1 : 0
+  name  = "${local.ssm_prefix}/eks/cluster_security_group_id"
+}
+
+# -----------------------------------------------------------------------------
 # Local Variables - Resolved Values from SSM
 # -----------------------------------------------------------------------------
 
 locals {
   # EKS Configuration
   eks_cluster_name = data.aws_ssm_parameter.eks_cluster_name.value
+  
+  # Network Configuration (for Enterprise Memory Neptune Analytics)
+  vpc_id                        = var.enable_enterprise_memory ? data.aws_ssm_parameter.vpc_id[0].value : ""
+  private_subnet_ids            = var.enable_enterprise_memory ? split(",", data.aws_ssm_parameter.eks_subnet_ids[0].value) : []
+  eks_cluster_security_group_id = var.enable_enterprise_memory ? data.aws_ssm_parameter.eks_cluster_security_group_id[0].value : ""
 
   # Keycloak Configuration
   # NOTE: keycloak_admin_password comes from variable (pipeline secrets)
