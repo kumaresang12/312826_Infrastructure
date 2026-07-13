@@ -13,9 +13,14 @@ copyright: <VERSION>
 theme:
   name: material
   font:
-    text: Open Sans
+    text: Inter
+    code: JetBrains Mono
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.instant
+    - content.code.copy
   palette:
-
       # Palette toggle for light mode
       - scheme: default
         toggle:
@@ -31,6 +36,9 @@ plugins:
   - search
   - include-markdown
   - git-revision-date-localized
+
+extra_css:
+  - stylesheets/extra.css
 
 markdown_extensions:
   - codehilite

@@ -3,7 +3,7 @@ name: MkDocs Deploy Pages
 on:
   push:
     branches:
-      - main
+      - dev
     paths:
       - 'docs/**'
       - 'mkdocs.yml'
@@ -34,7 +34,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install MkDocs
-        run: pip install mkdocs mkdocs-material mkdocs-include-markdown-plugin mkdocs-git-revision-date-localized-plugin
+        run: pip install mkdocs mkdocs-material mkdocs-include-markdown-plugin mkdocs-git-revision-date-localized-plugin pymdown-extensions
 
       - name: Build site
         run: mkdocs build  --site-dir site
