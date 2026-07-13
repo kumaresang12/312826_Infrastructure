@@ -1082,6 +1082,28 @@ data "aws_iam_policy_document" "neptune_graph_access" {
     resources = ["*"]
   }
 
+  # Route 53 permissions required by Neptune Analytics to create and associate
+  # the Private Hosted Zone during create-private-graph-endpoint.
+  # Neptune acts on behalf of our session (invokedBy: neptune-graph.amazonaws.com)
+  # and needs these permissions to complete Step 2 & 3 of endpoint creation.
+  statement {
+    sid    = "Route53ForNeptunePrivateHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:CreateHostedZone",
+      "route53:DeleteHostedZone",
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListHostedZonesByName",
+      "route53:ChangeResourceRecordSets",
+      "route53:ListResourceRecordSets",
+      "route53:AssociateVPCWithHostedZone",
+      "route53:DisassociateVPCFromHostedZone",
+      "route53:GetChange"
+    ]
+    resources = ["*"]
+  }
+
 }
 
 resource "aws_iam_policy" "neptune_graph_access" {
