@@ -65,6 +65,16 @@ output "keycloak_backend_client_id" {
   value       = keycloak_openid_client.marketplace_backend.client_id
 }
 
+output "marketplace_backend_manager_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend manager client role"
+  value       = keycloak_role.marketplace_backend_manager.id
+}
+
+output "marketplace_backend_viewer_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend viewer client role"
+  value       = keycloak_role.marketplace_backend_viewer.id
+}
+
 # =============================================================================
 # CDN Outputs
 # =============================================================================
