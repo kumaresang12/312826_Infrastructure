@@ -144,9 +144,9 @@ output "ih_agents_log_group_name" {
 # Integration Hub Module Aurora Database Outputs
 # =============================================================================
 
-output "integrationhub_namespace" {
-  description = "Kubernetes namespace where Integration Hub is deployed"
-  value       = kubernetes_namespace.integrationhub.metadata[0].name
+output "integration_hub_db_namespace" {
+  description = "Kubernetes namespace where Integration Hub DB is deployed"
+  value       = kubernetes_namespace.integrationhub_db.metadata[0].name
 }
 
 output "ssm_integrationhub_db_user_paths" {

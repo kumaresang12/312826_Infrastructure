@@ -59,9 +59,9 @@ output "keycloak_backend_client_id" {
 # Enterprise Memory Module Aurora Database Outputs
 # =============================================================================
 
-output "enterprisememory_namespace" {
-  description = "Kubernetes namespace where Enterprise Memory is deployed"
-  value       = kubernetes_namespace.enterprisememory.metadata[0].name
+output "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace where Enterprise Memory DB is deployed"
+  value       = kubernetes_namespace.enterprisememory_db.metadata[0].name
 }
 
 output "ssm_enterprisememory_db_user_paths" {

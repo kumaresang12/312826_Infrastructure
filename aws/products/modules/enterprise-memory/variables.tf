@@ -99,6 +99,12 @@ variable "environment_base_url" {
 # Enterprise Memory Module Aurora Database Configuration
 # =============================================================================
 
+variable "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace for Enterprise Memory DB"
+  type        = string
+  default     = "enterprisememory-db"
+}
+
 variable "enterprisememory_databases" {
   description = "Enterprise Memory databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
   type = map(object({
