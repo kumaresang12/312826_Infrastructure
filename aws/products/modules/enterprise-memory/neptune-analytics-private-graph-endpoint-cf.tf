@@ -51,34 +51,6 @@ resource "aws_vpc_security_group_ingress_rule" "neptune_vpce_https_from_eks" {
   })
 }
 
-# Inbound rule: Allow Neptune Analytics port (8182) from EKS cluster
-resource "aws_vpc_security_group_ingress_rule" "neptune_vpce_graph_from_eks" {
-  security_group_id            = aws_security_group.neptune_vpc_endpoint.id
-  description                  = "Allow Neptune Analytics Graph access from EKS cluster"
-  from_port                    = 8182
-  to_port                      = 8182
-  ip_protocol                  = "tcp"
-  referenced_security_group_id = var.eks_cluster_security_group_id
-
-  tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-neptune-graph-from-eks"
-  })
-}
-
-# Inbound rule: Allow Neptune Analytics port (8182) from VPC CIDR (Neptune internal communication)
-resource "aws_vpc_security_group_ingress_rule" "neptune_vpce_graph_from_vpc" {
-  security_group_id = aws_security_group.neptune_vpc_endpoint.id
-  description       = "Allow Neptune internal communication on port 8182 from VPC"
-  from_port         = 8182
-  to_port           = 8182
-  ip_protocol       = "tcp"
-  cidr_ipv4         = data.aws_vpc.neptune_endpoint_vpc.cidr_block
-
-  tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-neptune-graph-from-vpc"
-  })
-}
-
 # Outbound rule: Allow HTTPS (443) - required for AWS service communication
 resource "aws_vpc_security_group_egress_rule" "neptune_vpce_https_outbound" {
   security_group_id = aws_security_group.neptune_vpc_endpoint.id
@@ -90,20 +62,6 @@ resource "aws_vpc_security_group_egress_rule" "neptune_vpce_https_outbound" {
 
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-riai-neptune-vpce-https-out"
-  })
-}
-
-# Outbound rule: Allow Neptune Analytics port (8182) to VPC CIDR
-resource "aws_vpc_security_group_egress_rule" "neptune_vpce_graph_outbound" {
-  security_group_id = aws_security_group.neptune_vpc_endpoint.id
-  description       = "Allow Neptune Analytics Graph port outbound to VPC"
-  from_port         = 8182
-  to_port           = 8182
-  ip_protocol       = "tcp"
-  cidr_ipv4         = data.aws_vpc.neptune_endpoint_vpc.cidr_block
-
-  tags = merge(local.module_tags, {
-    Name = "${var.environment_name}-riai-neptune-vpce-graph-out"
   })
 }
 
