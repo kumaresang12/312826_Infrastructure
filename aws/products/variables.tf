@@ -385,8 +385,38 @@ variable "tags" {
 }
 
 # -----------------------------------------------------------------------------
-# Canvas Module Aurora Database Configuration
+# Module Aurora Database Configuration
 # -----------------------------------------------------------------------------
+
+variable "canvas_db_namespace" {
+  description = "Kubernetes namespace for canvasdb"
+  type        = string
+  default     = "canvas-db"
+}
+
+variable "tools_db_namespace" {
+  description = "Kubernetes namespace for toolsdb"
+  type        = string
+  default     = "tools-db"
+}
+
+variable "controltower_db_namespace" {
+  description = "Kubernetes namespace for controltowerdb"
+  type        = string
+  default     = "controltower-db"
+}
+
+variable "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace for enterprisememorydb"
+  type        = string
+  default     = "enterprisememory-db"
+}
+
+variable "integration_hub_db_namespace" {
+  description = "Kubernetes namespace for integrationhubdb"
+  type        = string
+  default     = "integrationhub-db"
+}
 
 variable "canvas_databases" {
   description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."

@@ -38,11 +38,12 @@ enable_integration_hub = true
 # These namespaces are intentional DB-init namespaces for admin secrets, configmaps,
 # and one-shot initialization jobs. They are not the runtime namespaces for the apps.
 # Application workloads still run in their own product namespaces such as canvas/tools.
-canvas_namespace = "canvasdb"
-tools_namespace = "toolsdb"
-controltower_namespace = "controltowerdb"
-enterprisememory_namespace = "enterprisememorydb"
-integration_hub_namespace = "integrationhubdb"
+# NOTE: values must be RFC 1123 subdomains (lowercase alphanumeric, '-' or '.'; no underscores).
+canvas_db_namespace           = "canvas-db"
+tools_db_namespace            = "tools-db"
+controltower_db_namespace     = "controltower-db"
+enterprisememory_db_namespace = "enterprisememory-db"
+integration_hub_db_namespace  = "integrationhub-db"
 
 # Shared Aurora/PostgreSQL admin connection for init jobs
 # aurora_endpoint is resolved via SSM lookup (/${environment_name}/riai/aurora/cluster_endpoint)

@@ -236,6 +236,12 @@ variable "server_header_enabled" {
 # Integration Hub Module Aurora Database Configuration
 # =============================================================================
 
+variable "integration_hub_db_namespace" {
+  description = "Kubernetes namespace for Integration Hub DB"
+  type        = string
+  default     = "integrationhub-db"
+}
+
 variable "integrationhub_databases" {
   description = "Integration Hub databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
   type = map(object({
