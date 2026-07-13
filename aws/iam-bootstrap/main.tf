@@ -1026,8 +1026,9 @@ resource "aws_iam_role_policy" "kms_access" {
 # =============================================================================
 # Neptune Graph Access Policy
 # =============================================================================
-# Required for Neptune Analytics Graph management
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Required for Neptune Analytics Graph management.
+# Implemented as an inline policy (aws_iam_role_policy) to avoid hitting the
+# PoliciesPerRole quota of 10 managed policies per IAM role.
 
 data "aws_iam_policy_document" "neptune_graph_access" {
   count = var.enable_neptune_graph_access ? 1 : 0
@@ -1156,23 +1157,13 @@ data "aws_iam_policy_document" "neptune_graph_access" {
 
 }
 
-resource "aws_iam_policy" "neptune_graph_access" {
+# Inline policy to avoid hitting the 10-managed-policies-per-role limit (PoliciesPerRole quota)
+resource "aws_iam_role_policy" "neptune_graph_access" {
   count = var.enable_neptune_graph_access ? 1 : 0
 
-  name        = "${var.role_name}-neptune-graph-access"
-  description = "Neptune Analytics Graph management permissions"
-  policy      = data.aws_iam_policy_document.neptune_graph_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-neptune-graph-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "neptune_graph_access" {
-  count = var.enable_neptune_graph_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.neptune_graph_access[0].arn
+  name   = "${var.role_name}-neptune-graph-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.neptune_graph_access[0].json
 }
 
 # =============================================================================
