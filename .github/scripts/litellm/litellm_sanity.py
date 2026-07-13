@@ -1693,13 +1693,12 @@ def _check_imaging_completion(
         "pixel art portal to the Feywild opening in a glowing mushroom grove, 8-bit style, chunky pixels"
     )
 
-    # A simple default prompt that should be safe and low-cost in all environments, used as a fallback
-    # in production to avoid potential content policy issues and minimise token usage.
+    # A simple, deterministic default image generation prompt to reduce provider variability
+    # while staying policy-safe for broad image-model compatibility checks.
     _DEFAULT_TEST_PROMPT: Final[str] = "A green triangle on a plain white background, flat icon style, no text."
 
-    # Use a random pixel-art prompt for dev/test environments to better exercise the model's capabilities,
-    # but fall back to a simple default prompt in production to minimise token usage and avoid potential
-    # content policy issues with more complex prompts.
+    # Use a random pixel-art prompt for dev/test environments to better exercise model behavior,
+    # but fall back to the deterministic default prompt in other environments to keep checks stable.
     test_prompt = (
         random.choice(_TEST_PROMPTS)
         if _base.ENVIRONMENT_NAME == "devops18"
