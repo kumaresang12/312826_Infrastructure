@@ -39,8 +39,8 @@ mixcoord_memory_request = "2Gi"
 mixcoord_memory_limit   = "4Gi"
 
 # etcd Configuration - Zilliz: 1 Core / 4 GB × 3
-etcd_replicas     = 3
-etcd_storage_size = "20Gi"
+etcd_replicas       = 3
+etcd_storage_size   = "20Gi"
 etcd_cpu_request    = "500m"
 etcd_cpu_limit      = "1"
 etcd_memory_request = "2Gi"
@@ -116,3 +116,14 @@ node_group_disk_size      = 500
 node_group_desired_size   = 2
 node_group_max_size       = 3
 node_group_min_size       = 2
+
+# =============================================================================
+# Milvus Backup Tool (sandbox)
+# =============================================================================
+# Enabled for sandbox validation. Short retention keeps S3 cost low.
+# =============================================================================
+
+enable_milvus_backup         = true
+milvus_backup_retention_days = 7
+# Force-destroy allowed in sandbox to make teardown clean during iteration.
+milvus_backup_s3_force_destroy = true

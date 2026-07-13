@@ -86,51 +86,51 @@ data "aws_ssm_parameter" "subdomain_name" {
 # -----------------------------------------------------------------------------
 locals {
   # EKS Configuration
-  eks_cluster_name     = data.aws_ssm_parameter.eks_cluster_name.value
-  eks_cluster_endpoint = data.aws_ssm_parameter.eks_cluster_endpoint.value
+  eks_cluster_name      = data.aws_ssm_parameter.eks_cluster_name.value
+  eks_cluster_endpoint  = data.aws_ssm_parameter.eks_cluster_endpoint.value
   eks_oidc_provider_arn = data.aws_ssm_parameter.eks_oidc_provider_arn.value
   eks_oidc_provider_url = data.aws_ssm_parameter.eks_oidc_provider_url.value
-  
+
   # Extract OIDC issuer ID from the ARN for IAM role trust policy
   oidc_issuer_id = replace(local.eks_oidc_provider_url, "https://", "")
-  
+
   # Node Group Configuration
   eks_node_role_arn = data.aws_ssm_parameter.eks_node_role_arn.value
-  eks_subnet_ids   = split(",", data.aws_ssm_parameter.eks_subnet_ids.value)
+  eks_subnet_ids    = split(",", data.aws_ssm_parameter.eks_subnet_ids.value)
 
   # VPC Configuration
   vpc_id = data.aws_ssm_parameter.vpc_id.value
-  
+
   # ALB Configuration (optional)
   alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
   autoscaling_group_name = var.enable_alb_integration ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
-  
+
   # =============================================================================
   # Dynamic URL Derivation
   # Priority: 1) Explicit variable, 2) SSM parameter
   # Pattern: https://{subdomain_name}.{domain_name}/milvus
   # =============================================================================
-  
+
   # Resolve domain_name from variable or SSM
   resolved_domain_name = (
-    var.domain_name != "" 
-    ? var.domain_name 
+    var.domain_name != ""
+    ? var.domain_name
     : (var.use_ssm_domain ? try(data.aws_ssm_parameter.domain_name[0].value, "") : "")
   )
-  
+
   # Subdomain for external URLs (from Foundation SSM, defaults to environment_name)
   subdomain_name = try(data.aws_ssm_parameter.subdomain_name[0].value, var.environment_name)
-  
+
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"
-  
+
   # Base URL for the environment (e.g., https://devops18.app-coe.com)
   environment_base_url = (
     local.resolved_domain_name != ""
     ? "${local.url_protocol}://${local.subdomain_name}.${local.resolved_domain_name}"
     : ""
   )
-  
+
   # Milvus external URL for API access
   milvus_external_url = local.resolved_domain_name != "" ? "${local.environment_base_url}/milvus" : ""
 }

@@ -6,9 +6,9 @@
 # =============================================================================
 
 # Milvus Configuration
-milvus_namespace    = "milvus"
-milvus_release_name = "milvus"
-milvus_chart_version = "5.0.22"  # Pinned 2026-06-18 (latest - fixes etcd/pulsar CVEs)
+milvus_namespace     = "milvus"
+milvus_release_name  = "milvus"
+milvus_chart_version = "5.0.22" # Pinned 2026-06-18 (latest - fixes etcd/pulsar CVEs)
 
 # S3 Configuration
 create_s3_bucket        = true
@@ -31,3 +31,25 @@ pulsarv3_enabled = true
 
 # ALB Integration (disabled by default)
 enable_alb_integration = false
+
+# =============================================================================
+# Milvus Backup Tool
+# =============================================================================
+# The milvus-backup tool is opt-in per environment. When enabled it deploys:
+#   - Namespace `milvus-backup` with a dedicated ServiceAccount (IRSA)
+#   - Deployment (milvusdb/milvus-backup:v0.5.15) in server mode on port 8080
+#   - ClusterIP Service and ConfigMap
+#   - CronJob triggering nightly backups via REST API
+#   - Per-env S3 bucket ${env}-${client_id}-database-backup-s3 with
+#     `milvus/` prefix (shared across future DBs like Memgraph/Aurora)
+# =============================================================================
+
+enable_milvus_backup         = false
+milvus_backup_image          = "milvusdb/milvus-backup:v0.5.15"
+milvus_backup_namespace      = "milvus-backup"
+milvus_backup_service_port   = 8080
+milvus_backup_s3_prefix      = "milvus"
+milvus_backup_cron_enabled   = true
+milvus_backup_cron_schedule  = "0 2 * * *"
+milvus_backup_retention_days = 7
+

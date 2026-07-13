@@ -784,3 +784,137 @@ variable "enable_https" {
   type        = bool
   default     = true
 }
+
+# =============================================================================
+# Milvus Backup Tool Configuration
+# =============================================================================
+# Deploys the official milvus-backup tool (https://github.com/zilliztech/milvus-backup)
+# in server mode alongside Milvus for on-demand and scheduled logical backups.
+# Backups are stored in a per-environment S3 bucket shared across databases.
+# =============================================================================
+
+variable "enable_milvus_backup" {
+  description = "Enable deployment of the milvus-backup tool (dedicated namespace, IRSA, S3 bucket, CronJob)."
+  type        = bool
+  default     = false
+}
+
+variable "milvus_backup_namespace" {
+  description = "Kubernetes namespace for the milvus-backup tool. Isolated from the Milvus runtime namespace."
+  type        = string
+  default     = "milvus-backup"
+}
+
+variable "milvus_backup_release_name" {
+  description = "Name used for the milvus-backup Deployment, Service, ServiceAccount and ConfigMap."
+  type        = string
+  default     = "milvus-backup"
+}
+
+variable "milvus_backup_image" {
+  description = "Container image (with tag) for the milvus-backup tool."
+  type        = string
+  default     = "milvusdb/milvus-backup:v0.5.15"
+}
+
+variable "milvus_backup_service_port" {
+  description = "Port exposed by the milvus-backup REST API server."
+  type        = number
+  default     = 8080
+}
+
+variable "milvus_backup_replicas" {
+  description = "Number of milvus-backup server replicas. 1 is sufficient because the tool is stateless (state persisted in S3)."
+  type        = number
+  default     = 1
+}
+
+variable "milvus_backup_revision_history_limit" {
+  description = "Number of old ReplicaSets to keep for rollback. Lower values reduce namespace clutter."
+  type        = number
+  default     = 3
+}
+
+variable "milvus_backup_cpu_request" {
+  description = "CPU request for the milvus-backup server pod."
+  type        = string
+  default     = "500m"
+}
+
+variable "milvus_backup_cpu_limit" {
+  description = "CPU limit for the milvus-backup server pod."
+  type        = string
+  default     = "2"
+}
+
+variable "milvus_backup_memory_request" {
+  description = "Memory request for the milvus-backup server pod."
+  type        = string
+  default     = "1Gi"
+}
+
+variable "milvus_backup_memory_limit" {
+  description = "Memory limit for the milvus-backup server pod."
+  type        = string
+  default     = "4Gi"
+}
+
+# -----------------------------------------------------------------------------
+# Backup S3 Bucket (per-environment, multi-DB via prefix)
+# -----------------------------------------------------------------------------
+variable "create_milvus_backup_s3_bucket" {
+  description = "Create a per-environment database backup S3 bucket. Set to false to reuse an existing bucket."
+  type        = bool
+  default     = true
+}
+
+variable "milvus_backup_s3_bucket_name" {
+  description = "Explicit backup S3 bucket name. Leave empty to auto-generate as <environment_name>-<client_id>-database-backup-s3."
+  type        = string
+  default     = ""
+}
+
+variable "milvus_backup_s3_prefix" {
+  description = "Root prefix inside the backup bucket for Milvus artefacts. Enables future co-tenancy with Memgraph/Aurora backups."
+  type        = string
+  default     = "milvus"
+}
+
+variable "milvus_backup_s3_force_destroy" {
+  description = "Allow Terraform to delete the backup bucket even if it contains objects. Set true only in ephemeral envs."
+  type        = bool
+  default     = false
+}
+
+variable "milvus_backup_retention_days" {
+  description = "Retention period in days for backup objects. S3 lifecycle expires objects older than this. Override per env."
+  type        = number
+  default     = 7
+}
+
+# -----------------------------------------------------------------------------
+# Scheduled Backups (CronJob)
+# -----------------------------------------------------------------------------
+variable "milvus_backup_cron_enabled" {
+  description = "Deploy a Kubernetes CronJob that triggers milvus-backup on a schedule via the REST API."
+  type        = bool
+  default     = true
+}
+
+variable "milvus_backup_cron_schedule" {
+  description = "Cron schedule (UTC) for automated backups. Default: nightly at 02:00 UTC."
+  type        = string
+  default     = "0 2 * * *"
+}
+
+variable "milvus_backup_cron_history_success" {
+  description = "Number of successful CronJob executions to retain in the API."
+  type        = number
+  default     = 3
+}
+
+variable "milvus_backup_cron_history_failure" {
+  description = "Number of failed CronJob executions to retain in the API for debugging."
+  type        = number
+  default     = 3
+}

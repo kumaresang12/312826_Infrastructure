@@ -27,8 +27,8 @@ data_coordinator_cpu_limit    = "0.25"
 data_coordinator_memory_limit = "256Mi"
 
 # Proxy - Zilliz: 2 Core / 8 GB × 1
-proxy_cpu_limit    = "2"
-proxy_memory_limit = "8Gi"
+proxy_cpu_limit      = "2"
+proxy_memory_limit   = "8Gi"
 proxy_cpu_request    = "1"
 proxy_memory_request = "4Gi"
 
@@ -39,8 +39,8 @@ mixcoord_memory_request = "4Gi"
 mixcoord_memory_limit   = "8Gi"
 
 # etcd Configuration - Zilliz: 1 Core / 4 GB × 3
-etcd_replicas     = 3
-etcd_storage_size = "10Gi"
+etcd_replicas       = 3
+etcd_storage_size   = "10Gi"
 etcd_cpu_request    = "500m"
 etcd_cpu_limit      = "1"
 etcd_memory_request = "2Gi"

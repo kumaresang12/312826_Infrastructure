@@ -286,3 +286,85 @@ python hello_milvus.py
 - [Milvus Helm Charts](https://github.com/zilliztech/milvus-helm)
 - [Deploy Milvus on EKS](https://milvus.io/docs/eks.md)
 - [Milvus Sizing Tool](https://milvus.io/tools/sizing)
+
+## milvus-backup Tool
+
+The optional `milvus-backup` tool is deployed by the same pipeline as Milvus,
+gated by `enable_milvus_backup` (default `false`). Enabling it provisions:
+
+| Resource | Name | Notes |
+|---|---|---|
+| Namespace | `milvus-backup` | Isolated from the Milvus runtime namespace |
+| ServiceAccount | `milvus-backup` | Annotated for IRSA |
+| IAM Role | `milvus-backup-role-${env}` | Least-privilege: Read source Milvus bucket + RW on backup prefix |
+| IAM Policy | `MilvusBackupS3-${env}` | Prefix-scoped to `milvus/` inside the backup bucket |
+| S3 Bucket | `${env}-${client_id}-database-backup-s3` | Per-env; shared across DBs via prefixes (`milvus/`, `memgraph/`, ...) |
+| Deployment | `milvus-backup` | Image `milvusdb/milvus-backup:v0.5.15`; server mode on port 8080 |
+| Service | `milvus-backup` | ClusterIP on port 8080 |
+| ConfigMap | `milvus-backup-config` | Rendered `backup.yaml` |
+| CronJob | `milvus-backup-scheduler` | Nightly at 02:00 UTC (configurable) |
+
+### Pre-requisites addressed automatically
+
+- Dedicated namespace (`milvus-backup`) and dedicated ServiceAccount with IRSA.
+- Pod spec sets `enableServiceLinks: false` — required to prevent the tool from
+  crashing on the `MILVUS_PORT=tcp://IP:19530` env var Kubernetes injects into
+  every pod that shares a namespace with the `milvus` Service.
+- ConfigMap generated from Terraform (`backup.yaml`) with the correct
+  cross-namespace Milvus service DNS and both source/destination bucket names.
+- Retention is enforced by S3 lifecycle (no CronJob cleanup needed).
+
+### Enable per environment
+
+In the env-specific tfvars (e.g. `tfvars/sandbox.tfvars`):
+
+```hcl
+enable_milvus_backup         = true
+milvus_backup_retention_days = 7          # sandbox
+# milvus_backup_cron_schedule  = "0 2 * * *"  # nightly at 02:00 UTC (default)
+```
+
+### Idempotency (skip-if-already-installed)
+
+Terraform provides idempotency via state ownership. First apply creates
+resources; subsequent applies detect no drift and are no-ops. If a previous
+manual install of `milvus-backup` exists in the cluster (i.e. resources exist
+but are not in Terraform state), import them once before the first apply:
+
+```bash
+terraform import 'kubernetes_namespace.milvus_backup[0]'     milvus-backup
+terraform import 'kubernetes_service_account.milvus_backup[0]'  milvus-backup/milvus-backup
+terraform import 'kubernetes_config_map.milvus_backup[0]'    milvus-backup/milvus-backup-config
+terraform import 'kubernetes_deployment.milvus_backup[0]'    milvus-backup/milvus-backup
+terraform import 'kubernetes_service.milvus_backup[0]'       milvus-backup/milvus-backup
+terraform import 'kubernetes_cron_job_v1.milvus_backup[0]'   milvus-backup/milvus-backup-scheduler
+```
+
+### Trigger an ad-hoc backup
+
+```bash
+BACKUP_NAME="manual-$(date -u +%Y%m%dT%H%M%SZ)"
+kubectl exec -n milvus-backup deploy/milvus-backup -- \
+  curl -s -X POST http://localhost:8080/api/v1/create \
+       -H "Content-Type: application/json" \
+       -d "{\"async\":true,\"backup_name\":\"$BACKUP_NAME\"}"
+```
+
+### List backups
+
+```bash
+kubectl exec -n milvus-backup deploy/milvus-backup -- \
+  curl -s http://localhost:8080/api/v1/list
+```
+
+### SSM outputs (for consumers)
+
+| SSM parameter | Description |
+|---|---|
+| `/${env}/riai/milvus-backup/namespace` | Kubernetes namespace |
+| `/${env}/riai/milvus-backup/endpoint` | Internal REST API URL |
+| `/${env}/riai/milvus-backup/image` | Deployed image tag |
+| `/${env}/riai/milvus-backup/s3_bucket` | Backup bucket name |
+| `/${env}/riai/milvus-backup/s3_root_path` | Prefix inside the bucket (e.g. `milvus`) |
+| `/${env}/riai/milvus-backup/iam_role_arn` | IRSA role ARN |
+
