@@ -47,11 +47,20 @@ from utilities.test_result import TestResult         # noqa: E402  # pylint: dis
 # LiteLLM HTTP proxy (port 4000)
 LITELLM_ENDPOINT: Final[str] = os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4000")
 LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "sk-<not-set>")  # Use a placeholder to avoid accidental exposure of real keys in logs
+
+# Timeout for control-plane callouts (health, model info, key info), typically faster than model-generation endpoints.
 LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "30"))
+
 # Timeout for model-generation callouts (chat/embeddings/images/auto-routing), typically slower than control-plane endpoints.
 LITELLM_LLM_RESPONSE_TIMEOUT: Final[int] = int(os.getenv("LITELLM_LLM_RESPONSE_TIMEOUT", "300"))
+
 # Maximum number of retry attempts for model checks when a timeout error occurs.
 LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK_MAX_RETRIES", "3"))
+
+# Slow-response warning thresholds by model type (seconds).
+LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
+LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
+LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS", "45"))
 
 LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_DEFAULT", "1"))
 # GPT-5 models may require a higher max_tokens value to respond to even a simple "ping" message, depending on their configuration.
@@ -1397,6 +1406,19 @@ def _check_chat_completion(
                 return
 
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            warning_threshold_ms = LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}; "
+                        f"took >= {LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
             run_results.add_passed(
                 function_name,
                 f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}",
@@ -1517,6 +1539,19 @@ def _check_embedding_completion(
                 return
 
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            warning_threshold_ms = LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={embeddings_url}; /v1/embeddings returned {len(items)} item(s); embedding_size={embedding_size}; "
+                        f"took >= {LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
             run_results.add_passed(
                 function_name,
                 f"endpoint={embeddings_url}; /v1/embeddings returned {len(items)} item(s); embedding_size={embedding_size}",
@@ -1739,6 +1774,19 @@ def _check_imaging_completion(
                 run_logger.warning("Failed to save test image for model '%s': %s", model_name, img_exc)
 
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            warning_threshold_ms = LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={images_url}; /v1/images/generations returned {len(items)} item(s); "
+                        f"took >= {LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
             run_results.add_passed(
                 function_name,
                 f"endpoint={images_url}; /v1/images/generations returned {len(items)} item(s)",
@@ -2149,6 +2197,12 @@ def litellm_sanity_main() -> None:
         LITELLM_CONNECTION_TIMEOUT,
         LITELLM_LLM_RESPONSE_TIMEOUT,
         LITELLM_MODEL_CHECK_MAX_RETRIES,
+    )
+    logger.debug(
+        "Slow-response warning thresholds: chat_s=%s; embedding_s=%s; image_s=%s",
+        LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS,
+        LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS,
+        LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS,
     )
 
     # --- HTTP proxy checks (port 4000) ---
