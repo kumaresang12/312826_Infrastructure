@@ -2145,16 +2145,16 @@ def litellm_sanity_main() -> None:
 
     # --- HTTP proxy checks (port 4000) ---
     # Step 1: Public model hub info check
-    #check_public_model_hub_info()
+    check_public_model_hub_info()
 
     # Step 2: Health check (liveliness + readiness)
-    #check_health()
+    check_health()
 
     # Step 3: Discover available models
-    #runtime_models: list[str] = check_models_endpoint()
+    runtime_models: list[str] = check_models_endpoint()
 
     # Step 4: Model accessibility checks (chat or embeddings depending on model type)
-    #check_model_accessibility(models_to_check=runtime_models)
+    check_model_accessibility(models_to_check=runtime_models)
 
     # Step 5: Discover runtime complexity tier mapping from /v1/model/info.
     runtime_complexity_tiers: dict[str, dict[str, str]] = check_runtime_complexity_config_discovery()
