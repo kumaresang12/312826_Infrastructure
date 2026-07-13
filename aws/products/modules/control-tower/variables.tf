@@ -102,7 +102,7 @@ variable "environment_base_url" {
 variable "controltower_db_namespace" {
   description = "Kubernetes namespace for Control Tower DB"
   type        = string
-  default     = "control-tower"
+  default     = "controltower-db"
 }
 
 variable "controltower_databases" {

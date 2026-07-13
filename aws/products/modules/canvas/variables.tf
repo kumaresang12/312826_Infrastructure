@@ -131,7 +131,7 @@ variable "canvas_service_account_name" {
 variable "canvas_db_namespace" {
   description = "Kubernetes namespace where the Canvas DB runs (used to scope the IRSA trust policy)"
   type        = string
-  default     = "canvas"
+  default     = "canvas-db"
 }
 
 variable "canvas_databases" {

@@ -124,7 +124,7 @@ variable "environment_base_url" {
 variable "tools_db_namespace" {
   description = "Kubernetes namespace for Tools DB"
   type        = string
-  default     = "tools"
+  default     = "tools-db"
 }
 
 variable "tools_databases" {

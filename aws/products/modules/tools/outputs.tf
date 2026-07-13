@@ -3,7 +3,7 @@
 # =============================================================================
 
 output "tools_db_namespace" {
-	description = "Kubernetes namespace where Tools is deployed"
+	description = "Kubernetes namespace where Tools DB is deployed"
 	value       = kubernetes_namespace.tools_db.metadata[0].name
 }
 

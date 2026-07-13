@@ -239,7 +239,7 @@ variable "server_header_enabled" {
 variable "integration_hub_db_namespace" {
   description = "Kubernetes namespace for Integration Hub DB"
   type        = string
-  default     = "integration-hub"
+  default     = "integrationhub-db"
 }
 
 variable "integrationhub_databases" {

@@ -282,7 +282,7 @@ output "controltower_database_passwords" {
 # =============================================================================
 
 output "enterprisememory_db_namespace" {
-  description = "Kubernetes namespace where Enterprise Memory is deployed"
+  description = "Kubernetes namespace where Enterprise Memory DB is deployed"
   value       = var.enable_enterprise_memory ? module.enterprise_memory[0].enterprisememory_db_namespace : null
 }
 

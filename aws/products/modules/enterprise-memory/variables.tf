@@ -102,7 +102,7 @@ variable "environment_base_url" {
 variable "enterprisememory_db_namespace" {
   description = "Kubernetes namespace for Enterprise Memory DB"
   type        = string
-  default     = "enterprise-memory"
+  default     = "enterprisememory-db"
 }
 
 variable "enterprisememory_databases" {
