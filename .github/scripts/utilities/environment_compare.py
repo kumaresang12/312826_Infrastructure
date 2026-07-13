@@ -57,7 +57,7 @@ Usage:
     python environment_compare.py generate-schema-template --component keycloak \\
         --snapshots source.json target.json --output .github/config-schemas/keycloak.schema.generated.yaml
 
-    # Generate schema bootstrap for GenAI:
+    # Generate schema bootstrap:
     python environment_compare.py generate-schema-bootstrap --component keycloak \\
         --snapshots source.json target.json --output artifacts/keycloak_schema_bootstrap.json
 
@@ -4805,9 +4805,11 @@ def generate_schema_bootstrap(
     snapshots: list[dict[str, Any]], component: str = "",
     terraform_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Generate a GenAI-ready schema bootstrap package from snapshots.
+    """Generate a schema bootstrap package from snapshots.
 
-    Extracts all key/value/fingerprint pairs without raw secrets.
+    Extracts ConfigMap value metadata without raw secrets. Secret fingerprint
+    metadata is intentionally omitted because length/classes/digests are
+    derived from secret values and must not be written to prompt artifacts.
     """
     keys_data: list[dict[str, Any]] = []
 
@@ -4843,15 +4845,14 @@ def generate_schema_bootstrap(
                 keys_data.append(entry)
 
         for secret_index, secret in enumerate(k8s.get("secrets", []), start=1):
-            secret_fingerprints = secret.get("fingerprints", {})
-            for key in secret.get("keys", []):
-                fp = secret_fingerprints.get(key, {"_type": "secret_fingerprint", "length": 0, "classes": {}})
+            for key_index, _ in enumerate(secret.get("keys", []), start=1):
                 keys_data.append({
                     "component": comp, "environment": env,
                     "resource_type": "Secret", "resource_name": f"Secret#{secret_index}",
                     "resource_name_redacted": True,
-                    "key": key, "value_type": "secret_fingerprint",
-                    "fingerprint": fp,
+                    "key": f"key#{key_index}", "key_redacted": True, "value_type": "redacted",
+                    "value_redacted": True,
+                    "redaction_reason": "secret metadata omitted from schema bootstrap",
                 })
 
     return {
@@ -4864,9 +4865,8 @@ def generate_schema_bootstrap(
             "Use this file as input for a GenAI agent to generate a schema file. "
             "The agent should classify each key with severity, compare_mode, and notes. "
             "Raw secret values are never included. ConfigMap values include safe metadata "
-            "(value, hash, truncation flag). Secret resource names are redacted, and "
-            "Secret values include real fingerprints (length, character classes) for policy validation. "
-            "If Terraform context is enabled, "
+            "(value, hash, truncation flag). Secret resource names, key names, values, and "
+            "value-derived fingerprints are omitted from this bootstrap. If Terraform context is enabled, "
             "derive schema rules from both Kubernetes snapshots and Terraform usage, and add "
             "metadata-only source_refs with Terraform file names, line numbers, and short reasons "
             "where the source line is clear."
@@ -4926,9 +4926,8 @@ def generate_agent_prompt(
             lines.append(f"  Example value: `{entry['value'][:80]}`")
             if entry.get("value_hash"):
                 lines.append(f"  Hash: {entry['value_hash']}")
-        elif entry.get("fingerprint"):
-            fp = entry["fingerprint"]
-            lines.append(f"  Fingerprint: length={fp.get('length', '?')}, classes={fp.get('classes', {})}")
+        elif entry.get("value_redacted"):
+            lines.append(f"  Metadata: redacted ({entry.get('redaction_reason', 'sensitive metadata omitted')})")
         lines.append("")
 
     tf_ctx = terraform_context or bootstrap.get("terraform_context")
@@ -6059,13 +6058,6 @@ def cmd_generate_schema_bootstrap(args: argparse.Namespace) -> int:
     print(f"Schema bootstrap saved to {args.output}")
     print(f"  Keys extracted: {bootstrap['keys_count']}")
 
-    # Generate agent prompt if output path ends with .json
-    prompt_path = args.output.replace(".json", "_agent_prompt.md")
-    prompt = generate_agent_prompt(component, bootstrap, terraform_context=tf_ctx)
-    with open(prompt_path, "w", encoding="utf-8") as f:
-        f.write(prompt)
-    print(f"Agent prompt saved to {prompt_path}")
-
     return 0
 
 
@@ -6189,7 +6181,7 @@ def main() -> int:
 
     # Generate schema bootstrap
     boot_parser = subparsers.add_parser("generate-schema-bootstrap",
-                                         help="Generate GenAI-ready schema bootstrap from snapshots")
+                                         help="Generate schema bootstrap from snapshots")
     boot_parser.add_argument("--snapshots", nargs="+", required=True)
     boot_parser.add_argument("--component", default=None)
     boot_parser.add_argument("--output", required=True)
