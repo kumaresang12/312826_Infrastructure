@@ -1148,6 +1148,21 @@ data "aws_iam_policy_document" "neptune_graph_access" {
     ]
   }
 
+  # IAM: allow Neptune Analytics to create its Service Linked Role on first graph creation.
+  # Neptune automatically invokes iam:CreateServiceLinkedRole for neptunegraph.amazonaws.com
+  # when no AWSServiceRoleForNeptuneGraph exists yet in the account.
+  # Scoped to the exact SLR path — no broader IAM write access granted.
+  statement {
+    sid    = "NeptuneServiceLinkedRole"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = [
+      "arn:aws:iam::*:role/aws-service-role/neptunegraph.amazonaws.com/AWSServiceRoleForNeptuneGraph"
+    ]
+  }
+
 }
 
 # Managed policy: the neptune_graph_access document is too large for the role's
