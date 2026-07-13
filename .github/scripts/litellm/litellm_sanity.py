@@ -47,9 +47,20 @@ from utilities.test_result import TestResult         # noqa: E402  # pylint: dis
 # LiteLLM HTTP proxy (port 4000)
 LITELLM_ENDPOINT: Final[str] = os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4000")
 LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "sk-<not-set>")  # Use a placeholder to avoid accidental exposure of real keys in logs
+
+# Timeout for control-plane callouts (health, model info, key info), typically faster than model-generation endpoints.
 LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "30"))
+
+# Timeout for model-generation callouts (chat/embeddings/images/auto-routing), typically slower than control-plane endpoints.
+LITELLM_LLM_RESPONSE_TIMEOUT: Final[int] = int(os.getenv("LITELLM_LLM_RESPONSE_TIMEOUT", "300"))
+
 # Maximum number of retry attempts for model checks when a timeout error occurs.
 LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK_MAX_RETRIES", "3"))
+
+# Slow-response warning thresholds by model type (seconds).
+LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
+LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
+LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS", "45"))
 
 LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_DEFAULT", "1"))
 # GPT-5 models may require a higher max_tokens value to respond to even a simple "ping" message, depending on their configuration.
@@ -804,7 +815,7 @@ def check_auto_routing_complexity_prompts(
     expected_tiers: dict[str, dict[str, str]],
     litellm_endpoint: str = LITELLM_ENDPOINT,
     litellm_api_key: str = LITELLM_API_KEY,
-    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    timeout_seconds: int = LITELLM_LLM_RESPONSE_TIMEOUT,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
@@ -1094,6 +1105,20 @@ def check_auto_routing_complexity_prompts(
                 expected_model,
                 used_model,
             )
+            warning_threshold_ms = LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
+                        f"used_model={actual_model_via_id}; model_id_match={model_id_match}; "
+                        f"took >= {LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                continue
+
             run_results.add_passed(
                 function_name,
                 (
@@ -1395,6 +1420,19 @@ def _check_chat_completion(
                 return
 
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            warning_threshold_ms = LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}; "
+                        f"took >= {LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
             run_results.add_passed(
                 function_name,
                 f"endpoint={chat_url}; /v1/chat/completions returned model={used_model}, choices={len(choices)}",
@@ -1515,6 +1553,19 @@ def _check_embedding_completion(
                 return
 
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            warning_threshold_ms = LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={embeddings_url}; /v1/embeddings returned {len(items)} item(s); embedding_size={embedding_size}; "
+                        f"took >= {LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
             run_results.add_passed(
                 function_name,
                 f"endpoint={embeddings_url}; /v1/embeddings returned {len(items)} item(s); embedding_size={embedding_size}",
@@ -1649,9 +1700,9 @@ def _check_imaging_completion(
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
+            api_response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
             if status_code != 200:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.warning(
                     "--> %s image generation check for model '%s' returned HTTP %d; recording as warning",
                     component_name_friendly,
@@ -1661,7 +1712,7 @@ def _check_imaging_completion(
                 run_results.add_warned(
                     function_name,
                     f"endpoint={images_url}; /v1/images/generations returned HTTP {status_code}",
-                    response_time_ms,
+                    api_response_time_ms,
                     test_case=test_case,
                 )
                 return
@@ -1671,7 +1722,6 @@ def _check_imaging_completion(
             if not items:
                 masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.debug("Image generation returned no image items for model '%s'", model_name)
                 run_logger.debug("Response details: %s", masked_body)
                 run_results.add_failed(
@@ -1680,7 +1730,7 @@ def _check_imaging_completion(
                         f"endpoint={images_url}; response contained no image items; "
                         f"response_reason={response_reason if response_reason else 'details not provided'}"
                     ),
-                    response_time_ms,
+                    api_response_time_ms,
                     test_case=test_case,
                 )
                 return
@@ -1690,7 +1740,6 @@ def _check_imaging_completion(
             if not has_image:
                 masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.debug(
                     "Image generation returned first item without url/b64_json for model '%s'",
                     model_name,
@@ -1702,7 +1751,7 @@ def _check_imaging_completion(
                         f"endpoint={images_url}; first image item missing both url and b64_json; "
                         f"response_reason={response_reason if response_reason else 'details not provided'}"
                     ),
-                    response_time_ms,
+                    api_response_time_ms,
                     test_case=test_case,
                 )
                 return
@@ -1736,11 +1785,23 @@ def _check_imaging_completion(
             except Exception as img_exc:  # pylint: disable=broad-except
                 run_logger.warning("Failed to save test image for model '%s': %s", model_name, img_exc)
 
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            warning_threshold_ms = LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if api_response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={images_url}; /v1/images/generations returned {len(items)} item(s); "
+                        f"took >= {LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    api_response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
             run_results.add_passed(
                 function_name,
                 f"endpoint={images_url}; /v1/images/generations returned {len(items)} item(s)",
-                response_time_ms,
+                api_response_time_ms,
                 test_case=test_case,
             )
             return
@@ -1786,7 +1847,7 @@ def check_model_accessibility(
     models_to_check: list[str],
     litellm_endpoint: str = LITELLM_ENDPOINT,
     litellm_api_key: str = LITELLM_API_KEY,
-    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    timeout_seconds: int = LITELLM_LLM_RESPONSE_TIMEOUT,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
@@ -2142,6 +2203,18 @@ def litellm_sanity_main() -> None:
     """
     # Context information for summary logs
     _base.context_info()
+    logger.debug(
+        "Timeout configuration: connection_timeout_s=%s; llm_response_timeout_s=%s; model_check_max_retries=%s",
+        LITELLM_CONNECTION_TIMEOUT,
+        LITELLM_LLM_RESPONSE_TIMEOUT,
+        LITELLM_MODEL_CHECK_MAX_RETRIES,
+    )
+    logger.debug(
+        "Slow-response warning thresholds: chat_s=%s; embedding_s=%s; image_s=%s",
+        LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS,
+        LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS,
+        LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS,
+    )
 
     # --- HTTP proxy checks (port 4000) ---
     # Step 1: Public model hub info check
