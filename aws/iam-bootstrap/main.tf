@@ -1025,54 +1025,86 @@ resource "aws_iam_role_policy" "kms_access" {
 data "aws_iam_policy_document" "neptune_graph_access" {
   count = var.enable_neptune_graph_access ? 1 : 0
 
+  # Read-only Neptune Analytics actions - List/Get require wildcard (no resource-level filter in AWS IAM)
   statement {
-    sid    = "NeptuneGraphManagement"
+    sid    = "NeptuneGraphReadOnly"
     effect = "Allow"
     actions = [
-      "neptune-graph:CreateGraph",
-      "neptune-graph:DeleteGraph",
-      "neptune-graph:UpdateGraph",
       "neptune-graph:GetGraph",
       "neptune-graph:ListGraphs",
-      "neptune-graph:TagResource",
-      "neptune-graph:UntagResource",
       "neptune-graph:ListTagsForResource",
-      "neptune-graph:CreateGraphSnapshot",
-      "neptune-graph:DeleteGraphSnapshot",
       "neptune-graph:GetGraphSnapshot",
       "neptune-graph:ListGraphSnapshots",
-      "neptune-graph:RestoreGraphFromSnapshot",
-      "neptune-graph:CreateGraphUsingImportTask",
       "neptune-graph:GetGraphSummary",
       "neptune-graph:GetImportTask",
       "neptune-graph:ListImportTasks",
-      "neptune-graph:CancelImportTask",
-      "neptune-graph:CreatePrivateGraphEndpoint",
-      "neptune-graph:DeletePrivateGraphEndpoint",
       "neptune-graph:GetPrivateGraphEndpoint",
       "neptune-graph:ListPrivateGraphEndpoints"
     ]
     resources = ["*"]
   }
 
-  # EC2 VPC Endpoint permissions for Neptune Analytics private connectivity
+  # Write actions scoped to Neptune Analytics graph resources (not unrestricted *)
   statement {
-    sid    = "VpcEndpointForNeptune"
+    sid    = "NeptuneGraphWrite"
     effect = "Allow"
     actions = [
-      "ec2:CreateVpcEndpoint",
-      "ec2:DeleteVpcEndpoints",
+      "neptune-graph:CreateGraph",
+      "neptune-graph:DeleteGraph",
+      "neptune-graph:UpdateGraph",
+      "neptune-graph:TagResource",
+      "neptune-graph:UntagResource",
+      "neptune-graph:CreateGraphSnapshot",
+      "neptune-graph:DeleteGraphSnapshot",
+      "neptune-graph:RestoreGraphFromSnapshot",
+      "neptune-graph:CreateGraphUsingImportTask",
+      "neptune-graph:CancelImportTask",
+      "neptune-graph:CreatePrivateGraphEndpoint",
+      "neptune-graph:DeletePrivateGraphEndpoint"
+    ]
+    resources = ["arn:aws:neptune-graph:*:*:graph/*"]
+  }
+
+  # EC2 Describe actions - require wildcard (AWS IAM does not support resource-level for Describe*)
+  statement {
+    sid    = "VpcEndpointDescribeForNeptune"
+    effect = "Allow"
+    actions = [
       "ec2:DescribeVpcEndpoints",
       "ec2:DescribeNetworkInterfaces",
       "ec2:DescribeSecurityGroups",
       "ec2:DescribeSubnets",
-      "ec2:CreateTags",
-      "ec2:ModifyVpcEndpoint",
       "ec2:DescribeVpcEndpointServices"
     ]
     resources = ["*"]
   }
 
+  # EC2 write actions scoped to VPC endpoint resources
+  statement {
+    sid    = "VpcEndpointWriteForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateVpcEndpoint",
+      "ec2:DeleteVpcEndpoints",
+      "ec2:ModifyVpcEndpoint"
+    ]
+    resources = [
+      "arn:aws:ec2:*:*:vpc-endpoint/*",
+      "arn:aws:ec2:*:*:vpc/*",
+      "arn:aws:ec2:*:*:subnet/*",
+      "arn:aws:ec2:*:*:security-group/*"
+    ]
+  }
+
+  # EC2 CreateTags scoped to VPC endpoint resources only
+  statement {
+    sid     = "VpcEndpointTaggingForNeptune"
+    effect  = "Allow"
+    actions = ["ec2:CreateTags"]
+    resources = ["arn:aws:ec2:*:*:vpc-endpoint/*"]
+  }
+
+  # CloudTrail read - requires wildcard (no resource-level support for LookupEvents)
   statement {
     sid    = "CloudTrailLookupForNeptuneDiagnostics"
     effect = "Allow"
@@ -1082,26 +1114,37 @@ data "aws_iam_policy_document" "neptune_graph_access" {
     resources = ["*"]
   }
 
-  # Route 53 permissions required by Neptune Analytics to create and associate
-  # the Private Hosted Zone during create-private-graph-endpoint.
+  # Route 53 read actions - List operations require wildcard
   # Neptune acts on behalf of our session (invokedBy: neptune-graph.amazonaws.com)
   # and needs these permissions to complete Step 2 & 3 of endpoint creation.
   statement {
-    sid    = "Route53ForNeptunePrivateHostedZone"
+    sid    = "Route53ReadForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListHostedZonesByName",
+      "route53:ListResourceRecordSets",
+      "route53:GetChange"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 write actions scoped to hosted zone and change resources
+  statement {
+    sid    = "Route53WriteForNeptuneHostedZone"
     effect = "Allow"
     actions = [
       "route53:CreateHostedZone",
       "route53:DeleteHostedZone",
-      "route53:GetHostedZone",
-      "route53:ListHostedZones",
-      "route53:ListHostedZonesByName",
       "route53:ChangeResourceRecordSets",
-      "route53:ListResourceRecordSets",
       "route53:AssociateVPCWithHostedZone",
-      "route53:DisassociateVPCFromHostedZone",
-      "route53:GetChange"
+      "route53:DisassociateVPCFromHostedZone"
     ]
-    resources = ["*"]
+    resources = [
+      "arn:aws:route53:::hostedzone/*",
+      "arn:aws:route53:::change/*"
+    ]
   }
 
 }

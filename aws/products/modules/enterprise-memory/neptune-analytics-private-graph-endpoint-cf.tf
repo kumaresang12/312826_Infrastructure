@@ -27,6 +27,10 @@ data "aws_vpc" "neptune_endpoint_vpc" {
 }
 
 # Security group for Neptune Analytics Private Graph Endpoint
+#checkov:skip=CKV2_AWS_5:This SG is attached to a Neptune Analytics Private Graph Endpoint via CLI (null_resource).
+# Checkov cannot trace the attachment because it occurs through the Neptune API
+# (aws neptune-graph create-private-graph-endpoint --vpc-security-group-ids), not via a
+# standard Terraform resource reference. The SG is referenced in null_resource.triggers.security_group_id.
 resource "aws_security_group" "neptune_vpc_endpoint" {
   name        = "${var.environment_name}-riai-neptune-vpce-sg"
   description = "Security group for Neptune Analytics Private Graph Endpoint"
