@@ -48,6 +48,8 @@ from utilities.test_result import TestResult         # noqa: E402  # pylint: dis
 LITELLM_ENDPOINT: Final[str] = os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4000")
 LITELLM_API_KEY: Final[str] = os.getenv("LITELLM_API_KEY", "sk-<not-set>")  # Use a placeholder to avoid accidental exposure of real keys in logs
 LITELLM_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("LITELLM_CONNECTION_TIMEOUT", "30"))
+# Timeout for model-generation callouts (chat/embeddings/images/auto-routing), typically slower than control-plane endpoints.
+LITELLM_LLM_RESPONSE_TIMEOUT: Final[int] = int(os.getenv("LITELLM_LLM_RESPONSE_TIMEOUT", "300"))
 # Maximum number of retry attempts for model checks when a timeout error occurs.
 LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK_MAX_RETRIES", "3"))
 
@@ -804,7 +806,7 @@ def check_auto_routing_complexity_prompts(
     expected_tiers: dict[str, dict[str, str]],
     litellm_endpoint: str = LITELLM_ENDPOINT,
     litellm_api_key: str = LITELLM_API_KEY,
-    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    timeout_seconds: int = LITELLM_LLM_RESPONSE_TIMEOUT,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
@@ -1786,7 +1788,7 @@ def check_model_accessibility(
     models_to_check: list[str],
     litellm_endpoint: str = LITELLM_ENDPOINT,
     litellm_api_key: str = LITELLM_API_KEY,
-    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    timeout_seconds: int = LITELLM_LLM_RESPONSE_TIMEOUT,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
@@ -2142,6 +2144,12 @@ def litellm_sanity_main() -> None:
     """
     # Context information for summary logs
     _base.context_info()
+    logger.debug(
+        "Timeout configuration: api_timeout_s=%s; llm_response_timeout_s=%s; model_check_max_retries=%s",
+        LITELLM_CONNECTION_TIMEOUT,
+        LITELLM_LLM_RESPONSE_TIMEOUT,
+        LITELLM_MODEL_CHECK_MAX_RETRIES,
+    )
 
     # --- HTTP proxy checks (port 4000) ---
     # Step 1: Public model hub info check
