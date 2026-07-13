@@ -1105,6 +1105,20 @@ def check_auto_routing_complexity_prompts(
                 expected_model,
                 used_model,
             )
+            warning_threshold_ms = LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={chat_url}; tier={tier}; expected_model={expected_model}; "
+                        f"used_model={actual_model_via_id}; model_id_match={model_id_match}; "
+                        f"took >= {LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                continue
+
             run_results.add_passed(
                 function_name,
                 (
@@ -1686,9 +1700,9 @@ def _check_imaging_completion(
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
+            api_response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
             if status_code != 200:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.warning(
                     "--> %s image generation check for model '%s' returned HTTP %d; recording as warning",
                     component_name_friendly,
@@ -1698,7 +1712,7 @@ def _check_imaging_completion(
                 run_results.add_warned(
                     function_name,
                     f"endpoint={images_url}; /v1/images/generations returned HTTP {status_code}",
-                    response_time_ms,
+                    api_response_time_ms,
                     test_case=test_case,
                 )
                 return
@@ -1708,7 +1722,6 @@ def _check_imaging_completion(
             if not items:
                 masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.debug("Image generation returned no image items for model '%s'", model_name)
                 run_logger.debug("Response details: %s", masked_body)
                 run_results.add_failed(
@@ -1717,7 +1730,7 @@ def _check_imaging_completion(
                         f"endpoint={images_url}; response contained no image items; "
                         f"response_reason={response_reason if response_reason else 'details not provided'}"
                     ),
-                    response_time_ms,
+                    api_response_time_ms,
                     test_case=test_case,
                 )
                 return
@@ -1727,7 +1740,6 @@ def _check_imaging_completion(
             if not has_image:
                 masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.debug(
                     "Image generation returned first item without url/b64_json for model '%s'",
                     model_name,
@@ -1739,7 +1751,7 @@ def _check_imaging_completion(
                         f"endpoint={images_url}; first image item missing both url and b64_json; "
                         f"response_reason={response_reason if response_reason else 'details not provided'}"
                     ),
-                    response_time_ms,
+                    api_response_time_ms,
                     test_case=test_case,
                 )
                 return
@@ -1773,16 +1785,15 @@ def _check_imaging_completion(
             except Exception as img_exc:  # pylint: disable=broad-except
                 run_logger.warning("Failed to save test image for model '%s': %s", model_name, img_exc)
 
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             warning_threshold_ms = LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
-            if response_time_ms >= warning_threshold_ms:
+            if api_response_time_ms >= warning_threshold_ms:
                 run_results.add_warned(
                     function_name,
                     (
                         f"endpoint={images_url}; /v1/images/generations returned {len(items)} item(s); "
                         f"took >= {LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
                     ),
-                    response_time_ms,
+                    api_response_time_ms,
                     test_case=test_case,
                 )
                 return
@@ -1790,7 +1801,7 @@ def _check_imaging_completion(
             run_results.add_passed(
                 function_name,
                 f"endpoint={images_url}; /v1/images/generations returned {len(items)} item(s)",
-                response_time_ms,
+                api_response_time_ms,
                 test_case=test_case,
             )
             return
@@ -2193,7 +2204,7 @@ def litellm_sanity_main() -> None:
     # Context information for summary logs
     _base.context_info()
     logger.debug(
-        "Timeout configuration: api_timeout_s=%s; llm_response_timeout_s=%s; model_check_max_retries=%s",
+        "Timeout configuration: connection_timeout_s=%s; llm_response_timeout_s=%s; model_check_max_retries=%s",
         LITELLM_CONNECTION_TIMEOUT,
         LITELLM_LLM_RESPONSE_TIMEOUT,
         LITELLM_MODEL_CHECK_MAX_RETRIES,
