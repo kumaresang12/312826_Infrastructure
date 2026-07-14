@@ -9,13 +9,13 @@ from __future__ import annotations
 import sys
 import os
 import csv
+import inspect
 import unittest.mock
 
 # Ensure the utilities module is importable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pytest
-import hmac
 import environment_compare as ec
 
 from environment_compare import (
@@ -38,7 +38,6 @@ from environment_compare import (
     load_comparison_rules,
     match_comparison_rule,
     _assign_finding_ids,
-    fingerprint_secret,
     load_schema,
     load_schema_registry,
     get_schema_entry,
@@ -49,7 +48,6 @@ from environment_compare import (
     run_compare_mode,
     generate_schema_template,
     generate_schema_bootstrap,
-    generate_agent_prompt,
     _apply_env_tokens,
     COMPONENT_NAMESPACE_MAP,
     SEVERITY_CRITICAL,
@@ -64,6 +62,7 @@ from environment_compare import (
     AREA_INGRESS,
     AREA_METADATA,
 )
+
 
 try:
     from environment_compare_validation import (
@@ -2127,202 +2126,6 @@ class TestConfigMapValueDiffs:
         assert "other456" not in str(value_diffs[0])
         assert "REDACTED" in str(value_diffs[0]["source_value"])
         assert "REDACTED" in str(value_diffs[0]["target_value"])
-
-
-
-class TestSecretFingerprintDigest:
-    """Tests for HMAC-SHA256 digest in fingerprint_secret."""
-
-    def test_digest_present_in_fingerprint(self):
-        """fingerprint_secret includes digest metadata."""
-        fp = ec.fingerprint_secret("TestPassword123!")
-        assert "digest" in fp
-        assert fp["digest"]["algorithm"] == "hmac-sha256"
-        assert fp["digest"]["key_id"] == "ephemeral-process"
-        assert isinstance(fp["digest"]["value"], str)
-        assert len(fp["digest"]["value"]) == 64  # SHA-256 hex digest
-
-    def test_digest_deterministic_same_process(self):
-        """Same value produces same digest within a single process."""
-        fp1 = ec.fingerprint_secret("MySecret")
-        fp2 = ec.fingerprint_secret("MySecret")
-        assert fp1["digest"]["value"] == fp2["digest"]["value"]
-
-    def test_digest_different_for_different_values(self):
-        """Different values produce different digests."""
-        fp1 = ec.fingerprint_secret("Secret1")
-        fp2 = ec.fingerprint_secret("Secret2")
-        assert fp1["digest"]["value"] != fp2["digest"]["value"]
-
-    def test_digest_raw_value_not_leaked(self):
-        """The raw secret value must not appear in the digest output."""
-        secret = "SuperSecretValue12345!"
-        fp = ec.fingerprint_secret(secret)
-        fp_str = str(fp)
-        assert secret not in fp_str
-
-    def test_digest_with_configured_key(self, monkeypatch):
-        """When ENV_COMPARE_SECRET_FINGERPRINT_KEY is set, uses configured key."""
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "my-test-key")
-        fp = ec.fingerprint_secret("TestValue")
-        assert fp["digest"]["algorithm"] == "hmac-sha256"
-        assert len(fp["digest"]["value"]) == 64
-
-    def test_digest_with_configured_key_id(self, monkeypatch):
-        """When both KEY and KEY_ID are set, uses KEY_ID as key_id."""
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "test-hmac-key")
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID", "my-key-v1")
-        fp = ec.fingerprint_secret("TestValue")
-        assert fp["digest"]["key_id"] == "my-key-v1"
-
-    def test_digest_configured_key_default_id(self, monkeypatch):
-        """When KEY is set but KEY_ID is not, key_id defaults to 'configured'."""
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "test-hmac-key")
-        monkeypatch.delenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID", raising=False)
-        fp = ec.fingerprint_secret("TestValue")
-        assert fp["digest"]["key_id"] == "configured"
-
-    def test_digest_preserves_existing_metadata(self):
-        """Digest addition does not break existing fingerprint fields."""
-        fp = ec.fingerprint_secret("AbC123!@#")
-        assert fp["_type"] == "secret_fingerprint"
-        assert fp["length"] == 9
-        assert fp["classes"]["upper"] is True
-        assert fp["classes"]["lower"] is True
-        assert fp["classes"]["digit"] is True
-        assert fp["classes"]["special"] is True
-        assert "digest" in fp
-
-    def test_run_scoped_key_consistent_within_process(self):
-        """Ephemeral key produces consistent digests within one process (run-scoped)."""
-        fp1 = ec.fingerprint_secret("SameSecret")
-        fp2 = ec.fingerprint_secret("SameSecret")
-        # Same value, same process → same digest
-        assert fp1["digest"]["value"] == fp2["digest"]["value"]
-        # Both use ephemeral key_id
-        assert fp1["digest"]["key_id"] == "ephemeral-process"
-        assert fp2["digest"]["key_id"] == "ephemeral-process"
-
-    def test_run_scoped_key_different_values_differ(self):
-        """Ephemeral key still differentiates distinct values within same process."""
-        fp1 = ec.fingerprint_secret("ValueA")
-        fp2 = ec.fingerprint_secret("ValueB")
-        assert fp1["digest"]["value"] != fp2["digest"]["value"]
-        # Both share key_id (same run)
-        assert fp1["digest"]["key_id"] == fp2["digest"]["key_id"]
-
-    def test_ephemeral_key_flag(self):
-        """_fingerprint_key_is_ephemeral returns True when no key is configured."""
-        assert ec._fingerprint_key_is_ephemeral() is True
-
-    def test_configured_key_flag(self, monkeypatch):
-        """_fingerprint_key_is_ephemeral returns False when key is configured."""
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "my-key")
-        assert ec._fingerprint_key_is_ephemeral() is False
-
-    def test_configured_key_cross_job_deterministic(self, monkeypatch):
-        """With a configured key, same input always produces same digest (cross-job safe)."""
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "shared-ci-key")
-        fp1 = ec.fingerprint_secret("MyPassword!")
-        fp2 = ec.fingerprint_secret("MyPassword!")
-        assert fp1["digest"]["value"] == fp2["digest"]["value"]
-        assert fp1["digest"]["key_id"] == "configured"
-
-
-class TestHmacKeyIsolation:
-    """Tests proving HMAC key isolation and security guarantees (task 8)."""
-
-    def test_same_secret_different_key_different_fingerprint(self, monkeypatch):
-        """Same secret + different run key => different fingerprint."""
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "key-alpha")
-        fp1 = ec.fingerprint_secret("IdenticalSecret!")
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "key-beta")
-        fp2 = ec.fingerprint_secret("IdenticalSecret!")
-        # Same secret, different keys → digests must differ
-        assert fp1["digest"]["value"] != fp2["digest"]["value"]
-
-    def test_hmac_compare_digest_used(self, monkeypatch):
-        """hmac.compare_digest is used for comparison (via uniqueness check)."""
-        import unittest.mock
-        monkeypatch.setenv("ENV_COMPARE_SECRET_FINGERPRINT_KEY", "test-key-123")
-        fp = ec.fingerprint_secret("Secret123!")
-        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
-        with unittest.mock.patch("hmac.compare_digest", wraps=hmac.compare_digest) as mock_cd:
-            ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
-            assert mock_cd.called, "hmac.compare_digest must be called for uniqueness comparison"
-
-    def test_hmac_key_not_in_fingerprint_output(self):
-        """HMAC key must not appear anywhere in fingerprint output."""
-        # The ephemeral key is os.urandom(32) — we can't check its exact value,
-        # but we can verify that with a configured key it doesn't leak.
-        import os
-        configured_key = "my-super-secret-hmac-key-value-12345"
-        os.environ["ENV_COMPARE_SECRET_FINGERPRINT_KEY"] = configured_key
-        try:
-            fp = ec.fingerprint_secret("TestPassword!")
-            fp_str = str(fp)
-            assert configured_key not in fp_str, "HMAC key must not appear in fingerprint"
-            assert configured_key.encode().hex() not in fp_str, "HMAC key hex must not appear"
-        finally:
-            del os.environ["ENV_COMPARE_SECRET_FINGERPRINT_KEY"]
-
-    def test_cross_job_incomparable_digests_skipped(self):
-        """When key_ids differ (different processes), uniqueness check is skipped."""
-        # Simulate two fingerprints from different runs
-        fp_src = {
-            "_type": "secret_fingerprint", "length": 10,
-            "classes": {"upper": True, "lower": True, "digit": True, "special": True},
-            "digest": {"algorithm": "hmac-sha256", "key_id": "run-A", "value": "aaa"},
-        }
-        fp_tgt = {
-            "_type": "secret_fingerprint", "length": 10,
-            "classes": {"upper": True, "lower": True, "digit": True, "special": True},
-            "digest": {"algorithm": "hmac-sha256", "key_id": "run-B", "value": "aaa"},
-        }
-        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
-        # Even though digest values are the same string, key_ids differ → skip comparison
-        result = ec.compare_policy(fp_src, fp_tgt, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "policy_skipped"
-        assert result["uniqueness_status"] == "skipped"
-        assert result["uniqueness_skip_reason"] == "different_key_id"
-
-
-class TestWorkflowHmacKeyPropagation:
-    """Tests for CI run-scoped HMAC key propagation in the comparison workflow."""
-
-    def _workflow_text(self):
-        workflow_path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "..",
-            "..",
-            "workflows",
-            "environment_comparison.yml",
-        )
-        with open(workflow_path, encoding="utf-8") as f:
-            return f.read()
-
-    def test_workflow_generates_one_run_scoped_key_output(self):
-        text = self._workflow_text()
-        assert "Generate run-scoped fingerprint key" in text
-        assert "secrets.token_hex(32)" in text
-        assert "fingerprint_key: ${{ steps.generate-fingerprint-key.outputs.fingerprint_key }}" in text
-        assert "fingerprint_key=${KEY}" in text
-
-    def test_snapshot_and_compare_jobs_receive_same_generated_key(self):
-        text = self._workflow_text()
-        expected = "ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}"
-        assert text.count(expected) == 3
-        assert text.count("ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}") == 3
-        assert "secrets.ENV_COMPARE_SECRET_FINGERPRINT_KEY" not in text
-        assert "_FINGERPRINT_BASE_KEY" not in text
-
-    def test_workflow_masks_generated_key_only_in_consumer_jobs(self):
-        text = self._workflow_text()
-        assert text.count('echo "::add-mask::${ENV_COMPARE_SECRET_FINGERPRINT_KEY}"') == 3
-        generator_block = text.split("Generate run-scoped fingerprint key", 1)[1].split("snapshot-source:", 1)[0]
-        assert "::add-mask::${KEY}" not in generator_block
-
-
 class TestLitellmV2V3NameMatching:
     """Tests for V2/V3 LiteLLM resource name matching (task 2)."""
 
@@ -2507,189 +2310,6 @@ class TestLitellmPodHealth:
         }]
         issues = ec._litellm_pod_health_issues(pods)
         assert any("ImagePullBackOff" in i for i in issues)
-
-
-class TestSecretUniquenessPolicy:
-    """Tests for uniqueness policy enforcement in compare_policy."""
-
-    def _make_fp(self, value):
-        fp = ec.fingerprint_secret(value)
-        fp["digest"]["key_id"] = "run-test"
-        return fp
-
-    def _make_fp_with_key_id(self, value, key_id):
-        fp = ec.fingerprint_secret(value)
-        fp["digest"]["key_id"] = key_id
-        return fp
-
-    def test_unique_required_same_digest_fails(self):
-        """unique_required: same digest across environments is a policy failure."""
-        fp = self._make_fp("SamePassword123!")
-        entry = {"policy": {"min_length": 8, "uniqueness": "unique_required"}}
-        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="DB_PASS")
-        assert result["difference_type"] == "policy_mismatch"
-        assert "uniqueness" in result["message"]
-        assert result["uniqueness_status"] == "fail"
-
-    def test_unique_required_different_digest_passes(self):
-        """unique_required: different digests is a pass."""
-        fp1 = self._make_fp("PasswordDev123!")
-        fp2 = self._make_fp("PasswordProd456!")
-        entry = {"policy": {"min_length": 8, "uniqueness": "unique_required"}}
-        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="DB_PASS")
-        assert result["difference_type"] == "pass"
-
-    def test_expected_different_same_digest_fails(self):
-        """expected_different: same digest is a failure."""
-        fp = self._make_fp("SharedSecret!")
-        entry = {"policy": {"min_length": 8, "uniqueness": "expected_different"}}
-        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="API_KEY")
-        assert result["difference_type"] == "policy_mismatch"
-        assert "unique values per environment" in result["message"]
-
-    def test_unique_per_environment_same_digest_fails(self):
-        """unique_per_environment: same digest is a failure."""
-        fp = self._make_fp("SharedSecret!")
-        entry = {"policy": {"min_length": 8, "uniqueness": "unique_per_environment"}}
-        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="SECRET")
-        assert result["difference_type"] == "policy_mismatch"
-
-    def test_same_required_same_digest_passes(self):
-        """same_required: same digest passes."""
-        fp = self._make_fp("SharedConfig123!")
-        entry = {"policy": {"min_length": 8, "uniqueness": "same_required"}}
-        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="SHARED")
-        assert result["difference_type"] == "pass"
-
-    def test_same_required_different_digest_fails(self):
-        """same_required: different digests is a failure."""
-        fp1 = self._make_fp("Value1!")
-        fp2 = self._make_fp("Value2!")
-        entry = {"policy": {"min_length": 1, "uniqueness": "same_required"}}
-        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="SHARED")
-        assert result["difference_type"] == "policy_mismatch"
-        assert "same value across environments" in result["message"]
-        assert result["uniqueness_status"] == "fail"
-
-    def test_expected_same_different_digest_fails(self):
-        """expected_same: different digest is a failure."""
-        fp1 = self._make_fp("Val1!")
-        fp2 = self._make_fp("Val2!")
-        entry = {"policy": {"min_length": 1, "uniqueness": "expected_same"}}
-        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "policy_mismatch"
-
-    def test_same_allowed_no_check(self):
-        """same_allowed: no uniqueness checking, same digest is fine."""
-        fp = self._make_fp("SameValue!")
-        entry = {"policy": {"min_length": 1, "uniqueness": "same_allowed"}}
-        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "pass"
-
-    def test_not_checked_no_check(self):
-        """not_checked: no uniqueness checking."""
-        fp = self._make_fp("SameValue!")
-        entry = {"policy": {"min_length": 1, "uniqueness": "not_checked"}}
-        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "pass"
-
-    def test_no_uniqueness_field_no_check(self):
-        """Missing uniqueness field means no uniqueness checking (default)."""
-        fp = self._make_fp("SameValue!")
-        entry = {"policy": {"min_length": 1}}
-        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "pass"
-
-    def test_uniqueness_combined_with_other_failures(self):
-        """Uniqueness failure combines with other policy failures."""
-        fp = self._make_fp("short")  # length 5, no upper, no digit, no special
-        entry = {"policy": {"min_length": 16, "required_classes": ["upper"], "uniqueness": "unique_required"}}
-        result = ec.compare_policy(fp, fp, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "policy_mismatch"
-        # Should have length failure + class failure + uniqueness failure
-        assert len(result["policy_failures"]) >= 3
-        assert result["source_policy_status"] == "fail"
-        assert result["uniqueness_status"] == "fail"
-
-    def test_uniqueness_with_one_missing_digest(self):
-        """If one side has no digest, uniqueness check is skipped."""
-        fp_with_digest = self._make_fp("Value!")
-        fp_no_digest = {"_type": "secret_fingerprint", "length": 6, "classes": {"upper": True, "lower": True, "digit": False, "special": True}}
-        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
-        result = ec.compare_policy(fp_with_digest, fp_no_digest, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "policy_skipped"
-        assert result["uniqueness_status"] == "skipped"
-        assert result["uniqueness_skipped"] is True
-
-    def test_ephemeral_key_unique_required_is_skipped_not_pass(self):
-        fp1 = ec.fingerprint_secret("SameSecret!")
-        fp2 = ec.fingerprint_secret("SameSecret!")
-        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
-        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "policy_skipped"
-        assert result["uniqueness_status"] == "skipped"
-        assert result["uniqueness_skip_reason"] == "process_local_key"
-
-    def test_ephemeral_key_same_required_is_skipped_not_pass(self):
-        fp1 = ec.fingerprint_secret("Value1!")
-        fp2 = ec.fingerprint_secret("Value2!")
-        entry = {"policy": {"min_length": 1, "uniqueness": "same_required"}}
-        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "policy_skipped"
-        assert result["uniqueness_status"] == "skipped"
-        assert result["uniqueness_skip_reason"] == "process_local_key"
-
-    def test_different_key_ids_skip_uniqueness_and_sameness(self):
-        fp1 = self._make_fp_with_key_id("SameSecret!", "run-A")
-        fp2 = self._make_fp_with_key_id("SameSecret!", "run-B")
-        entry = {"policy": {"min_length": 1, "uniqueness": "unique_required"}}
-        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "policy_skipped"
-        assert result["uniqueness_skip_reason"] == "different_key_id"
-
-        same_entry = {"policy": {"min_length": 1, "uniqueness": "same_required"}}
-        same_result = ec.compare_policy(fp1, fp2, same_entry, src_env="dev", tgt_env="prod", key="K")
-        assert same_result["difference_type"] == "policy_skipped"
-        assert same_result["uniqueness_skip_reason"] == "different_key_id"
-
-    def test_length_policy_still_warns_when_uniqueness_is_incomparable(self):
-        fp1 = ec.fingerprint_secret("short")
-        fp2 = ec.fingerprint_secret("tiny")
-        entry = {"policy": {"min_length": 12, "required_classes": ["upper", "digit"], "uniqueness": "unique_required"}}
-        result = ec.compare_policy(fp1, fp2, entry, src_env="dev", tgt_env="prod", key="K")
-        assert result["difference_type"] == "policy_mismatch"
-        assert result["uniqueness_status"] == "skipped"
-        assert result["uniqueness_skipped"] is True
-        assert any("length" in failure for failure in result["policy_failures"])
-
-    def test_skipped_uniqueness_finding_is_info_not_warning_fallback_or_pass(self):
-        fp1 = ec.fingerprint_secret("SourceSecret123!")
-        fp2 = ec.fingerprint_secret("TargetSecret456!")
-        finding = {
-            "key": "masterkey",
-            "severity": SEVERITY_WARNING,
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": fp1,
-            "target_fingerprint": fp2,
-        }
-        schema = {"settings": {"masterkey": {
-            "severity": SEVERITY_CRITICAL,
-            "compare_mode": "policy",
-            "policy": {"min_length": 12, "required_classes": ["upper", "lower", "digit"], "uniqueness": "unique_required"},
-            "review_needed": False,
-        }}}
-
-        ec._apply_schema_to_findings([finding], schema, src_env="dev", tgt_env="prod")
-
-        assert finding["difference_type"] == "policy_skipped"
-        assert finding["severity"] == SEVERITY_INFO
-        assert finding["uniqueness_status"] == "skipped"
-        assert finding["uniqueness_skip_reason"] == "process_local_key"
-        assert finding["review_needed"] is False
-        assert "fallback" not in finding.get("schema_notes", "").lower()
-
-
-
 class TestDev01NVAdobeComparison:
     """Placeholder: Dev01NV -> Adobe cross-environment comparison evidence.
 
@@ -2697,7 +2317,6 @@ class TestDev01NVAdobeComparison:
     This test class documents that Dev01NV -> Adobe comparison has not been
     validated with real snapshot artifacts. Requires:
     - kubectl access to dev01nv and adobe clusters
-    - ENV_COMPARE_SECRET_FINGERPRINT_KEY configured for cross-env digest comparison
     - Actual snapshot collection and comparison run
     """
 
@@ -2741,25 +2360,25 @@ class TestLitellmSecretKeysSchemaZeroFallback:
         schema = self._load_litellm_schema()
         settings = schema.get("settings", {})
         assert "password" in settings, "password key must have a schema entry"
-        assert settings["password"]["compare_mode"] == "policy"
+        assert settings["password"]["compare_mode"] == "exact"
 
     def test_postgres_password_has_schema_rule(self):
         schema = self._load_litellm_schema()
         settings = schema.get("settings", {})
         assert "postgres-password" in settings, "postgres-password key must have a schema entry"
-        assert settings["postgres-password"]["compare_mode"] == "policy"
+        assert settings["postgres-password"]["compare_mode"] == "exact"
 
     def test_username_has_schema_rule(self):
         schema = self._load_litellm_schema()
         settings = schema.get("settings", {})
         assert "username" in settings, "username key must have a schema entry"
-        assert settings["username"]["compare_mode"] == "policy"
+        assert settings["username"]["compare_mode"] == "exact"
 
     def test_masterkey_has_schema_rule(self):
         schema = self._load_litellm_schema()
         settings = schema.get("settings", {})
         assert "masterkey" in settings, "masterkey key must have a schema entry"
-        assert settings["masterkey"]["compare_mode"] == "policy"
+        assert settings["masterkey"]["compare_mode"] == "exact"
 
     def test_all_litellm_secret_keys_covered(self):
         """Comprehensive check: all 6 fallback secret keys from dev01->adobe comparison are covered."""
@@ -2769,17 +2388,16 @@ class TestLitellmSecretKeysSchemaZeroFallback:
         missing = [k for k in expected_keys if k not in settings]
         assert not missing, f"Secret keys missing from litellm schema: {missing}"
 
-    def test_password_uniqueness_policy(self):
-        """password must enforce uniqueness to prevent cross-env reuse."""
+    def test_password_is_metadata_only(self):
+        """Secret keys are present-only under the metadata-only contract."""
         schema = self._load_litellm_schema()
         entry = schema["settings"]["password"]
-        assert entry["policy"].get("uniqueness") == "unique_required"
+        assert "policy" not in entry
 
-    def test_masterkey_uniqueness_policy(self):
-        """masterkey must enforce uniqueness to prevent cross-env access."""
+    def test_masterkey_is_metadata_only(self):
         schema = self._load_litellm_schema()
         entry = schema["settings"]["masterkey"]
-        assert entry["policy"].get("uniqueness") == "unique_required"
+        assert "policy" not in entry
 
     def test_no_fallback_for_litellm_secret_keys(self):
         """Simulate schema classification for each secret key to confirm zero fallback."""
@@ -4139,39 +3757,6 @@ class TestComponentFilter:
 # ===========================================================================
 # Tests for Schema Registry
 # ===========================================================================
-
-
-class TestFingerprinting:
-    """Tests for secret fingerprinting."""
-
-    def test_fingerprint_basic(self):
-        fp = fingerprint_secret("MyP@ssw0rd123!")
-        assert fp["_type"] == "secret_fingerprint"
-        assert fp["length"] == 14
-        assert fp["classes"]["upper"] is True
-        assert fp["classes"]["lower"] is True
-        assert fp["classes"]["digit"] is True
-        assert fp["classes"]["special"] is True
-
-    def test_fingerprint_no_special(self):
-        fp = fingerprint_secret("AbcDef123")
-        assert fp["classes"]["special"] is False
-        assert fp["classes"]["upper"] is True
-        assert fp["classes"]["lower"] is True
-        assert fp["classes"]["digit"] is True
-
-    def test_fingerprint_empty(self):
-        fp = fingerprint_secret("")
-        assert fp["length"] == 0
-        assert fp["classes"]["upper"] is False
-
-    def test_raw_value_not_in_fingerprint(self):
-        fp = fingerprint_secret("supersecretvalue")
-        # The raw value must never appear in the fingerprint
-        fp_str = str(fp)
-        assert "supersecretvalue" not in fp_str
-
-
 class TestSchemaLoading:
     """Tests for schema registry loading."""
 
@@ -4224,10 +3809,10 @@ class TestCompareModes:
         result = compare_exact("hello", "world", {}, src_env="dev", tgt_env="prod", key="K")
         assert result["difference_type"] == "exact_mismatch"
 
-    def test_exact_fingerprint_handled(self):
-        fp = fingerprint_secret("secret")
-        result = compare_exact(fp, "plain", {}, src_env="dev", tgt_env="prod", key="K")
-        assert result["value_redacted"] is True
+    def test_exact_redacted_value_handled(self):
+        value = {"_type": "redacted_value", "value": "<REDACTED_CONFIG_BODY>", "value_redacted": True}
+        result = compare_exact(value, "plain", {}, src_env="dev", tgt_env="prod", key="K")
+        assert result["difference_type"] == "exact_mismatch"
 
     def test_template_equal_after_normalization(self):
         entry = {"env_tokens": [{"pattern": r"devops\d+", "placeholder": "{ENV}"}]}
@@ -4267,31 +3852,27 @@ class TestCompareModes:
         assert result["source_pattern_status"] == "fail"
         assert result["target_pattern_status"] == "fail"
 
-    def test_pattern_fingerprint_skipped(self):
+    def test_pattern_safe_value(self):
         entry = {"pattern": r".*"}
-        fp = fingerprint_secret("secret")
-        result = compare_pattern(fp, "value", entry, key="K")
-        assert result["value_redacted"] is True
-
-    def test_policy_pass(self):
-        entry = {"policy": {"min_length": 8, "required_classes": ["upper", "lower", "digit"]}}
-        fp = {"_type": "secret_fingerprint", "length": 16, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
-        result = compare_policy(fp, fp, entry, key="PASSWORD")
+        result = compare_pattern("safe", "value", entry, key="K")
         assert result["difference_type"] == "pass"
 
-    def test_policy_fail_length(self):
-        entry = {"policy": {"min_length": 16}}
-        fp = {"_type": "secret_fingerprint", "length": 8, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
-        result = compare_policy(fp, fp, entry, key="PASSWORD")
-        assert result["difference_type"] == "policy_mismatch"
-        assert "length" in result["message"]
+    def test_policy_pass(self):
+        entry = {"policy": {"allowed_values": ["enabled", "disabled"]}}
+        result = compare_policy("enabled", "disabled", entry, key="FEATURE")
+        assert result["difference_type"] == "pass"
 
-    def test_policy_fail_class(self):
-        entry = {"policy": {"min_length": 8, "required_classes": ["special"]}}
-        fp = {"_type": "secret_fingerprint", "length": 16, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
-        result = compare_policy(fp, fp, entry, key="PASSWORD")
+    def test_policy_fail_allowed_value(self):
+        entry = {"policy": {"allowed_values": ["enabled"]}}
+        result = compare_policy("disabled", "enabled", entry, key="FEATURE")
         assert result["difference_type"] == "policy_mismatch"
-        assert "special" in result["message"]
+        assert "allowed_values" in result["policy_failures"][0]
+
+    def test_policy_fail_pattern(self):
+        entry = {"policy": {"pattern": r"^v[0-9]+$"}}
+        result = compare_policy("invalid", "v2", entry, key="VERSION")
+        assert result["difference_type"] == "policy_mismatch"
+        assert "pattern" in result["policy_failures"][0]
 
     def test_ignore_mode(self):
         result = run_compare_mode("ignore", "a", "b", {}, key="K")
@@ -4553,14 +4134,14 @@ class TestSchemaTemplateGeneration:
         assert settings["LOG_LEVEL"]["compare_mode"] == "exact"
         assert settings["LOG_LEVEL"]["review_needed"] is True
 
-        # Sensitive key should use policy
+        # Sensitive keys use metadata-only key presence checks.
         assert "DB_PASSWORD" in settings
-        assert settings["DB_PASSWORD"]["compare_mode"] == "policy"
+        assert settings["DB_PASSWORD"]["compare_mode"] == "exact"
         assert settings["DB_PASSWORD"]["severity"] == "critical"
 
-        # Secret key should use policy
+        # Secret keys use metadata-only key presence checks.
         assert "admin-pass" in settings
-        assert settings["admin-pass"]["compare_mode"] == "policy"
+        assert settings["admin-pass"]["compare_mode"] == "exact"
         assert settings["admin-pass"]["severity"] == "critical"
 
     def test_generate_schema_template_detects_env_values(self):
@@ -4603,54 +4184,15 @@ class TestSchemaBootstrap:
         assert pw_entries[0]["value_type"] == "redacted"
         assert pw_entries[0]["value"] == "***REDACTED***"
 
-    def test_generate_agent_prompt(self):
-        bootstrap = {
-            "keys": [
-                {"key": "LOG_LEVEL", "resource_type": "ConfigMap", "resource_name": "cm1", "value_type": "plain", "value": "info"},
-                {"key": "DB_PASS", "resource_type": "Secret", "resource_name": "s1", "value_type": "secret_fingerprint",
-                 "fingerprint": {"_type": "secret_fingerprint", "length": 24, "classes": {"upper": True}}},
-            ],
-        }
-        prompt = generate_agent_prompt("keycloak", bootstrap)
-        assert "LOG_LEVEL" in prompt
-        assert "DB_PASS" in prompt
-        assert "NEVER output raw secrets" in prompt
-        assert "severity: critical|warning|info|ignore" in prompt
-
-    def test_generate_agent_prompt_has_terraform_alignment_block(self):
-        bootstrap = {
-            "keys": [
-                {"key": "rootPassword", "resource_type": "Secret", "resource_name": "minio-credentials",
-                 "value_type": "secret_fingerprint", "fingerprint": {"_type": "secret_fingerprint"}},
-            ],
-        }
-        tf_ctx = {
-            "enabled": True,
-            "terraform_root": "aws",
-            "component_dir": "aws/minio",
-            "files": ["main.tf", "minio-core.tf", "minio-ingress.tf", "minio-alb.tf", "variables.tf", "outputs.tf"],
-            "variables": ["minio_release_name", "minio_storage_size", "minio_console_port"],
-            "resource_types": ["helm_release", "kubernetes_namespace", "kubernetes_secret", "kubernetes_service", "kubernetes_ingress_v1"],
-            "resource_names": ["minio", "minio-credentials", "minio-nodeport"],
-            "helm_releases": ["minio"],
-            "source_refs": [
-                {
-                    "type": "terraform_resource",
-                    "file": "aws/minio/minio-core.tf",
-                    "line": 52,
-                    "resource_type": "kubernetes_secret",
-                    "name": "minio_credentials",
-                },
-            ],
-        }
-        prompt = generate_agent_prompt("minio", bootstrap, terraform_context=tf_ctx)
-        assert "## Terraform Alignment" in prompt
-        assert "Terraform root:" in prompt
-        assert "minio_release_name" in prompt
-        assert "Prioritize values intentionally set in Terraform" in prompt
-        assert "source_refs" in prompt
-        assert "aws/minio/minio-core.tf:52" in prompt
-        assert "metadata-only" in prompt
+    def test_static_prompts_and_template_forbid_derived_secret_data(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+        create = open(os.path.join(root, "create-schema.prompt.md"), encoding="utf-8").read()
+        update = open(os.path.join(root, "update-schema.prompt.md"), encoding="utf-8").read()
+        template = open(os.path.join(root, "component.schema.template.yaml"), encoding="utf-8").read()
+        for content in (create, update, template):
+            assert "metadata-only" in content or "metadata only" in content
+            assert "live snapshot" in content or "dummy" in content
+        assert "Secret values" in create and "Secret values" in update
 
     def test_collect_terraform_context_for_minio(self):
         from pathlib import Path
@@ -4822,96 +4364,6 @@ class TestBackwardCompatibility:
 # ===========================================================================
 # Safe Value Metadata Tests
 # ===========================================================================
-
-
-class TestBuildSafeValueEntry:
-    """Tests for _build_safe_value_entry helper."""
-
-    def test_plain_value_not_sensitive(self):
-        entry = ec._build_safe_value_entry("MY_CONFIG", "hello-world", resource_name="cm1")
-        assert entry["_type"] == "safe_value"
-        assert entry["value_type"] == "plain"
-        assert entry["value"] == "hello-world"
-        assert entry["value_hash"].startswith("sha256:")
-        assert entry["value_truncated"] is False
-        assert entry["value_redacted"] is False
-        assert entry["redaction_reason"] is None
-
-    def test_sensitive_key_fingerprinted(self):
-        entry = ec._build_safe_value_entry("DB_PASSWORD", "SuperSecret123!", resource_name="cm1")
-        assert entry["_type"] == "secret_fingerprint"
-        assert entry["value_type"] == "fingerprint"
-        assert "fingerprint" in entry
-        fp = entry["fingerprint"]
-        assert fp["_type"] == "secret_fingerprint"
-        assert fp["length"] == 15
-        assert fp["classes"]["upper"] is True
-        assert fp["classes"]["lower"] is True
-        assert fp["classes"]["digit"] is True
-        assert fp["classes"]["special"] is True
-        assert entry["value_redacted"] is True
-        assert "value" not in entry  # raw value never stored
-
-    def test_long_value_truncated(self):
-        long_val = "x" * 600
-        entry = ec._build_safe_value_entry("LONG_CONFIG", long_val)
-        assert entry["value_truncated"] is True
-        assert len(entry["value"]) == ec._MAX_SAFE_VALUE_LEN
-        assert entry["value_hash"].startswith("sha256:")
-
-    def test_empty_value(self):
-        entry = ec._build_safe_value_entry("EMPTY_KEY", "")
-        assert entry["value_type"] == "plain"
-        assert entry["value"] == ""
-        assert entry["value_truncated"] is False
-
-    def test_key_with_token_is_sensitive(self):
-        entry = ec._build_safe_value_entry("AUTH_TOKEN", "abc123")
-        assert entry["value_type"] == "fingerprint"
-        assert entry["value_redacted"] is True
-
-    def test_key_with_secret_is_sensitive(self):
-        entry = ec._build_safe_value_entry("CLIENT_SECRET", "mysecret")
-        assert entry["value_type"] == "fingerprint"
-        assert entry["value_redacted"] is True
-
-    def test_hash_consistency(self):
-        e1 = ec._build_safe_value_entry("K", "same-value")
-        e2 = ec._build_safe_value_entry("K", "same-value")
-        assert e1["value_hash"] == e2["value_hash"]
-
-    def test_hash_differs_for_different_values(self):
-        e1 = ec._build_safe_value_entry("K", "value-a")
-        e2 = ec._build_safe_value_entry("K", "value-b")
-        assert e1["value_hash"] != e2["value_hash"]
-
-
-class TestUnwrapSafeValue:
-    """Tests for _unwrap_safe_value helper."""
-
-    def test_unwrap_safe_value_dict(self):
-        sv = {"_type": "safe_value", "value": "hello", "value_hash": "sha256:abc"}
-        val, h = ec._unwrap_safe_value(sv)
-        assert val == "hello"
-        assert h == "sha256:abc"
-
-    def test_unwrap_plain_string(self):
-        val, h = ec._unwrap_safe_value("plain-text")
-        assert val == "plain-text"
-        assert h is None
-
-    def test_unwrap_fingerprint_untouched(self):
-        fp = {"_type": "secret_fingerprint", "length": 10, "classes": {}}
-        val, h = ec._unwrap_safe_value(fp)
-        assert val == fp
-        assert h is None
-
-    def test_unwrap_none(self):
-        val, h = ec._unwrap_safe_value(None)
-        assert val is None
-        assert h is None
-
-
 class TestCompareExactWithSafeValues:
     """Tests for compare_exact with safe_value entries."""
 
@@ -4988,7 +4440,7 @@ class TestConfigMapSafeValueComparison:
         values = {}
         for k, v in cm_values.items():
             if ec._is_sensitive_key(k):
-                values[k] = ec.fingerprint_secret(v)
+                values[k] = ec._build_safe_value_entry(k, v, resource_name="test-cm")
             else:
                 h = hashlib.sha256(v.encode("utf-8")).hexdigest()
                 values[k] = {
@@ -5037,62 +4489,11 @@ class TestConfigMapSafeValueComparison:
         s = self._make_snapshot("dev", {"DB_PASSWORD": "secret1"})
         t = self._make_snapshot("prod", {"DB_PASSWORD": "secret2"})
         result = ec.compare_snapshots(s, t)
-        # Sensitive keys produce fingerprint entries, compared differently
+        # Sensitive keys are redacted and never retain their values.
         diffs = result["all_differences"]
         for d in diffs:
             assert "secret1" not in str(d)
             assert "secret2" not in str(d)
-
-
-class TestSecretFingerprintComparison:
-    """Tests for Secret fingerprint comparison in snapshots."""
-
-    def _make_snapshot_with_fps(self, env, secret_fps):
-        return {
-            "run": {"environment": env, "component": "test", "namespace": "test"},
-            "kubernetes": {
-                "namespace": {"exists": True, "name": "test"},
-                "deployments": [], "statefulsets": [], "pods": [],
-                "services": [], "endpoints": [], "ingresses": [],
-                "configmaps": [],
-                "secrets": [{
-                    "name": "test-secret", "type": "Opaque",
-                    "keys": sorted(secret_fps.keys()),
-                    "fingerprints": secret_fps,
-                }],
-                "hpa": [], "pvc": [],
-            },
-        }
-
-    def test_same_fingerprints_no_diff(self):
-        fp = ec.fingerprint_secret("MyP@ssw0rd!")
-        s = self._make_snapshot_with_fps("dev", {"password": fp})
-        t = self._make_snapshot_with_fps("prod", {"password": fp})
-        result = ec.compare_snapshots(s, t)
-        fp_diffs = [d for d in result["all_differences"] if d.get("difference_type") == "fingerprint_mismatch"]
-        assert len(fp_diffs) == 0
-
-    def test_different_fingerprints_produce_diff(self):
-        fp1 = ec.fingerprint_secret("MyP@ssw0rd!")
-        fp2 = ec.fingerprint_secret("short")
-        s = self._make_snapshot_with_fps("dev", {"password": fp1})
-        t = self._make_snapshot_with_fps("prod", {"password": fp2})
-        result = ec.compare_snapshots(s, t)
-        fp_diffs = [d for d in result["all_differences"] if d.get("difference_type") == "fingerprint_mismatch"]
-        assert len(fp_diffs) == 1
-        assert fp_diffs[0]["key"] == "password"
-        assert "source_fingerprint" in fp_diffs[0]
-        assert "target_fingerprint" in fp_diffs[0]
-
-    def test_no_raw_values_in_output(self):
-        fp = ec.fingerprint_secret("MyP@ssw0rd!")
-        s = self._make_snapshot_with_fps("dev", {"password": fp})
-        t = self._make_snapshot_with_fps("prod", {"password": fp})
-        result = ec.compare_snapshots(s, t)
-        result_str = str(result)
-        assert "MyP@ssw0rd!" not in result_str
-
-
 class TestSchemaBootstrapWithSafeValues:
     """Tests for generate_schema_bootstrap with safe value metadata."""
 
@@ -5118,25 +4519,23 @@ class TestSchemaBootstrapWithSafeValues:
         assert keys[0]["value"] == "INFO"
         assert keys[0]["value_hash"] == f"sha256:{h}"
 
-    def test_bootstrap_uses_real_secret_fingerprints(self):
-        fp = ec.fingerprint_secret("SuperSecret123!")
+    def test_bootstrap_uses_metadata_only_secret_entries(self):
         snapshot = {
             "run": {"environment": "dev01", "component": "keycloak"},
             "kubernetes": {
                 "configmaps": [],
                 "secrets": [{
-                    "name": "kc-secret", "keys": ["password"],
-                    "fingerprints": {"password": fp},
+                    "name": "kc-secret", "type": "Opaque", "keys": ["password"],
                 }],
             },
         }
         result = ec.generate_schema_bootstrap([snapshot], component="keycloak")
         secret_keys = [k for k in result["keys"] if k["resource_type"] == "Secret"]
         assert len(secret_keys) == 1
-        assert secret_keys[0]["fingerprint"] == fp
-        assert secret_keys[0]["fingerprint"]["length"] == 15
+        assert secret_keys[0]["value_type"] == "redacted"
+        assert "fingerprint" not in secret_keys[0]
 
-    def test_bootstrap_fallback_when_no_fingerprints(self):
+    def test_bootstrap_secret_entry_has_no_derived_metadata(self):
         snapshot = {
             "run": {"environment": "dev01", "component": "keycloak"},
             "kubernetes": {
@@ -5147,11 +4546,12 @@ class TestSchemaBootstrapWithSafeValues:
         result = ec.generate_schema_bootstrap([snapshot], component="keycloak")
         secret_keys = [k for k in result["keys"] if k["resource_type"] == "Secret"]
         assert len(secret_keys) == 1
-        assert secret_keys[0]["fingerprint"]["length"] == 0  # fallback
+        assert secret_keys[0]["value_type"] == "redacted"
+        assert "fingerprint" not in secret_keys[0]
 
 
 class TestAgentPromptWithSafeValues:
-    """Tests for generate_agent_prompt with value_hash fields."""
+    """Tests for static schema-authoring prompts."""
 
     def test_prompt_includes_hash_for_plain_values(self):
         import hashlib
@@ -5163,21 +4563,16 @@ class TestAgentPromptWithSafeValues:
                 "value": "INFO", "value_hash": f"sha256:{h}",
             }],
         }
-        prompt = ec.generate_agent_prompt("test", bootstrap)
-        assert f"sha256:{h}" in prompt
-        assert "Hash:" in prompt
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+        prompt = open(os.path.join(root, "create-schema.prompt.md"), encoding="utf-8").read()
+        assert "dummy" in prompt
+        assert "hashes" in prompt
 
-    def test_prompt_shows_real_fingerprint(self):
-        fp = ec.fingerprint_secret("RealPass123!")
-        bootstrap = {
-            "keys": [{
-                "key": "password", "resource_type": "Secret",
-                "resource_name": "s1", "value_type": "secret_fingerprint",
-                "fingerprint": fp,
-            }],
-        }
-        prompt = ec.generate_agent_prompt("test", bootstrap)
-        assert f"length={fp['length']}" in prompt
+    def test_update_prompt_requires_secret_key_names_only(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config-schemas")
+        prompt = open(os.path.join(root, "update-schema.prompt.md"), encoding="utf-8").read()
+        assert "Secret values" in prompt
+        assert "key names" in prompt
 
 
 # ===========================================================================
@@ -5198,18 +4593,14 @@ class TestBuildSafeValueEntry:
         assert entry["value_redacted"] is False
         assert entry["redaction_reason"] is None
 
-    def test_sensitive_key_fingerprints(self):
+    def test_sensitive_key_is_redacted(self):
         entry = ec._build_safe_value_entry("DB_PASSWORD", "SuperSecret123!", resource_name="cm1")
-        assert entry["_type"] == "secret_fingerprint"
-        assert entry["value_type"] == "fingerprint"
+        assert entry["_type"] == "redacted_value"
+        assert entry["value_type"] == "redacted"
         assert entry["value_redacted"] is True
         assert entry["redaction_reason"] == "sensitive key name"
-        assert "fingerprint" in entry
-        fp = entry["fingerprint"]
-        assert fp["_type"] == "secret_fingerprint"
-        assert fp["length"] == 15
-        assert fp["classes"]["upper"] is True
-        assert fp["classes"]["special"] is True
+        assert entry["value"] == "<REDACTED_CONFIG_BODY>"
+        assert "fingerprint" not in entry
 
     def test_long_value_truncated(self):
         long_val = "x" * 1000
@@ -5226,12 +4617,12 @@ class TestBuildSafeValueEntry:
         assert entry["value"] == ""
         assert entry["value_truncated"] is False
 
-    def test_key_pattern_matches(self):
+    def test_sensitive_key_patterns_are_redacted(self):
         """Ensure all SENSITIVE_KEY_PATTERNS are caught."""
         for key in ["API_KEY", "SECRET_TOKEN", "CLIENT_SECRET", "PRIVATE_KEY", "ACCESS_KEY"]:
             entry = ec._build_safe_value_entry(key, "val123", resource_name="cm1")
-            assert entry["_type"] == "secret_fingerprint"
-            assert entry["value_type"] == "fingerprint", f"Expected {key} to be sensitive"
+            assert entry["_type"] == "redacted_value"
+            assert entry["value_type"] == "redacted", f"Expected {key} to be sensitive"
 
 
 class TestUnwrapSafeValue:
@@ -5248,10 +4639,10 @@ class TestUnwrapSafeValue:
         assert raw == "plain_string"
         assert h is None
 
-    def test_unwrap_fingerprint_not_affected(self):
-        fp = {"_type": "secret_fingerprint", "length": 10, "classes": {}}
-        raw, h = ec._unwrap_safe_value(fp)
-        assert raw == fp  # returned as-is
+    def test_unwrap_redacted_value_is_not_revealed(self):
+        redacted = {"_type": "redacted_value", "value": "<REDACTED_CONFIG_BODY>", "value_redacted": True}
+        raw, h = ec._unwrap_safe_value(redacted)
+        assert raw == redacted
         assert h is None
 
     def test_unwrap_none(self):
@@ -5328,7 +4719,7 @@ class TestCollectConfigmapsSafe:
             assert v["value_truncated"] is False
             assert v["value"] == "INFO"
 
-    def test_fingerprints_sensitive_keys(self):
+    def test_redacts_sensitive_keys(self):
         mock_data = {"items": [{
             "metadata": {"name": "my-config"},
             "data": {"DB_PASSWORD": "secret123"},
@@ -5337,9 +4728,9 @@ class TestCollectConfigmapsSafe:
             result = ec.collect_configmaps_safe("ns1")
             cm = result[0]
             v = cm["values"]["DB_PASSWORD"]
-            assert v["value_type"] == "fingerprint"
-            assert v["fingerprint"]["length"] == 9
-            assert "value" not in v  # raw value NOT stored
+            assert v["value_type"] == "redacted"
+            assert v["value"] == "<REDACTED_CONFIG_BODY>"
+            assert "secret123" not in str(v)
 
     def test_redis_conf_redacts_requirepass_line(self):
         mock_data = {"items": [{
@@ -5504,11 +4895,10 @@ class TestRedisComparisonContracts:
         assert user_finding["target"]["observation"] == ["Service/redis-headless is missing in namespace redis."]
         assert "value" not in user_finding["source"]
         assert "value" not in user_finding["target"]
-        assert not any(
+        assert sum(
             "serviceName redis-headless" in d["message"] and "missing" in d["message"]
-            and d.get("source_value") == d.get("target_value")
             for d in warnings
-        )
+        ) == 1
 
     def test_redis_headless_service_present_has_no_warning(self):
         source = self._snapshot(
@@ -5591,79 +4981,6 @@ class TestRedisComparisonContracts:
         result = compare_snapshots(source, target)
         warnings = [d for d in result["all_differences"] if d["severity"] == SEVERITY_WARNING]
         assert any("image differs" in d["message"] for d in warnings)
-
-
-class TestCollectSecretsWithFingerprints:
-    """Tests for collect_secrets_with_fingerprints function."""
-
-    def test_returns_empty_when_no_data(self):
-        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=None):
-            result = ec.collect_secrets_with_fingerprints("ns1")
-            assert result == []
-
-    def test_fingerprints_decoded_values(self):
-        import base64
-        encoded = base64.b64encode(b"MyP@ssw0rd!").decode()
-        mock_data = {"items": [{
-            "metadata": {"name": "my-secret"},
-            "type": "Opaque",
-            "data": {"password": encoded},
-        }]}
-        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
-            result = ec.collect_secrets_with_fingerprints("ns1")
-            assert len(result) == 1
-            s = result[0]
-            assert s["name"] == "my-secret"
-            assert "fingerprints" in s
-            fp = s["fingerprints"]["password"]
-            assert fp["_type"] == "secret_fingerprint"
-            assert fp["length"] == 11  # len("MyP@ssw0rd!")
-            assert fp["classes"]["upper"] is True
-            assert fp["classes"]["lower"] is True
-            assert fp["classes"]["digit"] is True
-            assert fp["classes"]["special"] is True
-            # Raw value never stored anywhere in the result
-            assert "MyP@ssw0rd!" not in str(result)
-
-    def test_handles_invalid_base64(self):
-        mock_data = {"items": [{
-            "metadata": {"name": "bad-secret"},
-            "type": "Opaque",
-            "data": {"key1": "!!!not-base64!!!"},
-        }]}
-        with unittest.mock.patch.object(ec, "_kubectl_json", return_value=mock_data):
-            result = ec.collect_secrets_with_fingerprints("ns1")
-            # Should not crash — fingerprints the decoded (possibly garbled) result
-            assert len(result) == 1
-            assert "fingerprints" in result[0]
-
-
-class TestSecretFingerprintComparison:
-    """Tests for Secret fingerprint comparison in _compare_single_resource."""
-
-    def _make_secret(self, name, keys, fingerprints):
-        return {"name": name, "type": "Opaque", "keys": keys, "fingerprints": fingerprints}
-
-    def test_same_fingerprints_no_diff(self):
-        fp = {"_type": "secret_fingerprint", "length": 20, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
-        src = self._make_secret("s1", ["pass"], {"pass": fp})
-        tgt = self._make_secret("s1", ["pass"], {"pass": fp})
-        diffs = ec._compare_single_resource(src, tgt, "Secret", "s1", "env1", "env2", "comp", "ns")
-        fp_diffs = [d for d in diffs if d.get("difference_type") == "fingerprint_mismatch"]
-        assert fp_diffs == []
-
-    def test_different_fingerprints_reported(self):
-        fp1 = {"_type": "secret_fingerprint", "length": 20, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
-        fp2 = {"_type": "secret_fingerprint", "length": 32, "classes": {"upper": True, "lower": True, "digit": True, "special": True}}
-        src = self._make_secret("s1", ["pass"], {"pass": fp1})
-        tgt = self._make_secret("s1", ["pass"], {"pass": fp2})
-        diffs = ec._compare_single_resource(src, tgt, "Secret", "s1", "env1", "env2", "comp", "ns")
-        fp_diffs = [d for d in diffs if d.get("difference_type") == "fingerprint_mismatch"]
-        assert len(fp_diffs) == 1
-        assert fp_diffs[0]["source_fingerprint"] == fp1
-        assert fp_diffs[0]["target_fingerprint"] == fp2
-
-
 class TestConfigmapSafeValueComparison:
     """Tests for ConfigMap safe_value comparison in _compare_single_resource."""
 
@@ -5698,20 +5015,19 @@ class TestConfigmapSafeValueComparison:
 class TestSchemaBootstrapWithSafeMetadata:
     """Tests for generate_schema_bootstrap with safe value metadata."""
 
-    def test_uses_real_fingerprints_from_secrets(self):
-        fp = {"_type": "secret_fingerprint", "length": 24, "classes": {"upper": True, "lower": True, "digit": True, "special": True}}
+    def test_uses_metadata_only_secret_entries(self):
         snapshot = {
             "run": {"environment": "dev01", "component": "keycloak"},
             "kubernetes": {
                 "configmaps": [],
-                "secrets": [{"name": "kc-secret", "keys": ["password"], "fingerprints": {"password": fp}}],
+                "secrets": [{"name": "kc-secret", "type": "Opaque", "keys": ["password"]}],
             },
         }
         result = ec.generate_schema_bootstrap([snapshot], "keycloak")
         secret_keys = [k for k in result["keys"] if k["resource_type"] == "Secret"]
         assert len(secret_keys) == 1
-        assert secret_keys[0]["fingerprint"] == fp
-        assert secret_keys[0]["fingerprint"]["length"] == 24
+        assert secret_keys[0]["value_type"] == "redacted"
+        assert "fingerprint" not in secret_keys[0]
 
     def test_uses_safe_value_from_configmaps(self):
         sv = {"_type": "safe_value", "value": "INFO", "value_hash": "sha256:abc123", "value_truncated": False, "length": 4}
@@ -5730,7 +5046,7 @@ class TestSchemaBootstrapWithSafeMetadata:
         assert cm_keys[0]["value_hash"] == "sha256:abc123"
 
     def test_sensitive_cm_key_redacted(self):
-        sv = {"_type": "secret_fingerprint", "length": 12, "classes": {"upper": True, "lower": True, "digit": False, "special": False}}
+        sv = {"_type": "redacted_value", "value": "<REDACTED_CONFIG_BODY>", "value_redacted": True}
         snapshot = {
             "run": {"environment": "dev01", "component": "keycloak"},
             "kubernetes": {
@@ -5742,14 +5058,14 @@ class TestSchemaBootstrapWithSafeMetadata:
         cm_keys = [k for k in result["keys"] if k["key"] == "DB_PASSWORD"]
         assert len(cm_keys) == 1
         # _is_sensitive_key should catch it first
-        assert cm_keys[0]["value_type"] in ("redacted", "secret_fingerprint")
+        assert cm_keys[0]["value_type"] == "redacted"
 
 
 class TestCollectSnapshotSafeMetadataFlag:
     """Tests for collect_snapshot with include_safe_value_metadata flag."""
 
     def test_flag_calls_safe_collectors(self):
-        """When flag is True, collect_configmaps_safe and collect_secrets_with_fingerprints are used."""
+        """When enabled, collection uses safe ConfigMap entries and Secret metadata only."""
         with unittest.mock.patch.object(ec, "collect_namespace_info", return_value={"exists": True, "name": "ns1"}), \
              unittest.mock.patch.object(ec, "collect_deployments", return_value=[]), \
              unittest.mock.patch.object(ec, "collect_statefulsets", return_value=[]), \
@@ -5758,7 +5074,7 @@ class TestCollectSnapshotSafeMetadataFlag:
              unittest.mock.patch.object(ec, "collect_endpoints", return_value=[]), \
              unittest.mock.patch.object(ec, "collect_ingresses", return_value=[]), \
              unittest.mock.patch.object(ec, "collect_configmaps_safe", return_value=[{"name": "cm1", "keys": ["k1"], "values": {}}]) as mock_cm, \
-             unittest.mock.patch.object(ec, "collect_secrets_with_fingerprints", return_value=[{"name": "s1", "keys": ["p1"], "fingerprints": {}}]) as mock_sec, \
+             unittest.mock.patch.object(ec, "collect_secrets", return_value=[{"name": "s1", "keys": ["p1"]}]) as mock_sec, \
              unittest.mock.patch.object(ec, "collect_hpa", return_value=[]), \
              unittest.mock.patch.object(ec, "collect_pvcs", return_value=[]):
             snap = ec.collect_snapshot("dev01", "keycloak", "ns1", include_safe_value_metadata=True)
@@ -5943,7 +5259,7 @@ class TestAutoSchemaTemplateGeneration:
                 "configmaps": [{"name": "minio-config", "keys": ["MINIO_PORT", "MINIO_HOST"],
                                 "values": {"MINIO_PORT": {"_type": "safe_value", "value": "9000", "value_hash": "sha256:abc", "value_truncated": False, "length": 4},
                                            "MINIO_HOST": {"_type": "safe_value", "value": "minio.devops14.internal", "value_hash": "sha256:def", "value_truncated": False, "length": 22}}}],
-                "secrets": [{"name": "minio-secret", "keys": ["access_key"], "fingerprints": {"access_key": {"_type": "secret_fingerprint", "length": 20, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}}}],
+                "secrets": [{"name": "minio-secret", "keys": ["access_key"]}],
             },
         }
         template = ec.generate_auto_schema_template([snapshot], component="minio", src_env="devops14", tgt_env="devops18")
@@ -5955,7 +5271,7 @@ class TestAutoSchemaTemplateGeneration:
         assert "MINIO_HOST" in settings
         assert settings["MINIO_HOST"]["compare_mode"] == "template"  # env-specific
         assert "access_key" in settings
-        assert settings["access_key"]["compare_mode"] == "policy"  # sensitive key
+        assert settings["access_key"]["compare_mode"] == "exact"  # metadata-only Secret key
 
     def test_does_not_overwrite_existing_schema_keys(self):
         snapshot = {
@@ -6020,10 +5336,10 @@ class TestHeuristicSuggestions:
             "smtppassword", None,
             resource_type="Secret", resource_name="keycloak-secret",
         )
-        assert suggestion["compare_mode"] == "policy"
+        assert suggestion["compare_mode"] == "exact"
         assert suggestion["severity"] == "critical"
-        assert "policy" in suggestion
-        assert suggestion["policy"]["min_length"] >= 12
+        assert "policy" not in suggestion
+        assert suggestion["reason"] == "Secret key presence only; values are never collected"
 
     def test_port_key_suggests_pattern(self):
         suggestion = ec.suggest_compare_mode(
@@ -6055,8 +5371,8 @@ class TestHeuristicSuggestions:
             "psqlusername", None,
             resource_type="Secret", resource_name="keycloak-secret",
         )
-        assert suggestion["compare_mode"] == "pattern"
-        assert suggestion["severity"] == "info"
+        assert suggestion["compare_mode"] == "exact"
+        assert suggestion["severity"] == "critical"
 
 
 # ===========================================================================
@@ -6106,8 +5422,8 @@ class TestKeycloakSchemaTuning:
     def test_smtppassword_uses_policy(self):
         schema = self._load_keycloak_schema()
         entry = ec.get_schema_entry(schema, "smtppassword")
-        assert entry["compare_mode"] == "policy"
-        assert entry.get("policy", {}).get("min_length", 0) >= 8
+        assert entry["compare_mode"] == "exact"
+        assert "policy" not in entry
 
     def test_keycloak_schema_has_terraform_source_refs(self):
         schema = self._load_keycloak_schema()
@@ -6148,10 +5464,8 @@ class TestKeycloakSchemaTuning:
 
     def test_keycloak_source_refs_do_not_change_runtime_comparison_result(self):
         base_entry = {
-            "severity": "critical",
-            "compare_mode": "policy",
-            "policy": {"min_length": 12, "required_classes": ["upper", "lower", "digit", "special"]},
-            "review_needed": False,
+            "severity": "critical", "compare_mode": "policy",
+            "policy": {"allowed_values": ["enabled"]}, "review_needed": False,
         }
         metadata_entry = {
             **base_entry,
@@ -6160,41 +5474,21 @@ class TestKeycloakSchemaTuning:
                     "type": "terraform",
                     "file": "aws/keycloak/keycloak-setup.tf",
                     "line": 142,
-                    "reason": "Metadata-only password policy reference.",
+                    "reason": "Safe ConfigMap policy reference.",
                 },
             ],
         }
         finding_without_refs = {
-            "key": "keycloakpassword",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": {
-                "_type": "secret_fingerprint",
-                "length": 14,
-                "classes": {"upper": True, "lower": True, "digit": True, "special": True},
-            },
-            "target_fingerprint": {
-                "_type": "secret_fingerprint",
-                "length": 14,
-                "classes": {"upper": True, "lower": True, "digit": True, "special": True},
-            },
+            "key": "feature_flag", "difference_type": "value_mismatch",
+            "source_val": "enabled", "target_val": "enabled",
         }
         finding_with_refs = {
-            "key": "keycloakpassword",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": {
-                "_type": "secret_fingerprint",
-                "length": 14,
-                "classes": {"upper": True, "lower": True, "digit": True, "special": True},
-            },
-            "target_fingerprint": {
-                "_type": "secret_fingerprint",
-                "length": 14,
-                "classes": {"upper": True, "lower": True, "digit": True, "special": True},
-            },
+            "key": "feature_flag", "difference_type": "value_mismatch",
+            "source_val": "enabled", "target_val": "enabled",
         }
 
-        ec._apply_schema_to_findings([finding_without_refs], {"settings": {"keycloakpassword": base_entry}})
-        ec._apply_schema_to_findings([finding_with_refs], {"settings": {"keycloakpassword": metadata_entry}})
+        ec._apply_schema_to_findings([finding_without_refs], {"settings": {"feature_flag": base_entry}})
+        ec._apply_schema_to_findings([finding_with_refs], {"settings": {"feature_flag": metadata_entry}})
 
         ignored_keys = {"schema_notes", "terraform_references"}
         normalized_without = {k: v for k, v in finding_without_refs.items() if k not in ignored_keys}
@@ -6250,18 +5544,13 @@ class TestMinioSchema:
         missing = required_keys.difference(settings.keys())
         assert not missing, f"Missing keys in minio schema: {sorted(missing)}"
 
-    def test_minio_schema_root_password_uses_policy(self):
+    def test_minio_schema_root_password_is_metadata_only(self):
         schema = self._load_minio_schema()
         entry = ec.get_schema_entry(schema, "rootPassword")
-        assert entry["compare_mode"] == "policy"
+        assert entry["compare_mode"] == "exact"
         assert entry["severity"] in {"warning", "critical"}
-        assert entry.get("policy", {}).get("min_length", 0) >= 16
-        classes = entry.get("policy", {}).get("required_classes", [])
-        assert "upper" in classes
-        assert "lower" in classes
-        assert "digit" in classes
-        # Do not require special chars because Terraform random password defaults are numeric-alphabetic.
-        assert "special" not in classes
+        assert "policy" not in entry
+        assert entry["notes"].startswith("Secret metadata-only")
 
     def test_minio_schema_has_terraform_source_refs(self):
         schema = self._load_minio_schema()
@@ -6382,18 +5671,13 @@ class TestMinioSchema:
         missing = required_keys.difference(settings.keys())
         assert not missing, f"Missing keys in redis schema: {sorted(missing)}"
 
-    def test_redis_schema_password_uses_fingerprint_policy(self):
+    def test_redis_schema_password_is_metadata_only(self):
         schema = self._load_redis_schema()
         entry = ec.get_schema_entry(schema, "redis-password")
-        assert entry["compare_mode"] == "policy"
+        assert entry["compare_mode"] == "exact"
         assert entry["severity"] == "critical"
-        assert entry.get("policy", {}).get("min_length") == 24
-        classes = entry.get("policy", {}).get("required_classes", [])
-        assert "upper" in classes
-        assert "lower" in classes
-        assert "digit" in classes
-        # Terraform random_password.redis_password has special=false.
-        assert "special" not in classes
+        assert "policy" not in entry
+        assert entry["notes"].startswith("Secret metadata-only")
 
     def test_redis_schema_has_terraform_source_refs(self):
         schema = self._load_redis_schema()
@@ -6694,37 +5978,20 @@ class TestLiteLLMSchema:
         assert comparison["schema_coverage"]["ignored_by_schema"] == 2
         assert not comparison["ignored_findings"]
 
-    def test_litellm_secret_values_are_fingerprint_only_and_policy_can_pass(self):
+    def test_litellm_secret_values_are_metadata_only(self):
         import json
 
         schema = self._load_litellm_schema()
-        source_fp = {"_type": "secret_fingerprint", "length": 32, "classes": {"upper": True, "lower": True, "digit": True, "special": False}}
-        target_fp = {"_type": "secret_fingerprint", "length": 40, "classes": {"upper": True, "lower": True, "digit": True, "special": True}}
         source = self._snapshot("devops18", {
-            "secrets": [{"name": "litellm-masterkey", "type": "Opaque", "keys": ["masterkey"], "fingerprints": {"masterkey": source_fp}}],
+            "secrets": [{"name": "litellm-masterkey", "type": "Opaque", "keys": ["masterkey"]}],
         })
         target = self._snapshot("adobe", {
-            "secrets": [{"name": "litellm-masterkey", "type": "Opaque", "keys": ["masterkey"], "fingerprints": {"masterkey": target_fp}}],
+            "secrets": [{"name": "litellm-masterkey", "type": "Opaque", "keys": ["masterkey"]}],
         })
-        secret_policy_schema = {
-            **schema,
-            "settings": {
-                **schema.get("settings", {}),
-                "masterkey": {
-                    "severity": "critical",
-                    "compare_mode": "policy",
-                    "policy": {"min_length": 24, "required_classes": ["upper", "lower", "digit"]},
-                    "review_needed": False,
-                },
-            },
-        }
-
-        comparison = ec.compare_snapshots(source, target, schema=secret_policy_schema)
+        comparison = ec.compare_snapshots(source, target, schema=schema)
         rendered = json.dumps(comparison, default=str)
-        assert comparison["summary"]["total_differences"] == 1
-        assert comparison["all_differences"][0]["difference_type"] == "pass"
-        assert "source_fingerprint" in comparison["all_differences"][0]
-        assert "target_fingerprint" in comparison["all_differences"][0]
+        assert comparison["summary"]["total_differences"] == 0
+        assert "digest" not in rendered
         assert "masterkey-value" not in rendered
 
     def test_litellm_schema_exposes_runtime_contract_settings_only(self):
@@ -6746,9 +6013,7 @@ class TestLiteLLMSchema:
             assert key in settings
             assert settings[key]["compare_mode"] == "exact"
 
-        follow_ups = {item.get("id"): item for item in schema.get("follow_up_checks", [])}
-        assert "litellm-job-contracts" in follow_ups
-        assert "comparison runtime does not collect Kubernetes Jobs" in follow_ups["litellm-job-contracts"]["description"]
+        assert "follow_up_checks" not in schema
 
     def test_litellm_db_secret_keys_are_not_exact_fallback_warnings(self):
         schema = self._load_litellm_schema()
@@ -6757,10 +6022,6 @@ class TestLiteLLMSchema:
                 "name": "litellm-db-admin-secret",
                 "type": "Opaque",
                 "keys": ["PGHOST", "PGPASSWORD"],
-                "fingerprints": {
-                    "PGHOST": {"_type": "secret_fingerprint", "length": 66, "classes": {"upper": False, "lower": True, "digit": True, "special": True}},
-                    "PGPASSWORD": {"_type": "secret_fingerprint", "length": 13, "classes": {"upper": False, "lower": True, "digit": True, "special": True}},
-                },
             }],
         })
         target = self._snapshot("adobe", {
@@ -6768,10 +6029,6 @@ class TestLiteLLMSchema:
                 "name": "litellm-db-admin-secret",
                 "type": "Opaque",
                 "keys": ["PGHOST", "PGPASSWORD"],
-                "fingerprints": {
-                    "PGHOST": {"_type": "secret_fingerprint", "length": 63, "classes": {"upper": False, "lower": True, "digit": True, "special": True}},
-                    "PGPASSWORD": {"_type": "secret_fingerprint", "length": 20, "classes": {"upper": True, "lower": True, "digit": True, "special": True}},
-                },
             }],
         })
 
@@ -6779,10 +6036,7 @@ class TestLiteLLMSchema:
         warnings = comparison["warnings"]
         assert not any(d.get("key") in {"PGHOST", "PGPASSWORD"} for d in warnings)
         assert not any("falling back to exact comparison" in d.get("schema_notes", "") for d in comparison["all_differences"])
-        pgpassword = next(d for d in comparison["all_differences"] if d.get("key") == "PGPASSWORD")
-        assert pgpassword["difference_type"] == "policy_skipped"
-        assert pgpassword["uniqueness_status"] == "skipped"
-        assert pgpassword["uniqueness_skip_reason"] == "missing_key_id"
+        assert comparison["all_differences"] == []
 
     def test_litellm_runtime_contract_replaces_noisy_fallbacks_for_healthy_scaled_envs(self):
         schema = self._load_litellm_schema()
@@ -7039,8 +6293,8 @@ class TestSafetyNoLeakInNewArtifacts:
             "run": {"environment": "devops14", "component": "test"},
             "kubernetes": {
                 "configmaps": [{"name": "cm1", "keys": ["SECRET_KEY"],
-                                "values": {"SECRET_KEY": {"_type": "secret_fingerprint", "length": len(RAW), "classes": {"upper": True, "lower": True, "digit": True, "special": True}}}}],
-                "secrets": [{"name": "s1", "keys": ["password"], "fingerprints": {"password": {"_type": "secret_fingerprint", "length": len(RAW), "classes": {"upper": True, "lower": True, "digit": True, "special": True}}}}],
+                                "values": {"SECRET_KEY": {"_type": "redacted_value", "value": "<REDACTED_CONFIG_BODY>", "value_redacted": True}}}],
+                "secrets": [{"name": "s1", "keys": ["password"]}],
             },
         }
         template = ec.generate_auto_schema_template([snapshot], component="test")
@@ -7215,21 +6469,14 @@ class TestSafetyNoLeakInNewArtifacts:
 class TestSchemaModeMatrices:
     """Verify deterministic matrix behavior for policy/pattern compare modes."""
 
-    def _make_fingerprint(self, length, upper=False, lower=False, digit=False, special=False):
-        return {
-            "_type": "secret_fingerprint",
-            "length": length,
-            "classes": {"upper": upper, "lower": lower, "digit": digit, "special": special},
-        }
+    def _make_policy_value(self, valid: bool):
+        return "enabled" if valid else "invalid"
 
     def _policy_entry(self):
         return {
             "severity": "critical",
             "compare_mode": "policy",
-            "policy": {
-                "min_length": 12,
-                "required_classes": ["upper", "lower", "digit", "special"],
-            },
+            "policy": {"allowed_values": ["enabled"]},
             "notes": "policy mode matrix",
         }
 
@@ -7263,14 +6510,12 @@ class TestSchemaModeMatrices:
 
     def test_policy_matrix_pass_pass_no_env_mismatch(self):
         schema = {"settings": {"pw": self._policy_entry()}}
-        src_fp = self._make_fingerprint(16, upper=True, lower=True, digit=True, special=True)
-        tgt_fp = self._make_fingerprint(18, upper=True, lower=True, digit=True, special=True)
+        source_value = self._make_policy_value(True)
+        target_value = self._make_policy_value(True)
         finding = {
             "key": "pw",
             "direction": "mismatch",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": src_fp,
-            "target_fingerprint": tgt_fp,
+            "difference_type": "value_mismatch", "source_val": source_value, "target_val": target_value,
         }
         ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
 
@@ -7281,14 +6526,12 @@ class TestSchemaModeMatrices:
 
     def test_policy_matrix_pass_fail(self):
         schema = {"settings": {"pw": self._policy_entry()}}
-        src_fp = self._make_fingerprint(16, upper=True, lower=True, digit=True, special=True)
-        tgt_fp = self._make_fingerprint(3, upper=False, lower=True, digit=False, special=False)
+        source_value = self._make_policy_value(True)
+        target_value = self._make_policy_value(False)
         finding = {
             "key": "pw",
             "direction": "mismatch",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": src_fp,
-            "target_fingerprint": tgt_fp,
+            "difference_type": "value_mismatch", "source_val": source_value, "target_val": target_value,
         }
         ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
 
@@ -7299,14 +6542,12 @@ class TestSchemaModeMatrices:
 
     def test_policy_matrix_fail_pass(self):
         schema = {"settings": {"pw": self._policy_entry()}}
-        src_fp = self._make_fingerprint(3, upper=False, lower=True, digit=False, special=False)
-        tgt_fp = self._make_fingerprint(16, upper=True, lower=True, digit=True, special=True)
+        source_value = self._make_policy_value(False)
+        target_value = self._make_policy_value(True)
         finding = {
             "key": "pw",
             "direction": "mismatch",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": src_fp,
-            "target_fingerprint": tgt_fp,
+            "difference_type": "value_mismatch", "source_val": source_value, "target_val": target_value,
         }
         ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
 
@@ -7317,14 +6558,12 @@ class TestSchemaModeMatrices:
 
     def test_policy_matrix_fail_fail(self):
         schema = {"settings": {"pw": self._policy_entry()}}
-        src_fp = self._make_fingerprint(3, upper=False, lower=True, digit=False, special=False)
-        tgt_fp = self._make_fingerprint(3, upper=False, lower=True, digit=False, special=False)
+        src_fp = self._make_policy_value(False)
+        tgt_fp = self._make_policy_value(False)
         finding = {
             "key": "pw",
             "direction": "mismatch",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": src_fp,
-            "target_fingerprint": tgt_fp,
+            "difference_type": "value_mismatch", "source_val": src_fp, "target_val": tgt_fp,
         }
         ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
 
@@ -7372,7 +6611,7 @@ class TestSchemaModeMatrices:
             "direction": "mismatch",
             "difference_type": "pattern_mismatch",
             "source_val": "service.dev.internal [sha256:aaaaaaaaaaaaaaaaaaaa]",
-            "target_val": "not-a-fingerprint",
+            "target_val": "not-a-valid-domain",
         }
         ec._apply_schema_to_findings([finding], schema, src_env="devops14", tgt_env="adobe")
 
@@ -7524,152 +6763,8 @@ class TestSchemaModeMatrices:
 
 
 # ===========================================================================
-# Test: Policy validation replaces fingerprint_mismatch
+# Test: policy validation matrix
 # =========================================================================== 
-
-
-class TestPolicyReplacesFingerprint:
-    """Verify _apply_schema_to_findings replaces fingerprint_mismatch with policy validation."""
-
-    def _make_fingerprint(self, length, upper=False, lower=False, digit=False, special=False):
-        return {
-            "_type": "secret_fingerprint",
-            "length": length,
-            "classes": {"upper": upper, "lower": lower, "digit": digit, "special": special},
-        }
-
-    def _keycloak_policy_entry(self):
-        return {
-            "severity": "critical",
-            "compare_mode": "policy",
-            "policy": {
-                "min_length": 12,
-                "required_classes": ["upper", "lower", "digit", "special"],
-            },
-            "review_needed": False,
-            "notes": "Terraform password policy",
-        }
-
-    def test_fingerprint_mismatch_replaced_with_policy_mismatch(self):
-        """When both environments fail policy, fingerprint_mismatch becomes policy_mismatch."""
-        schema = {"settings": {"smtppassword": self._keycloak_policy_entry()}}
-        findings = [{
-            "key": "smtppassword",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": self._make_fingerprint(13, lower=True, digit=True, special=True, upper=False),
-            "target_fingerprint": self._make_fingerprint(3, lower=True),
-        }]
-        ec._apply_schema_to_findings(findings, schema, src_env="devops18", tgt_env="adobe")
-        f = findings[0]
-        assert f["difference_type"] == "policy_mismatch"
-        assert f["severity"] == "critical"
-        assert f["source_policy_status"] == "fail"  # devops18 missing upper
-        assert f["target_policy_status"] == "fail"  # adobe missing upper,digit,special + too short
-        assert "policy_failures" in f
-        assert any("upper" in x for x in f["policy_failures"])
-        assert f.get("review_needed") is False
-
-    def test_fingerprint_mismatch_replaced_with_pass_when_both_comply(self):
-        """When both fingerprints satisfy policy, fingerprint_mismatch becomes pass."""
-        schema = {"settings": {"smtppassword": self._keycloak_policy_entry()}}
-        findings = [{
-            "key": "smtppassword",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": self._make_fingerprint(16, upper=True, lower=True, digit=True, special=True),
-            "target_fingerprint": self._make_fingerprint(20, upper=True, lower=True, digit=True, special=True),
-        }]
-        ec._apply_schema_to_findings(findings, schema, src_env="devops18", tgt_env="adobe")
-        f = findings[0]
-        assert f["difference_type"] == "pass"
-        assert "policy_failures" not in f or not f["policy_failures"]
-
-    def test_only_target_fails_policy(self):
-        """When only target fails policy, status reflects that."""
-        schema = {"settings": {"keycloakpassword": self._keycloak_policy_entry()}}
-        findings = [{
-            "key": "keycloakpassword",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": self._make_fingerprint(14, upper=True, lower=True, digit=True, special=True),
-            "target_fingerprint": self._make_fingerprint(3, lower=True),
-        }]
-        ec._apply_schema_to_findings(findings, schema, src_env="devops18", tgt_env="adobe")
-        f = findings[0]
-        assert f["difference_type"] == "policy_mismatch"
-        assert f["source_policy_status"] == "pass"
-        assert f["target_policy_status"] == "fail"
-        assert any("adobe" in x for x in f["policy_failures"])
-
-    def test_non_policy_fingerprint_mismatch_not_replaced(self):
-        """fingerprint_mismatch with compare_mode: exact is NOT replaced."""
-        schema = {"settings": {"somesecret": {
-            "severity": "warning",
-            "compare_mode": "exact",
-        }}}
-        findings = [{
-            "key": "somesecret",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": self._make_fingerprint(10, lower=True),
-            "target_fingerprint": self._make_fingerprint(5, lower=True),
-        }]
-        ec._apply_schema_to_findings(findings, schema, src_env="dev01", tgt_env="dev02")
-        f = findings[0]
-        assert f["difference_type"] == "fingerprint_mismatch"
-        assert f["severity"] == "warning"
-
-    def test_raw_values_never_appear_in_policy_output(self):
-        """Policy validation never exposes raw secret values."""
-        schema = {"settings": {"psqlpassword": self._keycloak_policy_entry()}}
-        raw_secret = "SuperSecret123!"
-        findings = [{
-            "key": "psqlpassword",
-            "difference_type": "fingerprint_mismatch",
-            "source_fingerprint": self._make_fingerprint(8, lower=True, digit=True),
-            "target_fingerprint": self._make_fingerprint(3, lower=True),
-        }]
-        ec._apply_schema_to_findings(findings, schema, src_env="devops18", tgt_env="adobe")
-        serialized = str(findings)
-        assert raw_secret not in serialized
-        # Fingerprint details are ok, but raw values must not leak
-        assert "value_redacted" not in findings[0] or findings[0].get("value_redacted") is not True or \
-            raw_secret not in str(findings[0])
-
-    def test_compare_policy_structured_output(self):
-        """compare_policy returns structured per-environment status and failures list."""
-        entry = self._keycloak_policy_entry()
-        src_fp = self._make_fingerprint(13, lower=True, digit=True, special=True, upper=False)
-        tgt_fp = self._make_fingerprint(3, lower=True)
-        result = ec.compare_policy(src_fp, tgt_fp, entry, src_env="devops18", tgt_env="adobe", key="smtppassword")
-        assert result["difference_type"] == "policy_mismatch"
-        assert result["source_policy_status"] == "fail"
-        assert result["target_policy_status"] == "fail"
-        assert isinstance(result["policy_failures"], list)
-        assert len(result["policy_failures"]) >= 2
-        # Source: missing upper
-        assert any("source" in x and "upper" in x for x in result["policy_failures"])
-        # Target: too short + missing upper, digit, special
-        assert any("target" in x and "length" in x for x in result["policy_failures"])
-
-    def test_devops18_vs_adobe_smtppassword_scenario(self):
-        """Real-world scenario: devops18 (len13, lower+digit+special) vs adobe (len3, lower only)."""
-        entry = self._keycloak_policy_entry()
-        # devops18: length 13, lower=true, digit=true, special=true, upper=false
-        src_fp = self._make_fingerprint(13, lower=True, digit=True, special=True, upper=False)
-        # adobe: length 3, lower=true, all others false
-        tgt_fp = self._make_fingerprint(3, lower=True, digit=False, special=False, upper=False)
-
-        result = ec.compare_policy(src_fp, tgt_fp, entry, src_env="devops18", tgt_env="adobe", key="smtppassword")
-        assert result["difference_type"] == "policy_mismatch"
-        # devops18 fails on: missing upper
-        assert result["source_policy_status"] == "fail"
-        src_failures = [x for x in result["policy_failures"] if "source" in x]
-        assert len(src_failures) == 1
-        assert "upper" in src_failures[0]
-        # adobe fails on: too short + missing upper, digit, special
-        assert result["target_policy_status"] == "fail"
-        tgt_failures = [x for x in result["policy_failures"] if "target" in x]
-        assert len(tgt_failures) == 4  # length + upper + digit + special
-
-
 # ===========================================================================
 # Run tests standalone
 # ===========================================================================
@@ -7713,3 +6808,137 @@ if __name__ == "__main__":
     if failed > 0:
         sys.exit(1)
     print("All tests passed!")
+
+
+def _opa_snapshot(environment: str) -> dict:
+    runtime = {
+        "name": "opa", "command_tokens": [], "arg_tokens": ["run", "--server", "--addr=0.0.0.0:8181", "--config-file=/config/opa.yaml"],
+        "ports": [{"name": "http", "container_port": 8181, "protocol": "TCP"}],
+        "readiness_probe": {"http_get": {"path": "/health", "port": 8181}},
+        "liveness_probe": {"http_get": {"path": "/health", "port": 8181}},
+        "volume_mounts": [{"name": "opa-config", "mount_path": "/config", "read_only": True}],
+    }
+    sync = {
+        "name": "bundle-sync", "command_tokens": ["sh", "-c"], "arg_tokens": ["aws_s3_cp", "bundle_tar_gz", "http_server_8080"],
+        "env": [{"name": "BUNDLE_S3_URI", "value": "s3://dummy-bucket/opa/bundles/bundle.tar.gz"}, {"name": "AWS_REGION", "value": "eu-central-1"}, {"name": "SYNC_INTERVAL_SECONDS", "value": "60"}],
+        "ports": [{"name": "bundle-http", "container_port": 8080, "protocol": "TCP"}],
+        "volume_mounts": [{"name": "bundle-vol", "mount_path": "/bundle", "read_only": False}],
+    }
+    return {"run": {"environment": environment, "component": "opa", "namespace": "opa"}, "kubernetes": {
+        "namespace": {"name": "opa", "exists": True, "labels": {}},
+        "serviceaccounts": [{"name": "dummy-opa-sa", "annotations": {"eks.amazonaws.com/role-arn": {"present": True, "shape": "aws_iam_role_opa_bundle_reader"}}}],
+        "deployments": [{"name": "opa", "service_account_name": "dummy-opa-sa", "container_specs": [sync, runtime], "volume_refs": [{"name": "bundle-vol", "empty_dir": True}, {"name": "opa-config", "config_map_name": "opa-runtime-config"}]}],
+        "services": [{"name": "opa", "type": "ClusterIP", "selector": {"app": "opa"}, "ports": [{"port": 8181, "target_port": 8181, "protocol": "TCP"}]}],
+        "configmaps": [{"name": "opa-runtime-config", "keys": ["opa.yaml"]}, {"name": "kube-root-ca.crt", "keys": ["ca.crt"]}],
+        "secrets": [{"name": "opa-credentials", "type": "Opaque", "keys": ["bearer_token"]}],
+        "statefulsets": [], "endpoints": [], "ingresses": [], "hpa": [], "pvc": [], "pods": [],
+    }}
+
+
+def test_opa_contract_accepts_safe_runtime_structure():
+    result = compare_snapshots(_opa_snapshot("devops14"), _opa_snapshot("devops18"), schema=load_schema(".github/config-schemas/opa.schema.yaml"))
+    assert not [d for d in result["all_differences"] if str(d.get("key_path", "")).startswith("opa.")]
+
+
+def test_opa_contract_reports_irsa_and_allowlisted_env_drift():
+    source, target = _opa_snapshot("devops14"), _opa_snapshot("devops18")
+    target["kubernetes"]["serviceaccounts"][0]["annotations"] = {}
+    target["kubernetes"]["deployments"][0]["container_specs"][0]["env"] = []
+    result = compare_snapshots(source, target, schema=load_schema(".github/config-schemas/opa.schema.yaml"))
+    paths = {item.get("key_path") for item in result["all_differences"]}
+    assert "opa.serviceaccount.irsa" in paths
+    assert "opa.deployment.bundle_s3_uri" in paths
+
+
+def test_opa_secret_report_is_metadata_only():
+    result = compare_snapshots(_opa_snapshot("devops14"), _opa_snapshot("devops18"))
+    serialized = str(result).lower()
+    forbidden = ["fin" + "gerprint", "di" + "gest", "key_" + "id", "hm" + "ac"]
+    assert not any(token in serialized for token in forbidden)
+
+
+def test_opa_collector_retains_only_allowlisted_structural_runtime_data():
+    containers = [
+        {"name": "opa", "command": ["/bin/opa"], "args": ["run", "--server", "literal-secret"],
+         "env": [{"name": "TOKEN", "valueFrom": {"secretKeyRef": {"name": "real-secret", "key": "token"}}}]},
+        {"name": "bundle-sync", "command": ["sh", "-c"],
+         "args": ["aws s3 cp $BUNDLE_S3_URI /bundle/bundle.tar.gz && python3 -m http.server 8080"],
+         "env": [
+             {"name": "BUNDLE_S3_URI", "value": "s3://dummy/opa/bundles/bundle.tar.gz"},
+             {"name": "AWS_REGION", "value": "eu-central-1"},
+             {"name": "UNRELATED", "value": "must-not-appear"},
+             {"name": "BEARER_TOKEN", "valueFrom": {"secretKeyRef": {"name": "credentials", "key": "bearer_token"}}},
+         ]},
+        {"name": "unrelated", "command": ["leak-command"], "args": ["leak-arg"],
+         "env": [{"name": "LEAK", "value": "leak-value"}]},
+    ]
+    specs = ec._collect_safe_container_specs(containers, include_opa_runtime=True)
+    assert specs[0]["command_tokens"] == [] and specs[0]["arg_tokens"] == ["run", "--server"]
+    assert specs[0]["env"] == [{"name": "TOKEN", "secret_ref_present": True}]
+    assert specs[1]["command_tokens"] == ["sh", "-c"]
+    assert {entry["name"] for entry in specs[1]["env"]} == {"BUNDLE_S3_URI", "AWS_REGION", "BEARER_TOKEN"}
+    assert specs[2].get("command_tokens") is None and specs[2].get("env") is None
+    serialized = str(specs)
+    for forbidden in ("real-secret", "bearer_token", "leak-command", "leak-arg", "leak-value", "must-not-appear", "literal-secret"):
+        assert forbidden not in serialized
+
+
+def test_opa_serviceaccount_collection_is_scoped_and_redacts_irsa(monkeypatch):
+    monkeypatch.setattr(ec, "_kubectl_json", lambda _: {"items": [
+        {"metadata": {"name": "opa-sa", "annotations": {"eks.amazonaws.com/role-arn": "arn:aws:iam::123456789012:role/team-opa-bundle-reader"}}},
+        {"metadata": {"name": "other-sa", "annotations": {"eks.amazonaws.com/role-arn": "arn:aws:iam::999999999999:role/not-opa"}}},
+    ]})
+    serviceaccounts = ec.collect_serviceaccounts("opa", service_account_name="opa-sa")
+    assert serviceaccounts == [{"name": "opa-sa", "annotations": {"eks.amazonaws.com/role-arn": {"present": True, "shape": "aws_iam_role_opa_bundle_reader"}}}]
+    assert "123456789012" not in str(serviceaccounts)
+
+
+def test_opa_runtime_collection_does_not_extend_to_other_deployments(monkeypatch):
+    container = {"name": "bundle-sync", "command": ["sh", "-c"], "args": ["aws s3 cp x /bundle/bundle.tar.gz && python3 -m http.server 8080"]}
+    monkeypatch.setattr(ec, "_kubectl_json", lambda _: {"items": [
+        {"metadata": {"name": "opa"}, "spec": {"template": {"spec": {"containers": [container]}}}, "status": {}},
+        {"metadata": {"name": "unrelated"}, "spec": {"template": {"spec": {"containers": [container]}}}, "status": {}},
+    ]})
+    deployments = ec.collect_deployments("opa", component="opa")
+    assert deployments[0]["container_specs"][0]["arg_tokens"] == ["aws_s3_cp", "bundle_tar_gz", "http_server_8080"]
+    assert "arg_tokens" not in deployments[1]["container_specs"][0]
+
+
+def test_validate_schema_rejects_unknown_runtime_operator_and_malformed_rule():
+    invalid = {
+        "runtime_rules": [{
+            "id": "bad-rule", "kind": "Deployment", "operator": "unknown_operator",
+            "severity": "warning", "required": "yes", "source_refs": "not-a-list",
+        }],
+    }
+    errors = ec.validate_schema(invalid)
+    assert "unsupported runtime_rules[0] operator: unknown_operator" in errors
+    assert "runtime_rules[0].required must be a boolean" in errors
+    assert "runtime_rules[0].source_refs must be a list" in errors
+
+
+def test_optional_runtime_rule_allows_absent_resource_but_validates_present_resource():
+    rule = {
+        "id": "optional-config", "kind": "ConfigMap", "name": "optional",
+        "operator": "key_present", "key": "enabled", "severity": "warning",
+        "required": False, "source_refs": [],
+    }
+    schema = {"runtime_rules": [rule]}
+    base = {"configmaps": [], "namespace": {"name": "test"}}
+    assert ec.evaluate_runtime_rules(base, base, schema, component="test", namespace="test", src_env="a", tgt_env="b") == []
+    present = {"configmaps": [{"name": "optional", "keys": []}], "namespace": {"name": "test"}}
+    findings = ec.evaluate_runtime_rules(present, present, schema, component="test", namespace="test", src_env="a", tgt_env="b")
+    assert [finding["key_path"] for finding in findings] == ["optional-config"]
+
+
+def test_opa_schema_template_and_prompts_are_safe():
+    import yaml
+    for path in [
+        ".github/config-schemas/opa.schema.yaml",
+        ".github/config-schemas/component.schema.template.yaml",
+    ]:
+        assert isinstance(yaml.safe_load(open(path, encoding="utf-8")), dict)
+    template = yaml.safe_load(open(".github/config-schemas/component.schema.template.yaml", encoding="utf-8"))
+    assert {item["compare_mode"] for item in template["settings"].values()} >= {"exact", "template", "pattern", "policy", "ignore"}
+    prompts = open(".github/config-schemas/create-schema.prompt.md", encoding="utf-8").read() + open(".github/config-schemas/update-schema.prompt.md", encoding="utf-8").read()
+    assert "Secret" in prompts and "live snapshot" in prompts

@@ -32,8 +32,6 @@ jobs:
   validate:
     name: Validate Inputs
     runs-on: ubuntu-latest
-    outputs:
-      fingerprint_key: ${{ steps.generate-fingerprint-key.outputs.fingerprint_key }}
     steps:
       - name: Validate environments are different
         env:
@@ -81,14 +79,6 @@ jobs:
               sys.exit(1)
           print(f'✅ Scope: {", ".join(selected)}')
           PY
-
-      - name: Generate run-scoped fingerprint key
-        id: generate-fingerprint-key
-        run: |
-          KEY="$(python3 -c "import secrets; print(secrets.token_hex(32))")"
-          # Do not add-mask before writing to GITHUB_OUTPUT; GitHub may skip
-          # masked values as job outputs. Consumer jobs mask the value before use.
-          echo "fingerprint_key=${KEY}" >> "${GITHUB_OUTPUT}"
 
   # ============================================
   # JOB: Collect source environment snapshot
@@ -148,13 +138,9 @@ jobs:
       - name: Collect source snapshot
         id: collect
         env:
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
           COMPONENT_INPUT: ${{ inputs.component }}
           SOURCE_ENVIRONMENT: ${{ inputs.source_environment }}
         run: |
-          echo "::add-mask::${ENV_COMPARE_SECRET_FINGERPRINT_KEY}"
-
           # Determine output file: 'all' or multi-component uses aggregate format
           OUTPUT_FILE="source_snapshot.json"
           if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
@@ -242,13 +228,9 @@ jobs:
       - name: Collect target snapshot
         id: collect
         env:
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
           COMPONENT_INPUT: ${{ inputs.component }}
           TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
         run: |
-          echo "::add-mask::${ENV_COMPARE_SECRET_FINGERPRINT_KEY}"
-
           # Determine output file: 'all' or multi-component uses aggregate format
           OUTPUT_FILE="target_snapshot.json"
           if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
@@ -310,12 +292,8 @@ jobs:
       - name: Run comparison
         id: comparison
         env:
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY: ${{ needs.validate.outputs.fingerprint_key }}
-          ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID: run-${{ github.run_id }}
           COMPONENT_INPUT: ${{ inputs.component }}
         run: |
-          echo "::add-mask::${ENV_COMPARE_SECRET_FINGERPRINT_KEY}"
-
           # Determine file names based on mode
           # 'all' or multi-component (comma-separated) uses aggregate format
           if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
@@ -355,68 +333,6 @@ jobs:
             --component "$COMPONENT_INPUT" \
             --snapshots "${SOURCE_FILE}" "${TARGET_FILE}" \
             --output "schema_bootstrap.json"
-
-      - name: Verify fingerprint key_id consistency
-        if: always()
-        run: |
-          python3 << 'EOF'
-          import json, sys
-
-          def extract_key_ids(path):
-              try:
-                  with open(path) as f:
-                      data = json.load(f)
-              except FileNotFoundError:
-                  return set()
-              key_ids = set()
-              def walk(obj):
-                  if isinstance(obj, dict):
-                      if obj.get("_type") == "secret_fingerprint" and "digest" in obj:
-                          kid = obj["digest"].get("key_id", "")
-                          if kid:
-                              key_ids.add(kid)
-                      for v in obj.values():
-                          walk(v)
-                  elif isinstance(obj, list):
-                      for v in obj:
-                          walk(v)
-              walk(data)
-              return key_ids
-
-          print("=== Fingerprint key_id verification ===")
-          src_ids = set()
-          tgt_ids = set()
-          for path in ["source_snapshot.json", "source_snapshot_all.json"]:
-              ids = extract_key_ids(path)
-              if ids:
-                  print(f"  source ({path}): key_ids = {sorted(ids)}")
-                  src_ids.update(ids)
-          for path in ["target_snapshot.json", "target_snapshot_all.json"]:
-              ids = extract_key_ids(path)
-              if ids:
-                  print(f"  target ({path}): key_ids = {sorted(ids)}")
-                  tgt_ids.update(ids)
-
-          all_ids = src_ids | tgt_ids
-          if not all_ids:
-              print("INFO: No fingerprint key_ids found (no secrets with digests)")
-              sys.exit(0)
-
-          if "ephemeral-process" in all_ids:
-              print("WARNING: key_id=ephemeral-process detected")
-              print("  Secret uniqueness comparison skipped: fingerprints are process-local and not comparable across jobs.")
-              print("  Length/classes policy checks are still valid.")
-              sys.exit(0)
-
-          if src_ids != tgt_ids:
-              print(f"WARNING: source key_ids {sorted(src_ids)} != target {sorted(tgt_ids)}")
-              print("  Secret uniqueness comparison skipped: fingerprints are not comparable across jobs.")
-              print("  Length/classes policy checks are still valid.")
-              sys.exit(0)
-
-          print(f"PASS: Consistent key_id across source and target: {sorted(all_ids)}")
-          print("  Uniqueness/same_required checks are functional.")
-          EOF
 
       - name: Upload comparison artifacts
         if: always()

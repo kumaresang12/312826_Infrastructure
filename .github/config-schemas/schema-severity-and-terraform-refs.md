@@ -12,7 +12,7 @@ validator.
 ```
 
 Terraform references in schema files are metadata only. They must not change
-comparison status, severity, fingerprints, ignore logic, or compare-mode
+comparison status, severity, Secret value handling, ignore logic, or compare-mode
 matching.
 
 ## Main files
@@ -247,33 +247,49 @@ two environment examples if Terraform shows the domain is configurable.
 
 ### policy
 
-Use `policy` for validation rules such as secret strength or required
-character classes.
+Use `policy` only for safe, non-secret structural rules such as an allow-list
+or a regex.
 
 ```yaml
-smtppassword:
-  severity: critical
+FEATURE_FLAG:
+  severity: warning
   compare_mode: policy
   policy:
-    min_length: 12
-    required_classes: [upper, lower, digit, special]
+    allowed_values: [enabled, disabled]
 ```
 
-Important: Secret policy validation uses safe fingerprints only.
+Secrets have a metadata-only contract: the comparator may retain resource
+presence, name, namespace, type, key names, and expected-key presence. It
+never decodes, stores, logs, uploads, derives metadata from, or compares a
+Secret value. This forbids hashes, HMAC, fingerprints, digests, key IDs,
+length, character classes, and Secret-value policy validation.
 
-Safe fingerprint metadata can include:
+## Runtime rules and OPA collection
 
-```text
-length
-contains uppercase
-contains lowercase
-contains digit
-contains special character
-sha256 fingerprint
-```
+`runtime_rules` is a generic schema section for structural Kubernetes
+contracts. Every rule declares `id`, `kind`, `operator`, `severity`,
+`required`, and `source_refs`; the comparator emits one finding per failed
+rule and attaches those source references. Supported operators are
+`resource_exists`, `field_matches`, `annotation_shape`, `key_present`,
+`containers_present`, `container_tokens`, `env_matches`, `container_port`,
+`http_probe`, `container_mount`, `volume`, `service_contract`, and
+`secret_metadata`. An unknown operator or field is a schema-validation error,
+not a silently ignored rule. Optional rules do not require an absent resource,
+but validate it when it exists.
 
-Raw Secret values must never be decoded, printed, stored, or compared as
-plaintext.
+OPA is collected structurally: only the OPA deployment's ServiceAccount is
+included; the IRSA annotation is represented as a safe shape; command and
+arguments are retained only as allow-listed structural tokens for `opa` and
+`bundle-sync`; and plain environment values are collected only for
+`BUNDLE_S3_URI`, `AWS_REGION`, and `SYNC_INTERVAL_SECONDS`. Secret-backed
+environment variables retain only `secret_ref_present: true`; neither the
+referenced Secret name nor key is recorded. Other components do not receive
+these OPA runtime fields.
+
+Run `validate_schema()` for every schema before use. It rejects legacy
+Secret-derived policy fields and unsupported runtime-rule fields. Start new
+schemas from `component.schema.template.yaml`; use the static
+`create-schema.prompt.md` and `update-schema.prompt.md` with dummy data only.
 
 ### ignore
 
@@ -402,10 +418,8 @@ Rule-level references:
 ```yaml
 rootPassword:
   severity: critical
-  compare_mode: policy
-  policy:
-    min_length: 16
-    required_classes: [upper, lower, digit]
+  compare_mode: exact
+  notes: Secret metadata-only: verify resource type and expected key presence.
   source_refs:
     - type: terraform
       file: aws/minio/minio-core.tf
@@ -427,7 +441,7 @@ Terraform references must not affect:
 ```text
 comparison status
 severity
-fingerprints
+Secret-derived data
 ignore rules
 exact/template/pattern/policy matching
 runtime compare command arguments
@@ -466,16 +480,15 @@ Validate username format only. Do not hardcode an environment-specific value.
 ```yaml
 rootPassword:
   severity: critical
-  compare_mode: policy
-  policy:
-    min_length: 16
-    required_classes: [upper, lower, digit]
+  compare_mode: exact
+  notes: Secret metadata-only: check the rootPassword key is present.
 ```
 
 Reason:
 
 ```text
-Validate MinIO root password strength using fingerprint metadata only.
+Verify only the Secret resource metadata and the rootPassword key name. The
+password value and all derived properties are unavailable to the comparator.
 ```
 
 ### MinIO user bootstrap script
@@ -566,16 +579,15 @@ exact value.
 ```yaml
 smtppassword:
   severity: critical
-  compare_mode: policy
-  policy:
-    min_length: 12
-    required_classes: [upper, lower, digit, special]
+  compare_mode: exact
+  notes: Secret metadata-only: check the smtppassword key is present.
 ```
 
 Reason:
 
 ```text
-SMTP password is security-sensitive. Validate strength via fingerprint only.
+SMTP password is security-sensitive. Validate only Secret presence, type, and
+the smtppassword key name.
 ```
 
 ## Practical rule selection checklist
@@ -587,7 +599,7 @@ Is this value stable enough for exact comparison?
 Is this value environment-specific but predictable?
 Is this value generated by Kubernetes, Helm, or Terraform?
 Is this value sensitive?
-Can it be validated safely by fingerprint or metadata?
+Can it be validated using only safe structural metadata?
 Is there Terraform/IaC evidence for the intended behavior?
 Can we include file and line references?
 Are we avoiding hardcoded environment names, NodePorts, ClusterIPs, UIDs,
