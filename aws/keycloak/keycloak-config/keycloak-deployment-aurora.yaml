@@ -6,7 +6,7 @@ metadata:
   labels:
     app: keycloak
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app: keycloak
@@ -15,7 +15,15 @@ spec:
       labels:
         app: keycloak
     spec:
-      automountServiceAccountToken: false
+      serviceAccountName: keycloak
+      automountServiceAccountToken: true
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: keycloak
+              topologyKey: kubernetes.io/hostname
       securityContext:  # Pod-level security context
         runAsUser: 1000
         runAsGroup: 3000
@@ -64,9 +72,7 @@ spec:
       containers:
         - name: keycloak
           image: quay.io/keycloak/keycloak:26.5.0
-          # args: ["start-dev", "--import-realm"]
-          # args: ["start-dev", "--features=token-exchange,admin-fine-grained-authz"]
-          args: ["start-dev"]
+          args: ["start"]
           env:
             - name: KEYCLOAK_ADMIN
               valueFrom:
@@ -139,7 +145,11 @@ spec:
             - name: KC_HTTP_MANAGEMENT_HEALTH_ENABLED
               value: 'false'
             - name: KC_HTTP_RELATIVE_PATH
-              value: '/keycloak'   
+              value: '/keycloak'
+            - name: KC_CACHE
+              value: "ispn"
+            - name: KC_CACHE_STACK
+              value: "kubernetes"
           ports:
             - name: http
               containerPort: 8080
