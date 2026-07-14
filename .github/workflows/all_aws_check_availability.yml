@@ -4139,7 +4139,7 @@ jobs:
             fi
           done
 
-          for component in alb-sanity k8s-secret-reference-integrity-sanity; do
+          for component in alb-sanity k8s-secret-reference-integrity-sanity ecr-image-tag-existence-sanity; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
