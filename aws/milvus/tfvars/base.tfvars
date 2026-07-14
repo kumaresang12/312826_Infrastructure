@@ -8,7 +8,7 @@
 # Milvus Configuration
 milvus_namespace    = "milvus"
 milvus_release_name = "milvus"
-milvus_chart_version = "5.0.22"  # Pinned 2026-06-18 (latest - fixes etcd/pulsar CVEs)
+milvus_chart_version = "5.0.23"  # Pinned 2026-06-30 (appVersion 2.6.19 - clears openssl CVEs)
 
 # S3 Configuration
 create_s3_bucket        = true
