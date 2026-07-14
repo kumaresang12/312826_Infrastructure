@@ -163,6 +163,23 @@ resource "keycloak_generic_role_mapper" "construct_backend_construct_web_viewer"
   role_id   = keycloak_role.construct_viewer[0].id
 }
 
+# Construct Backend <-> Integration Hub Backend Integration
+# Adds Integration Hub Backend client roles to Construct Backend client scope.
+
+resource "keycloak_generic_role_mapper" "construct_backend_integration_hub_backend_manager" {
+  count     = var.enable_construct && var.enable_integration_hub ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = keycloak_openid_client.construct_backend[0].id
+  role_id   = module.integration_hub[0].integration_hub_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "construct_backend_integration_hub_backend_viewer" {
+  count     = var.enable_construct && var.enable_integration_hub ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = keycloak_openid_client.construct_backend[0].id
+  role_id   = module.integration_hub[0].integration_hub_backend_viewer_role_id
+}
+
 # Enterprise Memory Backend <-> UMP Backend Integration
 # Adds Enterprise Memory Backend manager and viewer roles to UMP Backend client scope.
 
