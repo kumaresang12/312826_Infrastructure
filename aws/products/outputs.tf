@@ -23,6 +23,7 @@ output "enabled_products" {
     var.enable_canvas ? "canvas" : "",
     var.enable_canvas_ide ? "canvas-ide" : "",
     var.enable_control_tower ? "control-tower" : "",
+    var.enable_control_plane ? "control-plane" : "",
     var.enable_enterprise_memory ? "enterprise-memory" : "",
     var.enable_integration_hub ? "integration-hub" : "",
     var.enable_tools ? "tools" : "",
@@ -114,6 +115,37 @@ output "control_tower_url" {
 output "control_tower_keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL for Control Tower"
   value       = var.enable_control_tower ? module.control_tower[0].keycloak_issuer_url : null
+  sensitive   = true
+}
+
+# =============================================================================
+# Control Plane Outputs (conditional)
+# =============================================================================
+
+output "control_plane_enabled" {
+  description = "Whether Control Plane is enabled"
+  value       = var.enable_control_plane
+}
+
+output "control_plane_url" {
+  description = "Control Plane web application URL"
+  value       = var.enable_control_plane ? module.control_plane[0].control_plane_url : null
+  sensitive   = true
+}
+
+output "control_plane_keycloak_client_id" {
+  description = "Keycloak client ID for Control Plane web"
+  value       = var.enable_control_plane ? module.control_plane[0].keycloak_client_id : null
+}
+
+output "control_plane_keycloak_backend_client_id" {
+  description = "Keycloak client ID for Control Plane Backend"
+  value       = var.enable_control_plane ? module.control_plane[0].keycloak_backend_client_id : null
+}
+
+output "control_plane_keycloak_issuer_url" {
+  description = "Keycloak OIDC issuer URL for Control Plane"
+  value       = var.enable_control_plane ? module.control_plane[0].keycloak_issuer_url : null
   sensitive   = true
 }
 
