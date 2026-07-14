@@ -98,31 +98,16 @@ locals {
     ))
   }
 
-  # Delete-by-alias-then-create pattern:
-  # 1. Try to delete any existing key with this alias (LiteLLM supports alias in delete)
-  # 2. Create the new key
+  # Force-recreate pattern:
+  # 1. Try to create the new key first
+  # 2. If "already exists", fetch all keys, find the one with matching alias, delete it
+  # 3. Create the new key again
   #
   # This handles the case where Terraform state was destroyed but DB retained old keys.
-  # The delete call is idempotent - it succeeds even if the key doesn't exist.
   _key_curl_cmds = [
     for key in var.litellm_keys : join("", [
       "echo 'Upserting key: ${key.key_alias}...'; ",
-      # First, try to find and delete existing key by alias using /key/info POST
-      "OLD_KEY_INFO=$(curl -sf -X POST \"$API_URL/key/info\" ",
-      "-H \"Authorization: Bearer $MASTER_KEY\" ",
-      "-H \"Content-Type: application/json\" ",
-      "-d '{\"key_alias\":\"${key.key_alias}\"}' 2>/dev/null || echo ''); ",
-      "if echo \"$OLD_KEY_INFO\" | grep -q '\"token\"'; then ",
-      "  OLD_TOKEN=$(echo \"$OLD_KEY_INFO\" | grep -o '\"token\":\"[^\"]*\"' | head -1 | cut -d'\"' -f4); ",
-      "  if [ -n \"$OLD_TOKEN\" ]; then ",
-      "    echo '  Found existing key, deleting...'; ",
-      "    curl -sf -X POST \"$API_URL/key/delete\" ",
-      "-H \"Authorization: Bearer $MASTER_KEY\" ",
-      "-H \"Content-Type: application/json\" ",
-      "-d '{\"keys\":[\"'\"$OLD_TOKEN\"'\"]}' >/dev/null 2>&1 || true; ",
-      "  fi; ",
-      "fi; ",
-      # Now create the new key
+      # Try to create first
       "RESULT=$(curl -s -X POST \"$API_URL/key/generate\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
@@ -130,7 +115,34 @@ locals {
       "if echo \"$RESULT\" | grep -q '\"key\"'; then ",
       "  echo '  CREATED'; ",
       "elif echo \"$RESULT\" | grep -q 'already exists'; then ",
-      "  echo '  EXISTS'; ",
+      # Key with this alias exists - need to find its token and delete it
+      "  echo '  Alias exists, finding old token...'; ",
+      "  ALL_KEYS=$(curl -sf -X GET \"$API_URL/key/list\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" 2>/dev/null || echo '{}'); ",
+      # Extract token for key with matching alias using grep/sed
+      "  OLD_TOKEN=$(echo \"$ALL_KEYS\" | tr ',' '\\n' | tr '{' '\\n' | tr '}' '\\n' | ",
+      "grep -A5 '\"key_alias\":\"${key.key_alias}\"' | grep '\"token\"' | head -1 | ",
+      "sed 's/.*\"token\":\"\\([^\"]*\\)\".*/\\1/' || echo ''); ",
+      "  if [ -n \"$OLD_TOKEN\" ]; then ",
+      "    echo \"  Deleting old token: $OLD_TOKEN\"; ",
+      "    curl -sf -X POST \"$API_URL/key/delete\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" ",
+      "-H \"Content-Type: application/json\" ",
+      "-d '{\"keys\":[\"'\"$OLD_TOKEN\"'\"]}' >/dev/null 2>&1; ",
+      "    sleep 1; ",
+      # Now create with new token
+      "    RESULT2=$(curl -s -X POST \"$API_URL/key/generate\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" ",
+      "-H \"Content-Type: application/json\" ",
+      "-d '", local._key_payloads[key.key_alias], "' 2>&1); ",
+      "    if echo \"$RESULT2\" | grep -q '\"key\"'; then ",
+      "      echo '  RECREATED'; ",
+      "    else ",
+      "      echo \"  FAILED after delete: $RESULT2\"; ",
+      "    fi; ",
+      "  else ",
+      "    echo '  ERROR: Could not find old token to delete'; ",
+      "  fi; ",
       "else ",
       "  echo \"  FAILED: $RESULT\"; ",
       "fi; ",
