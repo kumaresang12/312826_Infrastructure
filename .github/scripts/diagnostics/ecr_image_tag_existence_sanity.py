@@ -63,6 +63,8 @@ Environment variables
     ALLOWED_EXTERNAL_REGISTRIES   Optional comma-separated registry allowlist (for non-ECR)
     FAIL_ON_MUTABLE_TAGS          true/false, default false (flags latest tag)
     ECR_SANITY_JSON_OUTPUT        Optional JSON output file path
+    ECR_SANITY_TABLE_JSON_OUTPUT  Optional second JSON path with compact table + per-image records
+                                  Default: container_images_overview.json
 
 Usage
 -----
@@ -88,9 +90,6 @@ from utilities.test_result import TestResult  # noqa: E402  # pylint: disable=wr
 
 COMPONENT_NAME = "ecr-image-tag-existence-sanity"
 
-# debug only
-os.environ["REGION_NAME"] = "us-east-1"
-
 _base: SanityBase = SanityBase(COMPONENT_NAME, "ECR Image Tag/Digest Existence")
 logger: logging.Logger = _base.logger
 results: TestResult = _base.results
@@ -112,6 +111,7 @@ _allowed_ext_raw = os.getenv("ALLOWED_EXTERNAL_REGISTRIES", "")
 ALLOWED_EXTERNAL_REGISTRIES: set[str] = {s.strip().lower() for s in _allowed_ext_raw.split(",") if s.strip()}
 
 JSON_OUTPUT: str = os.getenv("ECR_SANITY_JSON_OUTPUT", "")
+TABLE_JSON_OUTPUT: str = os.getenv("ECR_SANITY_TABLE_JSON_OUTPUT", "container_images_overview.json")
 
 # ECR registry pattern: <account-id>.dkr.ecr.<region>.amazonaws.com
 ECR_REGISTRY_RE = re.compile(r"^(?P<account>\d{12})\.dkr\.ecr\.(?P<region>[a-z0-9-]+)\.amazonaws\.com$")
@@ -460,11 +460,23 @@ def _short_image_name(image: str) -> str:
     return image
 
 
+def _canonical_registry_for_grouping(registry: str) -> str:
+    """Normalize equivalent registry hosts for grouped reporting.
+
+    This keeps compact-table counts stable when the same source registry is
+    referenced via different host aliases.
+    """
+    normalized = registry.strip().lower()
+    if normalized in {"docker.io", "registry-1.docker.io", "index.docker.io"}:
+        return "docker.io"
+    return normalized
+
+
 def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build grouped registry summary rows from per-image analysis records."""
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for record in records:
-        grouped[str(record["registry"]).lower()].append(record)
+        grouped[_canonical_registry_for_grouping(str(record["registry"]))].append(record)
 
     rows: list[dict[str, Any]] = []
     for registry, group in grouped.items():
@@ -638,6 +650,12 @@ def run_checks() -> None:
                 "registry": registry.lower(),
                 "repository": repository,
                 "image": image,
+                "kind": kind,
+                "namespace": namespace,
+                "workload": workload,
+                "container": container,
+                "tag": tag,
+                "digest": digest,
                 "mutable": tag == "latest",
                 "location_type": "External",
             }
@@ -733,6 +751,21 @@ def run_checks() -> None:
             json.dump(payload, handle, indent=2)
 
         logger.info("JSON report written to %s", JSON_OUTPUT)
+
+    if TABLE_JSON_OUTPUT:
+        table_payload = {
+            "component": COMPONENT_NAME,
+            "env": _base.ENVIRONMENT_NAME,
+            "ecr_region": ecr_region,
+            "image_references_checked": len(image_refs),
+            "registry_compact_summary": registry_rows,
+            "image_analysis_records": analysis_records,
+        }
+
+        with open(TABLE_JSON_OUTPUT, "w", encoding="utf-8") as handle:
+            json.dump(table_payload, handle, indent=2)
+
+        logger.info("Table JSON report written to %s", TABLE_JSON_OUTPUT)
 
 
 if __name__ == "__main__":
