@@ -98,17 +98,40 @@ locals {
     ))
   }
 
-  # Update-or-create pattern: try update first, if fails (key doesn't exist) then create
+  # Delete-if-exists-then-create pattern:
+  # 1. Query /key/info by alias to check if key exists
+  # 2. If exists with different token, delete it using the old token
+  # 3. Create the new key (or skip if token matches)
+  #
+  # This handles the case where Terraform state was destroyed but DB retained old keys.
   _key_curl_cmds = [
     for key in var.litellm_keys : join("", [
       "echo 'Upserting key: ${key.key_alias}...'; ",
-      "if curl -sf -X POST \"$API_URL/key/update\" ",
+      # Query existing key by alias
+      "EXISTING=$(curl -sf -X GET \"$API_URL/key/info?key_alias=${key.key_alias}\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" 2>/dev/null); ",
+      "if [ -n \"$EXISTING\" ] && echo \"$EXISTING\" | grep -q '\"key\"'; then ",
+      # Key exists - extract the old token
+      "  OLD_TOKEN=$(echo \"$EXISTING\" | sed -n 's/.*\"key\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p'); ",
+      "  NEW_TOKEN='", nonsensitive(local.litellm_api_keys[key.key_alias]), "'; ",
+      "  if [ \"$OLD_TOKEN\" = \"$NEW_TOKEN\" ]; then ",
+      "    echo '  EXISTS (same key)'; ",
+      "  else ",
+      # Different token - delete old key first, then create new
+      "    echo '  Deleting old key with different token...'; ",
+      "    curl -sf -X POST \"$API_URL/key/delete\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
-      "-d '", local._key_payloads[key.key_alias], "' >/dev/null 2>&1; then ",
-      "echo '  UPDATED'; ",
+      "-d '{\"keys\":[\"'\"$OLD_TOKEN\"'\"]}' >/dev/null 2>&1; ",
+      "    curl -sf -X POST \"$API_URL/key/generate\" ",
+      "-H \"Authorization: Bearer $MASTER_KEY\" ",
+      "-H \"Content-Type: application/json\" ",
+      "-d '", local._key_payloads[key.key_alias], "' ",
+      "&& echo '  RECREATED' || echo '  FAILED'; ",
+      "  fi; ",
       "else ",
-      "curl -sf -X POST \"$API_URL/key/generate\" ",
+      # Key doesn't exist - create it
+      "  curl -sf -X POST \"$API_URL/key/generate\" ",
       "-H \"Authorization: Bearer $MASTER_KEY\" ",
       "-H \"Content-Type: application/json\" ",
       "-d '", local._key_payloads[key.key_alias], "' ",
