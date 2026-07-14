@@ -15,8 +15,7 @@ spec:
       labels:
         app: keycloak
     spec:
-      serviceAccountName: keycloak
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -71,6 +70,9 @@ spec:
               type: RuntimeDefault
       containers:
         - name: keycloak
+          # KC 26.5.0: jdbc-ping is the default cache stack in 26.x — Aurora used for peer
+          # discovery, no JGroups/RBAC needed. KC_CACHE=ispn enables distributed session
+          # sharing. Upgrade to 26.7+ to adopt the fully embedded multi-cluster v2 model.
           image: quay.io/keycloak/keycloak:26.5.0
           args: ["start"]
           env:
@@ -148,8 +150,6 @@ spec:
               value: '/keycloak'
             - name: KC_CACHE
               value: "ispn"
-            - name: KC_CACHE_STACK
-              value: "kubernetes"
           ports:
             - name: http
               containerPort: 8080

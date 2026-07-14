@@ -1,53 +1,9 @@
 # =============================================================================
-# Keycloak Service Account + RBAC
-# Required for JGroups peer discovery (KC_CACHE_STACK=kubernetes).
-# Pods query the K8s API to find other keycloak pods and form the Infinispan
-# distributed session cache cluster.
-# =============================================================================
-
-resource "kubernetes_service_account" "keycloak" {
-  metadata {
-    name      = "keycloak"
-    namespace = kubernetes_namespace.keycloak.metadata[0].name
-    labels = {
-      app        = "keycloak"
-      managed-by = "terraform"
-    }
-  }
-}
-
-resource "kubernetes_role" "keycloak_jgroups" {
-  metadata {
-    name      = "keycloak-jgroups"
-    namespace = kubernetes_namespace.keycloak.metadata[0].name
-  }
-
-  rule {
-    api_groups = [""]
-    resources  = ["pods"]
-    verbs      = ["get", "list", "watch"]
-  }
-}
-
-resource "kubernetes_role_binding" "keycloak_jgroups" {
-  metadata {
-    name      = "keycloak-jgroups"
-    namespace = kubernetes_namespace.keycloak.metadata[0].name
-  }
-
-  role_ref {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "Role"
-    name      = kubernetes_role.keycloak_jgroups.metadata[0].name
-  }
-
-  subject {
-    kind      = "ServiceAccount"
-    name      = kubernetes_service_account.keycloak.metadata[0].name
-    namespace = kubernetes_namespace.keycloak.metadata[0].name
-  }
-}
-
+# Note: KC 26.x defaults to jdbc-ping for Infinispan peer discovery — pods find
+# each other via Aurora (the existing KC database), so no dedicated ServiceAccount
+# or RBAC is required. KC_CACHE=ispn in the deployment enables distributed session
+# sharing. Consider upgrading to KC 26.7+ for the fully embedded multi-cluster v2
+# model which removes the external Infinispan requirement entirely.
 # =============================================================================
 # Create the Keycloak namespace
 resource "kubernetes_namespace" "keycloak" {
@@ -144,8 +100,6 @@ resource "kubectl_manifest" "keycloak_deployment" {
 
   depends_on = [
     kubernetes_namespace.keycloak,
-    kubernetes_service_account.keycloak,
-    kubernetes_role_binding.keycloak_jgroups,
     kubectl_manifest.keycloak_config,
     kubectl_manifest.keycloak_secret,
     kubectl_manifest.keycloak_service,
