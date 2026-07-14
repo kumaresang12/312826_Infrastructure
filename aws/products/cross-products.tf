@@ -164,7 +164,20 @@ resource "keycloak_generic_role_mapper" "construct_backend_construct_web_viewer"
 }
 
 # Construct Backend <-> Integration Hub Backend Integration
-# Adds Integration Hub Backend client roles to Construct Backend client scope.
+# Adds an audience mapper to Construct Backend so access tokens include
+# integration-hub-backend-core in aud, and maps Integration Hub Backend
+# client roles to Construct Backend client scope.
+
+resource "keycloak_openid_audience_protocol_mapper" "construct_backend_integration_hub_backend_audience" {
+  count                    = var.enable_construct && var.enable_integration_hub ? 1 : 0
+  realm_id                 = local.keycloak_realm_name
+  client_id                = keycloak_openid_client.construct_backend[0].id
+  name                     = "integration-hub-backend-core-audience"
+
+  included_client_audience = module.integration_hub[0].keycloak_backend_client_id
+  add_to_access_token      = true
+  add_to_id_token          = false
+}
 
 resource "keycloak_generic_role_mapper" "construct_backend_integration_hub_backend_manager" {
   count     = var.enable_construct && var.enable_integration_hub ? 1 : 0
