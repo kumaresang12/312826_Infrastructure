@@ -14,6 +14,7 @@ What this script checks
     T3  ECR image references point to existing repository + tag/digest
     T4  Non-ECR image references follow configured policy
     T5  imagePullSecrets integrity for workloads that explicitly configure them
+    T6  ServiceAccount-inherited imagePullSecrets integrity when configured
 
 Notes
 -----
@@ -242,6 +243,91 @@ def _extract_image_pull_secret_refs(item: dict[str, Any]) -> list[dict[str, str]
         )
 
     return refs
+
+
+def _extract_service_account_name(item: dict[str, Any]) -> str:
+    """Return pod-template ServiceAccount name for a workload.
+
+    Kubernetes defaults pods to the namespace 'default' ServiceAccount when
+    serviceAccountName is omitted, so this helper mirrors that behavior.
+    """
+    template_spec = (
+        item.get("spec", {})
+        .get("template", {})
+        .get("spec", {})
+    )
+    sa_name = str(template_spec.get("serviceAccountName", "")).strip()
+    return sa_name or "default"
+
+
+def _validate_image_pull_secret_integrity(
+    *,
+    namespace: str,
+    secret_name: str,
+    test_case: str,
+    check_prefix: str,
+    cache: dict[tuple[str, str], dict[str, Any] | None],
+) -> None:
+    """Validate one imagePullSecret reference used by T5 or T6 checks.
+
+    Validation criteria:
+    - Secret name is present.
+    - Secret object exists in the workload namespace.
+    - Secret type is docker auth compatible.
+    - Required docker auth data key is present.
+
+    A shared per-run cache prevents repeated kubectl lookups for the same
+    namespace/secret pair when referenced by multiple workloads.
+    """
+    if not secret_name:
+        results.add_failed(
+            f"{check_prefix}: imagePullSecret name present",
+            "imagePullSecrets contains an empty secret name.",
+            test_case=test_case,
+        )
+        return
+
+    cache_key = (namespace, secret_name)
+    if cache_key not in cache:
+        secret = _kubectl_json("get", "secret", secret_name, "-n", namespace, "-o", "json")
+        cache[cache_key] = secret or None
+
+    secret_payload = cache[cache_key]
+    if secret_payload is None:
+        results.add_failed(
+            f"{check_prefix}: imagePullSecret exists",
+            f"imagePullSecret '{secret_name}' not found in namespace '{namespace}'.",
+            test_case=test_case,
+        )
+        return
+
+    secret_type = str(secret_payload.get("type", "")).strip()
+    if secret_type not in {"kubernetes.io/dockerconfigjson", "kubernetes.io/dockercfg"}:
+        results.add_failed(
+            f"{check_prefix}: imagePullSecret type",
+            (
+                f"imagePullSecret '{secret_name}' has unsupported type '{secret_type}'. "
+                "Expected kubernetes.io/dockerconfigjson or kubernetes.io/dockercfg."
+            ),
+            test_case=test_case,
+        )
+        return
+
+    data = secret_payload.get("data", {}) or {}
+    required_key = ".dockerconfigjson" if secret_type == "kubernetes.io/dockerconfigjson" else ".dockercfg"
+    if required_key not in data:
+        results.add_failed(
+            f"{check_prefix}: imagePullSecret data",
+            f"imagePullSecret '{secret_name}' is missing required key '{required_key}'.",
+            test_case=test_case,
+        )
+        return
+
+    results.add_passed(
+        f"{check_prefix}: imagePullSecret integrity",
+        f"imagePullSecret '{secret_name}' exists with valid type/data.",
+        test_case=test_case,
+    )
 
 
 def _parse_image_reference(image: str) -> dict[str, str | None]:
@@ -640,9 +726,21 @@ def run_checks() -> None:
 
     image_refs: list[dict[str, str]] = []
     pull_secret_refs: list[dict[str, str]] = []
+    workload_sa_refs: list[dict[str, str]] = []
     for item in filtered_workloads:
+        kind, namespace, workload_name = _workload_id(item)
         image_refs.extend(_extract_images(item))
-        pull_secret_refs.extend(_extract_image_pull_secret_refs(item))
+        explicit_pull_secrets = _extract_image_pull_secret_refs(item)
+        pull_secret_refs.extend(explicit_pull_secrets)
+        workload_sa_refs.append(
+            {
+                "kind": kind,
+                "namespace": namespace,
+                "workload": workload_name,
+                "service_account": _extract_service_account_name(item),
+                "has_explicit_pull_secrets": "true" if explicit_pull_secrets else "false",
+            }
+        )
 
     if not image_refs:
         results.add_warned(
@@ -784,56 +882,13 @@ def run_checks() -> None:
         secret_name = ref["secret_name"]
 
         test_case = f"{kind}/{namespace}/{workload}"
-
-        if not secret_name:
-            results.add_failed(
-                "T5: imagePullSecret name present",
-                "imagePullSecrets contains an empty secret name.",
-                test_case=test_case,
-            )
-            continue
-
         pull_secret_checks += 1
-        cache_key = (namespace, secret_name)
-        if cache_key not in pull_secret_cache:
-            secret = _kubectl_json("get", "secret", secret_name, "-n", namespace, "-o", "json")
-            pull_secret_cache[cache_key] = secret or None
-
-        secret_payload = pull_secret_cache[cache_key]
-        if secret_payload is None:
-            results.add_failed(
-                "T5: imagePullSecret exists",
-                f"imagePullSecret '{secret_name}' not found in namespace '{namespace}'.",
-                test_case=test_case,
-            )
-            continue
-
-        secret_type = str(secret_payload.get("type", "")).strip()
-        if secret_type not in {"kubernetes.io/dockerconfigjson", "kubernetes.io/dockercfg"}:
-            results.add_failed(
-                "T5: imagePullSecret type",
-                (
-                    f"imagePullSecret '{secret_name}' has unsupported type '{secret_type}'. "
-                    "Expected kubernetes.io/dockerconfigjson or kubernetes.io/dockercfg."
-                ),
-                test_case=test_case,
-            )
-            continue
-
-        data = secret_payload.get("data", {}) or {}
-        required_key = ".dockerconfigjson" if secret_type == "kubernetes.io/dockerconfigjson" else ".dockercfg"
-        if required_key not in data:
-            results.add_failed(
-                "T5: imagePullSecret data",
-                f"imagePullSecret '{secret_name}' is missing required key '{required_key}'.",
-                test_case=test_case,
-            )
-            continue
-
-        results.add_passed(
-            "T5: imagePullSecret integrity",
-            f"imagePullSecret '{secret_name}' exists with valid type/data.",
+        _validate_image_pull_secret_integrity(
+            namespace=namespace,
+            secret_name=secret_name,
             test_case=test_case,
+            check_prefix="T5",
+            cache=pull_secret_cache,
         )
 
     if pull_secret_checks == 0:
@@ -846,6 +901,64 @@ def run_checks() -> None:
         results.add_passed(
             "T5: imagePullSecrets discovered",
             f"Checked {pull_secret_checks} explicit imagePullSecret references.",
+            test_case=None,
+        )
+
+    # T6: Validate inherited imagePullSecrets from ServiceAccounts when configured.
+    service_account_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
+    inherited_pull_secret_checks = 0
+
+    for workload in workload_sa_refs:
+        if workload["has_explicit_pull_secrets"] == "true":
+            # T6 only targets workloads relying on inherited ServiceAccount pull secrets.
+            continue
+
+        kind = workload["kind"]
+        namespace = workload["namespace"]
+        workload_name = workload["workload"]
+        service_account = workload["service_account"] or "default"
+        test_case = f"{kind}/{namespace}/{workload_name}"
+
+        sa_cache_key = (namespace, service_account)
+        if sa_cache_key not in service_account_cache:
+            sa_payload = _kubectl_json("get", "serviceaccount", service_account, "-n", namespace, "-o", "json")
+            service_account_cache[sa_cache_key] = sa_payload or None
+
+        service_account_payload = service_account_cache[sa_cache_key]
+        if service_account_payload is None:
+            results.add_failed(
+                "T6: ServiceAccount exists",
+                f"ServiceAccount '{service_account}' not found in namespace '{namespace}'.",
+                test_case=test_case,
+            )
+            continue
+
+        inherited_refs = service_account_payload.get("imagePullSecrets", []) or []
+        if not inherited_refs:
+            # By design: skip workloads with no inherited pull secrets.
+            continue
+
+        for secret_ref in inherited_refs:
+            inherited_pull_secret_checks += 1
+            inherited_secret_name = str((secret_ref or {}).get("name", "")).strip()
+            _validate_image_pull_secret_integrity(
+                namespace=namespace,
+                secret_name=inherited_secret_name,
+                test_case=test_case,
+                check_prefix="T6",
+                cache=pull_secret_cache,
+            )
+
+    if inherited_pull_secret_checks == 0:
+        results.add_passed(
+            "T6: inherited imagePullSecrets discovered",
+            "No workloads with ServiceAccount-inherited imagePullSecrets found; check skipped by design.",
+            test_case=None,
+        )
+    else:
+        results.add_passed(
+            "T6: inherited imagePullSecrets discovered",
+            f"Checked {inherited_pull_secret_checks} inherited imagePullSecret references.",
             test_case=None,
         )
 
@@ -864,6 +977,7 @@ def run_checks() -> None:
         payload["image_references_checked"] = len(image_refs)
         payload["unique_ecr_references_checked"] = len(ecr_cache)
         payload["image_pull_secret_references_checked"] = pull_secret_checks
+        payload["inherited_image_pull_secret_references_checked"] = inherited_pull_secret_checks
         payload["registry_compact_summary"] = registry_rows
 
         with open(JSON_OUTPUT, "w", encoding="utf-8") as handle:
@@ -878,6 +992,7 @@ def run_checks() -> None:
             "ecr_region": ecr_region,
             "image_references_checked": len(image_refs),
             "image_pull_secret_references_checked": pull_secret_checks,
+            "inherited_image_pull_secret_references_checked": inherited_pull_secret_checks,
             "registry_compact_summary": registry_rows,
             "image_analysis_records": analysis_records,
         }
