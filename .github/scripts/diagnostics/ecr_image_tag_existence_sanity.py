@@ -13,6 +13,7 @@ What this script checks
     T2  Container image references are discoverable and parseable
     T3  ECR image references point to existing repository + tag/digest
     T4  Non-ECR image references follow configured policy
+    T5  imagePullSecrets integrity for workloads that explicitly configure them
 
 Notes
 -----
@@ -91,7 +92,7 @@ from utilities.test_result import TestResult  # noqa: E402  # pylint: disable=wr
 COMPONENT_NAME = "ecr-image-tag-existence-sanity"
 
 # Test default: keep explicit env value if provided by workflow/shell.
-# os.environ.setdefault("REGION_NAME", "us-east-1")
+os.environ.setdefault("REGION_NAME", "us-east-1")
 
 _base: SanityBase = SanityBase(COMPONENT_NAME, "ECR Image Tag/Digest Existence")
 logger: logging.Logger = _base.logger
@@ -210,6 +211,35 @@ def _extract_images(item: dict[str, Any]) -> list[dict[str, str]]:
                     "image": image,
                 }
             )
+
+    return refs
+
+
+def _extract_image_pull_secret_refs(item: dict[str, Any]) -> list[dict[str, str]]:
+    """Collect explicit imagePullSecrets configured on workload pod templates.
+
+    Only pod template-level imagePullSecrets are considered. Workloads without
+    configured imagePullSecrets are intentionally skipped by T5.
+    """
+    refs: list[dict[str, str]] = []
+
+    kind, namespace, workload_name = _workload_id(item)
+    template_spec = (
+        item.get("spec", {})
+        .get("template", {})
+        .get("spec", {})
+    )
+
+    for secret_ref in template_spec.get("imagePullSecrets", []) or []:
+        secret_name = str((secret_ref or {}).get("name", "")).strip()
+        refs.append(
+            {
+                "kind": kind,
+                "namespace": namespace,
+                "workload": workload_name,
+                "secret_name": secret_name,
+            }
+        )
 
     return refs
 
@@ -609,8 +639,10 @@ def run_checks() -> None:
     )
 
     image_refs: list[dict[str, str]] = []
+    pull_secret_refs: list[dict[str, str]] = []
     for item in filtered_workloads:
         image_refs.extend(_extract_images(item))
+        pull_secret_refs.extend(_extract_image_pull_secret_refs(item))
 
     if not image_refs:
         results.add_warned(
@@ -741,6 +773,82 @@ def run_checks() -> None:
                 test_case=test_case,
             )
 
+    # T5: Validate imagePullSecrets only for workloads that explicitly set them.
+    pull_secret_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
+    pull_secret_checks = 0
+
+    for ref in pull_secret_refs:
+        kind = ref["kind"]
+        namespace = ref["namespace"]
+        workload = ref["workload"]
+        secret_name = ref["secret_name"]
+
+        test_case = f"{kind}/{namespace}/{workload}"
+
+        if not secret_name:
+            results.add_failed(
+                "T5: imagePullSecret name present",
+                "imagePullSecrets contains an empty secret name.",
+                test_case=test_case,
+            )
+            continue
+
+        pull_secret_checks += 1
+        cache_key = (namespace, secret_name)
+        if cache_key not in pull_secret_cache:
+            secret = _kubectl_json("get", "secret", secret_name, "-n", namespace, "-o", "json")
+            pull_secret_cache[cache_key] = secret or None
+
+        secret_payload = pull_secret_cache[cache_key]
+        if secret_payload is None:
+            results.add_failed(
+                "T5: imagePullSecret exists",
+                f"imagePullSecret '{secret_name}' not found in namespace '{namespace}'.",
+                test_case=test_case,
+            )
+            continue
+
+        secret_type = str(secret_payload.get("type", "")).strip()
+        if secret_type not in {"kubernetes.io/dockerconfigjson", "kubernetes.io/dockercfg"}:
+            results.add_failed(
+                "T5: imagePullSecret type",
+                (
+                    f"imagePullSecret '{secret_name}' has unsupported type '{secret_type}'. "
+                    "Expected kubernetes.io/dockerconfigjson or kubernetes.io/dockercfg."
+                ),
+                test_case=test_case,
+            )
+            continue
+
+        data = secret_payload.get("data", {}) or {}
+        required_key = ".dockerconfigjson" if secret_type == "kubernetes.io/dockerconfigjson" else ".dockercfg"
+        if required_key not in data:
+            results.add_failed(
+                "T5: imagePullSecret data",
+                f"imagePullSecret '{secret_name}' is missing required key '{required_key}'.",
+                test_case=test_case,
+            )
+            continue
+
+        results.add_passed(
+            "T5: imagePullSecret integrity",
+            f"imagePullSecret '{secret_name}' exists with valid type/data.",
+            test_case=test_case,
+        )
+
+    if pull_secret_checks == 0:
+        results.add_passed(
+            "T5: imagePullSecrets discovered",
+            "No workloads with explicit imagePullSecrets found; check skipped by design.",
+            test_case=None,
+        )
+    else:
+        results.add_passed(
+            "T5: imagePullSecrets discovered",
+            f"Checked {pull_secret_checks} explicit imagePullSecret references.",
+            test_case=None,
+        )
+
     results.print_results()
     registry_rows = _print_registry_compact_table(analysis_records)
 
@@ -755,6 +863,7 @@ def run_checks() -> None:
         payload["ecr_region"] = ecr_region
         payload["image_references_checked"] = len(image_refs)
         payload["unique_ecr_references_checked"] = len(ecr_cache)
+        payload["image_pull_secret_references_checked"] = pull_secret_checks
         payload["registry_compact_summary"] = registry_rows
 
         with open(JSON_OUTPUT, "w", encoding="utf-8") as handle:
@@ -768,6 +877,7 @@ def run_checks() -> None:
             "env": _base.ENVIRONMENT_NAME,
             "ecr_region": ecr_region,
             "image_references_checked": len(image_refs),
+            "image_pull_secret_references_checked": pull_secret_checks,
             "registry_compact_summary": registry_rows,
             "image_analysis_records": analysis_records,
         }
