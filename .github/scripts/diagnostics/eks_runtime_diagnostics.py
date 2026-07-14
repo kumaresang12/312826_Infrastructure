@@ -57,21 +57,24 @@ DEFAULT_MAX_PROBLEM_POD_LOG_COLLECTIONS = 8
 
 # Hardcoded baseline namespaces expected in core demo02 RIAI runtime.
 CORE_REQUIRED_NAMESPACES = {
-    "integration-hub",
-    "security-api",
-    "canvas",
-    "enterprise-memory",
-    "marketplace",
-    "tools",
+    # None-core namespaces are not checked here, but may be added in future if needed.
+    # "canvas",
+    # "enterprise-memory",
+    # "integration-hub",
+    # "marketplace",
+    # "tools",
+    
+    # Core namespaces
+    "ingress-nginx",
     "kafka",
-    "redis",
-    "temporal",
-    "timescaledb",
+    "litellm",
     "milvus",
     "minio",
-    "litellm",
     "opa",
-    "ingress-nginx",
+    "redis",
+    "security-api",
+    "temporal",
+    "timescaledb",
 }
 
 # Pod statuses considered severe enough to fetch logs for
