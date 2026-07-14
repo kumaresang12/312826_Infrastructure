@@ -221,6 +221,7 @@ module "control_tower" {
 # Enterprise Memory Module
 # =============================================================================
 
+# Import existing Neptune Private Graph Endpoint (created manually via AWS Console)
 module "enterprise_memory" {
   source = "./modules/enterprise-memory"
   count  = var.enable_enterprise_memory ? 1 : 0
@@ -262,6 +263,12 @@ module "enterprise_memory" {
   # Enterprise Memory Module Aurora Database Init Job Configuration
   db_init_image           = var.db_init_image
   db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
+  # VPC and EKS Configuration for Neptune Analytics
+  vpc_id                        = local.vpc_id
+  private_subnet_ids            = local.private_subnet_ids
+  eks_cluster_security_group_id = local.eks_cluster_security_group_id
+  neptune_endpoint_recreate_date = var.neptune_endpoint_recreate_date
 
   # Tags
   tags = local.common_tags

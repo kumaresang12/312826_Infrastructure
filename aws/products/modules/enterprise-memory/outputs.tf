@@ -110,6 +110,16 @@ output "enterprisememory_database_passwords" {
   sensitive   = true
 }
 
+output "enterprise_memory_backend_manager_role_id" {
+  description = "Keycloak role ID for Enterprise Memory Backend manager role"
+  value       = keycloak_role.enterprise_memory_backend_manager.id
+}
+
+output "enterprise_memory_backend_viewer_role_id" {
+  description = "Keycloak role ID for Enterprise Memory Backend viewer role"
+  value       = keycloak_role.enterprise_memory_backend_viewer.id
+}
+
 output "enterprisememory_database_urls" {
   description = "Enterprise Memory database connection URLs by logical key"
   value = {
