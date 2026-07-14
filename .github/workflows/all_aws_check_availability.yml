@@ -31,6 +31,11 @@ on:
         required: false
         type: boolean
         default: true
+      check_k8s_secret_reference_integrity:
+        description: 'DevOps — K8s Secret Reference Integrity sanity checks'
+        required: false
+        type: boolean
+        default: true
       check_kafka:
         description: 'DevOps — Kafka availability'
         required: false
@@ -146,6 +151,7 @@ jobs:
              [ "${{ inputs.check_dynatrace }}" != "true" ] && \
              [ "${{ inputs.run_eks_diagnostics }}" != "true" ] && \
              [ "${{ inputs.check_alb_sanity }}" != "true" ] && \
+             [ "${{ inputs.check_k8s_secret_reference_integrity }}" != "true" ] && \
              [ "${{ inputs.check_kafka }}" != "true" ] && \
              [ "${{ inputs.check_keycloak }}" != "true" ] && \
              [ "${{ inputs.check_litellm }}" != "true" ] && \
@@ -216,6 +222,8 @@ jobs:
       eks_diagnostics_duration: ${{ steps.results.outputs.eks_diagnostics_duration }}
       alb_sanity_status: ${{ steps.results.outputs.alb_sanity_status }}
       alb_sanity_duration: ${{ steps.results.outputs.alb_sanity_duration }}
+      k8s_secret_reference_integrity_status: ${{ steps.results.outputs.k8s_secret_reference_integrity_status }}
+      k8s_secret_reference_integrity_duration: ${{ steps.results.outputs.k8s_secret_reference_integrity_duration }}
       kafka_status: ${{ steps.results.outputs.kafka_status }}
       kafka_duration: ${{ steps.results.outputs.kafka_duration }}
       keycloak_status: ${{ steps.results.outputs.keycloak_status }}
@@ -971,6 +979,79 @@ jobs:
               ;;
             *)
               echo "| Overall result | ❌ FAILED | ${ALB_SANITY_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
+      # K8S SECRET REFERENCE INTEGRITY SANITY CHECK
+      # ------------------------------------------
+      - name: Run K8s Secret Reference Integrity Sanity Script
+        id: k8s-secret-sanity
+        if: always() && inputs.check_k8s_secret_reference_integrity == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running k8s_secret_reference_integrity_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          set +e
+          python .github/scripts/diagnostics/k8s_secret_reference_integrity_sanity.py
+          EXIT_CODE=$?
+          set -e
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          exit $EXIT_CODE
+
+      - name: K8s Secret Reference Integrity Sanity Step Summary
+        if: always() && inputs.check_k8s_secret_reference_integrity == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          K8S_SECRET_SANITY_STATUS="$(derive_status "${{ steps.k8s-secret-sanity.outcome }}" "${{ steps.k8s-secret-sanity.outputs.warning }}")"
+
+          echo "## K8s Secret Reference Integrity Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/k8s-secret-reference-integrity-sanity_summary.log ]; then
+            cat .github/scripts/__logs__/k8s-secret-reference-integrity-sanity_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          K8S_SECRET_SANITY_DURATION="${{ steps.k8s-secret-sanity.outputs.duration }}"
+          K8S_SECRET_SANITY_DURATION="${K8S_SECRET_SANITY_DURATION:-N/A}"
+          case "$K8S_SECRET_SANITY_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${K8S_SECRET_SANITY_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${K8S_SECRET_SANITY_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${K8S_SECRET_SANITY_DURATION} | K8s secret reference integrity checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${K8S_SECRET_SANITY_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${K8S_SECRET_SANITY_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
@@ -3435,6 +3516,17 @@ jobs:
           echo "alb_sanity_status=${ALB_SANITY_STATUS}" >> $GITHUB_OUTPUT
           echo "alb_sanity_duration=$(format_duration "${ALB_SANITY_STATUS}" "${{ steps.alb-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
+          # --- K8s secret reference integrity sanity (steps: k8s-secret-sanity) ---
+          if [ "${{ inputs.check_k8s_secret_reference_integrity }}" == "true" ]; then
+            K8S_SECRET_SANITY_STATUS="$(derive_status \
+              "${{ steps.k8s-secret-sanity.outcome }}" \
+              "${{ steps.k8s-secret-sanity.outputs.warning }}")"
+          else
+            K8S_SECRET_SANITY_STATUS="skipped"
+          fi
+          echo "k8s_secret_reference_integrity_status=${K8S_SECRET_SANITY_STATUS}" >> $GITHUB_OUTPUT
+          echo "k8s_secret_reference_integrity_duration=$(format_duration "${K8S_SECRET_SANITY_STATUS}" "${{ steps.k8s-secret-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
           # --- Kafka (steps: kafka-sanity) ---
           if [ "${{ inputs.check_kafka }}" == "true" ]; then
             KAFKA_STATUS="$(derive_status \
@@ -3768,6 +3860,7 @@ jobs:
             [dynatrace]="Dynatrace"
             [eks_diagnostics]="EKS Diagnostics"
             [alb_sanity]="ALB Sanity"
+            [k8s_secret_reference_integrity]="K8s Secret Reference Integrity"
             [kafka]="Kafka"
             [keycloak]="Keycloak"
             [litellm]="LiteLLM"
@@ -3789,6 +3882,7 @@ jobs:
             [dynatrace]="DevOps"
             [eks_diagnostics]="DevOps"
             [alb_sanity]="DevOps"
+            [k8s_secret_reference_integrity]="DevOps"
             [kafka]="DevOps"
             [keycloak]="DevOps"
             [litellm]="DevOps"
@@ -3811,6 +3905,7 @@ jobs:
             [dynatrace]="${{ steps.results.outputs.dynatrace_status }}"
             [eks_diagnostics]="${{ steps.results.outputs.eks_diagnostics_status }}"
             [alb_sanity]="${{ steps.results.outputs.alb_sanity_status }}"
+            [k8s_secret_reference_integrity]="${{ steps.results.outputs.k8s_secret_reference_integrity_status }}"
             [kafka]="${{ steps.results.outputs.kafka_status }}"
             [keycloak]="${{ steps.results.outputs.keycloak_status }}"
             [litellm]="${{ steps.results.outputs.litellm_status }}"
@@ -3832,6 +3927,7 @@ jobs:
             [dynatrace]="${{ steps.results.outputs.dynatrace_duration }}"
             [eks_diagnostics]="${{ steps.results.outputs.eks_diagnostics_duration }}"
             [alb_sanity]="${{ steps.results.outputs.alb_sanity_duration }}"
+            [k8s_secret_reference_integrity]="${{ steps.results.outputs.k8s_secret_reference_integrity_duration }}"
             [kafka]="${{ steps.results.outputs.kafka_duration }}"
             [keycloak]="${{ steps.results.outputs.keycloak_duration }}"
             [litellm]="${{ steps.results.outputs.litellm_duration }}"
@@ -3881,6 +3977,7 @@ jobs:
           emit_row dynatrace
           emit_row eks_diagnostics
           emit_row alb_sanity
+          emit_row k8s_secret_reference_integrity
           emit_row kafka
           emit_row keycloak
           emit_row litellm
@@ -3936,7 +4033,7 @@ jobs:
             fi
           done
 
-          for component in alb-sanity; do
+          for component in alb-sanity k8s-secret-reference-integrity-sanity; do
             mkdir -p "sanity-logs-artifact/$component"
 
             if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
@@ -3979,6 +4076,8 @@ jobs:
             --arg eks_diagnostics_duration "${{ steps.results.outputs.eks_diagnostics_duration }}" \
             --arg alb_sanity_status "${{ steps.results.outputs.alb_sanity_status }}" \
             --arg alb_sanity_duration "${{ steps.results.outputs.alb_sanity_duration }}" \
+            --arg k8s_secret_reference_integrity_status "${{ steps.results.outputs.k8s_secret_reference_integrity_status }}" \
+            --arg k8s_secret_reference_integrity_duration "${{ steps.results.outputs.k8s_secret_reference_integrity_duration }}" \
             --arg redis_status "${{ steps.results.outputs.redis_status }}" \
             --arg redis_duration "${{ steps.results.outputs.redis_duration }}" \
             --arg minio_status "${{ steps.results.outputs.minio_status }}" \
@@ -4017,6 +4116,10 @@ jobs:
                 alb_sanity: {
                   status: $alb_sanity_status,
                   duration: $alb_sanity_duration
+                },
+                k8s_secret_reference_integrity: {
+                  status: $k8s_secret_reference_integrity_status,
+                  duration: $k8s_secret_reference_integrity_duration
                 },
                 kafka: {
                   status: $kafka_status,
@@ -4106,6 +4209,7 @@ jobs:
             "${{ needs.sanity-checks.outputs.dynatrace_status }}" \
             "${{ needs.sanity-checks.outputs.eks_diagnostics_status }}" \
             "${{ needs.sanity-checks.outputs.alb_sanity_status }}" \
+            "${{ needs.sanity-checks.outputs.k8s_secret_reference_integrity_status }}" \
             "${{ needs.sanity-checks.outputs.kafka_status }}" \
             "${{ needs.sanity-checks.outputs.keycloak_status }}" \
             "${{ needs.sanity-checks.outputs.litellm_status }}" \
