@@ -63,10 +63,22 @@ CORE_REQUIRED_NAMESPACES = {
     # "integration-hub",
     # "marketplace",
     # "tools",
-    
+
     # Core namespaces
+    "amazon-cloudwatch",
+    "audit",
+    "canvasdb",
+    "cert-manager",
+    "controltowerdb",
+    "default",
+    "enterprisememorydb",
     "ingress-nginx",
+    "integrationhubdb",
     "kafka",
+    "keycloak",
+    "kube-node-lease",
+    "kube-public",
+    "kube-system",
     "litellm",
     "milvus",
     "minio",
@@ -75,6 +87,8 @@ CORE_REQUIRED_NAMESPACES = {
     "security-api",
     "temporal",
     "timescaledb",
+    "toolsdb",
+    "twistlock",
 }
 
 # Pod statuses considered severe enough to fetch logs for
