@@ -90,6 +90,9 @@ from utilities.test_result import TestResult  # noqa: E402  # pylint: disable=wr
 
 COMPONENT_NAME = "ecr-image-tag-existence-sanity"
 
+# Test default: keep explicit env value if provided by workflow/shell.
+# os.environ.setdefault("REGION_NAME", "us-east-1")
+
 _base: SanityBase = SanityBase(COMPONENT_NAME, "ECR Image Tag/Digest Existence")
 logger: logging.Logger = _base.logger
 results: TestResult = _base.results
@@ -111,7 +114,14 @@ _allowed_ext_raw = os.getenv("ALLOWED_EXTERNAL_REGISTRIES", "")
 ALLOWED_EXTERNAL_REGISTRIES: set[str] = {s.strip().lower() for s in _allowed_ext_raw.split(",") if s.strip()}
 
 JSON_OUTPUT: str = os.getenv("ECR_SANITY_JSON_OUTPUT", "")
-TABLE_JSON_OUTPUT: str = os.getenv("ECR_SANITY_TABLE_JSON_OUTPUT", "container_images_overview.json")
+TABLE_JSON_OUTPUT_RAW: str = os.getenv("ECR_SANITY_TABLE_JSON_OUTPUT", "").strip()
+
+LOGS_DIR = Path(__file__).resolve().parent.parent / "__logs__"
+if TABLE_JSON_OUTPUT_RAW:
+    _table_output_path = Path(TABLE_JSON_OUTPUT_RAW)
+    TABLE_JSON_OUTPUT: Path = _table_output_path if _table_output_path.is_absolute() else LOGS_DIR / _table_output_path
+else:
+    TABLE_JSON_OUTPUT = LOGS_DIR / "container_images_overview.json"
 
 # ECR registry pattern: <account-id>.dkr.ecr.<region>.amazonaws.com
 ECR_REGISTRY_RE = re.compile(r"^(?P<account>\d{12})\.dkr\.ecr\.(?P<region>[a-z0-9-]+)\.amazonaws\.com$")
@@ -762,6 +772,7 @@ def run_checks() -> None:
             "image_analysis_records": analysis_records,
         }
 
+        TABLE_JSON_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
         with open(TABLE_JSON_OUTPUT, "w", encoding="utf-8") as handle:
             json.dump(table_payload, handle, indent=2)
 
