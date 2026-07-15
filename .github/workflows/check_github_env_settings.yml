@@ -13,7 +13,6 @@ on:
 permissions:
   contents: read
   actions: read
-  environments: read
 jobs:
   intro:
     name: Introduction
