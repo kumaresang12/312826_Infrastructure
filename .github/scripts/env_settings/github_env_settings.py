@@ -254,7 +254,7 @@ def _extract_branch_policy(environment_payload: dict[str, Any], branch_names: li
         if cleaned_names:
             feat_allowed = any(name.lower().startswith("feat/") for name in cleaned_names)
             return (", ".join(cleaned_names), feat_allowed)
-        return ("custom policies (empty)", True)
+        return ("custom policies (empty, treated as unrestricted)", True)
 
     return ("all branches/tags", True)
 
