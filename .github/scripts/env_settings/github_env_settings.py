@@ -50,6 +50,15 @@ class GitHubApiClient:
     """Minimal GitHub REST API client using urllib."""
 
     def __init__(self, token: str, repository: str) -> None:
+        """Initialize the API client and validate repository format.
+
+        Args:
+            token: GitHub token used for REST calls.
+            repository: Repository in '<owner>/<repo>' format.
+
+        Raises:
+            ValueError: If repository is missing or not in '<owner>/<repo>' format.
+        """
         self._token = token
         owner_repo = (repository or "").strip().split("/", maxsplit=1)
         if len(owner_repo) != 2 or not owner_repo[0] or not owner_repo[1]:
@@ -58,6 +67,18 @@ class GitHubApiClient:
         self.repo = owner_repo[1]
 
     def _request_json(self, path: str, query: dict[str, str] | None = None) -> dict[str, Any]:
+        """Execute a GitHub GET request and return parsed JSON payload.
+
+        Args:
+            path: API path portion (for example '/repos/<owner>/<repo>/environments').
+            query: Optional query parameters appended to the request URL.
+
+        Returns:
+            Parsed JSON response as a dictionary.
+
+        Raises:
+            RuntimeError: If HTTP/network errors occur or GitHub returns a non-success status.
+        """
         qs = ""
         if query:
             qs = f"?{parse.urlencode(query)}"
@@ -90,11 +111,27 @@ class GitHubApiClient:
             raise RuntimeError(f"GitHub API request failed for path '{path}': {exc.reason}") from exc
 
     def get_environment(self, env_name: str) -> dict[str, Any]:
+        """Fetch a GitHub Environment definition.
+
+        Args:
+            env_name: Environment name in GitHub.
+
+        Returns:
+            Environment payload from GitHub REST API.
+        """
         escaped = parse.quote(env_name, safe="")
         path = f"/repos/{self.owner}/{self.repo}/environments/{escaped}"
         return self._request_json(path)
 
     def get_environment_variables(self, env_name: str) -> list[dict[str, Any]]:
+        """Fetch all variables configured for an environment (paginated).
+
+        Args:
+            env_name: Environment name in GitHub.
+
+        Returns:
+            List of variable objects returned by GitHub.
+        """
         escaped = parse.quote(env_name, safe="")
         path = f"/repos/{self.owner}/{self.repo}/environments/{escaped}/variables"
 
@@ -114,6 +151,14 @@ class GitHubApiClient:
         return variables
 
     def get_deployment_branch_policies(self, env_name: str) -> list[str]:
+        """Fetch deployment branch policy names for an environment (paginated).
+
+        Args:
+            env_name: Environment name in GitHub.
+
+        Returns:
+            Branch pattern names (for example 'main' or 'feat/*').
+        """
         escaped = parse.quote(env_name, safe="")
         path = f"/repos/{self.owner}/{self.repo}/environments/{escaped}/deployment-branch-policies"
 
@@ -140,6 +185,7 @@ class GitHubApiClient:
 
 
 def _normalized_bool(value: Any) -> bool:
+    """Normalize loose bool-like values into strict booleans."""
     if isinstance(value, bool):
         return value
     if isinstance(value, str):
@@ -148,6 +194,12 @@ def _normalized_bool(value: Any) -> bool:
 
 
 def _classify_environment_type(raw_type: str) -> tuple[str, str]:
+    """Classify raw environment type into display label and policy group.
+
+    Returns:
+        Tuple of (display_label, group) where group is one of
+        'production', 'sandbox', or 'other'.
+    """
     normalized = (raw_type or "").strip()
     lowered = normalized.lower()
 
@@ -162,6 +214,7 @@ def _classify_environment_type(raw_type: str) -> tuple[str, str]:
 
 
 def _extract_required_reviewers_enabled(environment_payload: dict[str, Any]) -> bool:
+    """Return True if required reviewers are configured with at least one reviewer."""
     protection_rules = environment_payload.get("protection_rules", [])
     if not isinstance(protection_rules, list):
         return False
@@ -180,6 +233,11 @@ def _extract_required_reviewers_enabled(environment_payload: dict[str, Any]) -> 
 
 
 def _extract_branch_policy(environment_payload: dict[str, Any], branch_names: list[str]) -> tuple[str, bool]:
+    """Build branch policy display text and whether feat/* is effectively allowed.
+
+    Returns:
+        Tuple of (display_text, feat_allowed).
+    """
     deployment_policy = environment_payload.get("deployment_branch_policy")
     if not isinstance(deployment_policy, dict):
         return ("all branches/tags", True)
@@ -202,6 +260,7 @@ def _extract_branch_policy(environment_payload: dict[str, Any], branch_names: li
 
 
 def _env_type_sort_key(env_type_group: str) -> int:
+    """Return stable sort priority for grouped output tables."""
     if env_type_group == "production":
         return 0
     if env_type_group == "sandbox":
@@ -210,10 +269,12 @@ def _env_type_sort_key(env_type_group: str) -> int:
 
 
 def _format_bool_as_yes_no(value: bool) -> str:
+    """Render bool as yes/no for markdown and JSON rows."""
     return "yes" if value else "no"
 
 
 def _format_test_status(value: str) -> str:
+    """Normalize internal status values to PASS/WARN/FAIL display values."""
     normalized = (value or "").strip().upper()
     if normalized == "PASSED":
         return "PASS"
@@ -225,6 +286,7 @@ def _format_test_status(value: str) -> str:
 
 
 def _is_env_variables_access_forbidden(exc: RuntimeError) -> bool:
+    """Detect the known GitHub 403 pattern for environment variables endpoint."""
     message = str(exc)
     return (
         "environments/" in message
@@ -235,6 +297,14 @@ def _is_env_variables_access_forbidden(exc: RuntimeError) -> bool:
 
 
 def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
+    """Build grouped markdown summary table with evaluation counters.
+
+    Args:
+        rows: Evaluated rows, one per environment.
+
+    Returns:
+        Markdown text for both logs and GitHub step summary.
+    """
     lines: list[str] = []
     lines.append("## GitHub Environment Settings")
     lines.append("")
@@ -285,6 +355,7 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
 
 
 def _rows_as_json_data(rows: list[EnvironmentAssessment]) -> list[dict[str, str | bool]]:
+    """Serialize row objects into compact JSON-friendly dictionaries."""
     serialized: list[dict[str, str | bool]] = []
     for row in rows:
         serialized.append(
@@ -303,6 +374,10 @@ def _rows_as_json_data(rows: list[EnvironmentAssessment]) -> list[dict[str, str 
 
 
 def _write_json_output(rows: list[EnvironmentAssessment]) -> None:
+    """Write JSON output file when ENV_SETTINGS_JSON_OUTPUT is configured.
+
+    This output is consumed by workflow aggregation and artifact export.
+    """
     output_path_raw = os.getenv("ENV_SETTINGS_JSON_OUTPUT", "").strip()
     if not output_path_raw:
         return
@@ -318,6 +393,26 @@ def _write_json_output(rows: list[EnvironmentAssessment]) -> None:
 
 
 def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_override: str = "") -> EnvironmentAssessment:
+    """Evaluate one environment and compute compliance outcome.
+
+    Critical code path:
+    1) Read environment payload from GitHub.
+    2) Resolve ENVIRONMENT_TYPE (workflow override first, API fallback second).
+    3) Extract required reviewers, admin bypass, and deployment branch policy.
+    4) Apply policy by type:
+       - production -> violation => FAILED
+       - sandbox -> always PASSED
+       - other -> violation => WARNED
+    5) Return normalized row used by result recording, markdown summary, and JSON export.
+
+    Args:
+        client: GitHub API client.
+        env_name: Target environment name.
+        env_type_override: Optional ENVIRONMENT_TYPE from workflow environment context.
+
+    Returns:
+        Completed EnvironmentAssessment for the environment.
+    """
     payload = client.get_environment(env_name)
     env_type_access_note = ""
 
@@ -394,6 +489,7 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
 
 
 def _record_result(row: EnvironmentAssessment) -> None:
+    """Map row status to TestResult buckets consumed by return-code logic."""
     check_name = f"Environment policy check ({row.env})"
 
     if row.status == "FAILED":
@@ -405,6 +501,19 @@ def _record_result(row: EnvironmentAssessment) -> None:
 
 
 def main() -> int:
+    """Entrypoint for GitHub environment settings compliance checks.
+
+    Critical code path:
+    1) Validate required runtime inputs (token, repo, selected environments).
+    2) Evaluate each environment via _evaluate_environment().
+    3) Record result state for return-code semantics.
+    4) Build markdown summary and write optional JSON output.
+    5) Append summary to GITHUB_STEP_SUMMARY and return aggregated exit code.
+
+    Returns:
+        Process exit code from TestResult aggregation:
+        0 for pass, 2 for warning-only, 1 for failure.
+    """
     logger.info("=" * 80)
     logger.info("Component: %s | Test: GitHub Environment Protection Rules", _base.component_name_friendly)
     logger.info("=" * 80)
