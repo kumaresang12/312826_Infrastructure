@@ -81,6 +81,9 @@ module "marketplace" {
   nginx_ingress_target_group_arn = local.nginx_ingress_target_group_arn
   name_prefix                    = "${var.environment_name}-riai"
 
+  # CDN custom domain
+  marketplace_cdn_acm_certificate_arn = var.marketplace_cdn_acm_certificate_arn
+
   # Tags
   tags = local.common_tags
 }

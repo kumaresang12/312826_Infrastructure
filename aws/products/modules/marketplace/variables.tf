@@ -142,3 +142,13 @@ variable "marketplace_service_account_name" {
   type        = string
   default     = "secretstoremcp-sa"
 }
+
+# -----------------------------------------------------------------------------
+# CDN Custom Domain
+# -----------------------------------------------------------------------------
+
+variable "marketplace_cdn_acm_certificate_arn" {
+  description = "ACM certificate ARN (must be in us-east-1) for the marketplace CDN custom domain. When set, CloudFront uses this cert with SNI and enforces TLSv1.2_2021. When empty, CloudFront uses its default certificate."
+  type        = string
+  default     = ""
+}

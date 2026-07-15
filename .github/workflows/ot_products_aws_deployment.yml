@@ -485,6 +485,11 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -643,6 +648,11 @@ jobs:
           # Optional ALB certificate ARN for ih agents
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
@@ -832,6 +842,11 @@ jobs:
           # Optional ALB certificate ARN for ih agents
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV

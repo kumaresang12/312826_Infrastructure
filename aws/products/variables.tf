@@ -254,6 +254,12 @@ variable "codegen_apps_acm_certificate_arn" {
   default     = ""
 }
 
+variable "marketplace_cdn_acm_certificate_arn" {
+  description = "ACM certificate ARN (us-east-1) for the marketplace CDN custom domain. When set, CloudFront uses this cert with SNI and enforces TLSv1.2_2021. Pass via -var from a GitHub Environment variable (ALB_CERTIFICATE_ARN if wildcard covers marketplace-cdn.<env>.<domain>)."
+  type        = string
+  default     = ""
+}
+
 variable "codegen_apps_alb_ingress_cidr_blocks" {
   description = "CIDR blocks allowed to reach the codegen-apps ALB on 80/443."
   type        = list(string)
