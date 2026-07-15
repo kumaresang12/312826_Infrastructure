@@ -26,6 +26,13 @@ on:
           - ENGINEERING
           - STAGING
           - PRODUCTION
+          - ADGP
+          - ADOBE
+          - MYISP
+          - ORACLE
+          - PEGA
+          - SAP
+          - BANKING
         default: 'SANDBOX'
       aws_region:
         description: 'AWS Region'
