@@ -1,53 +1,193 @@
-name: Placeholder Action
+name: OT Import Marketplace KMS Key
 
-# ⚠️ WARNING: This is a placeholder workflow used for testing feature branch workflows.
-# DO NOT overwrite this file during merges from feature branches.
-# This file is protected by .gitattributes (merge=ours) to preserve the main branch version.
+# =============================================================================
+# Marketplace KMS Key Import Workflow
+# =============================================================================
+# Imports a manually-created KMS key into OpenTofu state for the marketplace
+# module. After import, runs a plan to check for undesired replace operations.
 #
-# Placeholder workflow for experimental and temporary workflows at early stage
+# Usage:
+#   1. Actions → OT Import Marketplace KMS Key
+#   2. Environment eingeben (z.B. dev01)
+#   3. KMS Key ID des manuell erstellten Keys eingeben
+#   4. Run — Import + Plan werden ausgeführt
+#   5. Falls Plan ein "replace" zeigt → State Remove ausführen (state_rm = true)
+# =============================================================================
+
 on:
   workflow_dispatch:
     inputs:
-      workflow_file:
-        description: 'Workflow filename (e.g., target-workflow.yml)'
-        required: true
-        type: string
-      branch:
-        description: 'Branch to use for the workflow call'
-        required: true
-        type: string
       environment:
-        description: 'Target environment'
-        required: false
+        description: 'Target Environment (e.g., dev01)'
+        required: true
         type: string
+        default: 'dev01'
+      kms_key_id:
+        description: 'KMS Key ID (ohne arn:..., nur die UUID)'
+        required: true
+        type: string
+        default: '647f045d-099a-4cb2-b4de-0d9d393f2795'
+      state_rm:
+        description: 'State Remove statt Import ausführen (Rollback)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  TOFU_VERSION: '1.10.6'
+  WORKING_DIRECTORY: 'aws/products'
+  RESOURCE_ADDRESS: 'module.marketplace[0].aws_kms_key.marketplace_secrets'
 
 permissions:
   contents: read
-  actions: write
+  id-token: write
 
 jobs:
-  info:
-    name: Information
+  import-kms-key:
+    name: Import KMS Key [${{ inputs.environment }}]
     runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
     steps:
-      - name: Display Message
-        run: |
-          echo "Hello, you can use me to call any other workflow existing in feature branch only"
-          echo "Workflow: ${{ inputs.workflow_file }}"
-          echo "Branch: ${{ inputs.branch }}"
-          echo "Environment: ${{ inputs.environment }}"
-  
-  call-workflow:
-    name: Call Workflow
-    needs: info
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout target branch
+      - name: Checkout Repository
         uses: actions/checkout@v6
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
         with:
-          ref: ${{ inputs.branch }}
-          sparse-checkout: |
-            .github/workflows
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Variables
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "kms_arn=arn:aws:kms:${{ vars.AWS_REGION }}:${{ vars[format('AWS_{0}_ACCOUNT_ID', env.ACCOUNT_NAME_UPPER)] }}:key/${{ inputs.kms_key_id }}" >> $GITHUB_OUTPUT
+        env:
+          ACCOUNT_NAME_UPPER: $(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: products
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Variable Arguments
+        id: vars
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        env:
+          PRODUCTS_INSTALLED: ${{ vars.PRODUCTS_INSTALLED }}
+        run: |
+          ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
+          case "$ENV_TYPE" in
+            sandbox)     TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
+            development) TF_VARS_FILE="tfvars/development.tfvars" ;;
+            test)        TF_VARS_FILE="tfvars/test.tfvars" ;;
+            performance) TF_VARS_FILE="tfvars/performance.tfvars" ;;
+            production)  TF_VARS_FILE="tfvars/production.tfvars" ;;
+            *)           TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
+          esac
+
+          SAFE_ENV="$(basename -- "${{ inputs.environment }}")"
+          VAR_ARGS=(-var-file="tfvars/base.tfvars" -var-file="${TF_VARS_FILE}")
+          [ -f "tfvars/${SAFE_ENV}.tfvars" ] && VAR_ARGS+=(-var-file="tfvars/${SAFE_ENV}.tfvars")
+
+          VAR_ARGS+=(
+            -var="environment_name=${{ inputs.environment }}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+            -var="client_id=${{ vars.CLIENT_ID }}"
+            -var="product=${{ vars.PRODUCT }}"
+            -var="owner=${{ vars.OWNER }}"
+          )
+          [ -n "${{ vars.MANAGED_BY }}" ]           && VAR_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
+          [ -n "${{ vars.DOMAIN_NAME }}" ]           && VAR_ARGS+=(-var="domain_name=${{ vars.DOMAIN_NAME }}")
+          [ -n "${{ vars.KEYCLOAK_NAME_PREFIX }}" ]  && VAR_ARGS+=(-var="keycloak_name_prefix=${{ vars.KEYCLOAK_NAME_PREFIX }}")
+          [ -n "${{ vars.KEYCLOAK_NAME_ENV_CODE }}" ] && VAR_ARGS+=(-var="keycloak_name_env_code=${{ vars.KEYCLOAK_NAME_ENV_CODE }}")
+          [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]   && VAR_ARGS+=(-var="codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}")
+          [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]   && VAR_ARGS+=(-var="ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}")
+
+          VAR_ARGS+=(-var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}")
+
+          if [ -n "$PRODUCTS_INSTALLED" ]; then
+            IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
+            for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct; do
+              VAR_ARGS+=(-var="enable_${p}=false")
+            done
+            for product in "${PRODUCTS[@]}"; do
+              product=$(echo "$product" | xargs | tr '[:upper:]' '[:lower:]')
+              case "$product" in
+                marketplace|canvas|canvas_ide|control_tower|tools|connectors|ump|construct)
+                  VAR_ARGS+=(-var="enable_${product}=true") ;;
+                ent_memory|enterprise_memory)
+                  VAR_ARGS+=(-var="enable_enterprise_memory=true") ;;
+                integration_hub)
+                  VAR_ARGS+=(-var="enable_integration_hub=true") ;;
+              esac
+            done
+          fi
+
+          printf '%s\n' "${VAR_ARGS[@]}" > /tmp/var_args.txt
+
+      - name: State Remove (Rollback)
+        if: ${{ inputs.state_rm == true }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "🗑️ Removing '${{ env.RESOURCE_ADDRESS }}' from state..."
+          if tofu state show "${{ env.RESOURCE_ADDRESS }}" > /dev/null 2>&1; then
+            tofu state rm "${{ env.RESOURCE_ADDRESS }}"
+            echo "✅ Resource removed from state"
+          else
+            echo "ℹ️ Resource not in state — nothing to remove"
+          fi
+
+      - name: Import KMS Key
+        if: ${{ inputs.state_rm == false }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          mapfile -t VAR_ARGS < /tmp/var_args.txt
+
+          echo "🔄 Importing: ${{ env.RESOURCE_ADDRESS }} → ${{ inputs.kms_key_id }}"
+
+          if tofu state show "${{ env.RESOURCE_ADDRESS }}" > /dev/null 2>&1; then
+            echo "✓ Resource already in state — nothing to do"
+            exit 0
+          fi
+
+          tofu import "${VAR_ARGS[@]}" "${{ env.RESOURCE_ADDRESS }}" "${{ inputs.kms_key_id }}"
+          echo "✅ Import successful"
+
+      - name: Plan — Check for Replace
+        if: ${{ inputs.state_rm == false }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          mapfile -t VAR_ARGS < /tmp/var_args.txt
+
+          echo "📋 Running plan to check for undesired replace operations..."
+          tofu plan "${VAR_ARGS[@]}" -out=tfplan 2>&1 | tee plan.log || true
+
+          echo ""
+          if grep -q "forces replacement" plan.log; then
+            echo "⚠️  WARNING: Plan contains 'forces replacement' for KMS key!"
+            echo "   → Re-run this workflow with state_rm=true to roll back the import"
+            echo "   → Then use Option A (both key ARNs in policy) instead"
+            grep "forces replacement" plan.log
+            exit 1
+          elif grep -q "module.marketplace\[0\].aws_kms_key.marketplace_secrets" plan.log; then
+            echo "ℹ️  KMS key has minor changes (tags/description) — safe to apply"
+          else
+            echo "✅ No changes to KMS key — import is clean"
+          fi
           sparse-checkout-cone-mode: false
       
       - name: Verify workflow exists on branch
