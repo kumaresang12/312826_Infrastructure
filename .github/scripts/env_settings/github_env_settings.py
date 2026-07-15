@@ -284,6 +284,39 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
     return "\n".join(lines)
 
 
+def _rows_as_json_data(rows: list[EnvironmentAssessment]) -> list[dict[str, str | bool]]:
+    serialized: list[dict[str, str | bool]] = []
+    for row in rows:
+        serialized.append(
+            {
+                "env": row.env,
+                "type": row.env_type_raw,
+                "review_req": _format_bool_as_yes_no(row.required_reviewers_enabled),
+                "bypass": _format_bool_as_yes_no(row.admin_bypass_enabled),
+                "branch_limit": row.branch_limit_display,
+                "test": _format_test_status(row.status),
+                "status": row.status,
+                "notes": row.notes,
+            }
+        )
+    return serialized
+
+
+def _write_json_output(rows: list[EnvironmentAssessment]) -> None:
+    output_path_raw = os.getenv("ENV_SETTINGS_JSON_OUTPUT", "").strip()
+    if not output_path_raw:
+        return
+
+    output_path = Path(output_path_raw)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with output_path.open("w", encoding="utf-8") as output_file:
+        json.dump(_rows_as_json_data(rows), output_file, indent=2)
+        output_file.write("\n")
+
+    logger.info("Wrote environment settings JSON output: %s", output_path)
+
+
 def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_override: str = "") -> EnvironmentAssessment:
     payload = client.get_environment(env_name)
     env_type_access_note = ""
@@ -411,6 +444,7 @@ def main() -> int:
 
     summary_markdown = _build_markdown_summary(rows)
     logger.info("\n%s", summary_markdown)
+    _write_json_output(rows)
 
     step_summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
     if step_summary_path:

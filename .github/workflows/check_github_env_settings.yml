@@ -5,10 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       environments:
-        description: "Target environments: all, single environment [devops18], or comma-separated list [demo01, demo02]."
+        description: "Target environments: 'all', single environment [devops18], or comma-separated list [demo01, demo02]."
         required: true
         type: string
-        default: "all"
+        default: "devops18, sbeng01"
 
 permissions:
   contents: read
@@ -142,6 +142,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           SELECTED_ENVIRONMENTS: ${{ matrix.environment }}
           ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
+          ENV_SETTINGS_JSON_OUTPUT: .github/scripts/__logs__/github_env_settings_${{ matrix.environment }}.json
         run: |
           set +e
           python .github/scripts/env_settings/github_env_settings.py
@@ -155,3 +156,123 @@ jobs:
           fi
 
           exit $EXIT_CODE
+
+      - name: Upload environment logs and JSON artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: env-settings-data-${{ matrix.environment }}
+          path: .github/scripts/__logs__/
+          if-no-files-found: warn
+          retention-days: 7
+
+  overall-summary:
+    name: Overall environment settings summary
+    runs-on: ubuntu-latest
+    needs: [validate-environments, check-settings]
+    if: always() && needs['validate-environments'].result == 'success'
+    steps:
+      - name: Download per-environment result artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: env-settings-data-*
+          path: env-settings-artifacts
+
+      - name: Build consolidated summary table
+        env:
+          SELECTED_ENVIRONMENTS_JSON: ${{ needs['validate-environments'].outputs['selected-environments-json'] }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          selected = json.loads(os.environ.get("SELECTED_ENVIRONMENTS_JSON", "[]") or "[]")
+          results_dir = Path("env-settings-artifacts")
+          rows = []
+
+          if results_dir.exists():
+            for file_path in sorted(results_dir.rglob("github_env_settings_*.json")):
+              with file_path.open("r", encoding="utf-8") as f:
+                payload = json.load(f)
+              if isinstance(payload, dict):
+                rows.append(payload)
+              elif isinstance(payload, list):
+                rows.extend(item for item in payload if isinstance(item, dict))
+
+          existing_envs = {str(row.get("env", "")).strip() for row in rows}
+          for env_name in selected:
+            env_name_str = str(env_name).strip()
+            if env_name_str and env_name_str not in existing_envs:
+              rows.append(
+                {
+                  "env": env_name_str,
+                  "type": "Unknown",
+                  "review_req": "no",
+                  "bypass": "no",
+                  "branch_limit": "n/a",
+                  "test": "FAIL",
+                  "status": "FAILED",
+                  "notes": "No result artifact produced",
+                }
+              )
+
+          def type_sort_key(value: str) -> int:
+            lower = (value or "").strip().lower()
+            if lower == "production":
+              return 0
+            if lower == "sandbox":
+              return 1
+            return 2
+
+          rows = sorted(rows, key=lambda item: (type_sort_key(str(item.get("type", ""))), str(item.get("type", "")).lower(), str(item.get("env", "")).lower()))
+
+          failures = sum(1 for row in rows if str(row.get("test", "")).upper() == "FAIL")
+          warnings = sum(1 for row in rows if str(row.get("test", "")).upper() == "WARN")
+
+          lines = []
+          lines.append("## Overall GitHub Environment Settings")
+          lines.append("")
+          lines.append("| env | type | review req. | bypass | branch limit | test |")
+          lines.append("|---|---|---|---|---|---|")
+
+          for row in rows:
+            lines.append(
+              "| "
+              + " | ".join(
+                [
+                  str(row.get("env", "")),
+                  str(row.get("type", "Unknown")),
+                  str(row.get("review_req", "")),
+                  str(row.get("bypass", "")),
+                  str(row.get("branch_limit", "")),
+                  str(row.get("test", "UNKNOWN")),
+                ]
+              )
+              + " |"
+            )
+
+          lines.append("")
+          lines.append("### Evaluation")
+          lines.append("")
+          lines.append(f"- Failures: {failures}")
+          lines.append(f"- Warnings: {warnings}")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as summary_file:
+              summary_file.write("\n".join(lines))
+              summary_file.write("\n")
+
+          if failures > 0:
+            raise SystemExit(f"Consolidated summary has {failures} failing environment(s)")
+          PY
+
+      - name: Upload consolidated logs and JSON artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: env-settings-logs-and-json-${{ github.run_number }}
+          path: env-settings-artifacts/
+          if-no-files-found: warn
+          retention-days: 14
