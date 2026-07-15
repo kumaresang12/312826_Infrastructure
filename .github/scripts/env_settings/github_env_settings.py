@@ -323,7 +323,7 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
                 lines.append("")
             lines.append(f"### Type: {group_title}")
             lines.append("")
-            lines.append("| env | type | review req. | bypass | branch limit | test |")
+            lines.append("| env | type | review req. | admin bypass | branch limit | test |")
             lines.append("|---|---|---|---|---|---|")
             current_group = group_title
 

@@ -234,7 +234,7 @@ jobs:
           lines = []
           lines.append("## Overall GitHub Environment Settings")
           lines.append("")
-          lines.append("| env | type | review req. | bypass | branch limit | test |")
+          lines.append("| env | type | review req. | admin bypass | branch limit | test |")
           lines.append("|---|---|---|---|---|---|")
 
           for row in rows:
