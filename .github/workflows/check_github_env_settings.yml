@@ -142,11 +142,25 @@ jobs:
             };
 
             for (const envName of canonicalRequested) {
-              const details = await github.rest.repos.getEnvironment({
-                owner,
-                repo,
-                environment_name: envName,
-              });
+              let details;
+              try {
+                details = await github.rest.repos.getEnvironment({
+                  owner,
+                  repo,
+                  environment_name: envName,
+                });
+              } catch (error) {
+                const status = error?.status ? `HTTP ${error.status}` : 'lookup error';
+                const message = String(error?.message || 'unable to read environment details')
+                  .replace(/\s+/g, ' ')
+                  .trim();
+                skippedEnvironments.push({
+                  env: envName,
+                  reason: `environment details unavailable (${status}: ${message})`,
+                });
+                core.warning(`Skipping '${envName}' because environment details could not be read (${status}).`);
+                continue;
+              }
 
               const envData = details.data || {};
               const protectionRules = Array.isArray(envData.protection_rules)
@@ -199,12 +213,20 @@ jobs:
             if (selectedEnvironments.length === 0) {
               writeSelectionOverviewSummary(selectedEnvironments, skippedEnvironments);
 
+              const skippedPreviewLimit = 5;
+              const skippedPreview = skippedEnvironments
+                .slice(0, skippedPreviewLimit)
+                .map((item) => `${item.env} (${item.reason})`)
+                .join(', ');
+              const skippedRemainderCount = Math.max(0, skippedEnvironments.length - skippedPreviewLimit);
+              const skippedSummaryMessage = skippedEnvironments.length > 0
+                ? `Skipped environments (first ${Math.min(skippedPreviewLimit, skippedEnvironments.length)}): ${skippedPreview}${skippedRemainderCount > 0 ? ` (+${skippedRemainderCount} more; see summary table)` : ''}`
+                : 'No environments matched the selection.';
+
               core.setFailed(
                 [
                   'No deployable environments remain after approval-gate filtering.',
-                  skippedEnvironments.length > 0
-                    ? `Skipped environments: ${skippedEnvironments.map((item) => `${item.env} (${item.reason})`).join(', ')}`
-                    : 'No environments matched the selection.',
+                  skippedSummaryMessage,
                 ].join('\n')
               );
               return;
