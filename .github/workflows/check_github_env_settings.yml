@@ -227,8 +227,9 @@ jobs:
 
           rows = sorted(rows, key=lambda item: (type_sort_key(str(item.get("type", ""))), str(item.get("type", "")).lower(), str(item.get("env", "")).lower()))
 
-          failures = sum(1 for row in rows if str(row.get("test", "")).upper() == "FAIL")
+          passes = sum(1 for row in rows if str(row.get("test", "")).upper() == "PASS")
           warnings = sum(1 for row in rows if str(row.get("test", "")).upper() == "WARN")
+          failures = sum(1 for row in rows if str(row.get("test", "")).upper() == "FAIL")
 
           lines = []
           lines.append("## Overall GitHub Environment Settings")
@@ -255,8 +256,9 @@ jobs:
           lines.append("")
           lines.append("### Evaluation")
           lines.append("")
-          lines.append(f"- Failures: {failures}")
+          lines.append(f"- Passes: {passes}")
           lines.append(f"- Warnings: {warnings}")
+          lines.append(f"- Failures: {failures}")
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
@@ -272,7 +274,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: env-settings-logs-and-json-${{ github.run_number }}
+          name: env-settings-logs-all
           path: env-settings-artifacts/
           if-no-files-found: warn
           retention-days: 14
