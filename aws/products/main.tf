@@ -70,6 +70,7 @@ module "marketplace" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name            = var.domain_name
@@ -106,6 +107,7 @@ module "canvas" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
   pkce_code_challenge_method              = local.keycloak_pkce_enabled_for_apps ? "S256" : ""
 
   # URL configuration
@@ -189,6 +191,7 @@ module "control_tower" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name          = var.domain_name
@@ -239,6 +242,7 @@ module "enterprise_memory" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name            = var.domain_name
@@ -296,6 +300,7 @@ module "tools" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name          = var.domain_name
@@ -345,6 +350,7 @@ module "integration_hub" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name          = var.domain_name
@@ -402,6 +408,7 @@ module "ump" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # Canvas integration - only applies when both Canvas is enabled AND this is a UMP environment
   enable_canvas_integration      = var.enable_canvas && startswith(var.environment_name, "ump")

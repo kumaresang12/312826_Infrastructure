@@ -53,6 +53,12 @@ locals {
   marketplace_user_role        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
   marketplace_user_group       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
 
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  marketplace_admin_new_group       = "marketplace-admin"
+  marketplace_contributor_new_group = "marketplace-contributor"
+  marketplace_reviewer_new_group    = "marketplace-reviewer"
+  marketplace_user_new_group        = "marketplace-user"
+
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "marketplace"
@@ -236,6 +242,76 @@ resource "keycloak_custom_identity_provider_mapper" "marketplace_user" {
 
   depends_on = [
     keycloak_group.marketplace_user
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "marketplace_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.marketplace_admin_new_group
+}
+
+resource "keycloak_group_roles" "marketplace_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.marketplace_admin_new[0].id
+  role_ids = [
+    keycloak_role.marketplace_admin_client.id,
+    keycloak_role.marketplace_backend_admin.id,
+  ]
+}
+
+resource "keycloak_group" "marketplace_contributor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.marketplace_contributor_new_group
+}
+
+resource "keycloak_group_roles" "marketplace_contributor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.marketplace_contributor_new[0].id
+  role_ids = [
+    keycloak_role.marketplace_contributor_client.id,
+    keycloak_role.marketplace_backend_contributor.id,
+  ]
+}
+
+resource "keycloak_group" "marketplace_reviewer_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.marketplace_reviewer_new_group
+}
+
+resource "keycloak_group_roles" "marketplace_reviewer_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.marketplace_reviewer_new[0].id
+  role_ids = [
+    keycloak_role.marketplace_reviewer_client.id,
+    keycloak_role.marketplace_backend_reviewer.id,
+  ]
+}
+
+resource "keycloak_group" "marketplace_user_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.marketplace_user_new_group
+}
+
+resource "keycloak_group_roles" "marketplace_user_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.marketplace_user_new[0].id
+  role_ids = [
+    keycloak_role.marketplace_user_client.id,
+    keycloak_role.marketplace_backend_user.id,
   ]
 }
 

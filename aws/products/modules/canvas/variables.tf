@@ -62,6 +62,12 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
 variable "pkce_code_challenge_method" {
   description = "PKCE code challenge method for canvas-web client (empty or S256)"
   type        = string

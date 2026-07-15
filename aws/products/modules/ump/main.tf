@@ -48,6 +48,10 @@ locals {
   ump_executor_role = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
   ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-marketeer"
 
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  ump_admin_new_group    = "ump-platform_admin"
+  ump_executor_new_group = "ump-marketeer"
+
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "ump"
@@ -148,6 +152,44 @@ resource "keycloak_custom_identity_provider_mapper" "ump_executor" {
 
   depends_on = [
     keycloak_group.ump_executor
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "ump_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.ump_admin_new_group
+}
+
+resource "keycloak_group_roles" "ump_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.ump_admin_new[0].id
+  role_ids = [
+    keycloak_role.ump_manager.id,
+    keycloak_role.ump_backend_manager.id,
+  ]
+}
+
+resource "keycloak_group" "ump_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.ump_executor_new_group
+}
+
+resource "keycloak_group_roles" "ump_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.ump_executor_new[0].id
+  role_ids = [
+    keycloak_role.ump_viewer.id,
+    keycloak_role.ump_backend_viewer.id,
   ]
 }
 

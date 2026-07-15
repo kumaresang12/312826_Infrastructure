@@ -17,6 +17,10 @@ locals {
   tools_executor_role  = "${var.keycloak_name_prefix}-tools-${var.keycloak_name_env_code}-tools_executor"
   tools_executor_group = "${var.keycloak_name_prefix}-tools-${var.keycloak_name_env_code}-tools_executor"
 
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  tools_admin_new_group    = "tools-tools_admin"
+  tools_executor_new_group = "tools-tools_executor"
+
   # Authorized IDP role name derived from the OIDC provider alias
   authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 }
@@ -109,6 +113,42 @@ resource "keycloak_custom_identity_provider_mapper" "tools_executor" {
   }
 
   depends_on = [keycloak_group.tools_executor]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "tools_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.tools_admin_new_group
+}
+
+resource "keycloak_group_roles" "tools_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.tools_admin_new[0].id
+  role_ids = [
+    keycloak_role.tools_backend_manager.id,
+  ]
+}
+
+resource "keycloak_group" "tools_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.tools_executor_new_group
+}
+
+resource "keycloak_group_roles" "tools_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.tools_executor_new[0].id
+  role_ids = [
+    keycloak_role.tools_backend_viewer.id,
+  ]
 }
 
 # =============================================================================

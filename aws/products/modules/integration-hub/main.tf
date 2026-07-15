@@ -44,6 +44,10 @@ locals {
   integration_hub_executor_role  = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
   integration_hub_executor_group = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
 
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  integration_hub_admin_new_group    = "integration_hub-ih_admin"
+  integration_hub_executor_new_group = "integration_hub-ih_executor"
+
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "integration_hub"
@@ -160,6 +164,46 @@ resource "keycloak_custom_identity_provider_mapper" "integration_hub_executor" {
 
   depends_on = [
     keycloak_group.integration_hub_executor
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "integration_hub_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_admin_new_group
+}
+
+resource "keycloak_group_roles" "integration_hub_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_admin_new[0].id
+  role_ids = [
+    keycloak_role.integration_hub_manager.id,
+    keycloak_role.integration_hub_backend_manager.id,
+    keycloak_role.broker_read_token.id,
+  ]
+}
+
+resource "keycloak_group" "integration_hub_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_executor_new_group
+}
+
+resource "keycloak_group_roles" "integration_hub_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_executor_new[0].id
+  role_ids = [
+    keycloak_role.integration_hub_viewer.id,
+    keycloak_role.integration_hub_backend_viewer.id,
+    keycloak_role.broker_read_token.id,
   ]
 }
 
