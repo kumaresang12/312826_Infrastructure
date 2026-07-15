@@ -342,14 +342,16 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
             + " |"
         )
 
-    failures = [row for row in rows if row.status == "FAILED"]
+    passes = [row for row in rows if row.status == "PASSED"]
     warnings = [row for row in rows if row.status == "WARNED"]
+    failures = [row for row in rows if row.status == "FAILED"]
 
     lines.append("")
     lines.append("### Evaluation")
     lines.append("")
+    lines.append(f"- Passes: {len(passes)}")
+    lines.append(f"- Warnings: {len(warnings)}")    
     lines.append(f"- Failures: {len(failures)}")
-    lines.append(f"- Warnings: {len(warnings)}")
 
     return "\n".join(lines)
 
