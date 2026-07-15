@@ -1,4 +1,4 @@
-name: Check GitHub Environment Settings
+name: GitHub Environment Settings Compliance Check
 run-name: Check Env Settings - ${{ inputs.environments }}
 
 on:
@@ -31,6 +31,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     outputs:
       selected-environments: ${{ steps.validate.outputs.selected_environments }}
+      selected-environments-json: ${{ steps.validate.outputs.selected_environments_json }}
     steps:
       - name: Validate environment input against repository environments
         id: validate
@@ -112,6 +113,7 @@ jobs:
 
             const selected = canonicalRequested.join(',');
             core.setOutput('selected_environments', selected);
+            core.setOutput('selected_environments_json', JSON.stringify(canonicalRequested));
             core.notice(`Validated environments: ${selected}`);
 
   check-settings:
@@ -119,6 +121,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: validate-environments
     if: needs['validate-environments'].result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJson(needs['validate-environments'].outputs['selected-environments-json']) }}
+    environment: ${{ matrix.environment }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
@@ -133,7 +140,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          SELECTED_ENVIRONMENTS: ${{ needs['validate-environments'].outputs['selected-environments'] }}
+          SELECTED_ENVIRONMENTS: ${{ matrix.environment }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
         run: |
           set +e
           python .github/scripts/env_settings/github_env_settings.py

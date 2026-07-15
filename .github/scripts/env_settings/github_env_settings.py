@@ -224,6 +224,16 @@ def _format_test_status(value: str) -> str:
     return normalized or "UNKNOWN"
 
 
+def _is_env_variables_access_forbidden(exc: RuntimeError) -> bool:
+    message = str(exc)
+    return (
+        "environments/" in message
+        and "/variables" in message
+        and "(403)" in message
+        and "Resource not accessible by integration" in message
+    )
+
+
 def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
     lines: list[str] = []
     lines.append("## GitHub Environment Settings")
@@ -274,17 +284,34 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
     return "\n".join(lines)
 
 
-def _evaluate_environment(client: GitHubApiClient, env_name: str) -> EnvironmentAssessment:
+def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_override: str = "") -> EnvironmentAssessment:
     payload = client.get_environment(env_name)
-    variables = client.get_environment_variables(env_name)
+    env_type_access_note = ""
 
-    variables_by_name = {
-        str(item.get("name", "")).strip().upper(): str(item.get("value", "")).strip()
-        for item in variables
-        if isinstance(item, dict)
-    }
+    raw_type = (env_type_override or "").strip()
+    if raw_type:
+        logger.info("Using ENVIRONMENT_TYPE from workflow environment context for '%s': %s", env_name, raw_type)
+    else:
+        try:
+            variables = client.get_environment_variables(env_name)
+        except RuntimeError as exc:
+            if _is_env_variables_access_forbidden(exc):
+                logger.warning(
+                    "No access to environment variables for '%s'; ENVIRONMENT_TYPE will be marked as Unknown",
+                    env_name,
+                )
+                variables = []
+                env_type_access_note = "ENVIRONMENT_TYPE unavailable (token lacks environment-variable read permission)"
+            else:
+                raise
 
-    raw_type = variables_by_name.get("ENVIRONMENT_TYPE", "")
+        variables_by_name = {
+            str(item.get("name", "")).strip().upper(): str(item.get("value", "")).strip()
+            for item in variables
+            if isinstance(item, dict)
+        }
+
+        raw_type = variables_by_name.get("ENVIRONMENT_TYPE", "")
     type_label, type_group = _classify_environment_type(raw_type)
 
     required_reviewers_enabled = _extract_required_reviewers_enabled(payload)
@@ -315,6 +342,11 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str) -> Environment
         status = "WARNED" if violations else "PASSED"
         notes = "; ".join(violations) if violations else "All required settings are compliant"
 
+    if env_type_access_note:
+        notes = f"{notes}; {env_type_access_note}" if notes else env_type_access_note
+        if status == "PASSED":
+            status = "WARNED"
+
     return EnvironmentAssessment(
         env=env_name,
         env_type_raw=type_label,
@@ -340,11 +372,14 @@ def _record_result(row: EnvironmentAssessment) -> None:
 
 
 def main() -> int:
-    _base.context_info()
+    logger.info("=" * 80)
+    logger.info("Component: %s | Test: GitHub Environment Protection Rules", _base.component_name_friendly)
+    logger.info("=" * 80)
 
     token = os.getenv("GITHUB_TOKEN", "").strip()
     repository = os.getenv("GITHUB_REPOSITORY", "").strip()
     selected_raw = os.getenv("SELECTED_ENVIRONMENTS", "").strip()
+    env_type_override = os.getenv("ENVIRONMENT_TYPE", "").strip()
 
     if not token:
         logger.error("Missing GITHUB_TOKEN")
@@ -366,7 +401,7 @@ def main() -> int:
     rows: list[EnvironmentAssessment] = []
     for env_name in selected_environments:
         try:
-            row = _evaluate_environment(client, env_name)
+            row = _evaluate_environment(client, env_name, env_type_override=env_type_override)
             rows.append(row)
             _record_result(row)
         except Exception as exc:  # pylint: disable=broad-except
