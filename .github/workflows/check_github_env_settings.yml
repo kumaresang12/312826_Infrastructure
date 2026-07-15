@@ -13,7 +13,6 @@ on:
 permissions:
   contents: read
   actions: read
-  environments: read
 jobs:
   intro:
     name: Introduction
@@ -115,13 +114,36 @@ jobs:
             core.setOutput('selected_environments', selected);
             core.notice(`Validated environments: ${selected}`);
 
-  check-settings-dummy:
-    name: Dummy check environment settings
+  check-settings:
+    name: Check environment settings
     runs-on: ubuntu-latest
     needs: validate-environments
     if: needs['validate-environments'].result == 'success'
     steps:
-      - name: Placeholder step
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run GitHub environment settings check
+        id: env-settings
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SELECTED_ENVIRONMENTS: ${{ needs['validate-environments'].outputs['selected-environments'] }}
         run: |
-          echo "Validated environments: ${{ needs['validate-environments'].outputs['selected-environments'] }}"
-          echo "TODO: Add checks for required reviewers and admin bypass settings."
+          set +e
+          python .github/scripts/env_settings/github_env_settings.py
+          EXIT_CODE=$?
+          set -e
+
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            echo "Environment settings check produced warnings only; continuing with success."
+            exit 0
+          fi
+
+          exit $EXIT_CODE
