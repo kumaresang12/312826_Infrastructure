@@ -93,7 +93,7 @@ from utilities.test_result import TestResult  # noqa: E402  # pylint: disable=wr
 COMPONENT_NAME = "ecr-image-tag-existence-sanity"
 
 # Test default: keep explicit env value if provided by workflow/shell.
-os.environ.setdefault("REGION_NAME", "us-east-1")
+# os.environ.setdefault("REGION_NAME", "us-east-1")
 
 _base: SanityBase = SanityBase(COMPONENT_NAME, "ECR Image Tag/Digest Existence")
 logger: logging.Logger = _base.logger
