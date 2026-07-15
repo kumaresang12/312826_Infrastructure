@@ -3259,6 +3259,35 @@ class TestUserFacingComparison:
         assert user["summary"]["status_counts"]["ignored"] == 1
         assert list(bucket["pass"][0].keys())[0:2] == ["status", "key"]
 
+    def test_successful_schema_checks_are_counted_and_empty_areas_are_plain_text(self):
+        internal = {
+            "source_environment": "dev01",
+            "target_environment": "adobe",
+            "component": "opa",
+            "schema_registry_enabled": True,
+            "all_differences": [],
+            "ignored_findings": [],
+            "summary": {"pass_count": 8, "area_counts": {}},
+            "schema_coverage": {"has_schema": True, "pass_by_schema": 8},
+        }
+        user = build_user_facing_comparison(internal)
+        assert user["summary"]["status_counts"]["pass"] == 8
+        assert user["components"]["opa"]["pass_count"] == 8
+
+        step_summary = generate_step_summary(internal)
+        assert "| pass | 8 |" in step_summary
+        assert "| opa | 0 | 0 | 0 | 8 | 0 | none |" in step_summary
+        assert "â€”" not in step_summary
+
+        aggregate_user = build_user_facing_comparison({
+            "source_environment": "dev01", "target_environment": "adobe",
+            "components": [{
+                "name": "opa", "namespace": "opa", "all_differences": [],
+                "ignored_findings": [], "pass_count": 8,
+            }],
+        })
+        assert aggregate_user["summary"]["status_counts"]["pass"] == 8
+
 
 # ===========================================================================
 # Tests for CSV generation

@@ -3921,6 +3921,12 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
                 bucket["schema_coverage"] = comp.get("schema_coverage", {})
             if comp.get("summary", {}).get("review_needed_count") is not None:
                 bucket["review_needed_count"] = comp.get("summary", {}).get("review_needed_count", 0)
+            bucket["pass_count"] = max(
+                len(bucket["pass"]),
+                int(comp.get("pass_count", 0) or 0),
+                int(comp.get("summary", {}).get("pass_count", 0) or 0),
+                int(bucket.get("schema_coverage", {}).get("pass_by_schema", 0) or 0),
+            )
             components_map[comp_name] = bucket
     else:
         # Single component internal shape
@@ -3943,12 +3949,20 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
             bucket["schema_coverage"] = internal_comparison.get("schema_coverage", {})
         if internal_comparison.get("summary", {}).get("review_needed_count") is not None:
             bucket["review_needed_count"] = internal_comparison.get("summary", {}).get("review_needed_count", 0)
+        bucket["pass_count"] = max(
+            len(bucket["pass"]),
+            int(internal_comparison.get("summary", {}).get("pass_count", 0) or 0),
+            int(bucket.get("schema_coverage", {}).get("pass_by_schema", 0) or 0),
+        )
         components_map[comp_name] = bucket
 
     status_counts = {status: 0 for status in USER_STATUS_ORDER}
     for comp_bucket in components_map.values():
         for status in USER_STATUS_ORDER:
-            status_counts[status] += len(comp_bucket.get(status, []))
+            if status == "pass":
+                status_counts[status] += int(comp_bucket.get("pass_count", len(comp_bucket.get("pass", []))) or 0)
+            else:
+                status_counts[status] += len(comp_bucket.get(status, []))
 
     return {
         "summary": {
@@ -4272,6 +4286,9 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
         forced_status="ignored",
     )
     status_counts = {status: len(items) for status, items in status_buckets.items()}
+    status_counts["pass"] = max(
+        status_counts["pass"], int(summary.get("pass_count", 0) or 0),
+    )
 
     lines.append("# Environment Comparison Summary")
     lines.append("")
@@ -4294,7 +4311,7 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
 
     # Component overview
     area_summary_parts = [f"{a}: {c}" for a, c in sorted(area_counts.items())]
-    area_summary_str = ", ".join(area_summary_parts) if area_summary_parts else "â€”"
+    area_summary_str = ", ".join(area_summary_parts) if area_summary_parts else "none"
     ignored_count = len(comparison.get("ignored_findings", []))
     lines.append("## Component overview")
     lines.append("")
@@ -5691,6 +5708,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
             "total_differences": comparison["summary"].get("total_differences", 0),
             "area_counts": comparison["summary"].get("area_counts", {}),
             "review_needed_count": comparison["summary"].get("review_needed_count", 0),
+            "pass_count": comparison["summary"].get("pass_count", 0),
             "critical": comparison.get("critical", []),
             "warnings": comparison.get("warnings", []),
             "info": comparison.get("info", []),
