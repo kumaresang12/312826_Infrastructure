@@ -1,0 +1,127 @@
+name: Check GitHub Environment Settings
+run-name: Check Env Settings - ${{ inputs.environments }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environments:
+        description: "Target environments: all, single environment [devops18], or comma-separated list [demo01, demo02]."
+        required: true
+        type: string
+        default: "all"
+
+permissions:
+  contents: read
+  actions: read
+  environments: read
+jobs:
+  intro:
+    name: Introduction
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show workflow input
+        run: |
+          echo "This workflow validates the provided GitHub environment names."
+          echo "Triggered from branch: ${{ github.ref_name }}"
+          echo "Input environments: ${{ inputs.environments }}"
+
+  validate-environments:
+    name: Validate target environments
+    runs-on: ubuntu-latest
+    needs: intro
+    if: github.event_name == 'workflow_dispatch'
+    outputs:
+      selected-environments: ${{ steps.validate.outputs.selected_environments }}
+    steps:
+      - name: Validate environment input against repository environments
+        id: validate
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const raw = (context.payload.inputs?.environments || '').trim();
+
+            if (!raw) {
+              core.setFailed('Input "environments" must not be empty. Use "all" or provide environment names.');
+              return;
+            }
+
+            const configuredEnvironments = [];
+            for (let page = 1; ; page += 1) {
+              const response = await github.rest.repos.getAllEnvironments({
+                owner,
+                repo,
+                per_page: 100,
+                page,
+              });
+
+              const currentPage = (response.data.environments || []).map((e) => e.name);
+              configuredEnvironments.push(...currentPage);
+
+              if (currentPage.length < 100) {
+                break;
+              }
+            }
+
+            if (configuredEnvironments.length === 0) {
+              core.setFailed('No GitHub environments are configured in this repository.');
+              return;
+            }
+
+            const canonicalByLower = new Map(
+              configuredEnvironments.map((name) => [name.toLowerCase(), name])
+            );
+
+            let requestedEnvironments;
+            if (raw.toLowerCase() === 'all') {
+              requestedEnvironments = [...configuredEnvironments];
+            } else {
+              requestedEnvironments = [
+                ...new Set(
+                  raw
+                    .split(',')
+                    .map((value) => value.trim())
+                    .filter(Boolean)
+                ),
+              ];
+            }
+
+            if (requestedEnvironments.length === 0) {
+              core.setFailed('No valid environment names were parsed from the input.');
+              return;
+            }
+
+            const invalidEnvironments = requestedEnvironments.filter(
+              (name) => !canonicalByLower.has(name.toLowerCase())
+            );
+
+            if (invalidEnvironments.length > 0) {
+              core.setFailed(
+                [
+                  `Invalid environment name(s): ${invalidEnvironments.join(', ')}`,
+                  `Configured environments: ${configuredEnvironments.join(', ')}`,
+                ].join('\n')
+              );
+              return;
+            }
+
+            const canonicalRequested = requestedEnvironments.map(
+              (name) => canonicalByLower.get(name.toLowerCase())
+            );
+
+            const selected = canonicalRequested.join(',');
+            core.setOutput('selected_environments', selected);
+            core.notice(`Validated environments: ${selected}`);
+
+  check-settings-dummy:
+    name: Dummy check environment settings
+    runs-on: ubuntu-latest
+    needs: validate-environments
+    if: needs['validate-environments'].result == 'success'
+    steps:
+      - name: Placeholder step
+        run: |
+          echo "Validated environments: ${{ needs['validate-environments'].outputs['selected-environments'] }}"
+          echo "TODO: Add checks for required reviewers and admin bypass settings."
