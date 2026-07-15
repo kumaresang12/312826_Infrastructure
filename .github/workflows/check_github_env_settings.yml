@@ -111,10 +111,115 @@ jobs:
               (name) => canonicalByLower.get(name.toLowerCase())
             );
 
-            const selected = canonicalRequested.join(',');
+            const actor = String(context.actor || '').toLowerCase();
+            const fs = require('fs');
+            const selectedEnvironments = [];
+            const skippedEnvironments = [];
+
+            const writeSelectionOverviewSummary = (selectedList, skippedList) => {
+              const lines = [];
+              lines.push('## Environment Selection Overview');
+              lines.push('');
+              lines.push(`- Requested: ${canonicalRequested.length}`);
+              lines.push(`- Selected: ${selectedList.length}`);
+              lines.push(`- Skipped: ${skippedList.length}`);
+              lines.push('');
+              lines.push('| environment | selection | reason |');
+              lines.push('|---|---|---|');
+
+              for (const envName of selectedList) {
+                lines.push(`| ${envName} | selected | deployable with current actor context |`);
+              }
+
+              for (const skipped of skippedList) {
+                lines.push(`| ${skipped.env} | skipped | ${skipped.reason} |`);
+              }
+
+              const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+              if (summaryPath) {
+                fs.appendFileSync(summaryPath, `${lines.join('\n')}\n`, { encoding: 'utf8' });
+              }
+            };
+
+            for (const envName of canonicalRequested) {
+              const details = await github.rest.repos.getEnvironment({
+                owner,
+                repo,
+                environment_name: envName,
+              });
+
+              const envData = details.data || {};
+              const protectionRules = Array.isArray(envData.protection_rules)
+                ? envData.protection_rules
+                : [];
+
+              const requiredReviewersRule = protectionRules.find(
+                (rule) => String(rule?.type || '').trim() === 'required_reviewers'
+              );
+
+              const reviewers = Array.isArray(requiredReviewersRule?.reviewers)
+                ? requiredReviewersRule.reviewers
+                : [];
+
+              const hasRequiredReviewers = reviewers.length > 0;
+              if (!hasRequiredReviewers) {
+                selectedEnvironments.push(envName);
+                continue;
+              }
+
+              const actorIsDirectUserReviewer = reviewers.some((reviewer) => {
+                const reviewerType = String(reviewer?.type || '').toLowerCase();
+                const reviewerLogin = String(reviewer?.login || '').toLowerCase();
+                return reviewerType === 'user' && reviewerLogin === actor;
+              });
+
+              const preventSelfReview = Boolean(
+                requiredReviewersRule?.prevent_self_review ?? envData?.prevent_self_review ?? false
+              );
+
+              if (actorIsDirectUserReviewer && !preventSelfReview) {
+                selectedEnvironments.push(envName);
+                continue;
+              }
+
+              const reasonParts = [];
+              reasonParts.push('required reviewer approval is configured');
+
+              if (!actorIsDirectUserReviewer) {
+                reasonParts.push(`actor '${context.actor}' is not a direct user reviewer`);
+              }
+
+              if (preventSelfReview) {
+                reasonParts.push('self-review prevention is enabled');
+              }
+
+              skippedEnvironments.push({ env: envName, reason: reasonParts.join('; ') });
+            }
+
+            if (selectedEnvironments.length === 0) {
+              writeSelectionOverviewSummary(selectedEnvironments, skippedEnvironments);
+
+              core.setFailed(
+                [
+                  'No deployable environments remain after approval-gate filtering.',
+                  skippedEnvironments.length > 0
+                    ? `Skipped environments: ${skippedEnvironments.map((item) => `${item.env} (${item.reason})`).join(', ')}`
+                    : 'No environments matched the selection.',
+                ].join('\n')
+              );
+              return;
+            }
+
+            const selected = selectedEnvironments.join(',');
             core.setOutput('selected_environments', selected);
-            core.setOutput('selected_environments_json', JSON.stringify(canonicalRequested));
+            core.setOutput('selected_environments_json', JSON.stringify(selectedEnvironments));
             core.notice(`Validated environments: ${selected}`);
+
+            if (skippedEnvironments.length > 0) {
+              core.notice(`Skipped environments due to approval restrictions: ${skippedEnvironments.map((item) => `${item.env} (${item.reason})`).join(', ')}`);
+            }
+
+            writeSelectionOverviewSummary(selectedEnvironments, skippedEnvironments);
 
   check-settings:
     name: Check environment settings
