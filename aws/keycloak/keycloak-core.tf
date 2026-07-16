@@ -94,8 +94,9 @@ data "kubernetes_service" "keycloak" {
 # Deploy keycloak-deployment-aurora (full deployment with realm config)
 resource "kubectl_manifest" "keycloak_deployment" {
   yaml_body = templatefile("${path.module}/keycloak-config/keycloak-deployment-aurora.yaml", {
-    namespace       = kubernetes_namespace.keycloak.metadata[0].name,
-    aurora_endpoint = local.aurora_endpoint
+    namespace              = kubernetes_namespace.keycloak.metadata[0].name,
+    aurora_endpoint        = local.aurora_endpoint,
+    keycloak_external_url  = local.keycloak_external_url
   })
 
   depends_on = [

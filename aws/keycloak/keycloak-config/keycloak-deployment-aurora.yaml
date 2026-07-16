@@ -148,6 +148,8 @@ spec:
               value: 'false'
             - name: KC_HTTP_RELATIVE_PATH
               value: '/keycloak'
+            - name: KC_HOSTNAME
+              value: "${keycloak_external_url}"
             - name: KC_CACHE
               value: "ispn"
           ports:
