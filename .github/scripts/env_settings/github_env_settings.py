@@ -528,8 +528,9 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
         except RuntimeError as exc:
             if _is_env_variables_access_forbidden(exc):
                 logger.warning(
-                    "No access to environment variables for '%s'; ENVIRONMENT_TYPE will be marked as Unknown",
+                    "No access to environment variables for '%s'; ENVIRONMENT_TYPE will be marked as Unknown. Full API error: %s",
                     env_name,
+                    exc,
                 )
                 variables = []
                 env_type_access_note = "ENVIRONMENT_TYPE unavailable (token lacks environment-variable read permission)"
