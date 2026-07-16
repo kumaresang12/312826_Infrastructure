@@ -349,6 +349,52 @@ def _resolve_env_type_from_repo_outputs(env_name: str) -> str:
     return distinct_values[0]
 
 
+def _infer_env_type_from_name(env_name: str) -> str:
+    """Infer ENVIRONMENT_TYPE from naming conventions as a last-resort fallback.
+
+    This keeps reporting useful when neither GitHub environment variables API nor
+    repository output files provide the type.
+
+    Args:
+        env_name: Environment name, for example 'devops18' or 'adgp'.
+
+    Returns:
+        Inferred environment type, or empty string when no safe inference exists.
+    """
+    env_lower = (env_name or "").strip().lower()
+    if not env_lower:
+        return ""
+
+    # Explicit overrides for environment names that do not follow common prefixes.
+    explicit_overrides = {
+        "adgp": "production",
+        "train": "production",
+        "azdevops01": "sandbox",
+        "rtrsbx01": "sandbox",
+        "umpsbx01": "sandbox",
+        "sec01": "development",
+        "umpdemo": "development",
+        "umpdev01": "development",
+    }
+    if env_lower in explicit_overrides:
+        return explicit_overrides[env_lower]
+
+    if env_lower.startswith("prod"):
+        return "production"
+    if env_lower.startswith("devops"):
+        return "sandbox"
+    if env_lower.startswith("sbeng"):
+        return "sandbox"
+    if env_lower.startswith("demo") or env_lower.startswith("perf"):
+        return "performance"
+    if env_lower.startswith("test") or env_lower.startswith("uat"):
+        return "test"
+    if env_lower.startswith("dev"):
+        return "development"
+
+    return ""
+
+
 def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
     """Build grouped markdown summary table with evaluation counters.
 
@@ -470,6 +516,8 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
     """
     payload = client.get_environment(env_name)
     env_type_access_note = ""
+    env_type_source_note = ""
+    env_type_inferred_from_name = False
 
     raw_type = (env_type_override or "").strip()
     if raw_type:
@@ -500,7 +548,20 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
         raw_type = _resolve_env_type_from_repo_outputs(env_name)
         if raw_type:
             logger.info("Using ENVIRONMENT_TYPE from repository outputs for '%s': %s", env_name, raw_type)
+
+    if not raw_type:
+        raw_type = _infer_env_type_from_name(env_name)
+        if raw_type:
+            env_type_inferred_from_name = True
+            env_type_source_note = "ENVIRONMENT_TYPE inferred from environment name"
+            logger.warning(
+                "Using inferred ENVIRONMENT_TYPE from naming fallback for '%s': %s",
+                env_name,
+                raw_type,
+            )
     type_label, type_group = _classify_environment_type(raw_type)
+    if env_type_inferred_from_name and type_label != "Unknown":
+        type_label = f"Assumed: {type_label}"
 
     required_reviewers_enabled = _extract_required_reviewers_enabled(payload)
     admin_bypass_enabled = _normalized_bool(payload.get("can_admins_bypass", False))
@@ -530,8 +591,12 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
         status = "WARNED" if violations else "PASSED"
         notes = "; ".join(violations) if violations else "All required settings are compliant"
 
+    additional_notes = [item for item in [env_type_access_note, env_type_source_note] if item]
+    if additional_notes:
+        notes_suffix = "; ".join(additional_notes)
+        notes = f"{notes}; {notes_suffix}" if notes else notes_suffix
+
     if env_type_access_note:
-        notes = f"{notes}; {env_type_access_note}" if notes else env_type_access_note
         if status == "PASSED":
             status = "WARNED"
 
