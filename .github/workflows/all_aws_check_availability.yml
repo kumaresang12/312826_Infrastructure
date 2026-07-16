@@ -265,7 +265,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -976,7 +976,7 @@ jobs:
 
       - name: Upload EKS Diagnostics Report
         if: always() && inputs.run_eks_diagnostics == true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eks-diagnostics-${{ inputs.environment }}-${{ github.run_number }}
           path: reports/eks_runtime_diagnostics/${{ inputs.environment }}/
@@ -4292,7 +4292,7 @@ jobs:
 
       - name: Upload Structured Artifact
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: sanity-details-logs
           path: sanity-logs-artifact/**
