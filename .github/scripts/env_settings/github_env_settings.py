@@ -539,10 +539,6 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
         notes_suffix = "; ".join(additional_notes)
         notes = f"{notes}; {notes_suffix}" if notes else notes_suffix
 
-    if env_type_access_note:
-        if status == "PASSED":
-            status = "WARNED"
-
     return EnvironmentAssessment(
         env=env_name,
         env_type_raw=type_label,
