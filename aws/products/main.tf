@@ -448,9 +448,6 @@ module "control_plane" {
   control_plane_backend_path = var.control_plane_backend_path
   environment_base_url       = local.environment_base_url
 
-  # Kubernetes namespace
-  control_plane_namespace = var.control_plane_namespace
-
   # Tags
   tags = local.common_tags
 }

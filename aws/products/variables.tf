@@ -300,12 +300,6 @@ variable "control_plane_backend_path" {
   default     = "/riai/cp-superadmin-backend"
 }
 
-variable "control_plane_namespace" {
-  description = "Kubernetes namespace for Control Plane"
-  type        = string
-  default     = "control-plane"
-}
-
 # -----------------------------------------------------------------------------
 # Control Tower Configuration
 # -----------------------------------------------------------------------------
