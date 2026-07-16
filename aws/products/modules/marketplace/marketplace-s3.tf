@@ -100,6 +100,19 @@ resource "aws_s3_bucket_lifecycle_configuration" "marketplace" {
       days_after_initiation = 2
     }
   }
+
+  rule {
+    id     = "cleanup_expired_delete_markers"
+    status = "Enabled"
+
+    filter {
+      prefix = "attachments/"
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
 }
 
 # -----------------------------------------------------------------------------

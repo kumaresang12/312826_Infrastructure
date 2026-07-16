@@ -120,11 +120,21 @@ data "aws_iam_policy_document" "marketplace_access" {
     effect = "Allow"
     actions = [
       "s3:GetObject",
-      "s3:PutObject",
-      "s3:DeleteObject"
+      "s3:PutObject"
     ]
     resources = [
       "arn:aws:s3:::riai-mkp-${var.environment_name}/*"
+    ]
+  }
+
+  statement {
+    sid    = "S3AttachmentsDelete"
+    effect = "Allow"
+    actions = [
+      "s3:DeleteObject"
+    ]
+    resources = [
+      "arn:aws:s3:::riai-mkp-${var.environment_name}/attachments/*"
     ]
   }
 
