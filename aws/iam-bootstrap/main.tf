@@ -53,6 +53,7 @@ locals {
     oracle      = ["oracle"]
     pega        = ["pega"]
     myisp       = ["myisp"]
+    banking     = ["banking"]
   }
 
   # Get environment patterns for the current account type
