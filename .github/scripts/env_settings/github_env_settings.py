@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -297,58 +296,6 @@ def _is_env_variables_access_forbidden(exc: RuntimeError) -> bool:
     )
 
 
-def _resolve_env_type_from_repo_outputs(env_name: str) -> str:
-    """Resolve ENVIRONMENT_TYPE from repository output files as a fallback.
-
-    This is used when workflow environment binding is intentionally disabled and
-    GitHub environment variables API access is unavailable for the token.
-
-    Args:
-        env_name: Environment name, for example 'devops18'.
-
-    Returns:
-        Extracted environment_type value, or empty string when not found.
-    """
-    env_clean = (env_name or "").strip()
-    if not env_clean:
-        return ""
-
-    repo_root = Path(__file__).resolve().parents[3]
-    outputs_dir = repo_root / "environments" / env_clean / "outputs"
-    if not outputs_dir.is_dir():
-        return ""
-
-    pattern = re.compile(r"^\s*environment_type\s*:\s*['\"]?([^'\"#\n]+)")
-    found_values: list[str] = []
-
-    for file_path in sorted(list(outputs_dir.glob("*.yaml")) + list(outputs_dir.glob("*.yml"))):
-        try:
-            content = file_path.read_text(encoding="utf-8")
-        except OSError:
-            continue
-
-        for line in content.splitlines():
-            match = pattern.match(line)
-            if not match:
-                continue
-            value = match.group(1).strip()
-            if value:
-                found_values.append(value)
-
-    if not found_values:
-        return ""
-
-    distinct_values = sorted({value.lower(): value for value in found_values}.values(), key=str.lower)
-    if len(distinct_values) > 1:
-        logger.warning(
-            "Found multiple environment_type values in repo outputs for '%s': %s. Using first value.",
-            env_clean,
-            ", ".join(distinct_values),
-        )
-
-    return distinct_values[0]
-
-
 def _infer_env_type_from_name(env_name: str) -> str:
     """Infer ENVIRONMENT_TYPE from naming conventions as a last-resort fallback.
 
@@ -498,7 +445,7 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
 
     Critical code path:
     1) Read environment payload from GitHub.
-    2) Resolve ENVIRONMENT_TYPE (workflow override first, API fallback second).
+    2) Resolve ENVIRONMENT_TYPE (workflow override first, API fallback second, naming fallback last).
     3) Extract required reviewers, admin bypass, and deployment branch policy.
     4) Apply policy by type:
        - production -> violation => FAILED
@@ -544,11 +491,6 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
         }
 
         raw_type = variables_by_name.get("ENVIRONMENT_TYPE", "")
-
-    if not raw_type:
-        raw_type = _resolve_env_type_from_repo_outputs(env_name)
-        if raw_type:
-            logger.info("Using ENVIRONMENT_TYPE from repository outputs for '%s': %s", env_name, raw_type)
 
     if not raw_type:
         raw_type = _infer_env_type_from_name(env_name)
