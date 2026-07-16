@@ -290,6 +290,7 @@ jobs:
               );
               const canAdminsBypass = Boolean(envData?.can_admins_bypass ?? false);
               const actorCanUseAdminBypass = canAdminsBypass && actorPermissionLevel === 'admin';
+              const actorAdminBypassUndetermined = canAdminsBypass && actorPermissionLevel === 'unknown';
 
               const hasUnverifiableTeamMembership =
                 teamReviewerSlugs.length > 0 && unverifiableTeamReviewerSlugs.length > 0;
@@ -303,6 +304,14 @@ jobs:
                 selectedEnvironments.push(envName);
                 core.notice(
                   `Including '${envName}' because admin bypass is enabled and actor has admin repository permission.`
+                );
+                continue;
+              }
+
+              if (actorAdminBypassUndetermined) {
+                selectedEnvironments.push(envName);
+                core.warning(
+                  `Including '${envName}' because admin bypass is enabled and actor permission could not be determined.`
                 );
                 continue;
               }
@@ -322,7 +331,7 @@ jobs:
                 reasonParts.push(`actor '${context.actor}' is not a direct reviewer or verified team reviewer`);
               }
 
-              if (canAdminsBypass && actorPermissionLevel !== 'admin') {
+              if (canAdminsBypass && actorPermissionLevel !== 'admin' && actorPermissionLevel !== 'unknown') {
                 reasonParts.push(`admin bypass is enabled but actor permission '${actorPermissionLevel}' is not admin`);
               }
 
