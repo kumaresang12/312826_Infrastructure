@@ -114,6 +114,7 @@ jobs:
             const actor = String(context.actor || '').toLowerCase();
             const actorLogin = String(context.actor || '').trim();
             const ownerType = String(context.payload?.repository?.owner?.type || '').toLowerCase();
+            const temporaryForceIncludeEnvironments = new Set(['adgp']);
             const fs = require('fs');
             const selectedEnvironments = [];
             const skippedEnvironments = [];
@@ -200,6 +201,12 @@ jobs:
             };
 
             for (const envName of canonicalRequested) {
+              if (temporaryForceIncludeEnvironments.has(String(envName || '').trim().toLowerCase())) {
+                selectedEnvironments.push(envName);
+                core.warning(`Temporarily bypassing approval filter for '${envName}' to validate deployment approval behavior.`);
+                continue;
+              }
+
               let details;
               try {
                 details = await github.rest.repos.getEnvironment({
