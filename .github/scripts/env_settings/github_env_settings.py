@@ -465,6 +465,16 @@ def _write_json_output(rows: list[EnvironmentAssessment]) -> None:
     logger.info("Wrote environment settings JSON output: %s", output_path)
 
 
+def _should_write_step_summary() -> bool:
+    """Return whether this run should append to GITHUB_STEP_SUMMARY.
+
+    ENV_SETTINGS_WRITE_STEP_SUMMARY can be set to false/0/no/off to suppress
+    per-job summary output (useful for large matrix runs).
+    """
+    value = os.getenv("ENV_SETTINGS_WRITE_STEP_SUMMARY", "true").strip().lower()
+    return value not in {"0", "false", "no", "off"}
+
+
 def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_override: str = "") -> EnvironmentAssessment:
     """Evaluate one environment and compute compliance outcome.
 
@@ -655,7 +665,7 @@ def main() -> int:
     _write_json_output(rows)
 
     step_summary_path = os.getenv("GITHUB_STEP_SUMMARY", "").strip()
-    if step_summary_path:
+    if step_summary_path and _should_write_step_summary():
         with open(step_summary_path, "a", encoding="utf-8") as summary_file:
             summary_file.write(summary_markdown)
             summary_file.write("\n")
