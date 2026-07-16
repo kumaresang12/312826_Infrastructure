@@ -119,6 +119,12 @@ jobs:
             const skippedEnvironments = [];
             const teamMembershipCache = new Map();
 
+            const normalizeTeamSlug = (value) => String(value || '')
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '');
+
             const getActorTeamMembership = async (teamSlug) => {
               const normalizedSlug = String(teamSlug || '').trim().toLowerCase();
               if (!normalizedSlug) {
@@ -241,7 +247,12 @@ jobs:
 
               const teamReviewerSlugs = reviewers
                 .filter((reviewer) => String(reviewer?.type || '').toLowerCase() === 'team')
-                .map((reviewer) => String(reviewer?.slug || reviewer?.name || '').trim().toLowerCase())
+                .flatMap((reviewer) => {
+                  const explicitSlug = normalizeTeamSlug(reviewer?.slug);
+                  const derivedNameSlug = normalizeTeamSlug(reviewer?.name);
+                  return [explicitSlug, derivedNameSlug].filter(Boolean);
+                })
+                .filter((value, index, list) => list.indexOf(value) === index)
                 .filter(Boolean);
 
               let actorIsTeamReviewer = false;
