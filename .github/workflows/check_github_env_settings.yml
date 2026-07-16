@@ -112,9 +112,61 @@ jobs:
             );
 
             const actor = String(context.actor || '').toLowerCase();
+            const actorLogin = String(context.actor || '').trim();
+            const ownerType = String(context.payload?.repository?.owner?.type || '').toLowerCase();
             const fs = require('fs');
             const selectedEnvironments = [];
             const skippedEnvironments = [];
+            const teamMembershipCache = new Map();
+
+            const getActorTeamMembership = async (teamSlug) => {
+              const normalizedSlug = String(teamSlug || '').trim().toLowerCase();
+              if (!normalizedSlug) {
+                return { isMember: false, checked: false, reason: 'missing team slug' };
+              }
+
+              if (teamMembershipCache.has(normalizedSlug)) {
+                return teamMembershipCache.get(normalizedSlug);
+              }
+
+              if (ownerType !== 'organization') {
+                const result = { isMember: false, checked: false, reason: 'repository owner is not an organization' };
+                teamMembershipCache.set(normalizedSlug, result);
+                return result;
+              }
+
+              try {
+                const membership = await github.rest.teams.getMembershipForUserInOrg({
+                  org: owner,
+                  team_slug: normalizedSlug,
+                  username: actorLogin,
+                });
+
+                const result = {
+                  isMember: String(membership?.data?.state || '').toLowerCase() === 'active',
+                  checked: true,
+                  reason: '',
+                };
+                teamMembershipCache.set(normalizedSlug, result);
+                return result;
+              } catch (error) {
+                const status = Number(error?.status || 0);
+                let result;
+                if (status === 404) {
+                  result = { isMember: false, checked: true, reason: 'actor is not in reviewer team' };
+                } else if (status === 403) {
+                  result = { isMember: false, checked: false, reason: 'team membership API not permitted for token' };
+                } else {
+                  const message = String(error?.message || 'team membership lookup failed')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                  result = { isMember: false, checked: false, reason: message };
+                }
+
+                teamMembershipCache.set(normalizedSlug, result);
+                return result;
+              }
+            };
 
             const writeSelectionOverviewSummary = (selectedList, skippedList) => {
               const lines = [];
@@ -187,11 +239,30 @@ jobs:
                 return reviewerType === 'user' && reviewerLogin === actor;
               });
 
+              const teamReviewerSlugs = reviewers
+                .filter((reviewer) => String(reviewer?.type || '').toLowerCase() === 'team')
+                .map((reviewer) => String(reviewer?.slug || reviewer?.name || '').trim().toLowerCase())
+                .filter(Boolean);
+
+              let actorIsTeamReviewer = false;
+              const unverifiableTeamReviewerSlugs = [];
+              for (const teamSlug of teamReviewerSlugs) {
+                const membership = await getActorTeamMembership(teamSlug);
+                if (membership.isMember) {
+                  actorIsTeamReviewer = true;
+                  break;
+                }
+
+                if (!membership.checked) {
+                  unverifiableTeamReviewerSlugs.push(`${teamSlug} (${membership.reason})`);
+                }
+              }
+
               const preventSelfReview = Boolean(
                 requiredReviewersRule?.prevent_self_review ?? envData?.prevent_self_review ?? false
               );
 
-              if (actorIsDirectUserReviewer && !preventSelfReview) {
+              if ((actorIsDirectUserReviewer || actorIsTeamReviewer) && !preventSelfReview) {
                 selectedEnvironments.push(envName);
                 continue;
               }
@@ -199,8 +270,12 @@ jobs:
               const reasonParts = [];
               reasonParts.push('required reviewer approval is configured');
 
-              if (!actorIsDirectUserReviewer) {
-                reasonParts.push(`actor '${context.actor}' is not a direct user reviewer`);
+              if (!actorIsDirectUserReviewer && !actorIsTeamReviewer) {
+                reasonParts.push(`actor '${context.actor}' is not a direct reviewer or verified team reviewer`);
+              }
+
+              if (teamReviewerSlugs.length > 0 && !actorIsTeamReviewer && unverifiableTeamReviewerSlugs.length > 0) {
+                reasonParts.push(`team membership could not be verified for: ${unverifiableTeamReviewerSlugs.join(', ')}`);
               }
 
               if (preventSelfReview) {
