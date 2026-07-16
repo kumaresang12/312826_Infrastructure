@@ -352,11 +352,35 @@ jobs:
               return 1
             return 2
 
-          rows = sorted(rows, key=lambda item: (type_sort_key(str(item.get("type", ""))), str(item.get("type", "")).lower(), str(item.get("env", "")).lower()))
+          known_type_rows = [
+            row
+            for row in rows
+            if str(row.get("type", "")).strip()
+            and str(row.get("type", "")).strip().lower() != "unknown"
+          ]
+          unknown_type_rows = [
+            row
+            for row in rows
+            if not str(row.get("type", "")).strip()
+            or str(row.get("type", "")).strip().lower() == "unknown"
+          ]
 
-          passes = sum(1 for row in rows if str(row.get("test", "")).upper() == "PASS")
-          warnings = sum(1 for row in rows if str(row.get("test", "")).upper() == "WARN")
-          failures = sum(1 for row in rows if str(row.get("test", "")).upper() == "FAIL")
+          known_type_rows = sorted(
+            known_type_rows,
+            key=lambda item: (
+              type_sort_key(str(item.get("type", ""))),
+              str(item.get("type", "")).lower(),
+              str(item.get("env", "")).lower(),
+            ),
+          )
+          unknown_type_rows = sorted(
+            unknown_type_rows,
+            key=lambda item: str(item.get("env", "")).lower(),
+          )
+
+          passes = sum(1 for row in known_type_rows if str(row.get("test", "")).upper() == "PASS")
+          warnings = sum(1 for row in known_type_rows if str(row.get("test", "")).upper() == "WARN")
+          failures = sum(1 for row in known_type_rows if str(row.get("test", "")).upper() == "FAIL")
 
           lines = []
           lines.append("## Overall GitHub Environment Settings")
@@ -364,28 +388,55 @@ jobs:
           lines.append("| env | type | review req. | admin bypass | branch limit | test |")
           lines.append("|---|---|---|---|---|---|")
 
-          for row in rows:
-            lines.append(
-              "| "
-              + " | ".join(
-                [
-                  str(row.get("env", "")),
-                  str(row.get("type", "Unknown")),
-                  str(row.get("review_req", "")),
-                  str(row.get("bypass", "")),
-                  str(row.get("branch_limit", "")),
-                  str(row.get("test", "UNKNOWN")),
-                ]
+          if known_type_rows:
+            for row in known_type_rows:
+              lines.append(
+                "| "
+                + " | ".join(
+                  [
+                    str(row.get("env", "")),
+                    str(row.get("type", "Unknown")),
+                    str(row.get("review_req", "")),
+                    str(row.get("bypass", "")),
+                    str(row.get("branch_limit", "")),
+                    str(row.get("test", "UNKNOWN")),
+                  ]
+                )
+                + " |"
               )
-              + " |"
-            )
+          else:
+            lines.append("| (none) | - | - | - | - | - |")
 
           lines.append("")
           lines.append("### Evaluation")
           lines.append("")
+          lines.append("- Statistics include only environments with a known Environment Type")
           lines.append(f"- Passes: {passes}")
           lines.append(f"- Warnings: {warnings}")
           lines.append(f"- Failures: {failures}")
+
+          if unknown_type_rows:
+            lines.append("")
+            lines.append("## Environment Settings - Unknown Environment Type")
+            lines.append("")
+            lines.append("| env | type | review req. | admin bypass | branch limit | test |")
+            lines.append("|---|---|---|---|---|---|")
+
+            for row in unknown_type_rows:
+              lines.append(
+                "| "
+                + " | ".join(
+                  [
+                    str(row.get("env", "")),
+                    str(row.get("type", "Unknown")),
+                    str(row.get("review_req", "")),
+                    str(row.get("bypass", "")),
+                    str(row.get("branch_limit", "")),
+                    str(row.get("test", "UNKNOWN")),
+                  ]
+                )
+                + " |"
+              )
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
