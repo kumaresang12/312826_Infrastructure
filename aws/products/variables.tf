@@ -279,6 +279,34 @@ variable "codegen_apps_container_insights" {
 }
 
 # -----------------------------------------------------------------------------
+# Control Plane Configuration
+# -----------------------------------------------------------------------------
+
+variable "enable_control_plane" {
+  description = "Enable Control Plane (Super Admin) product deployment"
+  type        = bool
+  default     = false
+}
+
+variable "control_plane_path" {
+  description = "URL path for Control Plane web (e.g., /riai/cp-superadmin-web)"
+  type        = string
+  default     = "/riai/cp-superadmin-web"
+}
+
+variable "control_plane_backend_path" {
+  description = "URL path for Control Plane backend (e.g., /riai/cp-superadmin-backend)"
+  type        = string
+  default     = "/riai/cp-superadmin-backend"
+}
+
+variable "control_plane_namespace" {
+  description = "Kubernetes namespace for Control Plane"
+  type        = string
+  default     = "control-plane"
+}
+
+# -----------------------------------------------------------------------------
 # Control Tower Configuration
 # -----------------------------------------------------------------------------
 
