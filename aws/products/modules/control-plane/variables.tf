@@ -109,16 +109,6 @@ variable "environment_base_url" {
 }
 
 # -----------------------------------------------------------------------------
-# Kubernetes Namespace
-# -----------------------------------------------------------------------------
-
-variable "control_plane_namespace" {
-  description = "Kubernetes namespace for the Control Plane application"
-  type        = string
-  default     = "control-plane"
-}
-
-# -----------------------------------------------------------------------------
 # Tagging
 # -----------------------------------------------------------------------------
 
