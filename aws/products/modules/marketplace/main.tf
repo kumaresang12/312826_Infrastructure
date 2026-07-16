@@ -33,7 +33,7 @@ locals {
   marketplace_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.marketplace_path}" : ""
 
   # Marketplace CDN custom domain name
-  marketplace_cdn_domain_name = var.domain_name != "" ? "marketplace-cdn.${var.environment_name}.${var.domain_name}" : ""
+  marketplace_cdn_domain_name = var.domain_name != "" ? "${var.environment_name}-marketplace-cdn.${var.domain_name}" : ""
 
   # Marketplace Keycloak role/group names
   marketplace_admin_role       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
