@@ -26,6 +26,36 @@ from utilities.test_result import TestResult  # noqa: E402  # pylint: disable=wr
 
 COMPONENT_NAME = "github_env_settings"
 
+# Environments intentionally treated as unknown when type cannot be read from GitHub API.
+EXPLICIT_UNKNOWN_ENVIRONMENTS = {
+    "account_hub",
+    "azdevops02",
+    "azdevops03",
+    "copilot",
+    "dns-approval",
+    "github-pages",
+    "iam-bootstrap-approval",
+}
+
+# Explicit type mapping for environment names that do not follow shared prefix conventions.
+EXPLICIT_TYPE_OVERRIDES = {
+    "adgp": "production",
+    "adobe": "production",
+    "banking": "production",
+    "myisp": "production",
+    "oracle": "production",
+    "pega": "production",
+    "pesb01": "production",
+    "sap": "production",
+    "train": "production",
+    "azdevops01": "sandbox",
+    "rtrsbx01": "sandbox",
+    "umpsbx01": "sandbox",
+    "sec01": "development",
+    "umpdemo": "development",
+    "umpdev01": "development",
+}
+
 _base: SanityBase = SanityBase(COMPONENT_NAME, "GitHub Environment Protection Rules")
 logger = _base.logger
 results: TestResult = _base.results
@@ -299,8 +329,8 @@ def _is_env_variables_access_forbidden(exc: RuntimeError) -> bool:
 def _infer_env_type_from_name(env_name: str) -> str:
     """Infer ENVIRONMENT_TYPE from naming conventions as a last-resort fallback.
 
-    This keeps reporting useful when neither GitHub environment variables API nor
-    repository output files provide the type.
+    This keeps reporting useful when ENVIRONMENT_TYPE is not available via workflow
+    override or the GitHub environment variables API.
 
     Args:
         env_name: Environment name, for example 'devops18' or 'adgp'.
@@ -312,23 +342,18 @@ def _infer_env_type_from_name(env_name: str) -> str:
     if not env_lower:
         return ""
 
-    # Explicit overrides for environment names that do not follow common prefixes.
-    explicit_overrides = {
-        "adgp": "production",
-        "train": "production",
-        "azdevops01": "sandbox",
-        "rtrsbx01": "sandbox",
-        "umpsbx01": "sandbox",
-        "sec01": "development",
-        "umpdemo": "development",
-        "umpdev01": "development",
-    }
-    if env_lower in explicit_overrides:
-        return explicit_overrides[env_lower]
+    # Environments intentionally treated as unknown (no inferred type).
+    if env_lower in EXPLICIT_UNKNOWN_ENVIRONMENTS:
+        return ""
+
+    if env_lower in EXPLICIT_TYPE_OVERRIDES:
+        return EXPLICIT_TYPE_OVERRIDES[env_lower]
 
     if env_lower.startswith("prod"):
         return "production"
     if env_lower.startswith("devops"):
+        return "sandbox"
+    if "sbx" in env_lower:
         return "sandbox"
     if env_lower.startswith("sbeng"):
         return "sandbox"
@@ -465,6 +490,7 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
     env_type_access_note = ""
     env_type_source_note = ""
     env_type_inferred_from_name = False
+    env_type_explicit_unknown = False
 
     raw_type = (env_type_override or "").strip()
     if raw_type:
@@ -502,9 +528,18 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
                 env_name,
                 raw_type,
             )
+        elif (env_name or "").strip().lower() in EXPLICIT_UNKNOWN_ENVIRONMENTS:
+            env_type_explicit_unknown = True
+            env_type_source_note = "ENVIRONMENT_TYPE explicitly set to Unknown by environment-name override"
+            logger.info(
+                "Using explicit Unknown ENVIRONMENT_TYPE override for '%s'",
+                env_name,
+            )
     type_label, type_group = _classify_environment_type(raw_type)
     if env_type_inferred_from_name and type_label != "Unknown":
         type_label = f"Assumed: {type_label}"
+    if env_type_explicit_unknown and type_label == "Unknown":
+        type_label = "Unknown (explicit)"
 
     required_reviewers_enabled = _extract_required_reviewers_enabled(payload)
     admin_bypass_enabled = _normalized_bool(payload.get("can_admins_bypass", False))
