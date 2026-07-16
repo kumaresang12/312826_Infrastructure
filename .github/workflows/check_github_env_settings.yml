@@ -8,7 +8,7 @@ on:
         description: "Target environments: 'all', single environment [devops18], or comma-separated list [demo01, demo02]."
         required: true
         type: string
-        default: "devops18, sbeng01"
+        default: "devops18, sbeng01, adgp"
 
 permissions:
   contents: read
