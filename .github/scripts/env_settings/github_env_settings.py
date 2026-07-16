@@ -499,7 +499,6 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
     payload = client.get_environment(env_name)
     env_type_access_note = ""
     env_type_source_note = ""
-    env_type_inferred_from_name = False
     env_type_explicit_unknown = False
 
     raw_type = (env_type_override or "").strip()
@@ -531,7 +530,6 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
     if not raw_type:
         raw_type = _infer_env_type_from_name(env_name)
         if raw_type:
-            env_type_inferred_from_name = True
             env_type_source_note = "ENVIRONMENT_TYPE inferred from environment name"
             logger.warning(
                 "Using inferred ENVIRONMENT_TYPE from naming fallback for '%s': %s",
@@ -546,8 +544,6 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
                 env_name,
             )
     type_label, type_group = _classify_environment_type(raw_type)
-    if env_type_inferred_from_name and type_label != "Unknown":
-        type_label = f"Assumed: {type_label}"
     if env_type_explicit_unknown and type_label == "Unknown":
         type_label = "Unknown (explicit)"
 
