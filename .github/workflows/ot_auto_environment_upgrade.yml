@@ -157,6 +157,7 @@ jobs:
         if: inputs.dry_run != true
         env:
           CROSS_REPO_TOKEN: ${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}
+        run: |
           if [ -z "$CROSS_REPO_TOKEN" ]; then
             echo "::error::RIAI_CICD_CROSS_REPO_TOKEN_312826 secret is required"
             exit 1
