@@ -118,6 +118,22 @@ jobs:
             const selectedEnvironments = [];
             const skippedEnvironments = [];
             const teamMembershipCache = new Map();
+            let actorPermissionLevel = 'unknown';
+
+            try {
+              const permissionResponse = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner,
+                repo,
+                username: actorLogin,
+              });
+              actorPermissionLevel = String(permissionResponse?.data?.permission || 'unknown').toLowerCase();
+              core.notice(`Actor repository permission level: ${actorPermissionLevel}`);
+            } catch (error) {
+              const status = Number(error?.status || 0);
+              core.warning(
+                `Could not resolve actor repository permission level (${status || 'unknown status'}). Admin bypass eligibility may be under-detected.`
+              );
+            }
 
             const normalizeTeamSlug = (value) => String(value || '')
               .trim()
@@ -272,12 +288,22 @@ jobs:
               const preventSelfReview = Boolean(
                 requiredReviewersRule?.prevent_self_review ?? envData?.prevent_self_review ?? false
               );
+              const canAdminsBypass = Boolean(envData?.can_admins_bypass ?? false);
+              const actorCanUseAdminBypass = canAdminsBypass && actorPermissionLevel === 'admin';
 
               const hasUnverifiableTeamMembership =
                 teamReviewerSlugs.length > 0 && unverifiableTeamReviewerSlugs.length > 0;
 
               if ((actorIsDirectUserReviewer || actorIsTeamReviewer) && !preventSelfReview) {
                 selectedEnvironments.push(envName);
+                continue;
+              }
+
+              if (actorCanUseAdminBypass) {
+                selectedEnvironments.push(envName);
+                core.notice(
+                  `Including '${envName}' because admin bypass is enabled and actor has admin repository permission.`
+                );
                 continue;
               }
 
@@ -294,6 +320,10 @@ jobs:
 
               if (!actorIsDirectUserReviewer && !actorIsTeamReviewer) {
                 reasonParts.push(`actor '${context.actor}' is not a direct reviewer or verified team reviewer`);
+              }
+
+              if (canAdminsBypass && actorPermissionLevel !== 'admin') {
+                reasonParts.push(`admin bypass is enabled but actor permission '${actorPermissionLevel}' is not admin`);
               }
 
               if (teamReviewerSlugs.length > 0 && !actorIsTeamReviewer && unverifiableTeamReviewerSlugs.length > 0) {
