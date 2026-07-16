@@ -35,6 +35,7 @@ variable "account_type" {
     - oracle:      Oracle-specific account, deploys to the 'oracle' environment
     - pega:        Pega-specific account, deploys to the 'pega' environment
     - myisp:       MyISP-specific account, deploys to the 'myisp' environment
+    - banking:     BANKING-specific account, deploys to the 'banking' environment
   EOT
   type        = string
 
