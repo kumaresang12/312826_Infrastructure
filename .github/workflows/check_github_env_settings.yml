@@ -1,5 +1,5 @@
 name: GitHub Environment Settings Compliance Check
-run-name: Check Env Settings - ${{ inputs.environments }}
+run-name: Check Env Settings —> [${{ inputs.environments }}]
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         description: "Target environments: 'all', single environment [devops18], or comma-separated list [demo01, demo02]."
         required: true
         type: string
-        default: "devops18, sbeng01, adgp"
+        default: "devops18, sbeng01, adgp, devops01"
 
 permissions:
   contents: read
@@ -114,7 +114,6 @@ jobs:
             const actor = String(context.actor || '').toLowerCase();
             const actorLogin = String(context.actor || '').trim();
             const ownerType = String(context.payload?.repository?.owner?.type || '').toLowerCase();
-            const temporaryForceIncludeEnvironments = new Set(['adgp']);
             const fs = require('fs');
             const selectedEnvironments = [];
             const skippedEnvironments = [];
@@ -201,12 +200,6 @@ jobs:
             };
 
             for (const envName of canonicalRequested) {
-              if (temporaryForceIncludeEnvironments.has(String(envName || '').trim().toLowerCase())) {
-                selectedEnvironments.push(envName);
-                core.warning(`Temporarily bypassing approval filter for '${envName}' to validate deployment approval behavior.`);
-                continue;
-              }
-
               let details;
               try {
                 details = await github.rest.repos.getEnvironment({
@@ -280,8 +273,19 @@ jobs:
                 requiredReviewersRule?.prevent_self_review ?? envData?.prevent_self_review ?? false
               );
 
+              const hasUnverifiableTeamMembership =
+                teamReviewerSlugs.length > 0 && unverifiableTeamReviewerSlugs.length > 0;
+
               if ((actorIsDirectUserReviewer || actorIsTeamReviewer) && !preventSelfReview) {
                 selectedEnvironments.push(envName);
+                continue;
+              }
+
+              if (!preventSelfReview && hasUnverifiableTeamMembership) {
+                selectedEnvironments.push(envName);
+                core.warning(
+                  `Including '${envName}' because team membership could not be fully verified (${unverifiableTeamReviewerSlugs.join(', ')}).`
+                );
                 continue;
               }
 
