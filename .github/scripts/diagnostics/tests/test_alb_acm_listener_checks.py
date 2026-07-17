@@ -93,12 +93,12 @@ def test_t5_fails_when_port_443_protocol_is_not_https():
 
 
 
-def test_t10_fails_when_expected_cert_arn_mismatch():
+def test_t9_fails_when_expected_cert_arn_mismatch():
     module = _load_module()
     cfg = _new_cfg(module, expected_cert_arn="arn:aws:acm:region:acct:certificate/expected")
     local_results = module.TestResult("alb-sanity", "ALB DNS/TLS/Listener Configuration")
 
-    module.t10_certificate_expected_arn(
+    module.t9_certificate_expected_arn(
         cfg,
         cert_arn="arn:aws:acm:region:acct:certificate/actual",
         run_results=local_results,
@@ -110,7 +110,7 @@ def test_t10_fails_when_expected_cert_arn_mismatch():
 
 
 
-def test_t11_warns_when_certificate_near_expiry(monkeypatch):
+def test_t10_warns_when_certificate_near_expiry(monkeypatch):
     module = _load_module()
     cfg = _new_cfg(module)
     local_results = module.TestResult("alb-sanity", "ALB DNS/TLS/Listener Configuration")
@@ -118,7 +118,7 @@ def test_t11_warns_when_certificate_near_expiry(monkeypatch):
     monkeypatch.setattr(module, "ALB_CERT_EXPIRY_WARN_DAYS", 30)
     monkeypatch.setattr(module, "ALB_CERT_EXPIRY_FAIL_DAYS", 7)
 
-    module.t11_certificate_expiry_window(
+    module.t10_certificate_expiry_window(
         cfg,
         cert_arn="arn:aws:acm:region:acct:certificate/soon",
         acm=_FakeAcmExpiry(expires_in_days=10),
