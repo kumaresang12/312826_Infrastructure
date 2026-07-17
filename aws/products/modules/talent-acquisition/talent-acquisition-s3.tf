@@ -1,7 +1,7 @@
 # =============================================================================
 # S3 Bucket for Talent Acquisition
 # =============================================================================
-# One bucket per environment: riai-ta-<environment_name>
+# One bucket per environment: riai-<environment_name>-ta-bucket
 # Used by talent-acquisition pods for object storage (GetObject, PutObject).
 # The IRSA policy in talent-acquisition-irsa.tf already grants access to this bucket.
 # =============================================================================
