@@ -320,6 +320,15 @@ litellm_teams = [
     team_id    = "mkp-tenant2"
     team_alias = "mkp-tenant2"
   },
+  # Talent Acquisition
+  {
+    team_id    = "ta-tenant1"
+    team_alias = "ta-tenant1"
+  },
+  {
+    team_id    = "ta-tenant2"
+    team_alias = "ta-tenant2"
+  },
 ]
 
 litellm_keys = [
@@ -387,6 +396,17 @@ litellm_keys = [
   {
     key_alias = "key-mkp-tenant2"
     team_id   = "mkp-tenant2"
+    user_id   = "default_user_id"
+  },
+  # Talent Acquisition
+  {
+    key_alias = "key-ta-tenant1"
+    team_id   = "ta-tenant1"
+    user_id   = "default_user_id"
+  },
+  {
+    key_alias = "key-ta-tenant2"
+    team_id   = "ta-tenant2"
     user_id   = "default_user_id"
   },
 ]
