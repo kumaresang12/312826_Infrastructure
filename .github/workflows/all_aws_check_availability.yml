@@ -869,11 +869,13 @@ jobs:
           echo "exit_code=${EKS_EXIT_CODE}" >> $GITHUB_OUTPUT
           exit $EKS_EXIT_CODE
 
-      - name: EKS Diagnostics Step Summary
+      - name: EKS Runtime Diagnostics Step Summary
         if: always() && inputs.run_eks_diagnostics == true
         run: |
           echo "## EKS Runtime Diagnostics" >> $GITHUB_STEP_SUMMARY
           echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "_This section reports the runtime check only. For the aggregated result across runtime plus image-tag checks, see **EKS Diagnostics (Combined)** below._" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # Find the latest report directory
@@ -890,13 +892,13 @@ jobs:
 
           case "${{ steps.eks-diagnostics.outputs.exit_code }}" in
             0)
-              echo "| EKS Diagnostics | ✅ PASS | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
+              echo "| EKS Runtime Diagnostics | ✅ PASS | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
               ;;
             1)
-              echo "| EKS Diagnostics | ⚠️ WARNING | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
+              echo "| EKS Runtime Diagnostics | ⚠️ WARNING | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
-              echo "| EKS Diagnostics | ❌ FAILED | ${{ steps.eks-diagnostics.outputs.duration }} | Check logs for details |" >> $GITHUB_STEP_SUMMARY
+              echo "| EKS Runtime Diagnostics | ❌ FAILED | ${{ steps.eks-diagnostics.outputs.duration }} | Check logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
