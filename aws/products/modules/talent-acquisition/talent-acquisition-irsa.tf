@@ -134,7 +134,7 @@ data "aws_iam_policy_document" "talent_acquisition_access" {
       "s3:DeleteObject"
     ]
     resources = [
-      "arn:aws:s3:::riai-ta-${var.environment_name}/attachments/*"
+      "${aws_s3_bucket.talent_acquisition.arn}/attachments/*"
     ]
   }
 
