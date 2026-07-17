@@ -92,7 +92,7 @@ resource "aws_ssm_parameter" "cognee_irsa_role_arn" {
 # -----------------------------------------------------------------------------
 data "aws_iam_policy_document" "cognee_neptune_analytics_access" {
   statement {
-    sid    = "NeptuneAnalyticsAccess"
+    sid    = "NeptuneGraphSpecificResources"
     effect = "Allow"
     actions = [
       "neptune-graph:DeleteDataViaQuery",
@@ -100,6 +100,18 @@ data "aws_iam_policy_document" "cognee_neptune_analytics_access" {
       "neptune-graph:WriteDataViaQuery",
       "neptune-graph:GetGraphSummary",
       "neptune-graph:GetGraph",
+    ]
+    resources = ["arn:aws:neptune-graph:${var.aws_region}:*:graph/*"]
+  }
+
+  statement {
+    sid    = "NeptuneGraphWildcard"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:DeleteDataViaQuery",
+      "neptune-graph:ReadDataViaQuery",
+      "neptune-graph:WriteDataViaQuery",
+      "neptune-graph:GetGraphSummary",
       "neptune-graph:GetQueryStatus",
       "neptune-graph:ListGraphs",
     ]
